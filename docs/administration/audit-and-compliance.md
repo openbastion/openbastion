@@ -326,7 +326,9 @@ curl --fail --silent --show-error \
 
 ## File de détection des alertes de session (ADR-0117/0122)
 
-L’Audit Service transforme en arrière-plan les événements sources authentifiés du catalogue v2 en occurrences opérateur. La source reste dans la chaîne signée ; la projection `session_alerts` ne contient que l’identifiant de session, la règle/version, la sévérité et un résumé constant. La file de détection est distincte de la file webhook `alert_outbox`.
+L’Audit Service transforme en arrière-plan les événements sources authentifiés du catalogue v3 en occurrences opérateur. La source reste dans la chaîne signée ; la projection `session_alerts` ne contient que l’identifiant de session, la règle/version, la sévérité et un résumé constant. La file de détection est distincte de la file webhook `alert_outbox`.
+
+Le catalogue v3 ajoute les politiques de commande SSH (ADR-0228) : `session.command-alerted` (haute) et `session.command-refused` (moyenne), émises par le SSH Proxy seulement.
 
 Le worker vérifie la chaîne avant traitement. En cas d’erreur, l’élément reste dans `session_alert_detection_outbox` et sa prochaine tentative est différée ; une saturation à 4 096 éléments refuse atomiquement un nouvel événement source candidat, conformément au fail-closed. Surveillez les erreurs `session alert detection worker unavailable` et la croissance de cette table.
 

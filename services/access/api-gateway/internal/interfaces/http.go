@@ -30,6 +30,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/coder/websocket"
+	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/screenstream"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/pkg/terminalstream"
@@ -2476,6 +2477,36 @@ func (g *GatewayServer) handleVaultAccountItem(w http.ResponseWriter, r *http.Re
 		}
 		g.forwardJSON(w, r.Context(), http.MethodPut, g.vaultURL+"/vault/v1/accounts/"+neturl.PathEscape(accountID)+"/ssh-tunnel-policy", map[string]any{
 			"sshTunnelPolicy": body.SSHTunnelPolicy, "actorRoles": id.Roles, "actorId": id.UserID,
+		})
+		return
+	}
+
+	// PUT /vault/accounts/{id}/command-policy says which commands of an SSH session are permitted,
+	// signalled or refused (ADR-0228). Only the policy is the client's; the Vault validates it, and
+	// audits before persisting.
+	if accountID, ok := strings.CutSuffix(rest, "/command-policy"); ok {
+		if r.Method != http.MethodPut {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if accountID == "" || strings.Contains(accountID, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		if !g.admitVaultAccountAction(w, id) {
+			return
+		}
+		var body struct {
+			CommandPolicy *cmdpolicy.Policy `json:"commandPolicy"`
+		}
+		dec := json.NewDecoder(io.LimitReader(r.Body, 64<<10))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&body); err != nil || body.CommandPolicy == nil || body.CommandPolicy.Rules == nil || body.CommandPolicy.Otherwise == "" {
+			http.Error(w, "the body requires commandPolicy.rules and commandPolicy.otherwise (no rule and allow: every command is permitted)", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPut, g.vaultURL+"/vault/v1/accounts/"+neturl.PathEscape(accountID)+"/command-policy", map[string]any{
+			"commandPolicy": body.CommandPolicy, "actorRoles": id.Roles, "actorId": id.UserID,
 		})
 		return
 	}

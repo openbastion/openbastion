@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 )
 
@@ -91,6 +92,8 @@ type AccountRepository interface {
 	SetBrowserSFTPPolicy(ctx context.Context, id string, policy BrowserSFTPPolicy) error
 	// SetSSHTunnelPolicy sets the account-scoped SSH local-forwarding allowlist (ADR-0204).
 	SetSSHTunnelPolicy(ctx context.Context, id string, policy sshtunnel.Policy) error
+	// SetCommandPolicy sets the command policy of an SSH account (ADR-0228).
+	SetCommandPolicy(ctx context.Context, id string, policy cmdpolicy.Policy) error
 	// GetShadowPolicy is the runtime-only read port used by Session Broker (ADR-0205).
 	GetShadowPolicy(ctx context.Context, id string) (ShadowPolicy, error)
 	// SetShadowPolicy persists the explicitly administered Shadow policy (ADR-0205).

@@ -15,6 +15,7 @@ require (
 	github.com/spf13/cobra v1.10.2 // indirect
 	github.com/spf13/pflag v1.0.9 // indirect
 	golang.org/x/sys v0.51.0 // indirect
+	mvdan.cc/sh/v3 v3.15.0 // indirect
 )
 
 // Un replace local explicite vers pkg/proxycore : il lève l'ambiguïté du mode
@@ -67,3 +68,8 @@ replace github.com/openbastion/openbastion/pkg/sshtunnel => ../../../pkg/sshtunn
 require github.com/openbastion/openbastion/pkg/targetdial v0.0.0
 
 replace github.com/openbastion/openbastion/pkg/targetdial => ../../../pkg/targetdial
+
+// The command policy of an account and its judge (ADR-0228).
+require github.com/openbastion/openbastion/pkg/cmdpolicy v0.0.0
+
+replace github.com/openbastion/openbastion/pkg/cmdpolicy => ../../../pkg/cmdpolicy

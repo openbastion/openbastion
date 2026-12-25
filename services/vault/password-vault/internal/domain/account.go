@@ -6,6 +6,7 @@ package domain
 import (
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 )
 
@@ -75,6 +76,10 @@ type PrivilegedAccount struct {
 
 	// SSHTunnelPolicy is the explicit local-forwarding destination allowlist (ADR-0204); empty denies all.
 	SSHTunnelPolicy sshtunnel.Policy
+
+	// CommandPolicy says which commands of an SSH session are permitted, signalled or refused
+	// (ADR-0228); without rules, every command is permitted.
+	CommandPolicy cmdpolicy.Policy
 
 	// ShadowPolicy controls read-only observation of an existing RDP/VNC screen stream (ADR-0205).
 	// The zero value is deliberately disabled; new accounts receive DefaultShadowPolicy.

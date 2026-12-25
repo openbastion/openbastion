@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 )
@@ -87,7 +88,7 @@ type ProxyClientHTTPClient struct {
 }
 
 func (c *ProxyClientHTTPClient) EstablishSession(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (string, string, error) {
-	return c.establishSessionWithPolicies(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen, domain.BrowserSFTPPolicy{}, "", "", false, sshtunnel.Policy{})
+	return c.establishSessionWithPolicies(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen, domain.BrowserSFTPPolicy{}, "", "", false, sshtunnel.Policy{}, cmdpolicy.Policy{})
 }
 
 // EstablishScreenSession binds the requester and account identities to the RDP/VNC admission
@@ -96,20 +97,20 @@ func (c *ProxyClientHTTPClient) EstablishScreenSession(ctx context.Context, sess
 	if requesterID == "" || accountID == "" || (protocol != "rdp" && protocol != "vnc") {
 		return "", "", fmt.Errorf("invalid screen requester identity")
 	}
-	return c.establishSessionWithPolicies(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, false, clipboard, screen, domain.BrowserSFTPPolicy{}, requesterID, accountID, false, sshtunnel.Policy{})
+	return c.establishSessionWithPolicies(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, false, clipboard, screen, domain.BrowserSFTPPolicy{}, requesterID, accountID, false, sshtunnel.Policy{}, cmdpolicy.Policy{})
 }
 
 func (c *ProxyClientHTTPClient) EstablishSessionWithBrowserSFTPPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, policy domain.BrowserSFTPPolicy) (string, string, error) {
 	if protocol != "ssh" || (!policy.UploadEnabled && !policy.DownloadEnabled) {
 		return "", "", fmt.Errorf("invalid browser SFTP policy for proxy establishment")
 	}
-	return c.establishSessionWithPolicies(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen, policy, "", "", false, sshtunnel.Policy{})
+	return c.establishSessionWithPolicies(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen, policy, "", "", false, sshtunnel.Policy{}, cmdpolicy.Policy{})
 }
 
 // EstablishSessionWithSSHTunnelPolicy sends the signed session capability and account allowlist
 // to the deterministic SSH proxy owner. Actor and account identities are supplied by the Broker,
 // never by the client connecting to the SSH listener.
-func (c *ProxyClientHTTPClient) EstablishSessionWithSSHTunnelPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy) (string, string, error) {
+func (c *ProxyClientHTTPClient) EstablishSessionWithSSHTunnelPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy, commands cmdpolicy.Policy) (string, string, error) {
 	if protocol != "ssh" || actorID == "" || accountID == "" {
 		return "", "", fmt.Errorf("invalid SSH tunnel session metadata for proxy establishment")
 	}
@@ -117,10 +118,22 @@ func (c *ProxyClientHTTPClient) EstablishSessionWithSSHTunnelPolicy(ctx context.
 	if err != nil {
 		return "", "", err
 	}
-	return c.establishSessionWithPolicies(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen, browserSFTP, actorID, accountID, allowed, normalized)
+	if commands, err = commands.Normalized(); err != nil {
+		return "", "", err
+	}
+	return c.establishSessionWithPolicies(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen, browserSFTP, actorID, accountID, allowed, normalized, commands)
 }
 
-func (c *ProxyClientHTTPClient) establishSessionWithPolicies(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, tunnelAllowed bool, tunnelPolicy sshtunnel.Policy) (string, string, error) {
+func (c *ProxyClientHTTPClient) establishSessionWithPolicies(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, tunnelAllowed bool, tunnelPolicy sshtunnel.Policy, commands cmdpolicy.Policy) (string, string, error) {
+	var commandPolicy *cmdpolicy.Policy
+	var commandPolicyDigest string
+	if !commands.Inert() {
+		var err error
+		if commandPolicyDigest, err = commands.Digest(); err != nil {
+			return "", "", err
+		}
+		commandPolicy = &commands
+	}
 	body, _ := json.Marshal(establishSessionRequestBody{
 		SessionID: sessionID, Protocol: protocol, TargetHost: targetHost, TargetUser: targetUser,
 		VaultScopeToken: scopeToken, TTLSeconds: int(ttl.Seconds()), BreakGlass: breakGlass,
@@ -128,6 +141,7 @@ func (c *ProxyClientHTTPClient) establishSessionWithPolicies(ctx context.Context
 		ScreenChannel: screen.Channel, ColorDepth: screen.ColorDepth,
 		BrowserSFTPUploadEnabled: browserSFTP.UploadEnabled, BrowserSFTPDownloadEnabled: browserSFTP.DownloadEnabled,
 		ActorID: actorID, AccountID: accountID, SSHTunnelAllowed: tunnelAllowed, SSHTunnelPolicy: tunnelPolicy,
+		CommandPolicy: commandPolicy,
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/internal/v1/establish-session", bytes.NewReader(body))
 	if err != nil {
@@ -153,6 +167,11 @@ func (c *ProxyClientHTTPClient) establishSessionWithPolicies(ctx context.Context
 	var out establishSessionResponseBody
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		return "", "", err
+	}
+	if out.CommandPolicySHA256 != commandPolicyDigest {
+		// A proxy of an earlier version ignores a field it does not know: it would open the session
+		// without the policy. The ticket is not given to anyone, and expires.
+		return "", "", fmt.Errorf("establish-session: the proxy does not say that it applies the account's command policy")
 	}
 	return out.ProxyEndpoint, out.ConnectionTicket, nil
 }
@@ -423,11 +442,15 @@ type establishSessionRequestBody struct {
 	AccountID                  string           `json:"account_id,omitempty"`
 	SSHTunnelAllowed           bool             `json:"ssh_tunnel_allowed"`
 	SSHTunnelPolicy            sshtunnel.Policy `json:"ssh_tunnel_policy"`
+	// CommandPolicy of the account (ADR-0228); absent when it changes nothing to a session.
+	CommandPolicy *cmdpolicy.Policy `json:"command_policy,omitempty"`
 }
 
 type establishSessionResponseBody struct {
 	ProxyEndpoint    string `json:"proxy_endpoint"`
 	ConnectionTicket string `json:"connection_ticket"`
+	// CommandPolicySHA256 is the digest of the command policy the proxy applies to the session.
+	CommandPolicySHA256 string `json:"command_policy_sha256,omitempty"`
 }
 
 type revokeSessionRequestBody struct {

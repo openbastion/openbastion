@@ -168,10 +168,10 @@ func TestRecordingTap_TabAndOtherControlBytesAreNotPartOfTheCommand(t *testing.T
 func TestRecordingTap_OverlongLineIsTruncatedNotUnbounded(t *testing.T) {
 	rec := &captureRecorder{}
 	tap := NewRecordingTap(rec, "s")
-	_, _ = tap.Write(append(make([]byte, 0), []byte(strings.Repeat("a", maxLineBytes*3))...))
+	_, _ = tap.Write(append(make([]byte, 0), []byte(strings.Repeat("a", MaxLineBytes*3))...))
 	_, _ = tap.Write([]byte("\r"))
-	if len(rec.entries) != 1 || len(rec.entries[0].Command) != maxLineBytes {
-		t.Fatalf("expected one entry truncated to %d bytes, got %d entries (first len %d)", maxLineBytes, len(rec.entries), len(rec.entries[0].Command))
+	if len(rec.entries) != 1 || len(rec.entries[0].Command) != MaxLineBytes {
+		t.Fatalf("expected one entry truncated to %d bytes, got %d entries (first len %d)", MaxLineBytes, len(rec.entries), len(rec.entries[0].Command))
 	}
 }
 

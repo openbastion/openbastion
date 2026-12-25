@@ -11,6 +11,7 @@ on:
       - pkg/rdp/**
       - pkg/vnc/**
       - pkg/screenstream/**
+      - pkg/cmdpolicy/**
       - .github/workflows/fuzz.yml
 permissions:
   contents: read
@@ -28,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [./pkg/rdp, ./pkg/vnc, ./pkg/screenstream]
+        package: [./pkg/rdp, ./pkg/vnc, ./pkg/screenstream, ./pkg/cmdpolicy/judge]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,6 +44,6 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fuzz-failure-${{ strategy.job-index }}
-          path: pkg/*/testdata/fuzz/
+          path: pkg/**/testdata/fuzz/
           if-no-files-found: ignore
           retention-days: 14

@@ -73,3 +73,8 @@ replace github.com/openbastion/openbastion/pkg/targetdial => ../../../pkg/target
 require github.com/openbastion/openbastion/pkg/accesschange v0.0.0
 
 replace github.com/openbastion/openbastion/pkg/accesschange => ../../../pkg/accesschange
+
+// The command policy of an account (ADR-0228). A local replace, as for pkg/mtls.
+require github.com/openbastion/openbastion/pkg/cmdpolicy v0.0.0
+
+replace github.com/openbastion/openbastion/pkg/cmdpolicy => ../../../pkg/cmdpolicy

@@ -95,12 +95,12 @@ func TestRecordingTap_CtrlOAtASecretPromptDoesNotRevealTheSecret(t *testing.T) {
 // The recorder keeps 8 KiB of an entry (MaxCommandBytes): the mark of a very long line stays in.
 func TestRecordingTap_TheMarkOfAnOverlongLineIsKept(t *testing.T) {
 	rec := &captureRecorder{}
-	_, _ = NewRecordingTap(rec, "s").Write([]byte(strings.Repeat("é", maxLineBytes) + "\t\r"))
+	_, _ = NewRecordingTap(rec, "s").Write([]byte(strings.Repeat("é", MaxLineBytes) + "\t\r"))
 	if len(rec.entries) != 1 {
 		t.Fatalf("%d entries, want 1", len(rec.entries))
 	}
 	got := rec.entries[0].Command
-	if len(got) > maxLineBytes || len(got) < maxLineBytes-2 || !strings.HasSuffix(got, "é "+UnfollowedInput) || !utf8.ValidString(got) {
+	if len(got) > MaxLineBytes || len(got) < MaxLineBytes-2 || !strings.HasSuffix(got, "é "+UnfollowedInput) || !utf8.ValidString(got) {
 		t.Fatalf("%d bytes ending with %q", len(got), got[len(got)-90:])
 	}
 }

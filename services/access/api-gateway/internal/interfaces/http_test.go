@@ -1027,6 +1027,48 @@ func TestHandleVaultAccountItem_SetKerberosTakesOnlyTheRealmAndKDCsFromTheClient
 	}
 }
 
+// ADR-0228: only the policy is the client's; who sets it is the verified token's.
+func TestHandleVaultAccountItem_SetCommandPolicyTakesOnlyThePolicy(t *testing.T) {
+	const validToken = "tok-admin"
+	authSrv := newFakeTokenVerifierServer(t, validToken, "user_admin", "admin1", []string{"operator"})
+	defer authSrv.Close()
+	broker := newCapturingSessionBroker(t)
+	defer broker.srv.Close()
+	vault := newCapturingVault(t)
+	defer vault.srv.Close()
+	gw := newTestGateway(t, authSrv.URL, broker.srv.URL, vault.srv.URL, "")
+	put := func(path, token, body string) int {
+		req := httptest.NewRequest(http.MethodPut, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		gw.Routes().ServeHTTP(rec, req)
+		return rec.Code
+	}
+	const path, policy = "/vault/accounts/acc1/command-policy", `{"rules":[{"command":"systemctl stop","outcome":"deny"}],"otherwise":"allow"}`
+	for _, tc := range []struct {
+		name, path, token, body string
+		want                    int
+	}{
+		{"no policy", path, validToken, `{}`, http.StatusBadRequest},
+		{"no rules", path, validToken, `{"commandPolicy":{"otherwise":"deny"}}`, http.StatusBadRequest},
+		{"no otherwise", path, validToken, `{"commandPolicy":{"rules":[]}}`, http.StatusBadRequest},
+		{"an identity", path, validToken, `{"commandPolicy":` + policy + `,"actorId":"root","actorRoles":["vault-admin"]}`, http.StatusBadRequest},
+		{"nested path", "/vault/accounts/a/b/command-policy", validToken, `{"commandPolicy":` + policy + `}`, http.StatusNotFound},
+		{"unknown token", path, "other", `{"commandPolicy":` + policy + `}`, http.StatusUnauthorized},
+	} {
+		if got := put(tc.path, tc.token, tc.body); got != tc.want || vault.lastPinPath != "" {
+			t.Errorf("%s: %d, forwarded to %q", tc.name, got, vault.lastPinPath)
+		}
+	}
+	if got := put(path, validToken, `{"commandPolicy":`+policy+`}`); got != http.StatusOK || vault.lastPinPath != "/vault/v1/accounts/acc1/command-policy" {
+		t.Fatalf("%d, forwarded to %q", got, vault.lastPinPath)
+	}
+	sent, _ := json.Marshal(vault.lastPin)
+	if want := `{"actorId":"user_admin","actorRoles":["operator"],"commandPolicy":{"otherwise":"allow","rules":[{"command":"systemctl stop","outcome":"deny"}]}}`; string(sent) != want {
+		t.Fatalf("forwarded %s", sent)
+	}
+}
+
 // ADR-0204: the Gateway accepts only an explicit destination list and supplies the actor from the
 // verified token. Clients cannot choose the audit identity or authorization roles.
 func TestHandleVaultAccountItem_SetSSHTunnelPolicyTakesOnlyDestinationList(t *testing.T) {

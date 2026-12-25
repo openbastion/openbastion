@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 )
@@ -153,6 +154,33 @@ func (c *AccountLookupHTTPClient) GetSSHTunnelPolicy(ctx context.Context, accoun
 		return sshtunnel.Policy{}, err
 	}
 	return out.SSHTunnelPolicy.Normalized()
+}
+
+// GetCommandPolicy returns the command policy of an SSH account (ADR-0228). A Vault that does not
+// give one, being of an earlier version, is an error: its silence is not "no policy".
+func (c *AccountLookupHTTPClient) GetCommandPolicy(ctx context.Context, accountID string) (cmdpolicy.Policy, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/vault/v1/accounts/"+url.PathEscape(accountID), nil)
+	if err != nil {
+		return cmdpolicy.Policy{}, err
+	}
+	resp, err := orDefault(c.Client).Do(req)
+	if err != nil {
+		return cmdpolicy.Policy{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return cmdpolicy.Policy{}, fmt.Errorf("get-account: status %d", resp.StatusCode)
+	}
+	var out struct {
+		CommandPolicy *cmdpolicy.Policy `json:"commandPolicy"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&out); err != nil {
+		return cmdpolicy.Policy{}, err
+	}
+	if out.CommandPolicy == nil || out.CommandPolicy.Rules == nil || out.CommandPolicy.Otherwise == "" {
+		return cmdpolicy.Policy{}, fmt.Errorf("get-account: the Vault does not give the command policy of the account")
+	}
+	return out.CommandPolicy.Normalized()
 }
 
 // CheckAccount is application.AccountLookup.CheckAccount: the same read of the account, its
