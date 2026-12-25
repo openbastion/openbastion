@@ -278,6 +278,15 @@ type Resizer interface {
 	Resizable() bool
 }
 
+// ScreenLeaver is a ScreenSession that must not leave its target at any moment (ADR-0233): Leave is
+// called when the operator is gone and the session is still allowed, before Close. It takes no
+// further input, shows nothing, and returns once the target can be left, within a bound of its own,
+// or as soon as ctx ends. An end the operator did not choose (revocation, expiry, lost recording,
+// invalid input) never calls it: the target is cut at once (ADR-0018).
+type ScreenLeaver interface {
+	Leave(ctx context.Context)
+}
+
 // MinResizeInterval paces the resizes (ADR-0095 §4): each costs the target a reactivation and the
 // recording a key frame. One asked sooner waits, and only the latest asked is kept.
 const MinResizeInterval = time.Second
@@ -643,7 +652,11 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 	closeTarget := sync.OnceValue(session.Close)
 	stopCut := context.AfterFunc(ctx, func() { _ = closeTarget() })
 	defer stopCut()
+	operatorLeft := false
 	defer func() {
+		if leaver, ok := session.(ScreenLeaver); ok && operatorLeft {
+			leaver.Leave(ctx) // stopCut still stands: a revocation meanwhile closes the target itself
+		}
 		if closeErr := closeTarget(); relayErr == nil && closeErr != nil {
 			relayErr = closeErr
 		}
@@ -807,6 +820,7 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 		return fmt.Errorf("proxycore: invalid screen HELLO: %w", err)
 	}
 	if err := sink.Send(ctx, hello); err != nil {
+		operatorLeft = true
 		return err
 	}
 	for {
@@ -818,6 +832,7 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 				return screenContextEnd(ctx)
 			}
 			if !ok || incoming.err != nil {
+				operatorLeft = true
 				return fmt.Errorf("proxycore: screen input transport closed")
 			}
 			if screenstream.IsPasteInput(incoming.input.Data) {
@@ -917,6 +932,7 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 				}
 			}
 		case err := <-display.failed:
+			operatorLeft = true
 			return err
 		case text, ok := <-clipboardTexts:
 			if !ok {

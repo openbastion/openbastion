@@ -90,6 +90,12 @@ func workflowImageInputIsDigestPinned(root, file, ref string) bool {
 				strings.Contains(content, `check-windows-runtime-image-ref.sh "$ref_file" "$RDSH_IMAGE" rdsh "$GITHUB_SHA"`) &&
 				strings.Contains(content, `echo "rdsh_image=$RDSH_IMAGE" >> "$GITHUB_OUTPUT"`)
 		}
+		if ref == "${{ needs.validate.outputs.early_close_image }}" {
+			return strings.Contains(content, "early_close_image: ${{ steps.image_refs.outputs.early_close_image }}") &&
+				strings.Contains(content, "  early-close:\n    needs: validate") &&
+				strings.Contains(content, `check-windows-runtime-image-ref.sh "$ref_file" "$IMAGE_REF_2022" en-US "$GITHUB_SHA"`) &&
+				strings.Contains(content, `echo "early_close_image=$IMAGE_REF_2022" >> "$GITHUB_OUTPUT"`)
+		}
 		if ref == "${{ needs.validate.outputs.kerberos_image }}" {
 			return strings.Contains(content, "jobs:\n  validate:") &&
 				strings.Contains(content, "    outputs:\n      kerberos_image: ${{ steps.image_refs.outputs.kerberos_image }}") &&
