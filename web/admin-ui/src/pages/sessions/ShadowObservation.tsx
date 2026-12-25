@@ -1,10 +1,11 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { sign } from "@openbastion/auth-ui";
-import { Button, Form, FormField, Input, Select, Textarea, hintClass, surfaceClass, panelClass } from "@openbastion/ui";
+import { Button, Form, FormField, Input, Select, Textarea, cn, hintClass, surfaceClass, panelClass } from "@openbastion/ui";
 import { ApiError, SecretActionStepUpChallenge, Session, sessionPath, sessionHolder } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
 import { ShadowViewer } from "../screen/ShadowViewer";
+import { shadowObservationClass, shadowObservationStepClass } from "./shadow-classes";
 
 interface ShadowRequestView {
   id: string;
@@ -186,12 +187,12 @@ export function ShadowObservation({ session }: { session: Session }) {
     : request?.status === "active" ? t("sessions.shadow.active")
     : request ? t("sessions.shadow.ended") : "";
   return (
-    <section className={`${surfaceClass} ${panelClass} shadow-observation`} aria-labelledby={`shadow-observation-${session.id}`}>
+    <section className={cn(surfaceClass, panelClass, shadowObservationClass)} aria-labelledby={`shadow-observation-${session.id}`}>
       <h3 id={`shadow-observation-${session.id}`}>{t("sessions.shadow.title")}</h3>
       <p data-slot="hint" className={hintClass}>{t("sessions.shadow.description")}</p>
       {available && !challenge && !request ? <Button type="button" variant="secondary" disabled={busy} onClick={() => void begin()}>{t("sessions.shadow.request")}</Button> : null}
       {challenge ? (
-        <div className="shadow-observation-form" aria-busy={busy}>
+        <div className={shadowObservationStepClass} aria-busy={busy}>
           <p data-slot="hint" className={hintClass}>{t("sessions.shadow.stepUpExpires", { seconds: challenge.expires_in })}</p>
             <FormField id={`shadow-justification-${session.id}`} label={t("sessions.shadow.justification")} required>
               <Textarea value={justification} maxLength={1024} onChange={(event) => setJustification(event.target.value)} required />
@@ -218,7 +219,7 @@ export function ShadowObservation({ session }: { session: Session }) {
         </div>
       ) : null}
       {request ? (
-        <div className="shadow-observation-state" aria-live="polite">
+        <div className={shadowObservationStepClass} aria-live="polite">
           <p>{requestStatusText}</p>
           <p>{t("sessions.shadow.consentMode", { mode: request.consentMode === "explicit" ? t("sessions.shadow.explicit") : t("sessions.shadow.notificationOnly") })}</p>
           {pending || request.status === "active" ? <Button type="button" variant="secondary" disabled={busy} onClick={() => void refreshRequest()}>{t("sessions.shadow.refresh")}</Button> : null}

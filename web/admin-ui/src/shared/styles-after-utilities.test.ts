@@ -17,6 +17,25 @@ const read = async (name: string) => {
   return postcss.parse(fs.readFileSync(`${cwd}/../packages/design-tokens/${name}`, "utf8"));
 };
 
+describe("the Tailwind entry sheets hold no rule (ADR-0167, family 45)", () => {
+  // The read-only Shadow observation had put six application rules in the Admin UI's entry, after the
+  // utilities, where they outweighed the panel's and no guard looked. An entry only loads the utilities,
+  // the theme and the sources Tailwind scans; a screen's styles are utilities next to its component.
+  it("loads the utilities, the theme and the sources, and nothing else, in both applications", async () => {
+    const fsModule = "node:fs";
+    const fs = (await import(/* @vite-ignore */ fsModule)) as Fs;
+    for (const entry of [`${cwd}/src/app/tailwind.css`, `${cwd}/../user-portal/src/app/tailwind.css`]) {
+      const nodes: string[] = [];
+      postcss.parse(fs.readFileSync(entry, "utf8")).each((node) => {
+        if (node.type === "comment") return;
+        nodes.push(node.type === "atrule" ? `@${node.name}` : node.toString());
+      });
+      expect(nodes.filter((n) => n !== "@import" && n !== "@source"), entry).toEqual([]);
+      expect(nodes).toContain("@import");
+    }
+  });
+});
+
 describe("styles.css after the utilities (ADR-0167, family 44)", () => {
   it("holds only the focus outline, its forced-colors forms and the reduced-motion reset", async () => {
     const rules: string[] = [];
