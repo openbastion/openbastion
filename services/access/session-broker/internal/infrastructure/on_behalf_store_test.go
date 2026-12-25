@@ -37,6 +37,12 @@ func onBehalfContract(t *testing.T, store onBehalfStore) {
 	if err != nil || got.RequesterID != admin || got.OnBehalfOf != holder || got.RequireAttested() != nil {
 		t.Fatalf("read back: %+v, %v", got, err)
 	}
+	if by, of, err := store.SessionParties(ctx, launched.ID); err != nil || by != admin || of != holder {
+		t.Fatalf("its parties: %q, %q, %v", by, of, err)
+	}
+	if by, of, err := store.SessionParties(ctx, uniqueID("nothing")); !errors.Is(err, domain.ErrNotFound) || by+of != "" {
+		t.Fatalf("the parties of no session: %q, %q, %v", by, of, err)
+	}
 
 	search := func(q domain.SessionSearch) string {
 		t.Helper()
@@ -152,6 +158,9 @@ func TestPostgresStore_OnBehalf_TheRowIsRefusedOnceItsBeneficiaryIsChanged(t *te
 		}
 		if _, err := store.Get(ctx, s.ID); !errors.Is(err, domain.ErrMetadataIntegrity) {
 			t.Errorf("%s: %v, want ErrMetadataIntegrity", name, err)
+		}
+		if by, of, err := store.SessionParties(ctx, s.ID); !errors.Is(err, domain.ErrMetadataIntegrity) || by+of != "" {
+			t.Errorf("%s: its events would name %q and %q (%v)", name, by, of, err)
 		}
 		_, _ = db.ExecContext(ctx, `DELETE FROM sessions WHERE id = $1`, s.ID)
 	}

@@ -16,7 +16,7 @@ const approvalSelect = `
 SELECT r.id, r.resource_type, r.resource_id, r.requester_user_id, r.account_id,
        r.ticket_reference, a.approver_user_id, r.hierarchy_revision, r.status,
        r.idempotency_key, r.request_hash, r.decision_expires_at, r.created_at,
-       r.decided_at, r.decided_by, r.decision_reason, r.revision
+       r.decided_at, r.decided_by, r.decision_reason, r.revision, r.initiator_user_id
 FROM workflow_requests r
 JOIN workflow_approvals a ON a.workflow_request_id = r.id`
 
@@ -81,11 +81,11 @@ func (s *PostgresStore) CreateApprovalRequest(ctx context.Context, input domain.
 
 	inserted, err := tx.ExecContext(ctx, `
 		INSERT INTO workflow_requests (id, resource_type, resource_id, requester_user_id, account_id,
-			ticket_reference, status, hierarchy_revision, idempotency_key, request_hash, decision_expires_at, created_at)
-		VALUES ($1,$2,$3,$4,$5,$6,'pending',$7,$8,$9,$10,$11)
+			ticket_reference, status, hierarchy_revision, idempotency_key, request_hash, decision_expires_at, created_at, initiator_user_id)
+		VALUES ($1,$2,$3,$4,$5,$6,'pending',$7,$8,$9,$10,$11,$12)
 		ON CONFLICT DO NOTHING`,
 		input.RequestID, input.ResourceType, input.ResourceID, input.RequesterUserID, input.AccountID,
-		input.TicketReference, hierarchyRevision, input.IdempotencyKey, requestHash[:], input.DecisionExpiresAt, now)
+		input.TicketReference, hierarchyRevision, input.IdempotencyKey, requestHash[:], input.DecisionExpiresAt, now, input.InitiatorUserID)
 	if err != nil {
 		return nil, false, err
 	}
@@ -121,7 +121,7 @@ func (s *PostgresStore) CreateApprovalRequest(ctx context.Context, input domain.
 	}
 	request := &domain.ApprovalRequest{
 		ID: input.RequestID, ResourceType: input.ResourceType, ResourceID: input.ResourceID,
-		RequesterUserID: input.RequesterUserID, AccountID: input.AccountID, TicketReference: input.TicketReference,
+		RequesterUserID: input.RequesterUserID, InitiatorUserID: input.InitiatorUserID, AccountID: input.AccountID, TicketReference: input.TicketReference,
 		ApproverUserID: approver, HierarchyRevision: hierarchyRevision, Status: domain.ApprovalPending,
 		IdempotencyKey: input.IdempotencyKey, RequestHash: requestHash, DecisionExpiresAt: input.DecisionExpiresAt,
 		CreatedAt: now, Revision: 1,
@@ -259,18 +259,18 @@ func (s *PostgresStore) ExpirePendingApprovals(ctx context.Context, now time.Tim
 	}
 	defer tx.Rollback()
 	rows, err := tx.QueryContext(ctx, `
-		SELECT r.id, r.resource_type, r.resource_id, a.approver_user_id
+		SELECT r.id, r.resource_type, r.resource_id, a.approver_user_id, r.requester_user_id, r.initiator_user_id
 		FROM workflow_requests r JOIN workflow_approvals a ON a.workflow_request_id = r.id
 		WHERE r.status='pending' AND a.status='pending' AND r.decision_expires_at <= $1
 		ORDER BY r.decision_expires_at, r.id LIMIT $2 FOR UPDATE OF r, a SKIP LOCKED`, now, limit)
 	if err != nil {
 		return 0, err
 	}
-	type expired struct{ id, resourceType, resourceID, approver string }
+	type expired struct{ id, resourceType, resourceID, approver, requester, initiator string }
 	var candidates []expired
 	for rows.Next() {
 		var item expired
-		if err := rows.Scan(&item.id, &item.resourceType, &item.resourceID, &item.approver); err != nil {
+		if err := rows.Scan(&item.id, &item.resourceType, &item.resourceID, &item.approver, &item.requester, &item.initiator); err != nil {
 			rows.Close()
 			return 0, err
 		}
@@ -292,7 +292,7 @@ func (s *PostgresStore) ExpirePendingApprovals(ctx context.Context, now time.Tim
 		if err != nil {
 			return 0, err
 		}
-		event := domain.AuditOutboxEvent{ID: eventID, Action: "workflow.approval_request_expired", ResourceType: item.resourceType, ResourceID: item.resourceID, Details: map[string]string{"request_id": item.id, "approver_user_id": item.approver}, Success: true}
+		event := domain.AuditOutboxEvent{ID: eventID, Action: "workflow.approval_request_expired", ResourceType: item.resourceType, ResourceID: item.resourceID, Details: domain.WithParties(map[string]string{"request_id": item.id, "approver_user_id": item.approver}, item.initiator, item.requester), Success: true}
 		if err := insertAuditOutbox(ctx, tx, event, now); err != nil {
 			return 0, err
 		}
@@ -313,7 +313,7 @@ func scanApprovalRequest(row rowScanner) (*domain.ApprovalRequest, error) {
 	if err := row.Scan(&request.ID, &request.ResourceType, &request.ResourceID, &request.RequesterUserID,
 		&request.AccountID, &request.TicketReference, &request.ApproverUserID, &hierarchyRevision, &status,
 		&request.IdempotencyKey, &hash, &request.DecisionExpiresAt, &request.CreatedAt, &decidedAt,
-		&decidedBy, &request.DecisionReason, &revision); err != nil {
+		&decidedBy, &request.DecisionReason, &revision, &request.InitiatorUserID); err != nil {
 		return nil, err
 	}
 	if len(hash) != len(request.RequestHash) {

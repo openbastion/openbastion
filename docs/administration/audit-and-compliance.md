@@ -10,6 +10,7 @@ curl -X DELETE https://bastion.example.com/api/v1/sessions/{sessionId} \
   -H "Authorization: Bearer $RESPONDER_TOKEN"
 ```
 
+- **Ouvrir une session pour une autre personne** (ADR-0207) : par l'API pour l'instant, `POST /sessions/on-behalf` avec un motif et un ticket. Il faut une politique `session:create-on-behalf` sur `session-on-behalf:account:<id>`, et la personne doit déjà avoir accès au compte. Une politique `*` couvre aussi cette ressource.
 - **Terminer plusieurs sessions d'un coup** (50 au plus, motif obligatoire, ADR-0224) : dans l'Admin UI, Sessions, onglet En direct, cochez-les puis « Terminer la sélection ». Par l'API :
 
 ```sh
@@ -281,6 +282,7 @@ curl -sS "$GATEWAY/audit/events?action=session.create&dateFrom=2026-12-01T00:00:
 - **Pages suivantes** : redonner `dateFrom` et `dateTo` tels que la première page les a rendus. Chaque lecture ajoute un événement au journal ; sans fenêtre fixe, les pages se décalent.
 - **Ce qui n'est jamais servi** : les détails des événements (tickets, notes, adresses), et le nom saisi lors d'une connexion refusée, qui est parfois un mot de passe. L'événement paraît alors avec `resourceWithheld`.
 - **Exception** : le détail d'un `session.terminate` de terminaison groupée donne son motif et son lot (`terminationReason`, `terminationBatchId`, ADR-0224). La liste ne les donne pas.
+- **Seconde exception** : le détail d'un événement `session.*` ou `workflow.*` donne `requestedBy` et `onBehalfOf` quand un administrateur a ouvert la session pour une autre personne (ADR-0207). L'acteur reste celui qui agit : `session.connect` nomme la personne qui se connecte.
 - **Chaque lecture servie est écrite dans la chaîne** au nom du lecteur (`audit.journal.served`, `audit.journal.event_served`). Un refus `403` ne l'est pas.
 - `429` `journal_busy` : l'Audit Service sert déjà 2 lectures du journal ; attendre `Retry-After`.
 - `503` : Authorization ou Audit Service indisponible, historique non vérifiable, ou lecture non écrite. Ce n'est pas un verdict de falsification : seul `verify-chain` en donne un.

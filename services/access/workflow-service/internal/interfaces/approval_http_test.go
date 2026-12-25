@@ -133,3 +133,30 @@ func TestApprovalHTTP_CreateRequiresSystemContextAndRejectsSpoofedActor(t *testi
 		}
 	}
 }
+
+// The initiator crosses the contract both ways (ADR-0207), and is left out of every other answer.
+func TestApprovalHTTP_InitiatorAndApprover(t *testing.T) {
+	h := approvalHTTPHandler(t)
+	send := func(method, path, body string) (int, string) {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+		return w.Code, w.Body.String()
+	}
+	create := func(id, more string) (int, string) {
+		return send(http.MethodPost, "/internal/v1/approval-requests", `{"context":{},"request_id":"`+id+`","resource_type":"session","resource_id":"`+id+`","requester_user_id":"user_a",`+more+`"account_id":"acct_1","ticket_reference":"CHG-1","decision_expires_at":"2026-11-24T12:10:00Z","idempotency_key":"`+id+`"}`)
+	}
+	if code, body := create("s_1", `"initiator_user_id":"user_admin",`); code != http.StatusOK || !strings.Contains(body, `"initiator_user_id":"user_admin"`) {
+		t.Errorf("with an initiator: %d %s", code, body)
+	}
+	if code, body := create("s_2", ""); code != http.StatusOK || strings.Contains(body, "initiator") {
+		t.Errorf("without: %d %s", code, body)
+	}
+	if code, body := create("s_3", `"initiator_user_id":"user_b",`); code != http.StatusForbidden {
+		t.Errorf("whose manager is the initiator: %d %s", code, body)
+	}
+	for path, want := range map[string]int{"/internal/v1/approvers/user_a": 200, "/internal/v1/approvers/user_b": 404, "/internal/v1/approvers/user_a?x=1": 400, "/internal/v1/approvers/a%20b": 400} {
+		if code, body := send(http.MethodGet, path, ""); code != want || want == 200 && !strings.Contains(body, `"manager_user_id":"user_b"`) {
+			t.Errorf("%s: %d %s, want %d", path, code, body, want)
+		}
+	}
+}

@@ -29,6 +29,7 @@ type ApprovalNotification struct {
 	SessionID       string
 	AccountID       string
 	RequestedBy     string
+	OnBehalfOf      string // for whom RequestedBy asked, when it is somebody else (ADR-0207)
 	DecidedBy       string // empty for a request
 	DurationMinutes int
 	// Ticket is the reference the requester gave (ADR-0067), in the format the platform

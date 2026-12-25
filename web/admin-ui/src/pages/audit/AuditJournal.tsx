@@ -30,7 +30,7 @@ export function validEvent(value: unknown): value is AuditEvent {
   const e = value as Record<string, unknown>;
   return typeof e.id === "string" && e.id !== "" && isTime(e.timestamp) &&
     [e.actor, e.action, e.resourceType, e.resourceId, e.emitter].every((v) => typeof v === "string") &&
-    [e.terminationReason, e.terminationBatchId].every((v) => v === undefined || typeof v === "string") &&
+    [e.terminationReason, e.terminationBatchId, e.requestedBy, e.onBehalfOf].every((v) => v === undefined || typeof v === "string") &&
     typeof e.resourceWithheld === "boolean" && (e.result === "success" || e.result === "failure");
 }
 
@@ -242,6 +242,8 @@ function AuditEventDetail({ eventId, onClose }: { eventId?: string; onClose: () 
             <dt>{t("auditJournal.columns.action")}</dt><dd><code>{event.action}</code></dd>
             <dt>{t("auditJournal.columns.resource")}</dt><dd><Resource event={event} />{event.resourceWithheld ? <p data-slot="hint" className={hintClass}>{t("auditJournal.withheldWhy")}</p> : null}</dd>
             <dt>{t("auditJournal.columns.result")}</dt><dd><Result event={event} /></dd>
+            {event.requestedBy ? <><dt>{t("auditJournal.detail.requestedBy")}</dt><dd><code>{event.requestedBy}</code></dd></> : null}
+            {event.onBehalfOf ? <><dt>{t("auditJournal.detail.onBehalfOf")}</dt><dd><code>{event.onBehalfOf}</code></dd></> : null}
             {event.terminationReason ? <><dt>{t("auditJournal.detail.terminationReason")}</dt><dd>{event.terminationReason}</dd></> : null}
             {event.terminationBatchId ? <><dt>{t("auditJournal.detail.terminationBatch")}</dt><dd><code>{event.terminationBatchId}</code></dd></> : null}
             <dt>{t("auditJournal.detail.emitter")}</dt><dd>{event.emitter || "—"}</dd>

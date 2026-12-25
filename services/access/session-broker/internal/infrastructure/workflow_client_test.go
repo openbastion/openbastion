@@ -102,3 +102,51 @@ func TestWorkflowHTTPClient_DoesNotFollowRedirects(t *testing.T) {
 		t.Fatal("mTLS Workflow client followed redirect")
 	}
 }
+
+func TestWorkflowHTTPClient_InitiatorAndApprover(t *testing.T) {
+	var body map[string]any
+	answer, status := "", http.StatusOK
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			if r.URL.EscapedPath() != "/internal/v1/approvers/user%2Fa" {
+				t.Errorf("path %s", r.URL.EscapedPath())
+			}
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(answer))
+			return
+		}
+		body = nil
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_, _ = w.Write([]byte(`{"request_id":"s","resource_type":"session","resource_id":"s","requester_user_id":"user_a","initiator_user_id":"u_admin","account_id":"a","ticket_reference":"T","approver_user_id":"user_b","hierarchy_revision":1,"status":"pending","decision_expires_at":"2026-11-24T12:10:00Z","created_at":"2026-11-24T12:00:00Z","revision":1}`))
+	}))
+	defer server.Close()
+	client := &infrastructure.WorkflowHTTPClient{BaseURL: server.URL}
+	ctx := context.Background()
+	r, err := client.CreateApprovalRequest(ctx, domain.WorkflowApprovalInput{RequestID: "s", RequesterUserID: "user_a", InitiatorUserID: "u_admin"})
+	if err != nil || body["initiator_user_id"] != "u_admin" || r.InitiatorUserID != "u_admin" {
+		t.Fatalf("%v, sent %v, read %+v", err, body, r)
+	}
+	// A Workflow Service from before ADR-0207 refuses a field it does not know: an ordinary request has none.
+	if _, err := client.CreateApprovalRequest(ctx, domain.WorkflowApprovalInput{RequestID: "s", RequesterUserID: "user_a"}); err != nil {
+		t.Fatal(err)
+	} else if _, sent := body["initiator_user_id"]; sent {
+		t.Fatalf("an ordinary request sends %v", body)
+	}
+	for _, c := range []struct {
+		answer string
+		status int
+		want   string
+		err    error
+	}{
+		{`{"user_id":"user/a","manager_user_id":"user_b","revision":2,"updated_at":"2026-11-24T12:00:00Z"}`, 200, "user_b", nil},
+		{`{"user_id":"user_c","manager_user_id":"user_b","revision":2,"updated_at":"2026-11-24T12:00:00Z"}`, 200, "", domain.ErrUnavailable},
+		{`{"user_id":"user/a","manager_user_id":"","revision":2,"updated_at":"2026-11-24T12:00:00Z"}`, 200, "", domain.ErrUnavailable},
+		{`{}`, 404, "", domain.ErrNotFound},
+		{`down`, 503, "", domain.ErrUnavailable},
+	} {
+		answer, status = c.answer, c.status
+		if got, err := client.ResolveApprover(ctx, "user/a"); got != c.want || !errors.Is(err, c.err) {
+			t.Errorf("%s: %q, %v", c.answer, got, err)
+		}
+	}
+}

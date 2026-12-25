@@ -42,6 +42,7 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("GET /internal/v1/approval-hierarchy/users/{manager_user_id}/reports", s.handleListReports)
 	mux.HandleFunc("PUT /internal/v1/approval-hierarchy/users/{user_id}/manager", s.handleSetManager)
 	mux.HandleFunc("DELETE /internal/v1/approval-hierarchy/users/{user_id}/manager", s.handleDeleteManager)
+	mux.HandleFunc("GET /internal/v1/approvers/{user_id}", s.handleApproverOf)
 	mux.HandleFunc("POST /internal/v1/approval-requests", s.handleCreateApprovalRequest)
 	mux.HandleFunc("GET /internal/v1/approval-requests", s.handleListPendingApprovals)
 	mux.HandleFunc("GET /internal/v1/approval-requests/{request_id}", s.handleGetApprovalRequest)

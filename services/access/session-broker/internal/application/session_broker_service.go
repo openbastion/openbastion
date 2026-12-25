@@ -160,6 +160,8 @@ type WorkflowApprovalClient interface {
 	ListPendingApprovals(ctx context.Context, actorID string, actorRoles []string, page, pageSize int) (domain.WorkflowApprovalPage, error)
 	DecideApprovalRequest(ctx context.Context, requestID, actorID string, actorRoles []string, expectedRevision uint64, decision domain.WorkflowApprovalStatus, reason string) (*domain.WorkflowApprovalRequest, error)
 	CancelApprovalRequest(ctx context.Context, requestID string, expectedRevision uint64, reasonCode string) (*domain.WorkflowApprovalRequest, error)
+	// ResolveApprover is the manager who would decide for userID now, or domain.ErrNotFound.
+	ResolveApprover(ctx context.Context, userID string) (string, error)
 }
 
 // ProxySelector resolves which proxy family serves a given protocol. ConnectDetails refuses RDP
@@ -423,7 +425,7 @@ func (s *SessionBrokerService) window() time.Duration {
 }
 
 func NewSessionBrokerService(sessions domain.SessionRepository, authz AuthorizationClient, vault VaultAuthorizer, audit AuditEmitter, accounts AccountLookup, proxy ProxyClient, users UserDirectory) *SessionBrokerService {
-	return &SessionBrokerService{sessions: sessions, authz: authz, vault: vault, audit: audit, accounts: accounts, proxy: proxy, users: users,
+	return &SessionBrokerService{sessions: sessions, authz: authz, vault: vault, audit: AuditWithParties(sessions, audit), accounts: accounts, proxy: proxy, users: users,
 		readRefusals: refusalbudget.New(0, 0), logf: log.Printf}
 }
 
@@ -541,23 +543,6 @@ func (s *SessionBrokerService) createSession(ctx context.Context, requestedBy st
 		_ = s.emitAudit(ctx, requestedBy, "session.create", "session", sess.ID, protocolDetail(protocol), false)
 		return nil, domain.ErrInvalidDuration
 	}
-	// The clipboard of an RDP session (ADR-0096): each direction its own right, granted now, while
-	// the requester's roles are known, and carried to the proxy at connect.
-	if protocol == "rdp" {
-		sess.ClipboardToTarget, sess.ClipboardFromTarget = s.clipboardRights(ctx, actorRoles, privilegedAccountID)
-	}
-
-	grantSSHTunnelCapability := func() {
-		if protocol != "ssh" {
-			return
-		}
-		allowed, _, authzErr := s.authz.CheckAccess(ctx, actorRoles, SSHTunnelResourcePrefix+privilegedAccountID, "session:tunnel:open")
-		sess.SSHTunnelAllowed = authzErr == nil && allowed
-		if authzErr != nil {
-			log.Printf("session-broker: SSH tunnel capability denied for session %s: Authorization unavailable", sess.ID)
-		}
-	}
-
 	// A screen's recording cannot be waived (ADR-0069 rule 5, ADR-0071 §8): a break-glass request
 	// on an RDP or VNC account could never start, so it is refused now, recorded and audited like
 	// any refused waiver, before anybody is asked to approve it (ADR-0043).
@@ -586,7 +571,7 @@ func (s *SessionBrokerService) createSession(ctx context.Context, requestedBy st
 			_ = s.audit.EmitEvent(ctx, requestedBy, "session.breakglass_requested", "session", sess.ID, false)
 			return nil, fmt.Errorf("break-glass refused: %w", err)
 		}
-		grantSSHTunnelCapability()
+		s.grantCapabilities(ctx, sess, actorRoles)
 		// Fail-closed like the grant itself: an emergency access that cannot be
 		// audited is not granted.
 		if err := s.audit.EmitEvent(ctx, requestedBy, "session.breakglass_requested", "session", sess.ID, true); err != nil {
@@ -605,25 +590,54 @@ func (s *SessionBrokerService) createSession(ctx context.Context, requestedBy st
 			return sess, nil
 		}
 	} else if accountRequiresApproval {
-		grantSSHTunnelCapability()
+		s.grantCapabilities(ctx, sess, actorRoles)
 		return s.requestApproval(ctx, sess, ticket, now)
 	}
 	if !breakGlass {
-		grantSSHTunnelCapability()
+		s.grantCapabilities(ctx, sess, actorRoles)
 	}
+	return s.grant(ctx, sess)
+}
 
+// grantCapabilities asks for what the holder's roles let them do in the session, now that they are
+// known: the clipboard of an RDP session, each direction its own right (ADR-0096), carried to the
+// proxy at connect, or the tunnel of an SSH one (ADR-0204).
+func (s *SessionBrokerService) grantCapabilities(ctx context.Context, sess *domain.Session, roles []string) {
+	switch sess.Protocol {
+	case "rdp":
+		sess.ClipboardToTarget, sess.ClipboardFromTarget = s.clipboardRights(ctx, roles, sess.PrivilegedAccountID)
+	case "ssh":
+		allowed, _, err := s.authz.CheckAccess(ctx, roles, SSHTunnelResourcePrefix+sess.PrivilegedAccountID, "session:tunnel:open")
+		sess.SSHTunnelAllowed = err == nil && allowed
+		if err != nil {
+			log.Printf("session-broker: SSH tunnel capability denied for session %s: Authorization unavailable", sess.ID)
+		}
+	}
+}
+
+// keepDenied keeps the row of a request that was refused. One made for somebody else leaves its event
+// only: its row would show among the sessions of a person who asked for nothing (ADR-0207).
+func (s *SessionBrokerService) keepDenied(ctx context.Context, sess *domain.Session) error {
+	sess.Status = domain.StatusDenied
+	if sess.OnBehalfOf != "" {
+		return nil
+	}
+	return s.sessions.Save(ctx, sess)
+}
+
+// grant makes sess active, once its session.create event is written.
+func (s *SessionBrokerService) grant(ctx context.Context, sess *domain.Session) (*domain.Session, error) {
 	sess.Status = domain.StatusActive
 	// A break-glass granted without a second person owes its review all the more (ADR-0193 §1):
 	// the debt is written by the very write that grants.
-	sess.ReviewOwed = breakGlass
-	details := protocolDetail(protocol)
-	if protocol == "ssh" {
+	sess.ReviewOwed = sess.BreakGlass
+	details := protocolDetail(sess.Protocol)
+	if sess.Protocol == "ssh" {
 		details["account_id"] = sess.PrivilegedAccountID
 		details["ssh_tunnel_allowed"] = strconv.FormatBool(sess.SSHTunnelAllowed)
 	}
-	if err := s.emitAudit(ctx, requestedBy, "session.create", "session", sess.ID, details, true); err != nil {
-		sess.Status = domain.StatusDenied
-		_ = s.sessions.Save(ctx, sess)
+	if err := s.emitAudit(ctx, sess.RequesterID, "session.create", "session", sess.ID, details, true); err != nil {
+		_ = s.keepDenied(ctx, sess)
 		return nil, fmt.Errorf("%w: cannot grant session: audit emission failed (fail-closed, docs/deployment/high-availability.md §1): %w", domain.ErrUnavailable, err)
 	}
 	if err := s.sessions.Save(ctx, sess); err != nil {

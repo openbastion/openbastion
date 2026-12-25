@@ -127,6 +127,15 @@ func (s Session) Holder() string {
 	return s.RequesterID
 }
 
+// Initiator returns who asked for the session when it is not its holder (ADR-0207); empty for every
+// ordinary session.
+func (s Session) Initiator() string {
+	if s.OnBehalfOf != "" {
+		return s.RequesterID
+	}
+	return ""
+}
+
 // IsParty says userID asked for the session or holds it (ADR-0207): both may read it and end it,
 // and neither may decide on it.
 func (s Session) IsParty(userID string) bool {

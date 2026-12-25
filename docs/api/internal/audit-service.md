@@ -185,7 +185,7 @@ Le journal d'audit : une page d'événements, ou un événement, lus sur l'histo
 
 ```json
 {
-  "version": 2,
+  "version": 3,
   "from": "2026-11-22T10:00:00Z",
   "to": "2026-12-23T10:00:00Z",
   "as_of": "2026-12-23T10:00:00Z",
@@ -199,9 +199,9 @@ Le journal d'audit : une page d'événements, ou un événement, lus sur l'histo
 }
 ```
 
-`event` rend `{"version": 2, "event": {…}, "signature": "<base64>"}`.
+`event` rend `{"version": 3, "event": {…}, "signature": "<base64>"}`.
 
-- **Liste blanche, version 2 :** les neuf champs ci-dessus, et pour `event` seulement `termination_reason` et `termination_batch_id`, quand l'événement est un `session.terminate` de terminaison groupée (ADR-0224). Aucun autre détail n'est servi. `version` change avec la liste, et la Gateway refuse une version qu'elle ne connaît pas.
+- **Liste blanche, version 3 :** les neuf champs ci-dessus, et pour `event` seulement `termination_reason` et `termination_batch_id`, quand l'événement est un `session.terminate` de terminaison groupée (ADR-0224), et `requested_by` et `on_behalf_of`, les deux ou aucun, quand un événement `session.*` ou `workflow.*` concerne une session ouverte pour un tiers (ADR-0207). Aucun autre détail n'est servi. `version` change avec la liste, et la Gateway refuse une version qu'elle ne connaît pas.
 - **`resource_withheld` :** la ressource d'un événement de type `login` est ce qui a été saisi dans le champ de connexion, parfois un mot de passe. Elle est retenue, et la réponse le dit.
 - **Pagination stable :** chaque lecture ajoute un événement. La fenêtre rendue est fermée : la redonner pour la page suivante lit les mêmes événements.
 

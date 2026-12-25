@@ -34,7 +34,7 @@ const (
 	// auditEventsTimeout bounds the wait: each read verifies the whole history.
 	auditEventsTimeout = 30 * time.Second
 	// auditJournalVersion is the allowlist of fields this Gateway knows (ADR-0212).
-	auditJournalVersion = 2
+	auditJournalVersion = 3
 )
 
 var (
@@ -91,6 +91,9 @@ type auditJournalDetailUpstream struct {
 	// The reason and the batch of a grouped termination (ADR-0224 §8), empty for any other event.
 	TerminationReason  string `json:"termination_reason"`
 	TerminationBatchID string `json:"termination_batch_id"`
+	// Who opened a session for somebody else, and for whom (ADR-0207 §11), empty for any other event.
+	RequestedBy string `json:"requested_by"`
+	OnBehalfOf  string `json:"on_behalf_of"`
 }
 
 // AuditEventJSON is one event of GET /audit/events, in the public API's spelling.
@@ -109,6 +112,9 @@ type AuditEventJSON struct {
 	// TerminationReason and TerminationBatchID too, for a session ended with others (ADR-0224).
 	TerminationReason  string `json:"terminationReason,omitempty"`
 	TerminationBatchID string `json:"terminationBatchId,omitempty"`
+	// RequestedBy and OnBehalfOf too, for a session opened for somebody else (ADR-0207).
+	RequestedBy string `json:"requestedBy,omitempty"`
+	OnBehalfOf  string `json:"onBehalfOf,omitempty"`
 }
 
 // AuditEventsPageJSON is the body of GET /audit/events. DateFrom and DateTo are the window read:
@@ -180,11 +186,14 @@ func (g *GatewayServer) handleAuditEvent(w http.ResponseWriter, r *http.Request,
 	out, ok := auditEventOf(in.Event)
 	if !ok || in.Version != auditJournalVersion || in.Event.ID != eventID || len(in.Signature) != auditEventSignatureBytes ||
 		!boundedAuditText(in.TerminationReason) || !boundedAuditText(in.TerminationBatchID) ||
-		(in.TerminationReason == "") != (in.TerminationBatchID == "") || in.TerminationReason != "" && out.Action != "session.terminate" {
+		(in.TerminationReason == "") != (in.TerminationBatchID == "") || in.TerminationReason != "" && out.Action != "session.terminate" ||
+		!boundedAuditText(in.RequestedBy) || !boundedAuditText(in.OnBehalfOf) || (in.RequestedBy == "") != (in.OnBehalfOf == "") ||
+		in.OnBehalfOf != "" && !strings.HasPrefix(out.Action, "session.") && !strings.HasPrefix(out.Action, "workflow.") {
 		auditJournalUnavailable(w)
 		return
 	}
 	out.TerminationReason, out.TerminationBatchID = in.TerminationReason, in.TerminationBatchID
+	out.RequestedBy, out.OnBehalfOf = in.RequestedBy, in.OnBehalfOf
 	out.Signature = base64.StdEncoding.EncodeToString(in.Signature)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)

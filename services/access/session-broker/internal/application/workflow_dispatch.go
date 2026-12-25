@@ -69,7 +69,7 @@ func (s *SessionBrokerService) dispatchWorkflowItem(ctx context.Context, item do
 
 	input := domain.WorkflowApprovalInput{
 		RequestID: sess.ID, ResourceType: "session", ResourceID: sess.ID,
-		RequesterUserID: sess.Holder(), AccountID: sess.PrivilegedAccountID,
+		RequesterUserID: sess.Holder(), InitiatorUserID: sess.Initiator(), AccountID: sess.PrivilegedAccountID,
 		TicketReference: sess.Ticket, DecisionExpiresAt: sess.ExpiresAt, IdempotencyKey: sess.ID,
 	}
 	request, err := s.workflow.CreateApprovalRequest(ctx, input)
@@ -94,7 +94,7 @@ func (s *SessionBrokerService) dispatchWorkflowItem(ctx context.Context, item do
 	}
 	s.notify(ctx, domain.ApprovalNotification{
 		Event: domain.NotifyApprovalRequested, SessionID: current.ID, AccountID: current.PrivilegedAccountID,
-		RequestedBy:     current.RequesterID,
+		RequestedBy: current.RequesterID, OnBehalfOf: current.OnBehalfOf,
 		DurationMinutes: current.DurationMinutes, Ticket: current.Ticket, ExpiresAt: current.ExpiresAt, At: s.clock(),
 	})
 	return nil
@@ -200,7 +200,7 @@ func (s *SessionBrokerService) decideOrdinaryApproval(ctx context.Context, sess 
 		return nil, fmt.Errorf("%w: reading Workflow approval: %v", domain.ErrUnavailable, err)
 	}
 	if request.RequestID != sess.ID || request.ResourceType != "session" || request.ResourceID != sess.ID ||
-		request.RequesterUserID != sess.Holder() || request.AccountID != sess.PrivilegedAccountID ||
+		request.RequesterUserID != sess.Holder() || request.InitiatorUserID != sess.Initiator() || request.AccountID != sess.PrivilegedAccountID ||
 		request.TicketReference != sess.Ticket || request.ApproverUserID == "" || sess.IsParty(request.ApproverUserID) ||
 		request.HierarchyRevision == 0 || request.Status != domain.WorkflowApprovalPending ||
 		!request.DecisionExpiresAt.Equal(sess.ExpiresAt) {
@@ -239,7 +239,7 @@ func (s *SessionBrokerService) decideOrdinaryApproval(ctx context.Context, sess 
 		return nil, fmt.Errorf("%w: Workflow decision unavailable: %v", domain.ErrUnavailable, err)
 	}
 	if updatedRequest.Status != decision || updatedRequest.RequestID != sess.ID || updatedRequest.ResourceID != sess.ID ||
-		updatedRequest.RequesterUserID != sess.Holder() || updatedRequest.AccountID != sess.PrivilegedAccountID ||
+		updatedRequest.RequesterUserID != sess.Holder() || updatedRequest.InitiatorUserID != sess.Initiator() || updatedRequest.AccountID != sess.PrivilegedAccountID ||
 		updatedRequest.ApproverUserID != request.ApproverUserID || updatedRequest.HierarchyRevision != request.HierarchyRevision ||
 		updatedRequest.DecidedBy != actorID || updatedRequest.DecidedAt == nil {
 		return nil, fmt.Errorf("%w: Workflow returned an inconsistent approval decision", domain.ErrUnavailable)
@@ -276,7 +276,7 @@ func (s *SessionBrokerService) decideOrdinaryApproval(ctx context.Context, sess 
 		event = domain.NotifyApprovalApproved
 	}
 	s.notify(ctx, domain.ApprovalNotification{Event: event, SessionID: decided.ID, AccountID: decided.PrivilegedAccountID,
-		RequestedBy: decided.RequesterID, DecidedBy: actorID,
+		RequestedBy: decided.RequesterID, OnBehalfOf: decided.OnBehalfOf, DecidedBy: actorID,
 		Ticket: decided.Ticket, DurationMinutes: decided.DurationMinutes, ExpiresAt: decided.ExpiresAt, At: decidedAt})
 	return &decided, nil
 }

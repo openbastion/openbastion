@@ -70,6 +70,7 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/sessions", s.handleSessionsCollection)
 	mux.HandleFunc("/sessions/search", s.handleSearch)            // ADR-0080; more specific than /sessions/
 	mux.HandleFunc("/sessions/terminate", s.handleTerminateBatch) // ADR-0224; more specific than /sessions/
+	mux.HandleFunc("/sessions/on-behalf", s.handleOnBehalf)       // ADR-0207; more specific than /sessions/
 	mux.HandleFunc("/sessions/mine", s.handleMine)                // ADR-0161; more specific than /sessions/
 	mux.HandleFunc("/sessions/", s.handleSessionItem)             // /sessions/{id}, /sessions/{id}/connect
 	mux.HandleFunc("/healthz", s.handleHealthz)
@@ -114,6 +115,10 @@ type createSessionRequest struct {
 	// Ticket is the reference an account that requires approval asks for (ADR-0067), in
 	// the declared format; ignored on any other account.
 	Ticket json.RawMessage `json:"ticket"`
+
+	// OnBehalfOf has its own route (ADR-0207 §4): here it is refused rather than ignored, which would
+	// open the session to the caller.
+	OnBehalfOf json.RawMessage `json:"onBehalfOf"`
 }
 
 type sessionResponse struct {
@@ -187,6 +192,10 @@ func (s *HTTPServer) handleSessionsCollection(w http.ResponseWriter, r *http.Req
 	var req createSessionRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if req.OnBehalfOf != nil {
+		http.Error(w, "a session for somebody else is POST /sessions/on-behalf", http.StatusBadRequest)
 		return
 	}
 	var sess *domain.Session

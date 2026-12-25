@@ -390,6 +390,7 @@ func (g *GatewayServer) Routes() *http.ServeMux {
 	// The search of sessions (ADR-0080), more specific than /sessions/{id}.
 	mux.HandleFunc("/sessions/search", g.requireAuth(g.handleSessionSearch))
 	mux.HandleFunc("/sessions/terminate", g.requireAuth(g.handleTerminateBatch)) // ADR-0224
+	mux.HandleFunc("/sessions/on-behalf", g.requireAuth(g.handleOnBehalf))       // ADR-0207
 	mux.HandleFunc("/sessions/", g.handleSessionRoute)
 	mux.HandleFunc("/vault/accounts", g.requireAuth(g.handleVaultAccountsCollection))
 	mux.HandleFunc("/vault/accounts/", g.requireAuth(g.handleVaultAccountItem))
@@ -756,6 +757,15 @@ func (g *GatewayServer) handleSessionsCollection(w http.ResponseWriter, r *http.
 	if !ok {
 		return
 	}
+	// A session for somebody else has its own route (ADR-0207 §4). Refused here as well as at the
+	// Broker, whose earlier versions ignored the field and opened the session to the caller.
+	for name := range body {
+		if strings.EqualFold(name, "onBehalfOf") {
+			http.Error(w, "a session for somebody else is POST /sessions/on-behalf", http.StatusBadRequest)
+			return
+		}
+	}
+
 	g.forwardJSON(w, r.Context(), http.MethodPost, g.sessionBrokerURL+"/sessions", body)
 }
 
