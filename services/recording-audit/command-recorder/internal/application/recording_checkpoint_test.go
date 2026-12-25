@@ -21,7 +21,7 @@ func (r *checkpointRepo) AppendBatchWithCheckpoints(ctx context.Context, entries
 	if err := r.InMemoryStore.AppendBatch(ctx, entries); err != nil {
 		return nil, err
 	}
-	r.checkpoint = domain.IntegrityCheckpoint{OperationID: "op-1", SessionID: entries[0].SessionID, LastSequence: 1, HeadMAC: make([]byte, 32)}
+	r.checkpoint = domain.IntegrityCheckpoint{OperationID: "op-1", SessionID: entries[0].SessionID, LastSequence: 7, HeadMAC: make([]byte, 32)}
 	return []domain.IntegrityCheckpoint{r.checkpoint}, nil
 }
 func (r *checkpointRepo) PendingCheckpoints(context.Context, int) ([]domain.IntegrityCheckpoint, error) {
@@ -52,7 +52,7 @@ func TestRecordDoesNotAcknowledgeBeforeExternalCheckpoint(t *testing.T) {
 	repo := &checkpointRepo{InMemoryStore: infrastructure.NewInMemoryStore()}
 	audit := &checkpointAudit{err: errors.New("audit unavailable")}
 	svc := NewRecorderService(repo, &fakeAuthz{}, audit)
-	_, err := svc.Record(context.Background(), []domain.CommandEntry{{SessionID: "session-1", Timestamp: time.Now(), Command: "whoami"}})
+	_, _, err := svc.Record(context.Background(), []domain.CommandEntry{{SessionID: "session-1", Timestamp: time.Now(), Command: "whoami"}})
 	if !errors.Is(err, domain.ErrUnavailable) {
 		t.Fatalf("Record error = %v, want unavailable", err)
 	}
@@ -65,8 +65,8 @@ func TestRecordAcknowledgesOnlyAfterExternalCheckpoint(t *testing.T) {
 	repo := &checkpointRepo{InMemoryStore: infrastructure.NewInMemoryStore()}
 	audit := &checkpointAudit{}
 	svc := NewRecorderService(repo, &fakeAuthz{}, audit)
-	n, err := svc.Record(context.Background(), []domain.CommandEntry{{SessionID: "session-2", Timestamp: time.Now(), Command: "id"}})
-	if err != nil || n != 1 {
+	n, last, err := svc.Record(context.Background(), []domain.CommandEntry{{SessionID: "session-2", Timestamp: time.Now(), Command: "id"}})
+	if err != nil || n != 1 || last["session-2"] != 7 {
 		t.Fatalf("Record = %d, %v", n, err)
 	}
 	if repo.delivered != 1 || repo.retried != 0 {

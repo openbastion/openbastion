@@ -381,15 +381,15 @@ CREATE INDEX approver_hierarchy_manager_idx
     ON approver_hierarchy (manager_user_id, subordinate_user_id);
 
 CREATE TABLE workflow_requests (
-    id TEXT PRIMARY KEY, -- identifiant stable fourni par le Broker (session id)
-    resource_type TEXT NOT NULL CHECK (resource_type = 'session'),
+    id TEXT PRIMARY KEY, -- identifiant stable fourni par le Broker (session id, ou identifiant tiré par le proxy pour une revue de commande)
+    resource_type TEXT NOT NULL, -- 'session' ou 'command' (ADR-0228 (c), migration 004)
     resource_id TEXT NOT NULL,
     requester_user_id TEXT NOT NULL,
     initiator_user_id TEXT NOT NULL DEFAULT '' CHECK (initiator_user_id <> requester_user_id), -- ADR-0207 : qui a ouvert la session pour le demandeur ; vide sinon
     account_id TEXT NOT NULL,
     ticket_reference TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL CHECK (status IN ('pending','approved','rejected','expired','cancelled')),
-    hierarchy_revision BIGINT NOT NULL CHECK (hierarchy_revision > 0),
+    hierarchy_revision BIGINT NOT NULL, -- 0 pour une revue de commande : personne n'est désigné
     idempotency_key TEXT NOT NULL UNIQUE,
     request_hash BYTEA NOT NULL CHECK (octet_length(request_hash) = 32),
     decision_expires_at TIMESTAMPTZ NOT NULL,
@@ -398,18 +398,37 @@ CREATE TABLE workflow_requests (
     decided_by TEXT,
     decision_reason TEXT NOT NULL DEFAULT '',
     revision BIGINT NOT NULL DEFAULT 1 CHECK (revision > 0),
+    -- Revue d'une ligne de commande (ADR-0228 (c)) : où la ligne est enregistrée, jamais la ligne.
+    session_id TEXT NOT NULL DEFAULT '',
+    rule INTEGER NOT NULL DEFAULT 0,
+    program TEXT NOT NULL DEFAULT '',
+    first_sequence BIGINT NOT NULL DEFAULT 0,
+    last_sequence BIGINT NOT NULL DEFAULT 0,
+    consumed_at TIMESTAMPTZ, -- quand l'approbation a servi, une seule fois
+    CONSTRAINT workflow_requests_kind_check CHECK (
+        (resource_type = 'session' AND hierarchy_revision > 0 AND session_id = '' AND rule = 0 AND program = ''
+            AND first_sequence = 0 AND last_sequence = 0 AND consumed_at IS NULL)
+        OR (resource_type = 'command' AND hierarchy_revision = 0 AND session_id <> '' AND rule > 0 AND program <> ''
+            AND first_sequence > 0 AND last_sequence >= first_sequence
+            AND (consumed_at IS NULL OR status = 'approved'))),
     UNIQUE (resource_type, resource_id),
     CHECK ((status IN ('approved','rejected') AND decided_at IS NOT NULL AND decided_by IS NOT NULL) OR (status NOT IN ('approved','rejected') AND decided_at IS NULL AND decided_by IS NULL))
 );
 CREATE INDEX workflow_requests_pending_expiry_idx
     ON workflow_requests (decision_expires_at, id) WHERE status = 'pending';
+CREATE UNIQUE INDEX workflow_requests_one_pending_command_idx -- une ligne à la fois par session
+    ON workflow_requests (session_id) WHERE resource_type = 'command' AND status = 'pending';
+CREATE INDEX workflow_requests_pending_command_idx
+    ON workflow_requests (created_at, id) WHERE resource_type = 'command' AND status = 'pending';
 
 CREATE TABLE workflow_approvals (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     workflow_request_id TEXT NOT NULL UNIQUE REFERENCES workflow_requests(id) ON DELETE RESTRICT,
     step_number SMALLINT NOT NULL DEFAULT 1 CHECK (step_number = 1),
-    approver_user_id TEXT NOT NULL, -- snapshot N+1 ; jamais recalculé après création
-    hierarchy_revision BIGINT NOT NULL CHECK (hierarchy_revision > 0),
+    approver_user_id TEXT NOT NULL, -- snapshot N+1, jamais recalculé ; vide pour une revue de commande
+    hierarchy_revision BIGINT NOT NULL,
+    CONSTRAINT workflow_approvals_kind_check CHECK (
+        (hierarchy_revision > 0 AND approver_user_id <> '') OR (hierarchy_revision = 0 AND approver_user_id = '')),
     status TEXT NOT NULL CHECK (status IN ('pending','approved','rejected','expired','cancelled')),
     decided_by TEXT,
     decided_at TIMESTAMPTZ,

@@ -20,6 +20,9 @@ type fakeWorkflowClient struct {
 	managers    map[string]string
 	approverErr error
 	forgets     bool // the answer to a decision has no initiator
+	// down: no answer about a command review. alter changes what is answered about one.
+	down  error
+	alter func(*domain.WorkflowApprovalRequest)
 }
 
 func newFakeWorkflowClient() *fakeWorkflowClient {
@@ -41,9 +44,16 @@ func (f *fakeWorkflowClient) CreateApprovalRequest(_ context.Context, input doma
 		return &copy, nil
 	}
 	request := domain.WorkflowApprovalRequest{RequestID: input.RequestID, ResourceType: input.ResourceType, ResourceID: input.ResourceID, RequesterUserID: input.RequesterUserID, InitiatorUserID: input.InitiatorUserID, AccountID: input.AccountID, TicketReference: input.TicketReference, ApproverUserID: approver, HierarchyRevision: 1, Status: domain.WorkflowApprovalPending, DecisionExpiresAt: input.DecisionExpiresAt, CreatedAt: f.now().UTC(), Revision: 1}
+	if input.Command != nil {
+		for _, r := range f.requests {
+			if r.Command != nil && r.Command.SessionID == input.Command.SessionID && r.Status == domain.WorkflowApprovalPending {
+				return nil, domain.ErrConflict
+			}
+		}
+		request.Command, request.ApproverUserID, request.HierarchyRevision = input.Command, "", 0
+	}
 	f.requests[input.RequestID] = request
-	copy := request
-	return &copy, nil
+	return f.about(request), nil
 }
 
 func (f *fakeWorkflowClient) GetApprovalRequest(_ context.Context, id string) (*domain.WorkflowApprovalRequest, error) {
@@ -53,8 +63,63 @@ func (f *fakeWorkflowClient) GetApprovalRequest(_ context.Context, id string) (*
 	if !ok {
 		return nil, domain.ErrNotFound
 	}
-	copy := request
-	return &copy, nil
+	if request.Command != nil && f.down != nil {
+		return nil, f.down
+	}
+	return f.about(request), nil
+}
+
+// about is the answer about a request, which nobody else changes.
+func (f *fakeWorkflowClient) about(request domain.WorkflowApprovalRequest) *domain.WorkflowApprovalRequest {
+	if request.Command != nil {
+		command := *request.Command
+		request.Command = &command
+		if f.alter != nil {
+			f.alter(&request)
+		}
+	}
+	return &request
+}
+
+func (f *fakeWorkflowClient) ListPendingCommandReviews(_ context.Context, actorID string, page, pageSize int) (domain.WorkflowApprovalPage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := domain.WorkflowApprovalPage{Page: page, PageSize: pageSize}
+	for _, r := range f.requests {
+		if r.Command != nil && r.Status == domain.WorkflowApprovalPending && f.allow && actorID != r.RequesterUserID && actorID != r.InitiatorUserID {
+			out.Items = append(out.Items, *f.about(r))
+		}
+	}
+	out.TotalItems = len(out.Items)
+	return out, f.down
+}
+
+func (f *fakeWorkflowClient) DecidableCommandReview(_ context.Context, id, actorID string) (*domain.WorkflowApprovalRequest, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r, ok := f.requests[id]
+	switch {
+	case f.down != nil:
+		return nil, f.down
+	case !ok || r.Command == nil || !f.allow:
+		return nil, domain.ErrNotFound
+	case r.Status != domain.WorkflowApprovalPending:
+		return nil, domain.ErrConflict
+	}
+	return f.about(r), nil
+}
+
+func (f *fakeWorkflowClient) ConsumeCommandReview(_ context.Context, id string) (*domain.WorkflowApprovalRequest, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r, ok := f.requests[id]
+	if !ok || r.Command == nil || r.Status != domain.WorkflowApprovalApproved || r.ConsumedAt != nil {
+		return nil, domain.ErrConflict
+	}
+	now := f.now().UTC()
+	r.ConsumedAt = &now
+	f.requests[id] = r
+	return f.about(r), nil
 }
 
 func (f *fakeWorkflowClient) ListPendingApprovals(_ context.Context, actorID string, _ []string, page, pageSize int) (domain.WorkflowApprovalPage, error) {
@@ -91,18 +156,18 @@ func (f *fakeWorkflowClient) DecideApprovalRequest(_ context.Context, id, actorI
 	if request.Status != domain.WorkflowApprovalPending || request.Revision != expected {
 		return nil, domain.ErrConflict
 	}
-	if actorID != request.ApproverUserID || actorID == request.RequesterUserID {
+	if request.Command == nil && actorID != request.ApproverUserID || actorID == request.RequesterUserID {
 		return nil, domain.ErrForbidden
 	}
 	now := f.now().UTC()
 	request.Status, request.DecidedBy, request.DecidedAt, request.DecisionReason = decision, actorID, &now, reason
 	request.Revision++
 	f.requests[id] = request
-	copy := request
+	copy := f.about(request)
 	if f.forgets {
 		copy.InitiatorUserID = ""
 	}
-	return &copy, nil
+	return copy, nil
 }
 
 func (f *fakeWorkflowClient) CancelApprovalRequest(_ context.Context, id string, expected uint64, reason string) (*domain.WorkflowApprovalRequest, error) {

@@ -58,6 +58,9 @@ func (s *ApprovalService) CreateApprovalRequest(ctx context.Context, input domai
 	} else if !errors.Is(err, domain.ErrNotFound) {
 		return nil, fmt.Errorf("%w: approval idempotency lookup unavailable", domain.ErrUnavailable)
 	}
+	if input.Command != nil {
+		return s.createCommandReview(ctx, input, hash, now)
+	}
 
 	requester, err := s.users.GetAuthorizationContext(ctx, input.RequesterUserID)
 	if err != nil {
@@ -235,7 +238,7 @@ func (s *ApprovalService) DecideApprovalRequest(ctx context.Context, requestID, 
 	if request.Revision != expectedRevision {
 		return nil, domain.ErrConflict
 	}
-	if actorID != request.ApproverUserID || actorID == request.RequesterUserID || actorID == request.InitiatorUserID {
+	if request.Command == nil && actorID != request.ApproverUserID || request.IsParty(actorID) {
 		if auditErr := s.recordDecisionDenied(ctx, request, actorID, "not_assigned_approver"); auditErr != nil {
 			return nil, auditErr
 		}
@@ -251,7 +254,8 @@ func (s *ApprovalService) DecideApprovalRequest(ctx context.Context, requestID, 
 		}
 		return nil, domain.ErrForbidden
 	}
-	allowed, _, err := s.authorizer.CheckAccess(ctx, actorID, identity.Roles, SessionApprovalResourcePrefix+request.AccountID, SessionApprovalAction)
+	resource, action := decisionRight(request)
+	allowed, _, err := s.authorizer.CheckAccess(ctx, actorID, identity.Roles, resource, action)
 	if err != nil {
 		return nil, fmt.Errorf("%w: approval authorization unavailable", domain.ErrUnavailable)
 	}
@@ -261,14 +265,14 @@ func (s *ApprovalService) DecideApprovalRequest(ctx context.Context, requestID, 
 		}
 		return nil, domain.ErrForbidden
 	}
-	if err := s.audit.EmitEvent(ctx, actorID, "workflow.approval_decision_authorized", "session", request.ResourceID, domain.WithParties(map[string]string{"request_id": request.ID, "decision": string(decision)}, request.InitiatorUserID, request.RequesterUserID), true); err != nil {
+	if err := s.audit.EmitEvent(ctx, actorID, "workflow.approval_decision_authorized", request.ResourceType, request.ResourceID, requestDetails(request, "decision", string(decision)), true); err != nil {
 		return nil, fmt.Errorf("%w: approval decision audit unavailable", domain.ErrUnavailable)
 	}
 	eventID, err := domain.NewID("workflow_audit")
 	if err != nil {
 		return nil, fmt.Errorf("%w: audit event identifier unavailable", domain.ErrUnavailable)
 	}
-	event := domain.AuditOutboxEvent{ID: eventID, ActorID: actorID, Action: "workflow.approval_decided", ResourceType: "session", ResourceID: request.ResourceID, Details: domain.WithParties(map[string]string{"request_id": request.ID, "decision": string(decision)}, request.InitiatorUserID, request.RequesterUserID), Success: true}
+	event := domain.AuditOutboxEvent{ID: eventID, ActorID: actorID, Action: "workflow.approval_decided", ResourceType: request.ResourceType, ResourceID: request.ResourceID, Details: requestDetails(request, "decision", string(decision)), Success: true}
 	updated, _, err := s.repository.DecideApprovalRequest(ctx, requestID, expectedRevision, decision, actorID, strings.TrimSpace(reason), now, event)
 	if err != nil {
 		if errors.Is(err, domain.ErrConflict) || errors.Is(err, domain.ErrExpired) {
@@ -300,14 +304,14 @@ func (s *ApprovalService) CancelApprovalRequest(ctx context.Context, requestID s
 		return nil, domain.ErrConflict
 	}
 	now := s.clock()
-	if err := s.audit.EmitEvent(ctx, "", "workflow.approval_request_cancel_authorized", "session", request.ResourceID, domain.WithParties(map[string]string{"request_id": request.ID, "reason_code": reasonCode}, request.InitiatorUserID, request.RequesterUserID), true); err != nil {
+	if err := s.audit.EmitEvent(ctx, "", "workflow.approval_request_cancel_authorized", request.ResourceType, request.ResourceID, requestDetails(request, "reason_code", reasonCode), true); err != nil {
 		return nil, fmt.Errorf("%w: approval cancellation audit unavailable", domain.ErrUnavailable)
 	}
 	eventID, err := domain.NewID("workflow_audit")
 	if err != nil {
 		return nil, fmt.Errorf("%w: audit event identifier unavailable", domain.ErrUnavailable)
 	}
-	event := domain.AuditOutboxEvent{ID: eventID, Action: "workflow.approval_request_cancelled", ResourceType: "session", ResourceID: request.ResourceID, Details: domain.WithParties(map[string]string{"request_id": request.ID, "reason_code": reasonCode}, request.InitiatorUserID, request.RequesterUserID), Success: true}
+	event := domain.AuditOutboxEvent{ID: eventID, Action: "workflow.approval_request_cancelled", ResourceType: request.ResourceType, ResourceID: request.ResourceID, Details: requestDetails(request, "reason_code", reasonCode), Success: true}
 	updated, _, err := s.repository.CancelApprovalRequest(ctx, requestID, expectedRevision, reasonCode, now, event)
 	if err != nil {
 		if errors.Is(err, domain.ErrConflict) {
@@ -323,14 +327,14 @@ func (s *ApprovalService) ExpirePending(ctx context.Context) (int, error) {
 }
 
 func (s *ApprovalService) recordRequestDenied(ctx context.Context, input domain.CreateApprovalInput, reason string) error {
-	if err := s.audit.EmitEvent(ctx, requestActor(input), "workflow.approval_request_denied", "session", input.ResourceID, domain.WithParties(map[string]string{"request_id": input.RequestID, "reason_code": reason}, input.InitiatorUserID, input.RequesterUserID), false); err != nil {
+	if err := s.audit.EmitEvent(ctx, requestActor(input), "workflow.approval_request_denied", input.ResourceType, input.ResourceID, domain.WithParties(map[string]string{"request_id": input.RequestID, "reason_code": reason}, input.InitiatorUserID, input.RequesterUserID), false); err != nil {
 		return fmt.Errorf("%w: approval refusal audit unavailable", domain.ErrUnavailable)
 	}
 	return nil
 }
 
 func (s *ApprovalService) recordDecisionDenied(ctx context.Context, request *domain.ApprovalRequest, actorID, reason string) error {
-	if err := s.audit.EmitEvent(ctx, actorID, "workflow.approval_decision_denied", "session", request.ResourceID, domain.WithParties(map[string]string{"request_id": request.ID, "reason_code": reason}, request.InitiatorUserID, request.RequesterUserID), false); err != nil {
+	if err := s.audit.EmitEvent(ctx, actorID, "workflow.approval_decision_denied", request.ResourceType, request.ResourceID, requestDetails(request, "reason_code", reason), false); err != nil {
 		return fmt.Errorf("%w: approval refusal audit unavailable", domain.ErrUnavailable)
 	}
 	return nil
@@ -346,6 +350,9 @@ func requestActor(input domain.CreateApprovalInput) string {
 }
 
 func validateCreateApproval(input domain.CreateApprovalInput, now time.Time) error {
+	if input.ResourceType == domain.ResourceCommand || input.Command != nil {
+		return validateCommandReview(input, now)
+	}
 	if !validUserID(input.RequestID) || input.RequestID != input.ResourceID || input.IdempotencyKey != input.RequestID || input.ResourceType != "session" || !validUserID(input.RequesterUserID) || !validUserID(input.AccountID) {
 		return domain.ErrInvalid
 	}
@@ -383,6 +390,13 @@ func hashApprovalRequest(input domain.CreateApprovalInput) [32]byte {
 	// Only when there is one: a request already stored keeps the hash it was stored with.
 	if input.InitiatorUserID != "" {
 		write(input.InitiatorUserID)
+	}
+	if c := input.Command; c != nil {
+		write(c.SessionID)
+		write(fmt.Sprint(c.Rule))
+		write(c.Program)
+		write(fmt.Sprint(c.FirstSequence))
+		write(fmt.Sprint(c.LastSequence))
 	}
 	var result [32]byte
 	copy(result[:], h.Sum(nil))

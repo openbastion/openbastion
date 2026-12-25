@@ -137,3 +137,13 @@ flowchart TD
 - 20 lignes au plus, sans caractère de contrôle : l'effet d'une tabulation dépend du shell ;
 - il ne consomme pas le budget de modification des comptes, seulement celui des requêtes par adresse ;
 - il ne couvre ni une invite de mot de passe, ni les touches non suivies.
+
+## Incrément (c1) mis en œuvre (25 décembre 2026)
+
+**Décidé par le propriétaire** : « Toute personne habilitée » approuve une ligne en revue, c'est-à-dire quiconque tient `command:review` sur `command-review:account:{id}`, jamais le titulaire de la session ni celui qui l'a ouverte pour lui. Le supérieur direct d'ADR-0138 n'est pas exigé.
+
+**Correction du § 8** : il disait que le proxy SSH ne gagnait pas d'interlocuteur. C'est faux : il n'appelait que le Vault, l'Audit Service et le Command Recorder. Une route vers le Session Broker lui est ouverte. Il n'appelle toujours pas le Workflow Service.
+
+**Livré** : la demande, la décision et la consommation unique dans le Workflow Service ; les rangs et la lecture des seules lignes en revue dans le Command Recorder ; les routes du Session Broker. Le Vault refuse toujours `review` : rien ne s'en sert avant (c2). Contrats : `docs/architecture/command-review-contracts.md`.
+
+**Prouvé** : voir `NOTES_SANDBOX.md`, 25 décembre 2026.

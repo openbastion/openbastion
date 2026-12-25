@@ -68,7 +68,7 @@ func (s *MemoryStore) ListPendingApprovals(_ context.Context, approver string, p
 	defer s.mu.Unlock()
 	all := make([]domain.ApprovalRequest, 0)
 	for _, request := range s.requests {
-		if request.ApproverUserID == approver && request.Status == domain.ApprovalPending && request.DecisionExpiresAt.After(now) {
+		if request.Command == nil && request.ApproverUserID == approver && request.Status == domain.ApprovalPending && request.DecisionExpiresAt.After(now) {
 			all = append(all, cloneApproval(request))
 		}
 	}
@@ -162,12 +162,24 @@ func (s *MemoryStore) ExpirePendingApprovals(_ context.Context, now time.Time, l
 		if err != nil {
 			return 0, err
 		}
-		s.outbox[eventID] = domain.AuditOutboxEvent{ID: eventID, Action: "workflow.approval_request_expired", ResourceType: request.ResourceType, ResourceID: request.ResourceID, Details: domain.WithParties(map[string]string{"request_id": id, "approver_user_id": request.ApproverUserID}, request.InitiatorUserID, request.RequesterUserID), Success: true, DueAt: now}
+		details := map[string]string{"request_id": id, "approver_user_id": request.ApproverUserID}
+		if request.Command != nil {
+			details = request.Command.Details(id, request.AccountID)
+		}
+		s.outbox[eventID] = domain.AuditOutboxEvent{ID: eventID, Action: "workflow.approval_request_expired", ResourceType: request.ResourceType, ResourceID: request.ResourceID, Details: domain.WithParties(details, request.InitiatorUserID, request.RequesterUserID), Success: true, DueAt: now}
 	}
 	return len(ids), nil
 }
 
 func cloneApproval(request domain.ApprovalRequest) domain.ApprovalRequest {
+	if request.Command != nil {
+		value := *request.Command
+		request.Command = &value
+	}
+	if request.ConsumedAt != nil {
+		value := *request.ConsumedAt
+		request.ConsumedAt = &value
+	}
 	if request.DecidedAt != nil {
 		value := *request.DecidedAt
 		request.DecidedAt = &value

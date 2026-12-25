@@ -46,6 +46,9 @@ message VideoFrame {
 
 message StreamAck {
   int64 entries_received = 1;
+  // The rank of the last command of each session of the batch: what a request to review a command
+  // names (ADR-0228 (c)).
+  map<string, int64> last_sequences = 2;
 }
 
 message VideoFrameData {

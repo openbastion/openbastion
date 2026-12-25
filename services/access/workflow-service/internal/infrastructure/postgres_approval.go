@@ -16,7 +16,8 @@ const approvalSelect = `
 SELECT r.id, r.resource_type, r.resource_id, r.requester_user_id, r.account_id,
        r.ticket_reference, a.approver_user_id, r.hierarchy_revision, r.status,
        r.idempotency_key, r.request_hash, r.decision_expires_at, r.created_at,
-       r.decided_at, r.decided_by, r.decision_reason, r.revision, r.initiator_user_id
+       r.decided_at, r.decided_by, r.decision_reason, r.revision, r.initiator_user_id,
+       r.session_id, r.rule, r.program, r.first_sequence, r.last_sequence, r.consumed_at
 FROM workflow_requests r
 JOIN workflow_approvals a ON a.workflow_request_id = r.id`
 
@@ -259,18 +260,23 @@ func (s *PostgresStore) ExpirePendingApprovals(ctx context.Context, now time.Tim
 	}
 	defer tx.Rollback()
 	rows, err := tx.QueryContext(ctx, `
-		SELECT r.id, r.resource_type, r.resource_id, a.approver_user_id, r.requester_user_id, r.initiator_user_id
+		SELECT r.id, r.resource_type, r.resource_id, a.approver_user_id, r.requester_user_id, r.initiator_user_id,
+		       r.account_id, r.session_id, r.rule, r.program
 		FROM workflow_requests r JOIN workflow_approvals a ON a.workflow_request_id = r.id
 		WHERE r.status='pending' AND a.status='pending' AND r.decision_expires_at <= $1
 		ORDER BY r.decision_expires_at, r.id LIMIT $2 FOR UPDATE OF r, a SKIP LOCKED`, now, limit)
 	if err != nil {
 		return 0, err
 	}
-	type expired struct{ id, resourceType, resourceID, approver, requester, initiator string }
+	type expired struct {
+		id, resourceType, resourceID, approver, requester, initiator, account string
+		command                                                               domain.CommandReview
+	}
 	var candidates []expired
 	for rows.Next() {
 		var item expired
-		if err := rows.Scan(&item.id, &item.resourceType, &item.resourceID, &item.approver, &item.requester, &item.initiator); err != nil {
+		if err := rows.Scan(&item.id, &item.resourceType, &item.resourceID, &item.approver, &item.requester, &item.initiator,
+			&item.account, &item.command.SessionID, &item.command.Rule, &item.command.Program); err != nil {
 			rows.Close()
 			return 0, err
 		}
@@ -292,7 +298,11 @@ func (s *PostgresStore) ExpirePendingApprovals(ctx context.Context, now time.Tim
 		if err != nil {
 			return 0, err
 		}
-		event := domain.AuditOutboxEvent{ID: eventID, Action: "workflow.approval_request_expired", ResourceType: item.resourceType, ResourceID: item.resourceID, Details: domain.WithParties(map[string]string{"request_id": item.id, "approver_user_id": item.approver}, item.initiator, item.requester), Success: true}
+		details := map[string]string{"request_id": item.id, "approver_user_id": item.approver}
+		if item.resourceType == domain.ResourceCommand {
+			details = item.command.Details(item.id, item.account)
+		}
+		event := domain.AuditOutboxEvent{ID: eventID, Action: "workflow.approval_request_expired", ResourceType: item.resourceType, ResourceID: item.resourceID, Details: domain.WithParties(details, item.initiator, item.requester), Success: true}
 		if err := insertAuditOutbox(ctx, tx, event, now); err != nil {
 			return 0, err
 		}
@@ -310,10 +320,13 @@ func scanApprovalRequest(row rowScanner) (*domain.ApprovalRequest, error) {
 	var status string
 	var decidedAt sql.NullTime
 	var decidedBy sql.NullString
+	var command domain.CommandReview
+	var consumedAt sql.NullTime
 	if err := row.Scan(&request.ID, &request.ResourceType, &request.ResourceID, &request.RequesterUserID,
 		&request.AccountID, &request.TicketReference, &request.ApproverUserID, &hierarchyRevision, &status,
 		&request.IdempotencyKey, &hash, &request.DecisionExpiresAt, &request.CreatedAt, &decidedAt,
-		&decidedBy, &request.DecisionReason, &revision, &request.InitiatorUserID); err != nil {
+		&decidedBy, &request.DecisionReason, &revision, &request.InitiatorUserID,
+		&command.SessionID, &command.Rule, &command.Program, &command.FirstSequence, &command.LastSequence, &consumedAt); err != nil {
 		return nil, err
 	}
 	if len(hash) != len(request.RequestHash) {
@@ -321,6 +334,12 @@ func scanApprovalRequest(row rowScanner) (*domain.ApprovalRequest, error) {
 	}
 	copy(request.RequestHash[:], hash)
 	request.HierarchyRevision, request.Status, request.Revision = uint64(hierarchyRevision), domain.ApprovalStatus(status), uint64(revision)
+	if request.ResourceType == domain.ResourceCommand {
+		request.Command = &command
+	}
+	if consumedAt.Valid {
+		request.ConsumedAt = &consumedAt.Time
+	}
 	if decidedAt.Valid {
 		value := decidedAt.Time
 		request.DecidedAt = &value

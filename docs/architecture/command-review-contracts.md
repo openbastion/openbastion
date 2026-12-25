@@ -1,21 +1,21 @@
 # Contrats de la revue d'une commande SSH — ADR-0228, incrément (c)
 
-**Statut** : proposés le 25 décembre 2026, à valider par le propriétaire avant le code. Rien de ce document n'existe encore : une politique qui contient `review` est toujours refusée par le Vault (`400`).
+**Statut** : validés par le propriétaire le 25 décembre 2026 (option A, § 1). (c1) est livré : Workflow Service, Command Recorder et Session Broker. Personne ne s'en sert encore : une politique qui contient `review` reste refusée par le Vault (`400`) jusqu'à (c2).
 
 Une ligne dont l'issue est `review` attend la décision d'une autre personne avant que l'Entrée parte vers la cible. Ce document fixe qui décide, ce que chaque service dit aux autres, et ce qui se passe quand l'un d'eux manque. Les principes sont ceux d'ADR-0228 § 8 et § 9.
 
-## 1. Décision attendue : qui approuve
+## 1. Qui approuve : toute personne habilitée (décidé)
 
-ADR-0228 § 8 demande « un droit donné par une politique, et jamais le demandeur ». Depuis ADR-0138, l'approbation d'une session exige en plus que ce soit le supérieur direct (N+1). Les deux lectures ne donnent pas le même produit.
+ADR-0228 § 8 demande « un droit donné par une politique, et jamais le demandeur ». Depuis ADR-0138, l'approbation d'une session exige en plus que ce soit le supérieur direct (N+1). Les deux lectures ne donnent pas le même produit ; le propriétaire a retenu A (« Toute personne habilitée »).
 
-| | A. Toute personne qui a le droit sur ce compte (**proposé**) | B. Le seul supérieur direct, s'il a le droit |
+| | A. Toute personne qui a le droit sur ce compte (**retenu**) | B. Le seul supérieur direct, s'il a le droit |
 |---|---|---|
 | En 5 minutes | une équipe d'astreinte peut répondre | une seule personne ; absente, la ligne est refusée |
 | Séparation des tâches | jamais le titulaire de la session ni celui qui l'a ouverte pour lui (ADR-0207) | la même |
 | Configuration | une politique d'accès | une politique et une hiérarchie tenue à jour |
 | Workflow Service | une demande sans approbateur désigné : le schéma change (§ 5) | le schéma presque inchangé |
 
-Le reste du document suit A. Avec B, seuls changent la colonne `approver_user_id` (remplie), le filtre de la liste et un refus de plus à la création (« pas de supérieur »).
+Le reste du document suit A.
 
 ## 2. Deux écarts avec le texte de l'ADR
 
@@ -61,14 +61,15 @@ La ligne reste dans la mémoire du proxy et dans l'éditeur du shell, Entrée re
 | `POST /internal/v1/command-reviews/{review_id}/cancel` | `session_id`, `reason_code` : `operator_abandoned`, `session_ended` | `204` |
 
 - Le proxy n'envoie ni la ligne, ni le titulaire, ni le compte : le Broker lit les deux derniers dans **sa** session, dont il vérifie la signature (ADR-0116) et le statut `active`. Un autre `session_id` que celui de la demande donne `404`.
-- Échéance : la plus proche entre 5 minutes et la fin de la session.
+- Échéance : la plus proche entre 5 minutes et la fin de la session. Le Workflow Service en accepte 6, pour l'écart entre les deux horloges.
 - `claim` est la seule lecture. Sur une demande approuvée, il la **consomme** et répond `granted` ; tout `claim` suivant répond `expired`. Si la réponse se perd, la ligne est refusée : une approbation perdue vaut mieux qu'une approbation rejouée.
-- Avant de répondre `granted`, le Broker revérifie que la session est active et que son titulaire a encore le droit (ADR-0223).
+- Avant de répondre `granted`, le Broker revérifie que la session est active et que son titulaire a encore le droit (ADR-0223). S'il ne l'a plus, ou si la session est finie, la réponse est `cancelled` ; si personne ne peut le dire, `503`, et l'approbation reste à consommer jusqu'à l'échéance.
 - Une seule demande en attente par session ; une seconde donne `409`, et la ligne est refusée.
 
 ### 4.2 Session Broker → Workflow Service (étendu)
 
 - `POST /internal/v1/approval-requests` accepte `resource_type: "command"` : `request_id` = `idempotency_key` = `resource_id` = `review_id`, et `session_id`, `rule`, `program`, `first_sequence`, `last_sequence`. `ticket_reference` y est vide. Une demande `session` est inchangée, et son empreinte aussi.
+- `GET …/{request_id}?actor_user_id=` ne rend qu'une revue que cette personne peut décider : `404` sinon, `409` si elle l'aurait pu et que c'est fini.
 - Nouvelle route `POST /internal/v1/approval-requests/{request_id}/consume` (`session-broker` seul) : compare-échange sur `approved` et `consumed_at IS NULL`, avant l'échéance. Seules les demandes `command` se consomment.
 - `GET /internal/v1/approval-requests` prend `resource_type` (défaut : `session`) : l'écran des sessions ne reçoit pas de revue par surprise.
 - Le Workflow Service vérifie à la création que le titulaire existe et est actif ; à la liste et à la décision, que l'acteur est actif, n'est ni le titulaire ni l'initiateur, et tient le droit du § 4.5 avec ses rôles **courants**.
@@ -76,9 +77,11 @@ La ligne reste dans la mémoire du proxy et dans l'éditeur du shell, Entrée re
 ### 4.3 Command Recorder (étendu)
 
 - `POST /recorder/v1/command-entries` ajoute à son `202` le dernier rang écrit pour chaque session du lot (`last_sequences`). Le rang existe déjà (ADR-0218) ; un ancien recorder ne le rend pas, et la ligne est alors refusée.
-- Nouvelle route `GET /recorder/v1/sessions/{id}/reviewed-lines?first=&last=&account_id=` (`api-gateway` seul), 64 rangs au plus. Elle demande à l'Authorization Service le droit du § 4.5, vérifie la chaîne d'intégrité, écrit `recording.command_reviewed` à l'audit, puis répond. Elle n'ouvre pas le reste de l'enregistrement, qui garde son droit `recording:session:*`.
+- Nouvelle route `GET /recorder/v1/sessions/{id}/reviewed-lines?first=&last=&accountId=&callerId=&actorRoles=` (`api-gateway` seul), 64 rangs au plus. Elle demande à l'Authorization Service le droit du § 4.5, vérifie la chaîne d'intégrité, écrit `recording.command_reviewed` à l'audit, puis répond. Elle n'ouvre pas le reste de l'enregistrement, qui garde son droit `recording:session:*`.
 
 ### 4.4 API publique (Gateway)
+
+La Gateway relaie vers les mêmes chemins du Session Broker (`api-gateway` seul), en y ajoutant l'identité du jeton : `callerId` en lecture, `decidedBy` dans le corps d'une décision. Le Broker compare chaque réponse du Workflow Service à sa propre session signée.
 
 | Route | Effet |
 |---|---|
@@ -87,7 +90,7 @@ La ligne reste dans la mémoire du proxy et dans l'éditeur du shell, Entrée re
 | `POST /command-reviews/{id}/approve` · `/reject` | `{revision}` ; première décision gagnante, `409` sinon |
 
 - L'acteur et ses rôles viennent du jeton, jamais du corps. Les identifiants de session, de compte et les rangs passés au Command Recorder viennent du Broker, jamais du client.
-- Une demande que l'appelant ne peut pas décider donne `404`, comme si elle n'existait pas.
+- Une demande que l'appelant ne peut pas décider donne `404`, comme si elle n'existait pas. Celle qui est déjà décidée ou expirée donne `409` à qui aurait pu la décider.
 - Une construction sur plusieurs lignes (`if … fi`) est montrée entière : c'est elle qui est approuvée.
 
 ### 4.5 Le droit
@@ -134,9 +137,9 @@ Jamais la ligne. Toujours la session, le compte, le rang de la règle, son progr
 | Événement | Émis par | Quand |
 |---|---|---|
 | `session.command_review_requested` | Broker | avant la création |
-| `session.command_review_approved` · `_rejected` | Broker | avant que la décision ait effet, acteur : l'approbateur |
-| `session.command_review_granted` | Broker | avant de répondre `granted` |
-| `session.command_review_expired` · `_cancelled` | Broker | au `claim` qui le constate, ou à l'annulation |
+| `session.command_review_approved` · `_rejected` | Broker | dès la décision, acteur : l'approbateur. Le Workflow Service a écrit la sienne avant de décider ; celle du Broker vient après, pour ne pas dire « approuvée » d'une décision perdue de vitesse |
+| `session.command_review_granted` | Broker | après la consommation, avant de répondre `granted` ; sans elle, l'approbation est perdue |
+| `session.command_review_expired` · `_cancelled` | Broker | au `claim` qui le constate, ou à l'annulation, avec `reason_code` |
 | `recording.command_reviewed` | Command Recorder | avant de montrer les lignes |
 | `session.command_refused` | SSH Proxy | pour toute ligne qui ne part pas |
 
@@ -157,7 +160,7 @@ Le Workflow Service garde en plus ses propres événements `workflow.*` (créati
 
 | | Contenu |
 |---|---|
-| (c1) | Workflow Service, Command Recorder, Session Broker ; le Vault refuse toujours `review` |
+| (c1), livré | Workflow Service, Command Recorder, Session Broker ; le Vault refuse toujours `review` |
 | (c2) | SSH Proxy, Gateway, notification ; le Vault accepte `review`. Parcours complet sur processus réels |
 | (c3) | écran des revues dans le User Portal et l'Admin UI ; `review` dans l'éditeur de politique |
 
