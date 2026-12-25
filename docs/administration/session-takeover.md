@@ -87,11 +87,14 @@ Dans le journal d'audit :
 
 | Événement | Ce qu'il dit |
 |---|---|
-| `session.takeover_requested`, `session.takeover_decided` | Qui demande, qui accepte ou refuse |
+| `session.takeover_requested`, `session.takeover_decided` | Qui demande, qui accepte ou refuse. Une seule réponse compte, une seule est écrite |
 | `session.takeover_notification_acknowledged` | Le titulaire a été prévenu, sans que son accord soit demandé |
-| `session.takeover_started`, `session.takeover_ended` | Début, puis fin et sa cause. `proxy_confirmed: false` : le proxy n'a pas confirmé la fin. La fin arrive au journal 2 secondes au plus après elle, ou quand l'Audit répond de nouveau (jusqu'à 5 minutes après). Deux lignes au même `outbox_event_id` sont une seule fin |
+| `session.takeover_started`, `session.takeover_ended` | Début, puis fin et sa cause. `proxy_confirmed: false` : le proxy n'a pas confirmé la fin. La fin arrive au journal 2 secondes au plus après elle, ou quand l'Audit répond de nouveau (jusqu'à 5 minutes après). Deux lignes au même `outbox_event_id` sont un seul événement ; la réponse du titulaire suit la même règle |
 | `session.takeover_refused`, `session.takeover_start_failed` | Une demande sans droit ; une ouverture qui a échoué |
 | `session.takeover_input_refused` | Une saisie que le mode ou le canal interdit |
+
+Quand l'Audit ne répond pas, le titulaire peut répondre, mais rien ne s'ouvre : l'ouverture rend `503`
+tant que sa réponse n'est pas au journal. Réessayez quand l'Audit est revenu.
 
 La relecture vidéo dit [qui a saisi](session-recording.md#qui-a-saisi-adr-0206), et l'exporte en CSV.
 

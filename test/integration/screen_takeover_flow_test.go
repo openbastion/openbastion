@@ -445,8 +445,8 @@ func TestTakeoverFlow_VNC_AcrossTwoReplicas(t *testing.T) {
 		if hello.kind != 2 || hello.helloSession != session || hello.helloPasteKey != nil || hello.helloFlags&helloPaste != 0 {
 			t.Fatalf("HELLO of the administrator: %+v", hello)
 		}
-		if b.audited(t, "session.takeover_started", session) != 1 {
-			t.Fatal("the takeover is open without its event")
+		if b.audited(t, "session.takeover_started", session) != 1 || b.audited(t, "session.takeover_decided", session) != 1 {
+			t.Fatal("the takeover is open without its event, or without the consent it rests on")
 		}
 		if replica := b.status(t, b.api, b.stepUpToken, session); replica != "active" {
 			t.Fatalf("the other replica says %q", replica)

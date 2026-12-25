@@ -882,7 +882,7 @@ Les tables déjà livrées sont conservées ici comme référence du schéma ré
 |---|---|---|
 | `snippets` | API Gateway | Snippets SSH personnels, propriété serveur, quota atomique et texte monoligne (ADR-0203) |
 | `session_workflow_outbox` | Session Broker | Dispatch durable, loué et idempotent des demandes ordinaires vers Workflow (ADR-0138) |
-| `session_shadow_audit_outbox` | Session Broker | Événements d'audit dus pour la fin d'une observation (ADR-0205) ou d'une prise en main (ADR-0206), inscrits dans la transaction qui y met fin |
+| `session_shadow_audit_outbox` | Session Broker | Événements d'audit dus pour la réponse du titulaire et la fin, d'une observation (ADR-0205) ou d'une prise en main (ADR-0206), inscrits dans la transaction qui les enregistre |
 | `session_reevaluations` | Session Broker | Échéance, bail et délai de grâce de la réévaluation des sessions ouvertes, et dette d'audit de leur coupure (ADR-0223) |
 | `session_reevaluation_requests` | Session Broker | Changements d'accès signalés, pour ne traiter chacun qu'une fois (ADR-0223 §4) |
 | `audit_export_cursor` | Audit Service | Avancée de chaque série de l'export vers un SIEM (ADR-0227) |

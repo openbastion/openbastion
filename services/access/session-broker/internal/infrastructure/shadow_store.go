@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/lib/pq"
@@ -412,15 +413,26 @@ func (s *PostgresStore) mutateShadowStateWithAuditOnce(ctx context.Context, sess
 }
 
 func (s *PostgresStore) DecideShadowRequest(ctx context.Context, sessionID, requestID, requesterID, decision string, at time.Time) (bool, error) {
-	return s.mutateShadowState(ctx, sessionID, requestID, func(_ *domain.Session, r *domain.ShadowRequest, _ *domain.ShadowBudget) error {
+	event := &domain.ShadowAuditOutboxEvent{}
+	return s.mutateShadowStateWithAudit(ctx, sessionID, requestID, event, func(_ *domain.Session, r *domain.ShadowRequest, _ *domain.ShadowBudget) error {
+		*event = r.AnsweredEvent("session.shadow_decision", map[string]string{"decision": decision})
 		return r.Decide(requesterID, decision, at)
 	})
 }
 
 func (s *PostgresStore) MarkShadowNotificationDelivered(ctx context.Context, sessionID, requestID string, at time.Time) (bool, error) {
-	return s.mutateShadowState(ctx, sessionID, requestID, func(_ *domain.Session, r *domain.ShadowRequest, _ *domain.ShadowBudget) error {
+	event := &domain.ShadowAuditOutboxEvent{}
+	changed, err := s.mutateShadowStateWithAudit(ctx, sessionID, requestID, event, func(_ *domain.Session, r *domain.ShadowRequest, _ *domain.ShadowBudget) error {
+		if r.Status == domain.ShadowApproved && r.ConsentMode == domain.ShadowConsentNotificationOnly {
+			return errShadowAlreadyNotified
+		}
+		*event = r.AnsweredEvent("session.shadow_notification_acknowledged", map[string]string{"delivery": "portal_banner_rendered"})
 		return r.NotificationDelivered(at)
 	})
+	if errors.Is(err, errShadowAlreadyNotified) {
+		return false, nil
+	}
+	return changed, err
 }
 
 func (s *PostgresStore) ReserveShadowBudget(ctx context.Context, sessionID, requestID string, seconds int, at time.Time) (*domain.ShadowBudget, error) {
@@ -471,7 +483,10 @@ func (s *PostgresStore) ListActiveShadowLeases(ctx context.Context, afterSession
 	return out, nil
 }
 
-var errShadowAlreadyEnded = errors.New("Shadow observation already ended")
+var (
+	errShadowAlreadyEnded    = errors.New("Shadow observation already ended")
+	errShadowAlreadyNotified = errors.New("Shadow banner already shown")
+)
 
 func (s *PostgresStore) ListDueShadowObservations(ctx context.Context, now time.Time, limit int) ([]domain.ShadowObservationRef, error) {
 	if ctx == nil || now.IsZero() || limit < 1 || limit > 500 {
@@ -582,31 +597,62 @@ func (s *PostgresStore) ClaimShadowAuditEvents(ctx context.Context, now time.Tim
 		return nil, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, `SELECT event_id,actor_id,action,resource_type,resource_id,details,success,attempts
-		FROM session_shadow_audit_outbox WHERE due_at <= $1 AND (lease_until IS NULL OR lease_until <= $1)
+	owed, err := readOwedAudit(ctx, tx, `WHERE due_at <= $1 AND (lease_until IS NULL OR lease_until <= $1)
 		ORDER BY due_at,event_id LIMIT $2 FOR UPDATE SKIP LOCKED`, now, limit)
 	if err != nil {
 		return nil, err
 	}
+	return leaseOwedAudit(ctx, tx, owed, now, lease)
+}
+
+// ClaimSessionAuditEvents is domain.ShadowAuditOutboxRepository.ClaimSessionAuditEvents. It waits for a
+// claim in progress rather than skip its rows: a start must not take them for nothing owed.
+func (s *PostgresStore) ClaimSessionAuditEvents(ctx context.Context, sessionID string, now time.Time, lease time.Duration) ([]domain.ShadowAuditOutboxEvent, int, error) {
+	if sessionID == "" || lease <= 0 {
+		return nil, 0, fmt.Errorf("invalid Shadow audit session or lease")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer tx.Rollback()
+	owed, err := readOwedAudit(ctx, tx, `WHERE resource_type='session' AND resource_id=$1
+		ORDER BY created_at,event_id FOR UPDATE`, sessionID)
+	if err != nil {
+		return nil, 0, err
+	}
+	free := slices.DeleteFunc(slices.Clone(owed), func(e domain.ShadowAuditOutboxEvent) bool {
+		return e.LeaseUntil != nil && e.LeaseUntil.After(now)
+	})
+	claimed, err := leaseOwedAudit(ctx, tx, free, now, lease)
+	return claimed, len(owed) - len(free), err
+}
+
+// readOwedAudit locks and reads the rows of the outbox that where selects.
+func readOwedAudit(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]domain.ShadowAuditOutboxEvent, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT event_id,actor_id,action,resource_type,resource_id,details,success,attempts,lease_until
+		FROM session_shadow_audit_outbox `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
 	var out []domain.ShadowAuditOutboxEvent
 	for rows.Next() {
 		var event domain.ShadowAuditOutboxEvent
 		var details []byte
-		if err := rows.Scan(&event.ID, &event.ActorID, &event.Action, &event.ResourceType, &event.ResourceID, &details, &event.Success, &event.Attempts); err != nil {
-			rows.Close()
+		if err := rows.Scan(&event.ID, &event.ActorID, &event.Action, &event.ResourceType, &event.ResourceID, &details, &event.Success, &event.Attempts, &event.LeaseUntil); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(details, &event.Details); err != nil {
-			rows.Close()
 			return nil, err
 		}
 		out = append(out, event)
 	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
+	return out, rows.Err()
+}
+
+// leaseOwedAudit leases the rows tx has locked, and commits it.
+func leaseOwedAudit(ctx context.Context, tx *sql.Tx, out []domain.ShadowAuditOutboxEvent, now time.Time, lease time.Duration) ([]domain.ShadowAuditOutboxEvent, error) {
 	for i := range out {
 		var raw [16]byte
 		if _, err := rand.Read(raw[:]); err != nil {
