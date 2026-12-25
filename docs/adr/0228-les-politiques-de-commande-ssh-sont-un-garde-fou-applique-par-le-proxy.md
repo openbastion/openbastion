@@ -1,6 +1,6 @@
 # ADR-0228 — Les politiques de commande SSH sont un garde-fou appliqué par le proxy ; une ligne qu'il ne sait pas lire est refusée
 
-**Statut** `Accepté` · proposé et accepté le 25 décembre 2026 par le propriétaire du projet (« Accepter ADR-0228 »), avec les quatre propositions de fin de document ; pas encore mis en œuvre · catégorie : Proxy SSH
+**Statut** `Accepté` · proposé et accepté le 25 décembre 2026 par le propriétaire du projet (« Accepter ADR-0228 »), avec les quatre propositions de fin de document ; **incrément (a) mis en œuvre le même jour**, voir la fin du document · catégorie : Proxy SSH
 
 **Contexte** — GAP-020 : OpenBastion enregistre les commandes SSH, mais n'en arrête aucune. Une erreur de frappe sur un compte `root` part vers la cible. Relevé dans le code et mesuré le 25 décembre 2026 :
 
@@ -103,3 +103,22 @@ flowchart TD
 | Accepter qu'une politique bloquante ôte la complétion, l'historique et les programmes plein écran ? | oui ; sinon, s'en tenir à `alert` |
 | Garder la session ouverte après un refus ? | oui |
 | Livrer `review` en dernier, après `alert` et `deny` ? | oui |
+
+## Incrément (a) mis en œuvre (25 décembre 2026)
+
+**Livré** : `pkg/cmdpolicy` (la politique) et `pkg/cmdpolicy/judge` (la lecture d'une ligne) ; `PUT /vault/accounts/{id}/command-policy` ; la politique lue par le Broker à chaque connexion SSH, remise au proxy et confirmée par son empreinte ; `internal/sshcodec/command_guard.go` entre l'opérateur et la cible, pour le client SSH comme pour le terminal du portail ; deux règles d'alerte de session (catalogue v3).
+
+**Précision au point 6, trouvée avec un vrai bash.** Le texte prévoyait Ctrl-U *suivi de* Ctrl-C dans une construction sur plusieurs lignes. C'est l'inverse qui tient : bash 5.2, interrompu pendant qu'il traite une touche, exécute la ligne suivante **sans son premier caractère**, quel que soit le délai laissé. `xreboot`, permis, s'exécutait comme `reboot`. Après tout Ctrl-C, le proxy attend donc 100 ms, efface la ligne, puis met une espace devant la suivante : sa perte ne change rien.
+
+**Seconde précision au point 6, trouvée avec de vrais bash et zsh.** Effacer une ligne ne suffit pas quand elle a été tapée d'avance, pendant qu'une commande tourne : le terminal de la cible la garde hors de portée de Ctrl-U dès qu'un shell a ouvert puis fermé son éditeur entre-temps. La ligne refusée s'exécutait alors à l'Entrée suivante. Une ligne refusée est donc effacée, puis jetée par Ctrl-Z, que le shell ignore. Ctrl-C a été écarté : il tuerait le programme en cours, que Ctrl-Z ne fait que suspendre. De même, une ligne corrigée est jetée puis retapée si la politique refuserait ou signalerait ce que la cible a pu en garder.
+
+**Précisé, renversable** :
+
+- le champ de l'issue par défaut s'appelle `otherwise` ;
+- `otherwise: deny` ne s'applique pas à une invite de mot de passe : aucune liste ne permet un mot de passe ;
+- l'audit porte le programme **nommé par la règle**, jamais celui qui a été tapé, qui pourrait être un mot de passe : un refus par défaut dit `otherwise`, une ligne illisible dit pourquoi ;
+- un mot placé après une option inconnue est lu des deux façons, comme sa valeur et comme un argument ;
+- les alertes sont de sévérité haute, les refus de sévérité moyenne ;
+- un Vault trop ancien pour donner le champ fait refuser toute connexion SSH, pas seulement celles des comptes à politique.
+
+**Prouvé** : voir `NOTES_SANDBOX.md`, 25 décembre 2026.

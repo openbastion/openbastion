@@ -8,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/domain"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/infrastructure"
@@ -971,5 +973,65 @@ func TestPostgresStore_SSHAuthentication_RoundTripsAndIsConstrained(t *testing.T
 		if err := store.Create(ctx, account(change)); err == nil {
 			t.Errorf("%s was stored", name)
 		}
+	}
+}
+
+func TestPostgresStore_CommandPolicyRoundTripsAndCanBeCleared(t *testing.T) {
+	db := testDB(t)
+	store := infrastructure.NewPostgresStore(db)
+	ctx := context.Background()
+	id := uniqueID("command_policy")
+	if err := store.Create(ctx, &domain.PrivilegedAccount{ID: id, Name: id, Username: "root", TargetHost: id + ":22", Protocol: "ssh", RotationPolicy: domain.RotationManual}); err != nil {
+		t.Fatal(err)
+	}
+	none := cmdpolicy.Policy{Rules: []cmdpolicy.Rule{}, Otherwise: cmdpolicy.Allow}
+	want := cmdpolicy.Policy{Rules: []cmdpolicy.Rule{{Command: "systemctl stop", Outcome: cmdpolicy.Deny}, {Command: "passwd", Outcome: cmdpolicy.Alert}, {Command: "ls", Outcome: cmdpolicy.Allow}}, Otherwise: cmdpolicy.Deny}
+	check := func(want cmdpolicy.Policy) {
+		t.Helper()
+		got, err := store.Get(ctx, id)
+		if err != nil || !reflect.DeepEqual(got.CommandPolicy, want) {
+			t.Fatalf("Get: %+v, %v; want %+v", got, err, want)
+		}
+		_, total, err := store.List(ctx, 1, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		listed, _, err := store.List(ctx, 1, total+10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range listed {
+			if a.ID == id && reflect.DeepEqual(a.CommandPolicy, want) {
+				return
+			}
+		}
+		t.Fatalf("List does not give the policy of %s", id)
+	}
+	check(none)
+	if err := store.SetCommandPolicy(ctx, id, want); err != nil {
+		t.Fatal(err)
+	}
+	check(want)
+	if err := store.SetCommandPolicy(ctx, id, none); err != nil {
+		t.Fatal(err)
+	}
+	check(none)
+	if err := store.SetCommandPolicy(ctx, "missing-account", none); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("unknown account: %v", err)
+	}
+	for _, invalid := range []string{`{}`, `{"rules":[]}`, `{"rules":null,"otherwise":"deny"}`, `{"rules":[` + strings.Repeat(`{},`, 64) + `{}],"otherwise":"allow"}`} {
+		if _, err := db.ExecContext(ctx, `UPDATE privileged_accounts SET command_policy=$1::jsonb WHERE id=$2`, invalid, id); err == nil {
+			t.Errorf("the database accepts %.60s", invalid)
+		}
+	}
+	// A policy written by a later version is never read as no policy.
+	if _, err := db.ExecContext(ctx, `UPDATE privileged_accounts SET command_policy='{"rules":[{"command":"reboot","outcome":"later"}],"otherwise":"allow"}' WHERE id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.Get(ctx, id); !errors.Is(err, cmdpolicy.ErrInvalidPolicy) {
+		t.Errorf("a policy this version does not know: %+v, %v", got, err)
+	}
+	if err := store.SetCommandPolicy(ctx, id, none); err != nil { // for the other tests that list
+		t.Fatal(err)
 	}
 }

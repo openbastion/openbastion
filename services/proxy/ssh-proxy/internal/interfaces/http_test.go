@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/infrastructure"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/interfaces"
@@ -210,5 +212,52 @@ func TestEstablishSession_RejectsInvalidOrCrossProtocolTunnelMetadata(t *testing
 				t.Fatalf("got %d %s, want %d", rec.Code, rec.Body.String(), tc.want)
 			}
 		})
+	}
+}
+
+// ADR-0228: the proxy freezes the account's command policy with the ticket and says which one it
+// applies; what it cannot apply opens nothing.
+func TestEstablishSession_CommandPolicyIsFrozenAcknowledgedOrRefused(t *testing.T) {
+	establish := func(srv *interfaces.HTTPServer, protocol, extra string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		srv.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(
+			`{"session_id":"s1","target_host":"10.0.0.5:22","target_user":"root","protocol":"`+protocol+`","vault_scope_token":"scope","ttl_seconds":60`+extra+`}`)))
+		return rec
+	}
+	const who, policy = `,"actor_id":"operator","account_id":"acc"`, `,"command_policy":{"rules":[{"command":"systemctl  stop","outcome":"deny"}],"otherwise":"allow"}`
+	pending := infrastructure.NewPendingSessions()
+	srv := newServer(pending)
+	srv.SSH = &interfaces.SSHServer{CommandAudit: &infrastructure.AuditHTTPClient{}}
+	var out struct {
+		Ticket string `json:"connection_ticket"`
+		Digest string `json:"command_policy_sha256"`
+	}
+	if rec := establish(srv, "ssh", who+policy); rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &out) != nil {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	want := cmdpolicy.Policy{Rules: []cmdpolicy.Rule{{Command: "systemctl stop", Outcome: cmdpolicy.Deny}}, Otherwise: cmdpolicy.Allow}
+	digest, _ := want.Digest()
+	if ps, err := pending.Consume(out.Ticket); err != nil || !reflect.DeepEqual(ps.CommandPolicy, want) || out.Digest != digest {
+		t.Fatalf("frozen %+v, said %q, %v", ps, out.Digest, err)
+	}
+	if rec := establish(srv, "ssh", who); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "sha256") {
+		t.Errorf("no policy: %d %s", rec.Code, rec.Body.String())
+	}
+	for name, tc := range map[string]struct {
+		protocol, extra string
+	}{
+		"nobody":           {"ssh", policy},
+		"no account":       {"ssh", `,"actor_id":"operator"` + policy},
+		"no protocol":      {"", policy},
+		"a later outcome":  {"ssh", who + strings.Replace(policy, "deny", "review", 1)},
+		"a later fallback": {"ssh", who + strings.Replace(policy, `"allow"`, `"later"`, 1)},
+	} {
+		if rec := establish(srv, tc.protocol, tc.extra); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d %s", name, rec.Code, rec.Body.String())
+		}
+	}
+	srv.SSH.CommandAudit = nil
+	if rec := establish(srv, "ssh", who+policy); rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("without the audit: %d", rec.Code)
 	}
 }

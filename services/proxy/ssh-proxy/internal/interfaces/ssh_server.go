@@ -44,6 +44,8 @@ type SSHServer struct {
 	TunnelAudit    SSHTunnelAuditor
 	TunnelResolver SSHTunnelResolver
 	TunnelDialer   SSHTunnelDialer
+	// CommandAudit is mandatory for a session under a command policy (ADR-0228).
+	CommandAudit sshcodec.CommandAuditor
 	// Targets opens every connection to a target, and holds the policy the tunnels follow without
 	// its exceptions (ADR-0222). Nil is the strict default.
 	Targets *targetdial.Dialer
@@ -226,6 +228,8 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 		// rsync: recorded before the target starts it, and when it ends (ADR-0082).
 		Rsync:  started.rsync,
 		Events: recordingTap,
+		// What the operator types, judged before it runs (ADR-0228).
+		Commands: s.commandPolicy(resolved),
 	}
 
 	if err := s.Listener.Serve(ctx, meta, codec, clientChannel, targetConn); err != nil {
@@ -241,6 +245,11 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 			tell(clientChannel, shellRequested, hostKeyMismatchMessage)
 		}
 	}
+}
+
+// commandPolicy is the command policy of a session, as its ticket froze it (ADR-0228).
+func (s *SSHServer) commandPolicy(pending *infrastructure.PendingSession) sshcodec.CommandPolicy {
+	return sshcodec.CommandPolicy{Policy: pending.CommandPolicy, Audit: s.CommandAudit, ActorID: pending.ActorID}
 }
 
 // tell writes a message to the operator, once they have asked for a shell.

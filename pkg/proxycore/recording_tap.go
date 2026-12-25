@@ -38,9 +38,9 @@ const RedactedSecretInput = "[redacted: input at a secret prompt]"
 const UnfollowedInput = "[keys the proxy cannot follow were used: the command run may differ]"
 
 const (
-	// maxLineBytes bounds the line being assembled, so binary data pasted
+	// MaxLineBytes bounds the line being assembled, so binary data pasted
 	// or piped without a terminator cannot grow the buffer without limit.
-	maxLineBytes = 8192
+	MaxLineBytes = 8192
 	// maxOutputTailBytes bounds how much of the target's current output
 	// line is kept for secret-prompt detection.
 	maxOutputTailBytes = 256
@@ -117,7 +117,11 @@ type RecordingTap struct {
 	leftover   bool     // Ctrl-C dropped a line the shell keeps if it ignores the signal
 	ctrlX      bool     // the previous byte was Ctrl-X, the first half of a two-key chord
 	csi        []byte   // the parameters of the CSI sequence being read, capped
-	failed     error    // required mode: the recorder refused; the tap is finished
+	truncated  bool     // the line is longer than what is kept of it
+
+	capture *SubmittedLine // where Keystroke wants the line a byte submits; nil otherwise
+	seen    bool           // a byte submitted a line since capture was set
+	failed  error          // required mode: the recorder refused; the tap is finished
 }
 
 // NewRecordingTap returns the best-effort tap: it never fails the relay.
@@ -129,6 +133,49 @@ func NewRecordingTap(recorder Recorder, sessionID string) *RecordingTap {
 // relay when the recorder does not acknowledge a command.
 func NewRequiredRecordingTap(strict BatchRecorder, sessionID string) *RecordingTap {
 	return &RecordingTap{strict: strict, sessionID: sessionID}
+}
+
+// SubmittedLine is a line as the tap read it, for whoever must judge it before the target runs it
+// (ADR-0228). Text may be a secret: it is never logged, audited nor kept.
+type SubmittedLine struct {
+	Text       string // as typed, blanks included; empty when Enter was pressed alone
+	Secret     bool   // the target's output looked like a prompt for a secret
+	Unfollowed bool   // keys the tap does not follow may have changed the line
+	Truncated  bool   // the line is longer than Text
+}
+
+// Keystroke is Write for one byte, and says which line it submits, if it does. The line is recorded
+// first, under the same terms: on an error, the byte must not reach the target.
+func (t *RecordingTap) Keystroke(b byte) (line SubmittedLine, submitted bool, err error) {
+	t.mu.Lock()
+	t.capture, t.seen = &line, false
+	t.mu.Unlock()
+	_, err = t.Write([]byte{b})
+	t.mu.Lock()
+	submitted = t.seen
+	t.capture = nil
+	t.mu.Unlock()
+	return line, submitted, err
+}
+
+// Pending is the number of bytes of the line being typed.
+func (t *RecordingTap) Pending() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return len(t.line)
+}
+
+// LastWord is the number of characters that Ctrl-W removes from the line being typed.
+func (t *RecordingTap) LastWord() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return utf8.RuneCount(t.line[withoutLastWord(t.line):])
+}
+
+// withoutLastWord is the length of a line without its last word and the blanks after it.
+func withoutLastWord(line []byte) int {
+	s := strings.TrimRight(string(line), " \t")
+	return strings.LastIndexAny(s, " \t") + 1
 }
 
 // Write consumes the operator's keystrokes.
@@ -228,7 +275,7 @@ func (t *RecordingTap) consume(b byte) (line string, done bool) {
 	case escCSI:
 		if b >= 0x40 && b <= 0x7e { // final byte
 			t.esc = escNone
-			if !terminalReport(t.csi, b) {
+			if !TerminalReport(t.csi, b) {
 				t.unfollowed = true
 			}
 		} else if len(t.csi) < maxCSIBytes {
@@ -270,18 +317,13 @@ func (t *RecordingTap) consume(b byte) (line string, done bool) {
 		}
 	case b == 0x03: // Ctrl-C: abort the line and any pending secret prompt
 		t.leftover = t.leftover || len(t.line) > 0 || t.unfollowed
-		t.line = t.line[:0]
+		t.line, t.truncated = t.line[:0], false
 		t.unfollowed = false
 		t.secretNext = false
 	case b == 0x15: // Ctrl-U: kill the whole line
-		t.line = t.line[:0]
+		t.line, t.truncated = t.line[:0], false
 	case b == 0x17: // Ctrl-W: kill the last word
-		s := strings.TrimRight(string(t.line), " \t")
-		if i := strings.LastIndexAny(s, " \t"); i >= 0 {
-			t.line = append(t.line[:0], s[:i+1]...)
-		} else {
-			t.line = t.line[:0]
-		}
+		t.line = t.line[:withoutLastWord(t.line)]
 	case b < 0x20:
 		// Tab, Ctrl-A, Ctrl-R, Ctrl-Y and the rest: not part of the command text, but
 		// they may change it, unless they are known to leave the line as it is.
@@ -289,8 +331,10 @@ func (t *RecordingTap) consume(b byte) (line string, done bool) {
 			t.unfollowed = true
 		}
 	default:
-		if len(t.line) < maxLineBytes {
+		if len(t.line) < MaxLineBytes {
 			t.line = append(t.line, b)
+		} else {
+			t.truncated = true
 		}
 	}
 	return "", false
@@ -299,9 +343,9 @@ func (t *RecordingTap) consume(b byte) (line string, done bool) {
 // maxCSIBytes bounds what is kept of a CSI sequence: enough to tell a paste marker.
 const maxCSIBytes = 8
 
-// terminalReport says whether a CSI sequence is something the operator's terminal sends by
+// TerminalReport says whether a CSI sequence is something the operator's terminal sends by
 // itself — a paste marker, a focus change, an answer to the target — and not a key.
-func terminalReport(params []byte, final byte) bool {
+func TerminalReport(params []byte, final byte) bool {
 	switch final {
 	case '~':
 		return string(params) == "200" || string(params) == "201"
@@ -336,7 +380,11 @@ func (t *RecordingTap) submitWithoutEnter() (string, bool) {
 func (t *RecordingTap) finishLine() (string, bool) {
 	command := strings.TrimSpace(string(t.line))
 	unfollowed := t.unfollowed || (t.leftover && command == "")
-	t.line = t.line[:0]
+	if t.capture != nil {
+		*t.capture = SubmittedLine{Text: string(t.line), Secret: t.secretNext, Unfollowed: unfollowed, Truncated: t.truncated}
+		t.seen = true
+	}
+	t.line, t.truncated = t.line[:0], false
 	t.unfollowed, t.leftover = false, false
 	if t.secretNext {
 		t.secretNext = false
@@ -345,8 +393,8 @@ func (t *RecordingTap) finishLine() (string, bool) {
 		return RedactedSecretInput, true
 	}
 	if unfollowed {
-		// The recorder keeps maxLineBytes of an entry: the mark must be within them.
-		if room := maxLineBytes - len(UnfollowedInput) - 1; len(command) > room {
+		// The recorder keeps MaxLineBytes of an entry: the mark must be within them.
+		if room := MaxLineBytes - len(UnfollowedInput) - 1; len(command) > room {
 			command = strings.ToValidUTF8(command[:room], "")
 		}
 		return strings.TrimSpace(command + " " + UnfollowedInput), true
