@@ -38,6 +38,7 @@ var capabilityCatalogue = []struct {
 	{"accounts.screenProfile", []capabilityCheck{{"vault:account-admin:", "vault:account:screen-profile", true}}},          // ADR-0132
 	{"accounts.browserSFTPPolicy", []capabilityCheck{{"vault:account-admin:", "vault:account:browser-sftp-policy", true}}}, // ADR-0202
 	{"accounts.sshTunnelPolicy", []capabilityCheck{{"vault:account-admin:", "vault:account:ssh-tunnel-policy", true}}},     // ADR-0204
+	{"accounts.commandPolicy", []capabilityCheck{{"vault:account-admin:", "vault:account:command-policy", true}}},          // ADR-0228
 	{"accounts.kerberos", []capabilityCheck{{"vault:account-admin:", "vault:account:kerberos", true}}},                     // ADR-0100
 	{"accounts.sshAuthentication", []capabilityCheck{{"vault:account-admin:", "vault:account:ssh-authentication", true}}},  // ADR-0226
 	// Authorization (requirePolicyAdmin).

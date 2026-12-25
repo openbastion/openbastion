@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/openbastion/openbastion/pkg/cmdpolicy"
+	"github.com/openbastion/openbastion/pkg/cmdpolicy/judge"
 	"github.com/openbastion/openbastion/pkg/hostkey/sshcert"
 	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
@@ -206,7 +207,7 @@ func writeAdminError(w http.ResponseWriter, what string, err error) {
 		// What the target answered: an administrator configured it, and needs it to act.
 		errors.Is(err, application.ErrRotationRefused), errors.Is(err, application.ErrRotationUnverified),
 		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, domain.ErrInvalidShadowPolicy), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH),
-		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, application.ErrKerberosNeedsName), errors.Is(err, sshtunnel.ErrInvalidPolicy), errors.Is(err, cmdpolicy.ErrInvalidPolicy):
+		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, application.ErrKerberosNeedsName), errors.Is(err, sshtunnel.ErrInvalidPolicy), errors.Is(err, cmdpolicy.ErrInvalidPolicy), errors.Is(err, judge.ErrInvalidTrial):
 		msg = err.Error()
 	default:
 		status, msg = http.StatusServiceUnavailable, "a dependency of the Vault is unavailable: nothing was changed, try again shortly"
@@ -241,7 +242,7 @@ func adminErrorStatus(err error) int {
 		return http.StatusConflict
 	case errors.Is(err, application.ErrBadSSHAuthentication), errors.Is(err, application.ErrErasureNotConfirmed), errors.Is(err, sshcert.ErrAccountID), errors.Is(err, application.ErrBadHostKey), errors.Is(err, application.ErrBadTLSPin), errors.Is(err, application.ErrBadTargetDomain), errors.Is(err, application.ErrUnsupportedProtocol), errors.Is(err, application.ErrBadRotationInterval),
 		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, domain.ErrInvalidShadowPolicy), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH),
-		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, sshtunnel.ErrInvalidPolicy), errors.Is(err, cmdpolicy.ErrInvalidPolicy):
+		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, sshtunnel.ErrInvalidPolicy), errors.Is(err, cmdpolicy.ErrInvalidPolicy), errors.Is(err, judge.ErrInvalidTrial):
 		return http.StatusBadRequest
 	case errors.Is(err, application.ErrAccessDenied):
 		return http.StatusForbidden
@@ -472,6 +473,10 @@ func (s *HTTPServer) handleAccountItem(w http.ResponseWriter, r *http.Request) {
 	}
 	if accountID, ok := strings.CutSuffix(id, "/ssh-tunnel-policy"); ok {
 		s.handleSetSSHTunnelPolicy(w, r, accountID)
+		return
+	}
+	if accountID, ok := strings.CutSuffix(id, "/command-policy/trial"); ok {
+		s.handleTryCommandPolicy(w, r, accountID)
 		return
 	}
 	if accountID, ok := strings.CutSuffix(id, "/command-policy"); ok {
@@ -798,6 +803,34 @@ func (s *HTTPServer) handleSetCommandPolicy(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	writeJSON(w, map[string]cmdpolicy.Policy{"commandPolicy": policy})
+}
+
+// -- POST /vault/v1/accounts/{id}/command-policy/trial (ADR-0228) -------------------
+
+type tryCommandPolicyRequest struct {
+	CommandPolicy *cmdpolicy.Policy `json:"commandPolicy"`
+	Lines         []string          `json:"lines"`
+	ActorRoles    []string          `json:"actorRoles"`
+}
+
+func (s *HTTPServer) handleTryCommandPolicy(w http.ResponseWriter, r *http.Request, accountID string) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req tryCommandPolicyRequest
+	dec := json.NewDecoder(io.LimitReader(r.Body, 256<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil || req.CommandPolicy == nil || req.CommandPolicy.Rules == nil || req.CommandPolicy.Otherwise == "" {
+		http.Error(w, "the body requires commandPolicy.rules, commandPolicy.otherwise and lines", http.StatusBadRequest)
+		return
+	}
+	results, err := s.svc.TryCommandPolicy(r.Context(), req.ActorRoles, accountID, *req.CommandPolicy, req.Lines)
+	if err != nil {
+		writeAdminError(w, "trying a command policy on account "+accountID, err)
+		return
+	}
+	writeJSON(w, map[string][]judge.Tried{"results": results})
 }
 
 // -- Shadow policy (ADR-0205): runtime read is a dedicated Broker-only route. ----------------

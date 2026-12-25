@@ -162,7 +162,7 @@ Chaque canal `direct-tcpip` est revalidé par le proxy : capacité signée de se
 
 Un compte SSH peut refuser ou signaler certaines commandes. **C'est un garde-fou, pas une frontière de sécurité** : il arrête les erreurs et rend visible ce qui est sensible. Un opérateur décidé le contourne par un script déposé, un alias, `make`, un éditeur ou un interpréteur. Ce qui doit être impossible se retire au compte, sur la cible.
 
-L'action exige l'autorisation Vault `vault:account:command-policy` sur `vault:account-admin:{id}`. L'Admin UI n'a pas encore d'écran pour elle (incrément (b)).
+L'action exige l'autorisation Vault `vault:account:command-policy` sur `vault:account-admin:{id}`. Dans l'Admin UI : **Accès privilégiés**, onglet **Comptes**, bouton **Commandes SSH** du compte. Par l'API :
 
 ```sh
 curl -X PUT https://bastion.example.com/api/v1/vault/accounts/acc_prod_db/command-policy \
@@ -174,6 +174,8 @@ curl -X PUT https://bastion.example.com/api/v1/vault/accounts/acc_prod_db/comman
 ```
 
 `rules` et `otherwise` sont obligatoires ; `{"rules":[],"otherwise":"allow"}` retire la politique. Une modification vaut pour les connexions suivantes ; terminez la session pour l'imposer tout de suite.
+
+**Essayer avant d'enregistrer.** Le même écran prend jusqu'à 20 lignes et dit, pour chacune, si elle serait transmise, signalée ou refusée, et par quelle règle. La réponse vient du code du proxy (`POST /vault/accounts/{id}/command-policy/trial`, même droit). Rien n'est exécuté, enregistré ni audité. N'y mettez pas de mot de passe : les lignes passent par la Gateway et le Vault, sans y être conservées. Les lignes sont lues à la suite, comme dans un terminal : `if true; then`, puis `reboot`. L'essai ne dit rien d'une invite de mot de passe, ni d'une ligne complétée par Tab ou rappelée de l'historique.
 
 **Écrire une règle.** Un programme et, si besoin, ses premiers mots. `/sbin/reboot`, `'reboot'` et `re\boot` sont `reboot`. Les options ne se comparent pas : `rm` se refuse, `rm -rf` seul non ; `systemctl --now stop x` est reconnu par `systemctl stop`. Il n'y a pas de joker. Si plusieurs règles s'appliquent, la plus sévère l'emporte (`deny`, puis `alert`, puis `allow`). Avec `"otherwise":"deny"`, seules les commandes nommées passent, y compris les commandes internes du shell (`cd`, `exit`, `echo`) : il faut donc les lister.
 

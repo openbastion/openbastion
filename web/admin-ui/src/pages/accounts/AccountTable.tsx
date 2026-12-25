@@ -17,6 +17,7 @@ export interface AccountActions {
   browserSFTPPolicy: (account: Account) => void;
   // Exact local-forwarding destinations for an SSH account (ADR-0204).
   sshTunnelPolicy: (account: Account) => void;
+  commandPolicy: (account: Account) => void;
   // The realm and KDCs of an RDP account (ADR-0100).
   kerberos: (account: Account) => void;
   // The line the target of a certificate account must hold (ADR-0226).
@@ -119,6 +120,11 @@ export function AccountTable({ accounts, actions }: { accounts: Account[]; actio
                   {a.protocol === "ssh" ? (
                     <GatedButton capability="accounts.sshTunnelPolicy" onClick={() => actions.sshTunnelPolicy(a)}>
                       {t("accounts.table.sshTunnelPolicy")}
+                    </GatedButton>
+                  ) : null}
+                  {a.protocol === "ssh" ? (
+                    <GatedButton capability="accounts.commandPolicy" onClick={() => actions.commandPolicy(a)}>
+                      {t("accounts.table.commandPolicy")}
                     </GatedButton>
                   ) : null}
                   {a.protocol === "rdp" ? (
