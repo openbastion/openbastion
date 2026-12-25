@@ -599,7 +599,7 @@ Object.assign(en, {
   "Accès d'urgence approuvé": "Emergency access approved", "Accès d'urgence demandé": "Emergency access requested", "Accès d'urgence rejeté": "Emergency access rejected",
   "Action confirmée": "Action confirmed", "Alerte acquittée": "Alert acknowledged", "Approbation d'un compte modifiée": "Account approval changed", "Approbation demandée": "Approval requested", "Approuvée le": "Approved on",
   "Passage d'un compte SSH en certificat": "SSH account switched to a certificate",
-  "Création d'une politique d'accès": "Access policy created",
+  "Création d'une politique d'accès": "Access policy created", "Retrait d'une politique d'accès": "Access policy withdrawn",
   "Politiques d'accès listées": "Access policies listed",
   "Décision d'accès expliquée": "Access decision explained",
   "Politique d'accès essayée": "Access policy tried",

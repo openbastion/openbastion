@@ -34,9 +34,9 @@ type MFAActionGrantBinding struct {
 	Protocol  string
 	Action    string
 
-	// Target and RequestDigest bind an action on an account (ADR-0229 §9) instead of a session: who it
-	// is done to — a user id, or the name of the account to create — and the SHA-256, in hexadecimal,
-	// of everything that is asked.
+	// Target and RequestDigest bind an action on an account (ADR-0229 §9) or on a policy (ADR-0231)
+	// instead of a session: what it is done to — a user id, the name of the account to create, or a
+	// policy id — and the SHA-256, in hexadecimal, of everything that is asked.
 	Target        string
 	RequestDigest string
 }
@@ -49,6 +49,9 @@ const (
 	ActionUserReset  = "directory:user:reset"
 )
 
+// ActionPolicyWithdraw gives an access back, when the policy is a deny (ADR-0231 §6).
+const ActionPolicyWithdraw = "authz:policy:withdraw"
+
 // OnAccount: the action is on an account, not in a session.
 func (b MFAActionGrantBinding) OnAccount() bool {
 	switch b.Action {
@@ -58,10 +61,10 @@ func (b MFAActionGrantBinding) OnAccount() bool {
 	return false
 }
 
-// Validate admits the action of a session, or an action on an account, and never a mix: what the
+// Validate admits the action of a session, or an action on an account or a policy, and never a mix: what the
 // Session Broker may ask cannot stand for the other, and no grant is ever kept for it.
 func (b MFAActionGrantBinding) Validate() error {
-	if b.OnAccount() {
+	if b.OnAccount() || b.Action == ActionPolicyWithdraw {
 		digest, err := hex.DecodeString(b.RequestDigest)
 		if err != nil || len(digest) != 32 || !validGrantField(b.UserID) || !validGrantField(b.Target) ||
 			b.SessionID != "" || b.AccountID != "" || b.Protocol != "" {

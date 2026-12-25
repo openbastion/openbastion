@@ -81,6 +81,14 @@ Un client SSH ne reçoit plus le texte de l'erreur réseau (« connection refuse
 - **L'onglet `Utilisateurs` de l'Admin UI** paraît pour qui a le droit de lire les comptes, et `J'ai un code d'activation` sur les pages de connexion. Une Gateway plus ancienne que l'Admin UI laisse l'onglet caché.
 - **La migration 021 répare aussi l'observation d'une session** (Shadow, ADR-0205) : sur PostgreSQL, son second facteur échouait toujours.
 
+## ADR-0231 — une politique se retire par l'API
+
+- **Donnez `AUTHENTICATION_URL` à l'Authorization Service**, et ouvrez-lui le réseau vers Authentication. Les fichiers Compose livrés le font. Sans cela, seul le retrait d'un `deny` échoue (`503`).
+- **Mettez à jour Authentication avant Authorization, et Authorization avant la Gateway.** Dans un autre ordre, un retrait répond `404` ou `503` ; rien n'est retiré à tort.
+- **Créez la politique `authz:policy:withdraw`** pour vos administrateurs (commande dans [`access-policies.md`](../administration/access-policies.md#retirer-une-politique-adr-0231)). L'amorçage ne la donne pas.
+- La migration `006_withdrawn_policies.sql` d'Authorization ajoute une table ; la migration `023_policy_withdrawal_step_up.sql` d'Authentication remplace une contrainte d'une petite table de défis. Pas de fenêtre de maintenance.
+- Un réplica d'Authorization d'avant la mise à jour n'applique pas une politique retirée : elle a quitté la table qu'il lit.
+
 ## ADR-0227 — le journal d'audit peut partir vers un SIEM
 
 - **Rien ne change sans configuration** : aucune connexion sortante, et le démarrage le dit.

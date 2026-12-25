@@ -19,9 +19,11 @@ export interface Explanation {
 }
 
 export const refusals = ["invalid_effect", "invalid_text", "invalid_pattern", "break_glass_not_named", "right_missing", "locks_author_out", "already_exists"] as const;
+export const withdrawalRefusals = ["right_missing", "locks_author_out", "not_found"] as const;
+type Refusal = (typeof refusals)[number] | (typeof withdrawalRefusals)[number];
 export interface Overlaps { policies: Policy[]; total: number }
 export interface Simulation {
-  refusal?: (typeof refusals)[number];
+  refusal?: Refusal;
   redundant?: Policy;
   overlaps: { sameRole: Overlaps; otherRoles: Overlaps };
   questions: { before: { outcome: Outcome }; after: { outcome: Outcome } }[];
@@ -31,7 +33,7 @@ const isText = (v: unknown): v is string => typeof v === "string" && v !== "";
 const isCount = (v: unknown): v is number => Number.isSafeInteger(v) && Number(v) >= 0;
 const fields = (v: unknown) => (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
 
-function validPolicy(value: unknown): value is Policy {
+export function validPolicy(value: unknown): value is Policy {
   const p = fields(value);
   return [p.id, p.name, p.role, p.resourcePattern, p.actionPattern].every(isText) && (p.effect === "allow" || p.effect === "deny") &&
     typeof p.createdBy === "string" && typeof p.createdAt === "string" && !Number.isNaN(Date.parse(p.createdAt));
@@ -62,10 +64,10 @@ function validOverlaps(value: unknown): value is Overlaps {
   return isCount(v.total) && Array.isArray(v.policies) && v.policies.length <= v.total && v.policies.every(validPolicy);
 }
 
-export function validSimulation(value: unknown, questions: number): value is Simulation {
+export function validSimulation(value: unknown, questions: number, known: readonly unknown[] = refusals): value is Simulation {
   const v = fields(value);
   const overlaps = fields(v.overlaps);
-  return (v.refusal === undefined || (refusals as readonly unknown[]).includes(v.refusal)) &&
+  return (v.refusal === undefined || known.includes(v.refusal)) &&
     (v.redundant === undefined || validPolicy(v.redundant)) && validOverlaps(overlaps.sameRole) && validOverlaps(overlaps.otherRoles) &&
     Array.isArray(v.questions) && v.questions.length === questions && v.questions.every((q) => validAnswer(fields(q).before) && validAnswer(fields(q).after));
 }

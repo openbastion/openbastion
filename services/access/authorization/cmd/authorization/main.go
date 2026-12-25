@@ -68,8 +68,17 @@ func runService() {
 	if err != nil {
 		log.Fatalf("authorization: %v", err)
 	}
-	svc := application.NewAuthorizationService(store, &infrastructure.AuditHTTPClient{BaseURL: auditURL, Client: auditClient})
-	log.Printf("authorization: the creation of a policy is written to the audit at %s (ADR-0225)", auditURL)
+	// Withdrawing a deny needs the second factor of its author, which the Authentication Service checks
+	// (ADR-0231). Not needed to start, to answer nor to create.
+	authnURL := mustEnv("AUTHENTICATION_URL", rt.DefaultURL("127.0.0.1:8086"))
+	authnClient, err := rt.Client(mtls.Peer{URL: authnURL, Service: mtls.Authentication})
+	if err != nil {
+		log.Fatalf("authorization: %v", err)
+	}
+	svc := application.NewAuthorizationService(store, &infrastructure.AuditHTTPClient{BaseURL: auditURL, Client: auditClient}).
+		WithProofs(&infrastructure.ProofHTTPClient{BaseURL: authnURL, Client: authnClient})
+	log.Printf("authorization: the creation and the withdrawal of a policy are written to the audit at %s (ADR-0225, ADR-0231)", auditURL)
+	log.Printf("authorization: withdrawing a deny asks for a second factor at %s (ADR-0231)", authnURL)
 
 	// BootstrapAdminPolicy is a deliberate no-op on any store that already
 	// has at least one policy — safe to call on every single startup,

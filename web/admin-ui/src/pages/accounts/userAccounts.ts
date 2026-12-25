@@ -24,13 +24,6 @@ export interface Activation { code: string; expiresAt: string }
 
 export type Gesture = "create" | "roles" | "disable" | "enable" | "activation-code";
 
-export interface ProofChallenge {
-  challenge: string;
-  factors: ("totp" | "webauthn")[];
-  webauthn?: unknown;
-  expiresAt: number;
-}
-
 const isText = (v: unknown): v is string => typeof v === "string" && v !== "";
 const isTime = (v: unknown): v is string => typeof v === "string" && !Number.isNaN(Date.parse(v));
 const isCount = (v: unknown) => Number.isSafeInteger(v) && Number(v) >= 0;
@@ -54,15 +47,6 @@ export function validUserPage(value: unknown, page: number): value is UserPage {
 export function readActivation(value: unknown): Activation | undefined {
   const v = fields(value);
   return isText(v.activationCode) && isTime(v.expiresAt) ? { code: v.activationCode, expiresAt: v.expiresAt } : undefined;
-}
-
-// readProofChallenge reads the body of a 428, keeping the factors this page can answer with.
-export function readProofChallenge(value: unknown, now: number): ProofChallenge | undefined {
-  const v = fields(value);
-  if (!isText(v.challenge) || !isCount(v.expiresIn) || !Array.isArray(v.factors)) return undefined;
-  const key = isText(fields(fields(v.webauthn).publicKey).challenge);
-  const factors = (["totp", "webauthn"] as const).filter((f) => (v.factors as unknown[]).includes(f) && (f === "totp" || key));
-  return factors.length === 0 ? undefined : { challenge: v.challenge, factors, webauthn: v.webauthn, expiresAt: now + Number(v.expiresIn) * 1000 };
 }
 
 // The server's rule for a role name.

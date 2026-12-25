@@ -46,6 +46,7 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("POST /auth/v1/internal/accounts/{user_id}/disable", s.handleDisableAccount)           // ADR-0229
 	mux.HandleFunc("POST /auth/v1/internal/accounts/{user_id}/enable", s.handleEnableAccount)             // ADR-0229
 	mux.HandleFunc("POST /auth/v1/internal/accounts/{user_id}/activation-code", s.handleIssueAccountCode) // ADR-0229
+	mux.HandleFunc("POST /auth/v1/internal/policy-proof", s.handlePolicyProof)                            // ADR-0231
 	mux.HandleFunc("/auth/v1/activate", s.handleActivate)                                                 // ADR-0229
 	mux.HandleFunc("/auth/v1/login", s.handleLogin)
 	mux.HandleFunc("/auth/v1/verify", s.handleVerify)

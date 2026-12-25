@@ -58,20 +58,35 @@ var Changes = accesschange.NewOutbox("authorization_access_changes", accesschang
 
 // Create is domain.PolicyRepository.Create.
 func (s *PostgresStore) Create(ctx context.Context, p *domain.Policy, recorded func() error) error {
-	return s.create(ctx, p, func(*sql.Tx) error { return recorded() })
+	return s.create(ctx, p, nil, func(*sql.Tx) error { return recorded() })
 }
 
 // CreateOwing is domain.PolicyRepository.CreateOwing.
-func (s *PostgresStore) CreateOwing(ctx context.Context, p *domain.Policy, owed domain.AuditEvent) error {
-	details, err := json.Marshal(owed.Details)
-	if err != nil {
+func (s *PostgresStore) CreateOwing(ctx context.Context, p *domain.Policy, owed domain.AuditEvent, guard domain.Guard) error {
+	return s.create(ctx, p, guard, owes(ctx, owed))
+}
+
+// Withdraw is domain.PolicyRepository.Withdraw.
+func (s *PostgresStore) Withdraw(ctx context.Context, w domain.Withdrawal, guard domain.Guard, recorded func() error) error {
+	return s.withdraw(ctx, w, guard, func(*sql.Tx) error { return recorded() })
+}
+
+// WithdrawOwing is domain.PolicyRepository.WithdrawOwing.
+func (s *PostgresStore) WithdrawOwing(ctx context.Context, w domain.Withdrawal, guard domain.Guard, owed domain.AuditEvent) error {
+	return s.withdraw(ctx, w, guard, owes(ctx, owed))
+}
+
+// owes writes e among the owed events, in the transaction of its change.
+func owes(ctx context.Context, e domain.AuditEvent) func(*sql.Tx) error {
+	return func(tx *sql.Tx) error {
+		details, err := json.Marshal(e.Details)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO authorization_audit_owed (actor_id, action, resource_type, resource_id, details) VALUES ($1, $2, $3, $4, $5)`,
+			e.ActorID, e.Action, e.ResourceType, e.ResourceID, details)
 		return err
 	}
-	return s.create(ctx, p, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO authorization_audit_owed (actor_id, action, resource_type, resource_id, details) VALUES ($1, $2, $3, $4, $5)`,
-			owed.ActorID, owed.Action, owed.ResourceType, owed.ResourceID, details)
-		return err
-	})
 }
 
 // NextOwedAudit is domain.PolicyRepository.NextOwedAudit. One that is refused comes due again behind
@@ -101,14 +116,79 @@ func (s *PostgresStore) OwedAuditSent(ctx context.Context, seq int64) error {
 	return err
 }
 
-// create writes a policy, for a deny its event for the Session Broker, then what audited does, in one
-// transaction. An allow takes nothing from anybody: the Broker is not told.
-func (s *PostgresStore) create(ctx context.Context, p *domain.Policy, audited func(*sql.Tx) error) error {
+// rightsLock is the advisory lock of what may leave nobody able to administer the policies. It is of
+// one database, as this service's tables are.
+const rightsLock = 0x6f62_617a_0231
+
+// guarded asks guard on the policies in force, behind rightsLock, which the transaction holds to its
+// end. READ COMMITTED: the reading comes after the lock, so it sees what the one before committed.
+func guarded(ctx context.Context, tx *sql.Tx, guard domain.Guard) error {
+	if guard == nil {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, int64(rightsLock)); err != nil {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, `
+		SELECT id, name, role, resource_pattern, action_pattern, effect, created_by, created_at FROM policies`)
+	if err != nil {
+		return err
+	}
+	inForce, err := scanPolicies(rows)
+	if err != nil {
+		return err
+	}
+	return guard(inForce)
+}
+
+// withdraw moves a policy to policies_withdrawn, which no decision reads, then for an allow writes its
+// event for the Session Broker, then does what audited does, in one transaction. A deny that goes takes
+// nothing from anybody: the Broker is not told.
+func (s *PostgresStore) withdraw(ctx context.Context, w domain.Withdrawal, guard domain.Guard, audited func(*sql.Tx) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := guarded(ctx, tx, guard); err != nil {
+		return err
+	}
+	var effect string
+	err = tx.QueryRowContext(ctx, `
+		WITH gone AS (
+			DELETE FROM policies WHERE id = $1
+			RETURNING id, name, role, resource_pattern, action_pattern, effect, created_by, created_at)
+		INSERT INTO policies_withdrawn (id, name, role, resource_pattern, action_pattern, effect, created_by, created_at, withdrawn_by, reason)
+		SELECT id, name, role, resource_pattern, action_pattern, effect, created_by, created_at, $2, $3 FROM gone
+		RETURNING effect`, w.PolicyID, w.By, w.Reason).Scan(&effect)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.ErrNoSuchPolicy
+	}
+	if err != nil {
+		return err
+	}
+	if effect == string(domain.EffectAllow) {
+		if err := Changes.Add(ctx, tx, w.PolicyID); err != nil {
+			return err
+		}
+	}
+	if err := audited(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// create writes a policy, for a deny its event for the Session Broker, then what audited does, in one
+// transaction. An allow takes nothing from anybody: the Broker is not told.
+func (s *PostgresStore) create(ctx context.Context, p *domain.Policy, guard domain.Guard, audited func(*sql.Tx) error) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := guarded(ctx, tx, guard); err != nil {
+		return err
+	}
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO policies (id, name, role, resource_pattern, action_pattern, effect, created_by, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, now())`,

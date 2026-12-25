@@ -84,6 +84,12 @@ func TestAccountsHTTP(t *testing.T) {
 	step("/auth/v1/users/activation-code", `{"username":"dba","reason":"left the company"}`, 409, "disabled")
 	step("/auth/v1/users/enable", `{"username":"dba","reason":"came back to us"}`, 200, "")
 
+	const proof = "/auth/v1/internal/policy-proof" // ADR-0231
+	step(proof, `{"actor_user_id":"u_adm","policy_id":"p","reason":"the incident is over"}`, 403, "second_factor_unavailable")
+	step(proof, `{"actor_user_id":"","policy_id":"p","reason":"the incident is over"}`, 400, "required")
+	step(proof, `{"actor_user_id":"u_adm","policy_id":"","reason":"the incident is over"}`, 400, "required")
+	step(proof, `{"actor_user_id":"u_adm","policy_id":"p"}`, 400, "required")
+
 	audit.down = true
 	step("/auth/v1/users/activation-code", `{"username":"dba","reason":"lost the password"}`, 503, "nothing was done")
 	audit.down = false

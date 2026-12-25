@@ -1,8 +1,9 @@
 package application
 
-// What the Authorization Service writes to the audit (ADR-0225 §9): the creation of a policy, and its
-// refusal for want of the right. An allow gives an access, so it is written before the policy exists: no
-// audit, no policy. A deny takes one away, so it does not wait: its event is owed (ADR-0017, ADR-0229 §10).
+// What the Authorization Service writes to the audit (ADR-0225 §9, ADR-0231): the creation and the
+// withdrawal of a policy, and their refusal for want of the right. What gives an access, an allow
+// created or a deny withdrawn, is written before it is done: no audit, nothing done. What takes one
+// away does not wait: its event is owed (ADR-0017, ADR-0229 §10).
 
 import (
 	"context"
@@ -13,8 +14,11 @@ import (
 	"github.com/openbastion/openbastion/services/access/authorization/internal/domain"
 )
 
-// ActionPolicyCreated is the action, as it appears in the chain.
-const ActionPolicyCreated = "authz.policy_created"
+// The changes of the policies, as they appear in the chain.
+const (
+	ActionPolicyCreated   = "authz.policy_created"
+	ActionPolicyWithdrawn = "authz.policy_withdrawn"
+)
 
 // owedAuditLease is longer than the client's own timeout, so that no replica sends an event another
 // still is.
@@ -25,8 +29,8 @@ type AuditEmitter interface {
 	Emit(ctx context.Context, e domain.AuditEvent, success bool) error
 }
 
-// ErrAuditUnavailable: the policy was not created, because that could not be written first.
-var ErrAuditUnavailable = errors.New("the audit cannot be written now: nothing was created")
+// ErrAuditUnavailable: nothing was done, because that could not be written first.
+var ErrAuditUnavailable = errors.New("the audit cannot be written now: nothing was done")
 
 func creationEvent(p *domain.Policy, actorID string) domain.AuditEvent {
 	return domain.AuditEvent{
@@ -36,6 +40,13 @@ func creationEvent(p *domain.Policy, actorID string) domain.AuditEvent {
 			"resource_pattern": p.ResourcePattern, "action_pattern": p.ActionPattern,
 		},
 	}
+}
+
+// withdrawalEvent says who withdrew p, and why: p is in it whole, since it is no longer in force.
+func withdrawalEvent(p *domain.Policy, w domain.Withdrawal) domain.AuditEvent {
+	e := creationEvent(p, w.By)
+	e.Action, e.Details["reason"] = ActionPolicyWithdrawn, w.Reason
+	return e
 }
 
 // SendOwedAudit sends the audit events that are due, one at a time, and stops at the first the Audit
