@@ -15,10 +15,13 @@ import (
 
 // ExportCursors, OpenExport, SaveExport, EventsAfter and CountAfter are application.ExportStore
 // (ADR-0227).
+//
+// ExportCursors waits for a move still being committed, FOR UPDATE: a service killed while saving
+// leaves one behind, and its successor would start from the position of before.
 func (s *PostgresStore) ExportCursors(ctx context.Context) ([]domain.ExportCursor, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT name, sequence, event_id, event_hash, event_hash_version, announced_host, active, failing_since, reported_reason
-		FROM audit_export_cursor ORDER BY name`)
+		FROM audit_export_cursor ORDER BY name FOR UPDATE`)
 	if err != nil {
 		return nil, err
 	}

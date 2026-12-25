@@ -10,6 +10,7 @@ import (
 	"crypto/tls"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -198,7 +199,13 @@ func exportEnv(s *siem, outside *testPKI) []string {
 
 func (f *exportFlow) start(t *testing.T, more ...string) *mtlsProc {
 	t.Helper()
-	return startMTLSService(t, f.root, f.bin, "19481", f.p, mtls.AuditService, append(slices.Clone(f.env), more...)...)
+	svc := startMTLSService(t, f.root, f.bin, "19481", f.p, mtls.AuditService, append(slices.Clone(f.env), more...)...)
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("audit-service said:\n%s", svc.out.String())
+		}
+	})
+	return svc
 }
 
 func (f *exportFlow) kill(svc *mtlsProc) {
@@ -259,7 +266,8 @@ func TestPostgresFlow_AuditExport_NoReceiverFailureLosesALine(t *testing.T) {
 		}, want: "EOF"},
 		{name: "an unknown authority", more: "AUDIT_EXPORT_CA_FILE=" + pki.CAFile(f.p.dir), want: "certificate"},
 		{name: "nothing listening", more: "AUDIT_EXPORT_URL=https://127.0.0.1:1" + exportSecretPath, want: "connection refused"},
-		// Takes the request and never answers: given up after 30 s.
+		// Takes the request and never answers: given up after 30 s, and the heartbeat of the same
+		// pass 30 s later. The failure is written at the end of the pass.
 		{name: "a frozen receiver", mode: func(http.ResponseWriter, []byte) (bool, bool) { time.Sleep(33 * time.Second); return false, true }, want: "deadline exceeded"},
 	} {
 		f.siem.behave(c.mode)
@@ -271,7 +279,7 @@ func TestPostgresFlow_AuditExport_NoReceiverFailureLosesALine(t *testing.T) {
 		last := fmt.Sprintf("session_%d_b", i)
 		// The receiver's failure is not the emitter's: the event is accepted meanwhile.
 		f.emit(t, svc, fmt.Sprintf("session_%d_a", i), last)
-		waitUntil(t, 40*time.Second, c.name+" in the log", func() bool { return strings.Contains(svc.out.String(), c.want) })
+		waitUntil(t, 75*time.Second, c.name+" in the log", func() bool { return strings.Contains(svc.out.String(), c.want) })
 		if f.siem.behave(nil); c.more != "" {
 			logs.WriteString(svc.out.String())
 			f.kill(svc)
@@ -345,6 +353,58 @@ func TestPostgresFlow_AuditExport_NoReceiverFailureLosesALine(t *testing.T) {
 		if !strings.Contains(out, "audit-service: export: ") || strings.Contains(out, "the-secret-of-the-url") {
 			t.Fatalf("%s: %s", broken, out)
 		}
+	}
+}
+
+// A killed service can leave PostgreSQL still committing the cursor it had just moved. The next one
+// waits for it: from the cursor of before, every one of its own moves would be refused.
+func TestPostgresFlow_AuditExport_ARestartWaitsForTheCursorBeingWritten(t *testing.T) {
+	f := newExportFlow(t, "audit-service-227-cursor")
+	type cursor struct {
+		sequence, version int64
+		id                string
+		hash              []byte
+	}
+	at := func(resource string) (c cursor) {
+		waitUntil(t, 10*time.Second, "the cursor on "+resource, func() bool {
+			err := f.db.QueryRow(`SELECT c.sequence, c.event_hash_version, c.event_id, c.event_hash
+				FROM audit_export_cursor c JOIN audit_events e ON e.id = c.event_id WHERE e.resource_id = $1`, resource).Scan(&c.sequence, &c.version, &c.id, &c.hash)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				t.Fatal(err)
+			}
+			return err == nil
+		})
+		return c
+	}
+	const move = `UPDATE audit_export_cursor SET sequence = $1, event_hash_version = $2, event_id = $3, event_hash = $4`
+	svc := f.start(t)
+	f.emit(t, svc, "s_1")
+	before := at("s_1")
+	f.emit(t, svc, "s_2")
+	after := at("s_2")
+	f.kill(svc)
+
+	if _, err := f.db.Exec(move, before.sequence, before.version, before.id, before.hash); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := f.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(move, after.sequence, after.version, after.id, after.hash); err != nil {
+		t.Fatal(err)
+	}
+	committed := make(chan error, 1)
+	time.AfterFunc(2*time.Second, func() { committed <- tx.Commit() })
+	svc = f.start(t)
+	if err := <-committed; err != nil {
+		t.Fatal(err)
+	}
+	f.emit(t, svc, "s_3")
+	at("s_3")
+	if strings.Contains(svc.out.String(), "the export stopped") {
+		t.Fatalf("%s", svc.out.String())
 	}
 }
 
