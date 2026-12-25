@@ -203,8 +203,10 @@ echo "head-own-after $(s3 -I https://seaweedfs:8333/openbastion-recordings)"
 		{"journal", "session-auditor", "audit:journal:all"},
 		{"takeover", "takeover-admin", "session-takeover:account:acc_screen"},
 	} {
-		if status := gatewayCreatePolicy(t, gatewayURL, adminToken, pol.name, pol.role, pol.resource, "allow", "ignored"); status != http.StatusCreated {
-			t.Fatalf("policy %s: %d", pol.name, status)
+		// This installation has a second factor, and its administrator none: they could create no allow (ADR-0232).
+		sql := fmt.Sprintf("INSERT INTO policies (id, name, role, resource_pattern, action_pattern, effect) VALUES ('%[1]s', '%[1]s', '%[2]s', '%[3]s', '*', 'allow')", pol.name, pol.role, pol.resource)
+		if out, err := compose("exec", "-T", "postgres", "psql", "-U", "openbastion", "-d", "authorization", "-v", "ON_ERROR_STOP=1", "-c", sql).CombinedOutput(); err != nil {
+			t.Fatalf("policy %s: %v %s", pol.name, err, out)
 		}
 	}
 

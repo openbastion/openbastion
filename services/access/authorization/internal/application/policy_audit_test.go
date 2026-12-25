@@ -27,10 +27,20 @@ func (a *fakeAudit) Emit(_ context.Context, e domain.AuditEvent, success bool) e
 	return nil
 }
 
+// noFactor is an installation without a second factor.
+type noFactor struct{}
+
+func (noFactor) Prove(context.Context, domain.Withdrawal, []byte) error {
+	return &application.ProofRefusedError{Word: application.NoSecondFactorHere}
+}
+func (noFactor) ProveCreation(context.Context, string, domain.Policy, []byte) error {
+	return &application.ProofRefusedError{Word: application.NoSecondFactorHere}
+}
+
 func auditedService(t *testing.T) (*application.AuthorizationService, *fakeAudit) {
 	t.Helper()
 	a := &fakeAudit{}
-	svc := application.NewAuthorizationService(infrastructure.NewInMemoryStore(), a)
+	svc := application.NewAuthorizationService(infrastructure.NewInMemoryStore(), a).WithProofs(noFactor{})
 	if _, err := svc.BootstrapAdminPolicy(context.Background(), testAdminRole, "boot"); err != nil {
 		t.Fatal(err)
 	}
@@ -53,13 +63,13 @@ func TestCreatePolicy_IsAudited_AnAllowBefore_ADenyOwed(t *testing.T) {
 	svc, a := auditedService(t)
 	a.down = true
 
-	if _, err := svc.CreatePolicy(ctx, admin, "n", "ops", "vault:account:*", "session:create", domain.EffectAllow, "alice", "usr_1"); !errors.Is(err, application.ErrAuditUnavailable) {
+	if _, err := svc.CreatePolicy(ctx, admin, "n", "ops", "vault:account:*", "session:create", domain.EffectAllow, "alice", "usr_1", nil); !errors.Is(err, application.ErrAuditUnavailable) {
 		t.Fatalf("an allow without the audit: %v", err)
 	}
 	if allowed(t, svc, "ops", "vault:account:x", "session:create") {
 		t.Fatal("the allow exists though the audit did not take it")
 	}
-	deny, err := svc.CreatePolicy(ctx, admin, "freeze", "ops", "vault:*", "*", domain.EffectDeny, "alice", "usr_1")
+	deny, err := svc.CreatePolicy(ctx, admin, "freeze", "ops", "vault:*", "*", domain.EffectDeny, "alice", "usr_1", nil)
 	if err != nil {
 		t.Fatalf("a deny waits for the audit: %v", err)
 	}
@@ -82,7 +92,7 @@ func TestCreatePolicy_IsAudited_AnAllowBefore_ADenyOwed(t *testing.T) {
 		t.Fatalf("audited %+v %s", e, a.signs)
 	}
 
-	allow, err := svc.CreatePolicy(ctx, admin, "ok", "dba", "vault:account:*", "session:create", domain.EffectAllow, "alice", "usr_1")
+	allow, err := svc.CreatePolicy(ctx, admin, "ok", "dba", "vault:account:*", "session:create", domain.EffectAllow, "alice", "usr_1", nil)
 	if err != nil || len(a.got) != 2 || a.got[1].ResourceID != allow.ID || a.signs != "++" {
 		t.Fatalf("an allow: %v, audited %+v %s", err, a.got, a.signs)
 	}
@@ -102,7 +112,7 @@ func (s *sentStore) OwedAuditSent(ctx context.Context, seq int64) error {
 // What the audit took is dropped, or it would be sent again after its lease; what it did not take is not.
 func TestSendOwedAudit_DropsOnlyWhatWasTaken(t *testing.T) {
 	s, a := &sentStore{InMemoryStore: infrastructure.NewInMemoryStore()}, &fakeAudit{down: true}
-	svc := application.NewAuthorizationService(s, a)
+	svc := application.NewAuthorizationService(s, a).WithProofs(noFactor{})
 	for _, id := range []string{"a", "b"} {
 		if err := s.CreateOwing(context.Background(), &domain.Policy{ID: id}, domain.AuditEvent{ResourceID: id}, nil); err != nil {
 			t.Fatal(err)
@@ -119,7 +129,7 @@ func TestSendOwedAudit_DropsOnlyWhatWasTaken(t *testing.T) {
 
 func TestBootstrapAdminPolicy_DoesNotWaitForTheAudit_AndIsOwedToIt(t *testing.T) {
 	a := &fakeAudit{down: true}
-	svc := application.NewAuthorizationService(infrastructure.NewInMemoryStore(), a)
+	svc := application.NewAuthorizationService(infrastructure.NewInMemoryStore(), a).WithProofs(noFactor{})
 	if created, err := svc.BootstrapAdminPolicy(context.Background(), "boss", "boot"); !created || err != nil {
 		t.Fatalf("%v %v", created, err)
 	}
@@ -133,7 +143,7 @@ func TestCreatePolicy_ARefusedRightIsAudited_AndStaysARefusalWithoutTheAudit(t *
 	svc, a := auditedService(t)
 	for _, down := range []bool{false, true} {
 		a.down = down
-		if _, err := svc.CreatePolicy(context.Background(), []string{"ops"}, "mine", "ops", "vault:*", "*", domain.EffectAllow, "eve", "usr_9"); !errors.Is(err, application.ErrAccessDenied) {
+		if _, err := svc.CreatePolicy(context.Background(), []string{"ops"}, "mine", "ops", "vault:*", "*", domain.EffectAllow, "eve", "usr_9", nil); !errors.Is(err, application.ErrAccessDenied) {
 			t.Fatalf("down=%v: %v", down, err)
 		}
 	}
@@ -142,7 +152,7 @@ func TestCreatePolicy_ARefusedRightIsAudited_AndStaysARefusalWithoutTheAudit(t *
 	}
 	// A store that fails is not a refusal of anybody.
 	b := &fakeAudit{}
-	if _, err := application.NewAuthorizationService(erroringPolicyRepository{}, b).CreatePolicy(context.Background(), []string{"ops"}, "n", "r", "a", "b", domain.EffectAllow, "x", "x"); err == nil || len(b.got) != 0 {
+	if _, err := application.NewAuthorizationService(erroringPolicyRepository{}, b).WithProofs(noFactor{}).CreatePolicy(context.Background(), []string{"ops"}, "n", "r", "a", "b", domain.EffectAllow, "x", "x", nil); err == nil || len(b.got) != 0 {
 		t.Fatalf("%v, audited %+v", err, b.got)
 	}
 }
@@ -165,17 +175,17 @@ func TestCreatePolicy_ADenyThatLocksItsAuthorOutIsRefused(t *testing.T) {
 	} {
 		svc, _ := auditedService(t)
 		actor := []string{testAdminRole, "ops"}
-		_, err := svc.CreatePolicy(ctx, actor, "n", tc.role, tc.resource, tc.action, tc.effect, "x", "x")
+		_, err := svc.CreatePolicy(ctx, actor, "n", tc.role, tc.resource, tc.action, tc.effect, "x", "x", nil)
 		if errors.Is(err, application.ErrLocksAuthorOut) != tc.refused || !tc.refused && err != nil {
 			t.Errorf("%s: %v", tc.name, err)
 		}
-		if _, err := svc.CreatePolicy(ctx, actor, "after", "z", "r", "a", domain.EffectAllow, "x", "x"); err != nil {
+		if _, err := svc.CreatePolicy(ctx, actor, "after", "z", "r", "a", domain.EffectAllow, "x", "x", nil); err != nil {
 			t.Errorf("%s: the author cannot create any more: %v", tc.name, err)
 		}
 	}
 	// Without the right, one is told that, not what the deny would do.
 	svc, _ := auditedService(t)
-	if _, err := svc.CreatePolicy(ctx, []string{"ops"}, "n", "ops", "*", "*", domain.EffectDeny, "x", "x"); !errors.Is(err, application.ErrAccessDenied) {
+	if _, err := svc.CreatePolicy(ctx, []string{"ops"}, "n", "ops", "*", "*", domain.EffectDeny, "x", "x", nil); !errors.Is(err, application.ErrAccessDenied) {
 		t.Errorf("without the right: %v", err)
 	}
 }
@@ -183,7 +193,7 @@ func TestCreatePolicy_ADenyThatLocksItsAuthorOutIsRefused(t *testing.T) {
 func TestCreatePolicy_RefusesAnUnknownEffectAndWhatTheAuditCouldNotTake(t *testing.T) {
 	svc, a := auditedService(t)
 	create := func(name, role, resource, action string, effect domain.Effect) error {
-		_, err := svc.CreatePolicy(context.Background(), []string{testAdminRole}, name, role, resource, action, effect, "x", "x")
+		_, err := svc.CreatePolicy(context.Background(), []string{testAdminRole}, name, role, resource, action, effect, "x", "x", nil)
 		return err
 	}
 	for _, effect := range []domain.Effect{"", "Allow", "DENY", "none"} {
@@ -211,7 +221,7 @@ func TestCreatePolicy_RefusesAnUnknownEffectAndWhatTheAuditCouldNotTake(t *testi
 // ADR-0225 §11: the reason goes to whoever is refused; it does not say which policy refuses.
 func TestCheckAccess_ARefusalDoesNotNameThePolicy(t *testing.T) {
 	svc, _ := auditedService(t)
-	if _, err := svc.CreatePolicy(context.Background(), []string{testAdminRole}, "incident 42", "ops", "vault:secret-place", "*", domain.EffectDeny, "x", "x"); err != nil {
+	if _, err := svc.CreatePolicy(context.Background(), []string{testAdminRole}, "incident 42", "ops", "vault:secret-place", "*", domain.EffectDeny, "x", "x", nil); err != nil {
 		t.Fatal(err)
 	}
 	d, err := svc.CheckAccess(context.Background(), []string{"ops"}, "vault:secret-place", "a")

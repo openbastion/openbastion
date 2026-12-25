@@ -478,6 +478,17 @@ export default {
         uncertain: "Le serveur n'a pas confirmé le retrait. Fermez cette fenêtre : la liste relue dira si la politique est encore en vigueur.",
       },
     },
+    proof: {
+      title: "Créer {{name}}",
+      description: "Rien n'est encore créé. Votre preuve ne vaut que pour cette politique, une seule fois.",
+      why: "Cette politique donne un accès : confirmez-la avec votre second facteur.",
+      errors: {
+        second_factor_not_enrolled: "Créer une autorisation demande un second facteur, et votre compte n'en a pas.",
+        second_factor_refused: "Second facteur refusé. Recommencez.",
+        second_factor_locked: "Trop de seconds facteurs refusés. Réessayez dans {{seconds}} s.",
+        busy: "Trop de demandes. Réessayez dans {{seconds}} s.",
+      },
+    },
     form: {
       lasting: "Une politique créée ne se modifie pas : on la retire, puis on en crée une autre. Essayez-la d'abord.",
       denyWarning: "Un refus coupe aussi les sessions déjà ouvertes qu'il atteint. Il peut retirer un droit à tous ceux qui portent ce rôle.",

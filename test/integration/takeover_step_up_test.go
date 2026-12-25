@@ -37,7 +37,7 @@ func TestTakeover_IsAskedBehindItsOwnSecondFactor_OverMutualTLS(t *testing.T) {
 		brokerURL = "https://127.0.0.1:20375"
 	)
 	run := fmt.Sprint(time.Now().UnixNano())
-	policies, vaultRole, holderRole, adminRole := "pol"+run, "vlt"+run, "use"+run, "adm"+run
+	vaultRole, holderRole, adminRole := "vlt"+run, "use"+run, "adm"+run
 	holder, admin, accountID := "holder"+run, "admin"+run, "acc_206"+run
 
 	bin := func(path, name string) string { return buildBinary(t, root, path, name+"-206") }
@@ -62,9 +62,6 @@ func TestTakeover_IsAskedBehindItsOwnSecondFactor_OverMutualTLS(t *testing.T) {
 		"AUTHENTICATION_URL="+authnURL, "SESSION_BROKER_URL="+brokerURL, "VAULT_URL="+vaultURL, "AUTHORIZATION_URL="+authzURL, "AUDIT_URL="+auditURL,
 		"CLIENT_LOGIN_BURST=100", "SESSION_ACTION_BURST=100")...)
 
-	if _, err := db.Exec(`INSERT INTO policies (id, name, role, resource_pattern, action_pattern, effect) VALUES ($1, 'it', $1, 'authz:policy-admin', '*', 'allow')`, policies); err != nil {
-		t.Fatal(err)
-	}
 	asGateway, cli := p.clientAs(t, mtls.APIGateway), p.clientAs(t, mtls.AdminCLI)
 	for _, rule := range [][3]string{
 		{vaultRole, "vault:account-admin:*", "*"},
@@ -72,10 +69,7 @@ func TestTakeover_IsAskedBehindItsOwnSecondFactor_OverMutualTLS(t *testing.T) {
 		{adminRole, "session-takeover:account:" + accountID, "session:takeover"},
 		{adminRole, "session-observe:account:" + accountID, "session:observe"},
 	} {
-		if status, raw := mustCall(t, asGateway, http.MethodPost, authzURL+"/authz/v1/policies", map[string]any{"name": "it", "role": rule[0],
-			"resourcePattern": rule[1], "actionPattern": rule[2], "effect": "allow", "createdBy": "it", "actorRoles": []string{policies}}); status != http.StatusCreated {
-			t.Fatalf("policy %v: %d %s", rule, status, raw)
-		}
+		insertAllow(t, db, rule[0], rule[1], rule[2])
 	}
 	if status, raw := mustCall(t, asGateway, http.MethodPost, vaultURL+"/vault/v1/onboard-account", map[string]any{"id": accountID, "name": accountID, "username": "root",
 		"targetHost": "10.0.0.9:5900", "protocol": "vnc", "rotationPolicy": "manual", "initialSecret": []byte("s"), "actorRoles": []string{vaultRole}}); status != http.StatusCreated {

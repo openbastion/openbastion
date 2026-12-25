@@ -28,25 +28,23 @@ type proofChallengeJSON struct {
 	WebAuthn  json.RawMessage `json:"webauthn,omitempty"`
 }
 
-func (s *HTTPServer) handleWithdraw(w http.ResponseWriter, r *http.Request) {
-	var req withdrawRequest
-	if !readReading(w, r, &req) {
-		return
-	}
-	proof := req.Proof
+// given is the proof of a request, nil when there is none.
+func given(proof json.RawMessage) []byte {
 	if string(proof) == "null" {
-		proof = nil
+		return nil
 	}
-	p, err := s.svc.WithdrawPolicy(r.Context(), req.actor(), r.PathValue("policy_id"), req.Reason, proof)
+	return proof
+}
+
+// writeProofError answers for the second factor, if err is about it: what is asked for, or a refusal.
+func writeProofError(w http.ResponseWriter, err error) bool {
 	var asked *application.ProofRequiredError
 	var refused *application.ProofRefusedError
 	var locked *application.ProofLockedError
 	switch {
-	case err == nil:
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(policyOf(p))
 	case errors.As(err, &asked):
 		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusPreconditionRequired)
 		_ = json.NewEncoder(w).Encode(proofChallengeJSON{Challenge: asked.Challenge, ExpiresIn: asked.ExpiresIn, Factors: asked.Factors, WebAuthn: asked.WebAuthn})
 	case errors.As(err, &refused):
@@ -54,6 +52,23 @@ func (s *HTTPServer) handleWithdraw(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &locked):
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(locked.RetryAfter.Seconds()))))
 		http.Error(w, "second_factor_locked", http.StatusTooManyRequests)
+	default:
+		return false
+	}
+	return true
+}
+
+func (s *HTTPServer) handleWithdraw(w http.ResponseWriter, r *http.Request) {
+	var req withdrawRequest
+	if !readReading(w, r, &req) {
+		return
+	}
+	p, err := s.svc.WithdrawPolicy(r.Context(), req.actor(), r.PathValue("policy_id"), req.Reason, given(req.Proof))
+	switch {
+	case err == nil:
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(policyOf(p))
+	case writeProofError(w, err):
 	case errors.Is(err, application.ErrInvalidReason):
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	case errors.Is(err, application.ErrAccessDenied):

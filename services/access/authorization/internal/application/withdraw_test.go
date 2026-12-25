@@ -19,7 +19,15 @@ type asked struct {
 }
 
 func (a *asked) Prove(_ context.Context, w domain.Withdrawal, proof []byte) error {
-	a.got = append(a.got, fmt.Sprint(w, " ", string(proof)))
+	return a.answer(fmt.Sprint(w), proof)
+}
+
+func (a *asked) ProveCreation(_ context.Context, actorID string, p domain.Policy, proof []byte) error {
+	return a.answer(fmt.Sprint(actorID, " creates ", p.Name, " ", p.Role, " ", p.ResourcePattern, " ", p.ActionPattern, " ", p.Effect), proof)
+}
+
+func (a *asked) answer(what string, proof []byte) error {
+	a.got = append(a.got, what+" "+string(proof))
 	if a.after != nil {
 		a.after()
 	}
@@ -83,6 +91,7 @@ func TestWithdraw_ADenyNeedsAProofAndTheAudit(t *testing.T) {
 	}
 	// No service to check it: a deny stays.
 	svc, _ = readable(t, stored("d", "ops", "vault:x", "open", denies))
+	svc.WithProofs(nil)
 	if _, err := svc.WithdrawPolicy(ctx, admin, "d", because, []byte("good")); !errors.Is(err, application.ErrNoProofVerifier) {
 		t.Fatalf("nobody checks: %v", err)
 	}
@@ -104,7 +113,7 @@ func TestWithdraw_AnAllowWaitsForNothing(t *testing.T) {
 		t.Fatalf("%d owed event(s), %v: %+v", n, err, a.got)
 	}
 	// Created again: another policy, another identifier.
-	if p, err := svc.CreatePolicy(ctx, admin.Roles, "again", "ops", "vault:*", "open", grants, "adm", "usr_a"); err != nil || p.ID == "a" {
+	if p, err := svc.CreatePolicy(ctx, admin.Roles, "again", "ops", "vault:*", "open", grants, "adm", "usr_a", []byte("good")); err != nil || p.ID == "a" {
 		t.Fatalf("%+v %v", p, err)
 	}
 }
@@ -151,7 +160,7 @@ func TestWithdraw_ItsAuthorKeepsBothRights(t *testing.T) {
 	if _, err := svc.WithdrawPolicy(ctx, admin, "c1", because, nil); err != nil {
 		t.Fatalf("one that another covers: %v", err)
 	}
-	if _, err := svc.CreatePolicy(ctx, admin.Roles, "w", "admin", "authz:policy-admin", "authz:policy:withdraw", grants, "adm", "usr_a"); err != nil {
+	if _, err := svc.CreatePolicy(ctx, admin.Roles, "w", "admin", "authz:policy-admin", "authz:policy:withdraw", grants, "adm", "usr_a", []byte("good")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.WithdrawPolicy(ctx, admin, "r2", because, nil); !errors.Is(err, application.ErrWithdrawalLocksOut) {
@@ -171,7 +180,7 @@ func TestWithdrawAndDeny_AskForTheRightAgainWhenTheyWrite(t *testing.T) {
 			return err
 		},
 		"the right was denied": func(s *application.AuthorizationService) error {
-			_, err := s.CreatePolicy(ctx, []string{"other"}, "n", "admin", "*", "*", denies, "b", "usr_b")
+			_, err := s.CreatePolicy(ctx, []string{"other"}, "n", "admin", "*", "*", denies, "b", "usr_b", nil)
 			return err
 		},
 	} {
@@ -199,13 +208,13 @@ func TestWithdrawAndDeny_AskForTheRightAgainWhenTheyWrite(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	svc := application.NewAuthorizationService(s, &fakeAudit{})
+	svc := application.NewAuthorizationService(s, &fakeAudit{}).WithProofs(noFactor{})
 	s.before = func() {
-		if _, err := svc.CreatePolicy(ctx, []string{"other"}, "n", "admin", "authz:*", "*", denies, "b", "usr_b"); err != nil {
+		if _, err := svc.CreatePolicy(ctx, []string{"other"}, "n", "admin", "authz:*", "*", denies, "b", "usr_b", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := svc.CreatePolicy(ctx, admin.Roles, "n", "other", "authz:*", "*", denies, "a", "usr_a"); !errors.Is(err, application.ErrAccessDenied) {
+	if _, err := svc.CreatePolicy(ctx, admin.Roles, "n", "other", "authz:*", "*", denies, "a", "usr_a", nil); !errors.Is(err, application.ErrAccessDenied) {
 		t.Fatalf("two authors locked each other out: %v", err)
 	}
 	if !allowed(t, svc, "other", "authz:policy-admin", "authz:policy:create") {

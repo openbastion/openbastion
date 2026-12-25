@@ -290,7 +290,7 @@ func refusalOf(candidate domain.Policy, actorRoles []string, all []*domain.Polic
 		err = checkAuthorStaysIn(candidate, actorRoles)
 	}
 	if err == nil && slices.ContainsFunc(all, func(p *domain.Policy) bool {
-		return p.Role == candidate.Role && p.ResourcePattern == candidate.ResourcePattern && p.ActionPattern == candidate.ActionPattern && p.Effect == candidate.Effect
+		return p.SameRule(candidate)
 	}) {
 		err = domain.ErrAlreadyExists
 	}

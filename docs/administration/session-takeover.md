@@ -57,6 +57,8 @@ Rien n'est encore permis. Il faut **les deux** :
           "actionPattern": "session:takeover", "effect": "allow"}'
    ```
 
+   La prise en main suppose un second facteur : cette création en demande un aussi. La réponse est `428` ; renvoyez la même politique avec `proof` ([`access-policies.md`](access-policies.md), ADR-0232).
+
 2. **La politique du compte**, réglée par l'API seulement :
 
    ```sh

@@ -28,7 +28,7 @@ func readable(t *testing.T, policies ...*domain.Policy) (*application.Authorizat
 			t.Fatal(err)
 		}
 	}
-	return application.NewAuthorizationService(s, a), a
+	return application.NewAuthorizationService(s, a).WithProofs(noFactor{}), a
 }
 
 var reader = application.Actor{ID: "usr_r", Roles: []string{"reader"}}
@@ -254,7 +254,7 @@ func TestSimulate_SaysWhatCreationWouldDo_AndWritesNothing(t *testing.T) {
 			t.Errorf("%+v, refused, changes something: %+v", tc.candidate, sim)
 		}
 		// The creation itself says the same.
-		_, err = svc.CreatePolicy(ctx, tc.actor.Roles, tc.candidate.Name, tc.candidate.Role, tc.candidate.ResourcePattern, tc.candidate.ActionPattern, tc.candidate.Effect, "a", "a")
+		_, err = svc.CreatePolicy(ctx, tc.actor.Roles, tc.candidate.Name, tc.candidate.Role, tc.candidate.ResourcePattern, tc.candidate.ActionPattern, tc.candidate.Effect, "a", "a", nil)
 		if (err == nil) != (tc.want == "") && tc.want != application.RefusedDuplicate { // the in-memory store has no unique key
 			t.Errorf("%+v: created with %v, simulated %q", tc.candidate, err, tc.want)
 		}
@@ -297,7 +297,7 @@ func TestSimulate_BoundsWhatItWritesAndShows(t *testing.T) {
 }
 
 func TestReadings_FailClosedWithTheStore(t *testing.T) {
-	svc := application.NewAuthorizationService(erroringPolicyRepository{}, &fakeAudit{})
+	svc := application.NewAuthorizationService(erroringPolicyRepository{}, &fakeAudit{}).WithProofs(noFactor{})
 	if _, err := svc.Explain(context.Background(), reader, "", question("r", "a", "x")); err == nil || errors.Is(err, application.ErrAccessDenied) {
 		t.Errorf("%v", err)
 	}

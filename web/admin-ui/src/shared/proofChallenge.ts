@@ -1,5 +1,5 @@
 // The second factor the server asks for before a gesture that gives an access: the 428 of the accounts
-// (ADR-0229) and of the policies (ADR-0231).
+// (ADR-0229) and of the policies (ADR-0231, ADR-0232).
 
 export interface ProofChallenge {
   challenge: string;

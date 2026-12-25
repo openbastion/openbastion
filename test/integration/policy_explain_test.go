@@ -43,7 +43,7 @@ func TestPolicyReadings_ExplainWhatAccessDecides(t *testing.T) {
 	audit := startMTLSService(t, root, buildBinary(t, root, "./services/recording-audit/audit-service/cmd/audit-service", "audit-225b"), "20415", p, mtls.AuditService,
 		"DATABASE_URL="+dsn, "AUDIT_CHAIN_KEY_HEX="+testKMSKeyHex(t), "AUDIT_ANCHOR_FILE="+t.TempDir()+"/anchors.jsonl")
 	startMTLSService(t, root, buildBinary(t, root, "./services/access/authorization/cmd/authorization", "authorization-225b"), "20416", p, mtls.Authorization,
-		"DATABASE_URL="+dsn, "AUDIT_URL="+auditURL)
+		"DATABASE_URL="+dsn, "AUDIT_URL="+auditURL, "AUTHENTICATION_URL="+authnURL)
 	startMTLSService(t, root, buildBinary(t, root, "./services/access/authentication/cmd/authentication", "authentication-225b"), "20417", p, mtls.Authentication,
 		"DATABASE_URL="+dsn, "AUDIT_URL="+auditURL, "TOKEN_SIGNING_KEY_HEX="+testKMSKeyHex(t), "SKIP_DEMO_SEED=1")
 	gateway := startService(t, root, buildBinary(t, root, "./services/access/api-gateway/cmd/api-gateway", "api-gateway-225b"), "20418",
