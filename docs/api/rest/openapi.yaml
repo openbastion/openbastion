@@ -5770,9 +5770,10 @@ components:
     TerminalAttach:
       type: object
       additionalProperties: false
-      required: [protocol, attach, attachId, expiresAt]
+      required: [protocol, channel, attach, attachId, expiresAt]
       properties:
         protocol: { type: string, const: ssh }
+        channel: { type: string, const: terminal }
         attach: { type: string, example: "/sessions/session-id/terminal", description: "Chemin WebSocket même origine ; cookie HttpOnly au handshake puis ticket à usage unique dans le premier message applicatif" }
         attachId: { type: string, minLength: 32, maxLength: 64, description: "Identifiant opaque de cette connexion, généré par la Gateway." }
         expiresAt: { type: string, format: date-time, description: "Expiration de l'autorisation de connexion proxy ; le ticket de rattachement reste limité à 30 secondes." }

@@ -25,6 +25,7 @@ import { Profile } from "../pages/profile/Profile";
 import { Destination, PortalShell } from "./PortalShell";
 import { readTheme, storeTheme } from "./theme";
 import { ScreenWorkspaceProvider } from "./ScreenWorkspace";
+import { OpenTerminals, TerminalWorkspaceProvider } from "./TerminalWorkspace";
 
 const TerminalView = lazy(() => import("../pages/sessions/TerminalView").then((module) => ({ default: module.TerminalView })));
 const SFTPExplorer = lazy(() => import("../pages/sessions/SFTPExplorer").then((module) => ({ default: module.SFTPExplorer })));
@@ -44,7 +45,9 @@ const pageRoutes: ReadonlyArray<{ path: string; destination: Destination }> = [
   { path: "/profile", destination: "profile" },
 ];
 
-function PortalPage({ api, destination, who, theme, onTheme, onSignOut, onNavigate, children }: {
+const terminalPath = (sessionId: string) => `/sessions/${encodeURIComponent(sessionId)}/terminal`;
+
+function PortalPage({ api, destination, who, theme, onTheme, onSignOut, onNavigate, onTerminal, children }: {
   api: Api;
   destination: Destination;
   who: ReturnType<typeof whoOf>;
@@ -52,15 +55,17 @@ function PortalPage({ api, destination, who, theme, onTheme, onSignOut, onNaviga
   onTheme: (theme: AppThemePreference) => void;
   onSignOut: () => void;
   onNavigate: (destination: Destination) => void;
+  // Absent on the page of the terminals itself.
+  onTerminal?: (sessionId: string) => void;
   children: React.ReactNode;
 }) {
-  return <PortalShell who={who} destination={destination} onNavigate={onNavigate} theme={theme} onTheme={onTheme} onSignOut={onSignOut}><LoginApprovalInbox api={api} text={text.auth.loginApproval} />{children}</PortalShell>;
+  return <PortalShell who={who} destination={destination} onNavigate={onNavigate} theme={theme} onTheme={onTheme} onSignOut={onSignOut}><LoginApprovalInbox api={api} text={text.auth.loginApproval} />{onTerminal ? <OpenTerminals onReturn={onTerminal} /> : null}{children}</PortalShell>;
 }
 
-function TerminalRoute({ api }: { api: Api }) {
+function TerminalRoute({ api, requester, accountNames }: { api: Api; requester: string; accountNames: ReadonlyMap<string, string> }) {
   const { sessionId } = useParams();
   const navigate = useNavigate();
-  return sessionId ? <Suspense fallback={<p role="status">{text.terminal.connecting}</p>}><TerminalView api={api} sessionId={sessionId} onClose={() => navigate("/sessions")} /></Suspense> : <Navigate to="/sessions" replace />;
+  return sessionId ? <Suspense fallback={<p role="status">{text.terminal.connecting}</p>}><TerminalView api={api} sessionId={sessionId} requester={requester} accountNames={accountNames} onShow={(id) => navigate(terminalPath(id))} onClose={() => navigate("/sessions")} /></Suspense> : <Navigate to="/sessions" replace />;
 }
 
 function SFTPRoute({ api }: { api: Api }) {
@@ -108,8 +113,9 @@ export function AppRouter({ api, navigate: externalNavigate }: { api: Api; navig
     return <Login api={api} onToken={signIn} navigate={externalNavigate} />;
   }
 
-  const frame = (destination: Destination, children: React.ReactNode) => (
-    <PortalPage api={api} destination={destination} who={who} theme={theme} onTheme={chooseTheme} onSignOut={signOut} onNavigate={onNavigate}>{children}</PortalPage>
+  const openTerminal = (sessionId: string) => routerNavigate(terminalPath(sessionId));
+  const frame = (destination: Destination, children: React.ReactNode, terminals = false) => (
+    <PortalPage api={api} destination={destination} who={who} theme={theme} onTheme={chooseTheme} onSignOut={signOut} onNavigate={onNavigate} onTerminal={terminals ? undefined : openTerminal}>{children}</PortalPage>
   );
 
   const pageElements: Record<Destination, React.ReactNode> = {
@@ -121,11 +127,12 @@ export function AppRouter({ api, navigate: externalNavigate }: { api: Api; navig
     notifications: who ? <Notifications api={api} requester={who.sub} accountNames={accountNames} onSignOut={signOut} /> : <Navigate to="/" replace />,
     security: who ? <Security api={api} me={who.sub} onSignOut={signOut} /> : <Navigate to="/" replace />,
     profile: who ? <Profile api={api} me={who.sub} onSignOut={signOut} /> : <Navigate to="/" replace />,
-    sessions: who ? <Sessions api={api} requester={who.sub} accountNames={accountNames} onSignOut={signOut} onOpenTerminal={(id) => routerNavigate(`/sessions/${encodeURIComponent(id)}/terminal`)} terminalEnabled={webTerminalEnabled} onOpenSFTP={(id) => routerNavigate(`/sessions/${encodeURIComponent(id)}/sftp`)} sftpEnabled={webSFTPEnabled} onOpenDetail={(id) => routerNavigate(`/sessions/${encodeURIComponent(id)}`)} /> : <Navigate to="/" replace />,
+    sessions: who ? <Sessions api={api} requester={who.sub} accountNames={accountNames} onSignOut={signOut} onOpenTerminal={openTerminal} terminalEnabled={webTerminalEnabled} onOpenSFTP={(id) => routerNavigate(`/sessions/${encodeURIComponent(id)}/sftp`)} sftpEnabled={webSFTPEnabled} onOpenDetail={(id) => routerNavigate(`/sessions/${encodeURIComponent(id)}`)} /> : <Navigate to="/" replace />,
   };
 
   return (
     <ScreenWorkspaceProvider api={api}>
+    <TerminalWorkspaceProvider api={api} requester={who?.sub ?? ""}>
       <Routes>
         {pageRoutes.map(({ path, destination }) => (
           <Route key={path} path={path} element={frame(destination, pageElements[destination])} />
@@ -136,11 +143,12 @@ export function AppRouter({ api, navigate: externalNavigate }: { api: Api; navig
         <Route path="/requests/:requestId" element={who ? frame("requests", <RequestDetail api={api} requester={who.sub} accountNames={accountNames} onSignOut={signOut} onBack={() => routerNavigate("/requests")} onSessions={() => routerNavigate("/sessions")} />) : <Navigate to="/" replace />} />
         <Route path="/security/mfa" element={who ? frame("security", <SecurityMfa api={api} me={who.sub} onSignOut={signOut} />) : <Navigate to="/" replace />} />
         <Route path="/security/devices" element={who ? frame("security", <SecurityDevices api={api} onSignOut={signOut} />) : <Navigate to="/" replace />} />
-        {webTerminalEnabled ? <Route path="/sessions/:sessionId/terminal" element={frame("sessions", <TerminalRoute api={api} />)} /> : null}
+        {webTerminalEnabled ? <Route path="/sessions/:sessionId/terminal" element={who ? frame("sessions", <TerminalRoute api={api} requester={who.sub} accountNames={accountNames} />, true) : <Navigate to="/" replace />} /> : null}
         {webSFTPEnabled ? <Route path="/sessions/:sessionId/sftp" element={frame("sessions", <SFTPRoute api={api} />)} /> : null}
         <Route path="/sessions/:sessionId" element={who ? frame("sessions", <SessionDetail api={api} requester={who.sub} accountNames={accountNames} onSignOut={signOut} onBack={() => routerNavigate("/sessions")} onSessions={() => routerNavigate("/sessions")} />) : <Navigate to="/" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+    </TerminalWorkspaceProvider>
     </ScreenWorkspaceProvider>
   );
 }
