@@ -30,6 +30,13 @@ type Recorder interface {
 // was suppressed, and where — see the evasion note on RecordingTap.
 const RedactedSecretInput = "[redacted: input at a secret prompt]"
 
+// UnfollowedInput marks a line the operator submitted after using keys the
+// Recording Tap does not follow (history, completion, cursor movement, ...): it
+// ends the entry holding what was typed, or is the whole entry when nothing was.
+// Without it a command recalled with an arrow key would run with no entry at all,
+// or under the text of another one (ADR-0008).
+const UnfollowedInput = "[keys the proxy cannot follow were used: the command run may differ]"
+
 const (
 	// maxLineBytes bounds the line being assembled, so binary data pasted
 	// or piped without a terminator cannot grow the buffer without limit.
@@ -82,7 +89,9 @@ const (
 // completed with Tab, or edited after moving the cursor is recorded as the
 // operator TYPED it, which can differ from what the shell ran. Closing that
 // gap needs target-side or output-side reconstruction and is not attempted
-// here.
+// here. What the tap does guarantee is that such a line is never silent: its
+// entry carries UnfollowedInput, and the keys that submit a line without Enter
+// in the usual shells (Ctrl-O, Ctrl-X Ctrl-E, Alt-A) complete one too.
 //
 // Secret prompts: Observe feeds the tap the target's output; when the
 // current output line looks like a password/passphrase prompt, the next
@@ -104,6 +113,10 @@ type RecordingTap struct {
 	esc        escState // escape-sequence parser state, preserved across Write calls
 	outTail    []byte   // the target's current (unterminated) output line, capped
 	secretNext bool     // the target just showed a secret prompt
+	unfollowed bool     // a key that may have changed the shell's line was not followed
+	leftover   bool     // Ctrl-C dropped a line the shell keeps if it ignores the signal
+	ctrlX      bool     // the previous byte was Ctrl-X, the first half of a two-key chord
+	csi        []byte   // the parameters of the CSI sequence being read, capped
 	failed     error    // required mode: the recorder refused; the tap is finished
 }
 
@@ -190,32 +203,49 @@ func (t *RecordingTap) Write(p []byte) (int, error) {
 // consume handles one input byte. It reports a finished command line, if
 // this byte finished one. Callers hold t.mu.
 func (t *RecordingTap) consume(b byte) (line string, done bool) {
+	// A control byte is a key of its own, even right after ESC or inside a sequence:
+	// ESC then Enter submits the line in a shell's vi mode.
+	if b < 0x20 && t.esc != escNone {
+		t.esc = escNone
+		t.unfollowed = true
+	}
 	switch t.esc {
 	case escGotESC:
 		switch b {
 		case '[':
 			t.esc = escCSI
+			t.csi = t.csi[:0]
 		case 'O':
 			t.esc = escSS3
 		default:
 			t.esc = escNone // ESC + one byte: an Alt-key chord, dropped
+			t.unfollowed = true
+			if b == 'a' || b == 'A' { // zsh: accept-and-hold runs the line
+				return t.submitWithoutEnter()
+			}
 		}
 		return "", false
 	case escCSI:
 		if b >= 0x40 && b <= 0x7e { // final byte
 			t.esc = escNone
-		} else if b < 0x20 {
-			t.esc = escNone // malformed: do not stay stuck in the sequence
+			if !terminalReport(t.csi, b) {
+				t.unfollowed = true
+			}
+		} else if len(t.csi) < maxCSIBytes {
+			t.csi = append(t.csi, b)
 		}
 		return "", false
 	case escSS3:
 		t.esc = escNone
+		t.unfollowed = true
 		return "", false
 	}
 
 	if b != '\n' {
 		t.skipLF = false
 	}
+	afterCtrlX := t.ctrlX
+	t.ctrlX = b == 0x18
 
 	switch {
 	case b == 0x1b:
@@ -229,13 +259,19 @@ func (t *RecordingTap) consume(b byte) (line string, done bool) {
 			return "", false
 		}
 		return t.finishLine()
+	case b == 0x0f: // Ctrl-O: bash and zsh run the line and bring up the next one of the history
+		return t.submitWithoutEnter()
+	case b == 0x05 && afterCtrlX: // Ctrl-X Ctrl-E: bash runs what the editor leaves
+		return t.submitWithoutEnter()
 	case b == 0x7f || b == 0x08: // DEL / backspace
 		if len(t.line) > 0 {
 			_, size := utf8.DecodeLastRune(t.line)
 			t.line = t.line[:len(t.line)-size]
 		}
 	case b == 0x03: // Ctrl-C: abort the line and any pending secret prompt
+		t.leftover = t.leftover || len(t.line) > 0 || t.unfollowed
 		t.line = t.line[:0]
+		t.unfollowed = false
 		t.secretNext = false
 	case b == 0x15: // Ctrl-U: kill the whole line
 		t.line = t.line[:0]
@@ -247,7 +283,11 @@ func (t *RecordingTap) consume(b byte) (line string, done bool) {
 			t.line = t.line[:0]
 		}
 	case b < 0x20:
-		// Tab, Ctrl-D, Ctrl-A and the rest: not part of the command text.
+		// Tab, Ctrl-A, Ctrl-R, Ctrl-Y and the rest: not part of the command text, but
+		// they may change it, unless they are known to leave the line as it is.
+		if !leavesTheLine(b) {
+			t.unfollowed = true
+		}
 	default:
 		if len(t.line) < maxLineBytes {
 			t.line = append(t.line, b)
@@ -256,14 +296,60 @@ func (t *RecordingTap) consume(b byte) (line string, done bool) {
 	return "", false
 }
 
+// maxCSIBytes bounds what is kept of a CSI sequence: enough to tell a paste marker.
+const maxCSIBytes = 8
+
+// terminalReport says whether a CSI sequence is something the operator's terminal sends by
+// itself — a paste marker, a focus change, an answer to the target — and not a key.
+func terminalReport(params []byte, final byte) bool {
+	switch final {
+	case '~':
+		return string(params) == "200" || string(params) == "201"
+	case 'I', 'O', 'R', 'c', 'n', 'y':
+		return true
+	}
+	return false
+}
+
+// leavesTheLine lists the control keys that do not change the line of a shell: Ctrl-@,
+// Ctrl-D, Ctrl-E, Ctrl-G, Ctrl-L, Ctrl-Z and Ctrl-\.
+func leavesTheLine(b byte) bool {
+	switch b {
+	case 0x00, 0x04, 0x05, 0x07, 0x0c, 0x1a, 0x1c:
+		return true
+	}
+	return false
+}
+
+// submitWithoutEnter completes the line for a key that may have run it although it is not
+// Enter. The shell may show another line at once, which the tap does not see. A pending
+// secret prompt stays pending: at a real one these keys submit nothing, and the secret
+// typed next must still be redacted.
+func (t *RecordingTap) submitWithoutEnter() (string, bool) {
+	secret := t.secretNext
+	line, done := t.finishLine()
+	t.secretNext = secret
+	t.unfollowed = true
+	return line, done
+}
+
 func (t *RecordingTap) finishLine() (string, bool) {
 	command := strings.TrimSpace(string(t.line))
+	unfollowed := t.unfollowed || (t.leftover && command == "")
 	t.line = t.line[:0]
+	t.unfollowed, t.leftover = false, false
 	if t.secretNext {
 		t.secretNext = false
 		// A blank line at a secret prompt (an empty password) is still
 		// worth marking, so no empty-command shortcut before this point.
 		return RedactedSecretInput, true
+	}
+	if unfollowed {
+		// The recorder keeps maxLineBytes of an entry: the mark must be within them.
+		if room := maxLineBytes - len(UnfollowedInput) - 1; len(command) > room {
+			command = strings.ToValidUTF8(command[:room], "")
+		}
+		return strings.TrimSpace(command + " " + UnfollowedInput), true
 	}
 	if command == "" {
 		return "", false

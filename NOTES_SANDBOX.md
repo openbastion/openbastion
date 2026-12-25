@@ -914,7 +914,7 @@ Avant de bâtir le Command Recorder (critère de sortie MVP : « le replay texte
 **Pourquoi un marqueur plutôt que de ne rien enregistrer.** Le texte du prompt vient de la cible, que l'opérateur contrôle : un initié peut afficher un faux prompt (`printf 'Password: '`) pour faire masquer UNE commande suivante. Avec un marqueur, la tentative reste visible dans le replay, juste après la commande qui a affiché le prompt ; en n'enregistrant rien, elle serait invisible.
 
 **Limites assumées, pas corrigées ici.**
-- La capture se fait au clavier, pas dans le shell : une commande rappelée de l'historique (↑, Ctrl-R), complétée par Tab ou modifiée après un déplacement du curseur est enregistrée telle que **saisie**, pas telle qu'exécutée. Combler l'écart demande une reconstruction côté cible ou côté sortie.
+- La capture se fait au clavier, pas dans le shell : une commande rappelée de l'historique (↑, Ctrl-R), complétée par Tab ou modifiée après un déplacement du curseur est enregistrée telle que **saisie**, pas telle qu'exécutée (depuis le 25 décembre 2026, avec une marque qui le dit ; une commande rappelée sans rien taper ne laissait aucune entrée). Combler l'écart demande une reconstruction côté cible ou côté sortie.
 - La détection de prompt est une heuristique sur du texte : un prompt dans une autre langue, ou sans mot-clé reconnu, laisse passer le secret en clair.
 
 `SSHServer` obtient son tap de `Listener.Recording` (au départ un `Recorder` injecté ; remplacé par la politique d'enregistrement, voir « Enregistrer ou refuser » plus bas), ce qui permet de tester l'enregistrement à travers la vraie pile SSH : `TestSSHProxy_InteractiveCommandsAreRecordedAndSecretPromptInputIsRedacted` joue un vrai `sudo` (prompt sans saut de ligne, saisie non répétée) et vérifie que le mot de passe n'apparaît nulle part.
@@ -8409,3 +8409,12 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
   - l'en-tête de `foundation.css`, qui décrivait encore des primitives `.ob-*` et des « motifs applicatifs » dans `styles.css` ;
   - la règle 10 du frontend, qui citait `portal.css`.
 - `make ui-test ui-build` est vert : 703 tests pour l'Admin UI, 370 pour le portail. `tsc` est vert dans les deux applications.
+
+## 25 décembre 2026 — Toute commande validée en SSH laisse une entrée (ADR-0008)
+
+- **Défaut** : trouvé en rédigeant ADR-0228. Le proxy n'enregistrait rien quand une commande était rappelée de l'historique, recollée, validée par Ctrl-O (bash, zsh) ou Alt-A (zsh), validée par Échap puis Entrée en mode vi, ouverte dans l'éditeur par Ctrl-X Ctrl-E, ou gardée par un shell qui ignore Ctrl-C. La commande s'exécutait, même avec le recorder arrêté.
+- **Corrigé** (`pkg/proxycore/recording_tap.go`) : ces touches terminent une ligne, acquittée avant d'être transmise. Une ligne passée par une touche non suivie porte `[keys the proxy cannot follow were used: the command run may differ]`, seule si rien n'a été tapé. La marque tient toujours dans les 8 Kio gardés par le recorder.
+- **Prouvé** : `recording_shell_linux_test.go` tape dans de vrais bash 5.2 et zsh 5.9 : ancien code, 10 scénarios sur 12 s'exécutent sans entrée ; corrigé, aucun, 8 passages avec `-race`, puis 3 sur un seul cœur. La CI a bash ; les 3 scénarios zsh y sont sautés s'il est absent. 31 mutations, 31 tuées.
+- **Changement visible** : les lignes complétées par Tab portent aussi la marque, et des entrées réduites à la marque apparaissent (historique, `vi`, `less`). La recherche trouve toujours le texte tapé.
+- **Choix renversables** : le texte de la marque ; Échap puis `a` compte comme une validation, à cause de zsh, donc ajoute des entrées pendant une édition dans `vi`.
+- **Limites** : le texte exécuté reste inconnu. Restent possibles sans trace : une touche redéfinie dans le shell, l'éditeur ouvert par `v` en mode vi, une ligne remise à l'écran par le shell (`push-line` de zsh). Les enregistrements antérieurs ne sont pas complétés.
