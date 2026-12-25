@@ -8291,3 +8291,10 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Trouvé à l'écran** : le bouton de recherche s'étirait en grand rectangle sur un écran large ; aucun test ne le voyait. Corrigé.
 - **Choix renversables** : qui n'a que `session:create-on-behalf` peut ouvrir le formulaire, sans l'option « Moi » ; les retours à la ligne de la justification deviennent des espaces, car le Broker refuse les caractères de contrôle.
 - **Limites** : vu dans Chromium sur des réponses simulées, pas sur une pile complète. Le portail montre l'identifiant de l'administrateur, pas son nom.
+
+## 25 décembre 2026 — Tunnel et auteurs de la vidéo d'une session ouverte pour un tiers, sur de vraies cibles (ADR-0207)
+
+- **Prouvé** : tunnel avec OpenSSH aux deux bouts (`on_behalf_tunnel_test.go`), vidéo sur TigerVNC (`screen_takeover_flow_test.go`), dans le cas où celui qui a ouvert la session en prend ensuite la main. Tout nomme le bénéficiaire ; l'administrateur n'est nommé que pour ses propres frappes. Compte du bénéficiaire désactivé : son shell est coupé, sur vrais processus. Aucun code du produit n'a changé.
+- **Mutations** : trois, toutes vues. L'identité de l'administrateur remise aux proxys fait mentir l'audit du tunnel, et la prise en main est refusée avant la vidéo. Le droit de tunnel lu dans les rôles de l'administrateur est arrêté à la connexion. Ses frappes attribuées au bénéficiaire se voient à la relecture.
+- **Pour rejouer le tunnel** : `sshd`, `ssh` et une adresse IPv4 qu'un tunnel accepte. Ce bac à sable n'a que `192.0.2.2`, une plage de documentation refusée à raison (ADR-0222) : une adresse privée ajoutée à `lo` suffit. Sans eux, le scénario est sauté sur un poste et échoue en CI.
+- **Limite** : la vidéo d'une telle session n'est pas rejouée sur une cible RDP (pas de Docker ici).
