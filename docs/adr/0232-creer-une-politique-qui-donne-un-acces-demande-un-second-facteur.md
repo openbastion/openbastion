@@ -1,6 +1,6 @@
 # ADR-0232 — Créer une politique qui donne un accès demande un second facteur
 
-**Statut** `Proposé` · 25 décembre 2026. Rédigé à la demande du propriétaire du projet (« Rédiger cet ADR »). Rien n'est codé : les quatre questions de la fin attendent sa réponse.
+**Statut** `Accepté` · proposé et accepté le 25 décembre 2026 par le propriétaire du projet (« Accepter ADR-0232 »), avec les quatre propositions de fin de document.
 
 **Contexte** — Limite écrite dans ADR-0231. Relevé dans le code le 25 décembre 2026 :
 
@@ -10,9 +10,9 @@
 - Le second facteur est désactivé par défaut. L'exiger partout empêcherait une installation neuve de créer sa première politique : l'amorçage ne donne que le droit d'en créer, et la CLI n'atteint pas Authorization.
 - Un compte OIDC n'a pas de second facteur dans OpenBastion (ADR-0062) : son fournisseur s'en charge à la connexion, et seulement là.
 
-ADR et invariants touchés : ADR-0062, ADR-0097, ADR-0181, ADR-0225, ADR-0229 §9, ADR-0231 §7. **Le comportement de `POST /policies`, route publique, change** : c'est pourquoi la décision revient au propriétaire.
+ADR et invariants touchés : ADR-0062, ADR-0097, ADR-0181, ADR-0225, ADR-0229 §9, ADR-0231 §7. **Le comportement de `POST /policies`, route publique, change** : le propriétaire l'a accepté.
 
-**Décision proposée**
+**Décision**
 
 1. **Tout `allow` demande un second facteur, à chaque création**, dès que l'installation en a un. La première demande reçoit `428` et un défi ; la même demande avec `proof` crée. Le corps gagne ce seul champ, facultatif.
 2. **Un `deny` n'en demande pas.** Il coupe un accès, et rien ne retarde une coupure (ADR-0017). Son chemin ne change pas.
@@ -88,9 +88,9 @@ sequenceDiagram
 - **Une seconde personne qui approuve** : écartée dans ADR-0231, pour la même raison : une installation à un administrateur serait bloquée.
 - **Vérifier dans la Gateway** : compromise, elle s'en passerait.
 
-**Questions au propriétaire**
+**Questions tranchées par le propriétaire**
 
-| Question | Proposition |
+| Question | Réponse retenue |
 |---|---|
 | `POST /policies` peut-elle répondre `428` là où elle répondait `201`, au risque d'arrêter des scripts ? | oui, seulement si l'installation a un second facteur |
 | Sans second facteur dans l'installation, peut-on encore créer un `allow` ? | oui, avec la mention dans l'audit ; sinon une installation neuve est inutilisable |

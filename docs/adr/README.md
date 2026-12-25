@@ -71,7 +71,7 @@ Les règles que tout le reste respecte : secrets, enregistrement, refus.
 | 6 | [ADR-0115](0115-reduire-la-vie-des-secrets-en-memoire-et-interdire-les-core-dumps.md) | Réduire la durée de vie des secrets en mémoire et interdire les core dumps | Accepté |
 | 7 | [ADR-0225](0225-une-decision-s-explique-et-une-politique-s-essaie-avant-d-etre-creee.md) | Une décision d'accès s'explique, et une politique s'essaie avant d'être créée | Accepté, mis en œuvre |
 | 8 | [ADR-0231](0231-une-politique-se-retire-et-retirer-un-refus-demande-un-second-facteur.md) | Une politique se retire par l'API et l'écran ; retirer un refus demande un second facteur | Accepté, mis en œuvre |
-| 9 | [ADR-0232](0232-creer-une-politique-qui-donne-un-acces-demande-un-second-facteur.md) | Créer une politique qui donne un accès demande un second facteur | Proposé |
+| 9 | [ADR-0232](0232-creer-une-politique-qui-donne-un-acces-demande-un-second-facteur.md) | Créer une politique qui donne un accès demande un second facteur | Accepté |
 
 ### 4. Identité et authentification
 
@@ -632,4 +632,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0229](0229-un-utilisateur-se-desactive-et-ses-roles-se-reverifient-tant-que-son-jeton-vit.md) | Un utilisateur se crée, change de rôles et se désactive par l'API publique ; un compte désactivé n'entre plus, et ses rôles se revérifient tant que son jeton vit | Accepté, mis en œuvre | Identité et authentification |
 | [ADR-0230](0230-les-points-de-controle-et-les-archives-d-audit-sont-signes-et-copies-dans-un-stockage-verrouille.md) | Les points de contrôle et les archives d'audit sont signés par Transit et copiés dans un stockage verrouillé | Accepté | Chaîne d'audit |
 | [ADR-0231](0231-une-politique-se-retire-et-retirer-un-refus-demande-un-second-facteur.md) | Une politique se retire par l'API et l'écran ; retirer un refus demande un second facteur | Accepté, mis en œuvre | Invariants de sécurité transverses |
-| [ADR-0232](0232-creer-une-politique-qui-donne-un-acces-demande-un-second-facteur.md) | Créer une politique qui donne un accès demande un second facteur | Proposé | Invariants de sécurité transverses |
+| [ADR-0232](0232-creer-une-politique-qui-donne-un-acces-demande-un-second-facteur.md) | Créer une politique qui donne un accès demande un second facteur | Accepté | Invariants de sécurité transverses |
