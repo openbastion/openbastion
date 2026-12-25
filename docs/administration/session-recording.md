@@ -9,6 +9,8 @@ Chaque proxy lit `RECORDING_POLICY` :
 
 En mode `required`, `RECORDER_URL` (adresse du Command Recorder) est obligatoire : sans elle, le proxy refuse de démarrer. Une valeur de `RECORDING_POLICY` inconnue est une erreur fatale, pas un repli. Le recorder expose `GET /healthz` (le processus tourne) et `GET /readyz` (il pourrait écrire : base joignable et inscriptible) ; c'est `/readyz` que doivent sonder l'orchestrateur et la supervision, car un recorder dont la base est passée en lecture seule est « vivant » mais bloque en pratique tous les accès privilégiés.
 
+**Lire un enregistrement SSH** : le proxy enregistre ce que l'opérateur tape, pas ce que le shell exécute. L'entrée `[keys the proxy cannot follow were used: the command run may differ]` signale une ligne passée par l'historique, la complétion ou un déplacement du curseur : le texte qui la précède, s'il y en a un, peut différer de la commande exécutée. Elle apparaît aussi pendant l'usage de `vi` ou `less`, sans rien d'anormal. Avant le 25 décembre 2026, une commande rappelée sans rien taper ne laissait aucune entrée.
+
 ## Enregistrement graphique (ADR-0070)
 
 Le Video Recorder est un service séparé. Il stocke des segments d'images PNG chiffrés dans un stockage objet S3-compatible et leurs métadonnées dans PostgreSQL. La clé de données est enveloppée par Transit en déploiement ; une KEK locale explicite n'est admise que pour le développement. Authorization décide `recording:session:read` et l'Audit Service reçoit `recording.read` avant chaque segment servi.
