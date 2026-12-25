@@ -55,10 +55,8 @@ func (g *GatewayServer) handleSSHTerminalAttachTicket(w http.ResponseWriter, r *
 		http.Error(w, "attach cookie unavailable", http.StatusUnauthorized)
 		return
 	}
-	data, readErr := io.ReadAll(http.MaxBytesReader(w, r.Body, 1024))
-	var body terminalAttachTicketRequest
-	if readErr != nil || decodeTerminalJSON(data, &body) != nil || len(body.AttachID) < 32 || len(body.AttachID) > 64 {
-		http.Error(w, "invalid attach ticket request", http.StatusBadRequest)
+	body, ok := readAttachTicketRequest(w, r)
+	if !ok {
 		return
 	}
 	ticket, expires, err := g.sshTerminalSessions.IssueAttachTicketForChannel(r.Context(), cookie.Value, sessionID, id.UserID, body.AttachID, channel, time.Now())
@@ -68,6 +66,54 @@ func (g *GatewayServer) handleSSHTerminalAttachTicket(w http.ResponseWriter, r *
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(terminalAttachTicketResponse{Ticket: ticket, AttachID: body.AttachID, Protocol: "ssh", Channel: channel, ExpiresAt: expires})
+}
+
+// handleScreenAttachTicket delivers the one-use ticket of a screen connection the caller has just
+// opened (ADR-0201). The caller is the verified token's; the cookie is the session's.
+func (g *GatewayServer) handleScreenAttachTicket(w http.ResponseWriter, r *http.Request, id identity, sessionID, cookie string) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	body, ok := readAttachTicketRequest(w, r)
+	if !ok {
+		return
+	}
+	ticket, attach, err := g.screenAttaches.IssueAttachTicket(cookie, sessionID, id.UserID, body.AttachID, time.Now())
+	if err != nil {
+		http.Error(w, "attach ticket unavailable", http.StatusConflict)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(terminalAttachTicketResponse{Ticket: ticket, AttachID: attach.AttachID, Protocol: attach.Protocol, Channel: "screen", ExpiresAt: attach.ExpiresAt})
+}
+
+// readAttachTicketRequest reads the strict body of POST /sessions/{id}/attach-ticket, or answers 400.
+func readAttachTicketRequest(w http.ResponseWriter, r *http.Request) (terminalAttachTicketRequest, bool) {
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1024))
+	var body terminalAttachTicketRequest
+	if err != nil || decodeTerminalJSON(data, &body) != nil || len(body.AttachID) < 32 || len(body.AttachID) > 64 {
+		http.Error(w, "invalid attach ticket request", http.StatusBadRequest)
+		return terminalAttachTicketRequest{}, false
+	}
+	return body, true
+}
+
+// readAttachTicket waits, a bounded time, for the first message of a browser stream: the text
+// {"type":"attach","ticket":"…"}, nothing else.
+func readAttachTicket(ctx context.Context, client *websocket.Conn) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, terminalstream.HandshakeTimeoutSeconds*time.Second)
+	defer cancel()
+	typ, data, err := client.Read(ctx)
+	if err != nil {
+		return "", err
+	}
+	var msg terminalAttachMessage
+	if typ != websocket.MessageText || decodeTerminalJSON(data, &msg) != nil || msg.Type != "attach" || len(msg.Ticket) < 43 || len(msg.Ticket) > 128 {
+		return "", terminalstream.ErrMalformedControl
+	}
+	return msg.Ticket, nil
 }
 
 func (g *GatewayServer) handleSSHTerminalAttach(w http.ResponseWriter, r *http.Request, sessionID, channel string) {
@@ -102,19 +148,12 @@ func (g *GatewayServer) handleSSHTerminalAttach(w http.ResponseWriter, r *http.R
 	}
 	defer client.Close(websocket.StatusNormalClosure, "terminal session ended")
 	client.SetReadLimit(terminalstream.MaxControlBytes)
-	ctx, cancel := context.WithTimeout(r.Context(), terminalstream.HandshakeTimeoutSeconds*time.Second)
-	defer cancel()
-	typ, data, err := client.Read(ctx)
-	if err != nil || typ != websocket.MessageText {
+	ticket, err := readAttachTicket(r.Context(), client)
+	if err != nil {
 		_ = client.Close(websocket.StatusPolicyViolation, "invalid attach message")
 		return
 	}
-	var msg terminalAttachMessage
-	if decodeTerminalJSON(data, &msg) != nil || msg.Type != "attach" || len(msg.Ticket) < 43 || len(msg.Ticket) > 128 {
-		_ = client.Close(websocket.StatusPolicyViolation, "invalid attach message")
-		return
-	}
-	attach, err := g.sshTerminalSessions.Consume(r.Context(), cookie.Value, msg.Ticket, sessionID, time.Now())
+	attach, err := g.sshTerminalSessions.Consume(r.Context(), cookie.Value, ticket, sessionID, time.Now())
 	if err != nil || attach.Channel != channel {
 		if err == nil {
 			_ = g.sshTerminalSessions.Release(r.Context(), sessionID, attach.AttachID)

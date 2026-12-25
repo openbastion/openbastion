@@ -51,12 +51,18 @@ export class Api {
     return this.send<T>(method, path, body, signal, "omit", token);
   }
 
-  // POST /sessions/{id}/connect for a screen (ADR-0162): its answer sets the HttpOnly cookie that
-  // attaches the screen, limited to /sessions/{id}/screen (ADR-0071 § 7). A browser ignores
-  // Set-Cookie on a call made with credentials "omit": this one, and only this one, lets it land.
-  // The page never reads that cookie; it is the browser that gives it back to the WebSocket.
+  // POST /sessions/{id}/connect for a screen (ADR-0162): its answer sets the HttpOnly attach cookie
+  // of the session, limited to /sessions/{id} (ADR-0201). A browser ignores Set-Cookie on a call made
+  // with credentials "omit": the calls of an attach, and only they, let it land. The page never reads
+  // that cookie; it is the browser that gives it back to the ticket request and to the WebSocket.
   connectScreen<T>(sessionId: string): Promise<T> {
     return this.send<T>("POST", `/sessions/${encodeURIComponent(sessionId)}/connect`, undefined, undefined, "same-origin", this.token);
+  }
+
+  // The one-use ticket of that screen (ADR-0201): the cookie above and the in-memory Bearer are both
+  // required, and the cookie alone no longer opens a screen.
+  createScreenAttachTicket<T>(sessionId: string, attachId: string): Promise<T> {
+    return this.send<T>("POST", `/sessions/${encodeURIComponent(sessionId)}/attach-ticket`, { attachId }, undefined, "same-origin", this.token);
   }
 
   // Browser SSH: the Gateway retains the proxy ticket and sets its opaque HttpOnly attach cookie.

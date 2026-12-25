@@ -1,16 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
-import { safeProgramStatusText, safeTerminalLink, terminalAttachSocket, terminalWebSocketURL, validSnippet, validSnippetList, validSnippetListResponse, validTerminalAttach, validTerminalAttachAck, validTerminalAttachTicket } from "./terminal";
+import { MAX_FRAME_BYTES, PASTE_PREVIEW_CHARS, pasteNeedsConfirmation, pastePreview, safeProgramStatusText, safeTerminalLink, terminalAttachSocket, terminalInputFrames, terminalWebSocketURL, validSnippet, validSnippetList, validSnippetListResponse, validTerminalAttach, validTerminalAttachAck, validTerminalAttachTicket } from "./terminal";
 
 const id = "a".repeat(32);
 const future = new Date(Date.now() + 10_000).toISOString();
 
 describe("ADR-0201 terminal transport contract", () => {
   it("accepts only the same-origin path for this SSH session", () => {
-    expect(validTerminalAttach({ protocol: "ssh", attach: `/sessions/s-1/terminal`, attachId: id, expiresAt: future }, "s-1")).not.toBeNull();
-    expect(validTerminalAttach({ protocol: "ssh", attach: "https://evil.example/sessions/s-1/terminal", attachId: id, expiresAt: future }, "s-1")).toBeNull();
-    expect(validTerminalAttach({ protocol: "ssh", attach: `//evil.example/sessions/s-1/terminal`, attachId: id, expiresAt: future }, "s-1")).toBeNull();
-    expect(validTerminalAttach({ protocol: "ssh", attach: "/sessions/s-2/terminal", attachId: id, expiresAt: future }, "s-1")).toBeNull();
-    expect(validTerminalAttach({ protocol: "ssh", attach: `/sessions/s-1/terminal?ticket=secret`, attachId: id, expiresAt: future }, "s-1")).toBeNull();
+    expect(validTerminalAttach({ protocol: "ssh", channel: "terminal", attach: `/sessions/s-1/terminal`, attachId: id, expiresAt: future }, "s-1")).not.toBeNull();
+    // The Gateway names the channel since the SFTP increment: an answer without it, or for the other channel, is not a terminal's.
+    expect(validTerminalAttach({ protocol: "ssh", attach: `/sessions/s-1/terminal`, attachId: id, expiresAt: future }, "s-1")).toBeNull();
+    expect(validTerminalAttach({ protocol: "ssh", channel: "sftp", attach: `/sessions/s-1/terminal`, attachId: id, expiresAt: future }, "s-1")).toBeNull();
+    expect(validTerminalAttach({ protocol: "ssh", channel: "terminal", attach: "https://evil.example/sessions/s-1/terminal", attachId: id, expiresAt: future }, "s-1")).toBeNull();
+    expect(validTerminalAttach({ protocol: "ssh", channel: "terminal", attach: `//evil.example/sessions/s-1/terminal`, attachId: id, expiresAt: future }, "s-1")).toBeNull();
+    expect(validTerminalAttach({ protocol: "ssh", channel: "terminal", attach: "/sessions/s-2/terminal", attachId: id, expiresAt: future }, "s-1")).toBeNull();
+    expect(validTerminalAttach({ protocol: "ssh", channel: "terminal", attach: `/sessions/s-1/terminal?ticket=secret`, attachId: id, expiresAt: future }, "s-1")).toBeNull();
   });
 
   it("binds a short-lived attach ticket to the exact terminal attachId", () => {
@@ -109,5 +112,30 @@ describe("personal snippet response validation", () => {
     expect(validSnippetList(new Array(51).fill(valid))).toBeNull();
     expect(validSnippetListResponse({ snippets: [valid], ownerId: "attacker" })).toBeNull();
     expect(validSnippetListResponse([valid])).toBeNull();
+  });
+});
+
+describe("ADR-0201 terminal input", () => {
+  it("cuts a long input into frames the Gateway accepts: bounded, and UTF-8 each on its own", () => {
+    const value = "a" + "é😀".repeat(40_000);
+    const frames = terminalInputFrames(value);
+    expect(frames.length).toBeGreaterThan(1);
+    for (const frame of frames) {
+      expect(frame.byteLength).toBeLessThanOrEqual(MAX_FRAME_BYTES);
+      expect(() => new TextDecoder("utf-8", { fatal: true }).decode(frame)).not.toThrow();
+    }
+    expect(frames.map((frame) => new TextDecoder().decode(frame)).join("")).toBe(value);
+    expect(terminalInputFrames("x".repeat(MAX_FRAME_BYTES))).toHaveLength(1);
+    expect(terminalInputFrames("")).toHaveLength(0);
+  });
+
+  it("asks before pasting a line break or a control character, never for one plain line", () => {
+    for (const value of ["a\nb", "a\r", "\u000f", "\u0003", "\u001b[A", "\u007f", "\u009b"]) expect(pasteNeedsConfirmation(value), JSON.stringify(value)).toBe(true);
+    for (const value of ["", "ls -la", "a\tb", "é 日本 😀"]) expect(pasteNeedsConfirmation(value), JSON.stringify(value)).toBe(false);
+  });
+
+  it("shows a paste with nothing invisible in it", () => {
+    expect(pastePreview("ls\r\nrm\u001b[A\u202ex\n")).toEqual({ text: "ls\nrm\u241b[A<U+202E>x\n", lines: 2, cut: false });
+    expect(pastePreview("a".repeat(PASTE_PREVIEW_CHARS + 1))).toEqual({ text: "a".repeat(PASTE_PREVIEW_CHARS), lines: 1, cut: true });
   });
 });

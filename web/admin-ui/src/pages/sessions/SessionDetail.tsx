@@ -16,6 +16,7 @@ import { useSignedIn } from "../../shared/session";
 export interface AttachedScreen {
   sessionId: string;
   attach: string;
+  attachId: string;
   key: number;
   // The screen it was opened with (ADR-0132), asked again on a reconnection.
   choice?: ScreenChoice;

@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { StrictMode } from "react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Api } from "../../shared/api";
 import { App } from "../../app/App";
-import { validScreenAttach } from "./sessions";
+import { validScreenAttach, validScreenAttachTicket } from "./sessions";
 import { ScreenView } from "@openbastion/screen";
 import {
   remoteScreenFullscreenClass, remoteScreenHudClass, remoteScreenHudIdentityClass, remoteScreenHudMainClass, remoteScreenHudMetricsClass,
@@ -12,8 +13,9 @@ import {
 import { text as portalText } from "../../shared/text";
 
 // UP-05 (ADR-0162): the screen of an RDP or VNC session, opened from "Mes sessions". One click is
-// one POST /sessions/{id}/connect, the only call that lets the browser keep a cookie (the
-// HttpOnly attach the Gateway sets); the answer must be this session's own attach, or nothing
+// one POST /sessions/{id}/connect, which lets the browser keep the HttpOnly attach cookie the
+// Gateway sets, then one ticket asked for when the socket opens and said as its first message
+// (ADR-0201); the answer must be this session's own attach, or nothing
 // opens; the screen is the shared @openbastion/screen, in the portal's words; an ended screen is
 // reopened by a click, never on its own; the secret paste is not offered here.
 
@@ -53,6 +55,9 @@ class FakeSocket {
   close() {
     this.closed = true;
     this.readyState = 3;
+  }
+  opened() {
+    act(() => this.onopen?.(new Event("open")));
   }
   receive(data: ArrayBuffer) {
     act(() => this.onmessage?.({ data } as MessageEvent));
@@ -152,13 +157,17 @@ const session = (id: string, over: Record<string, unknown> = {}) => ({
   id, status: "active", protocol: "rdp", requestedBy: me, privilegedAccountId: "acc_win",
   justification: `ticket ${id}`, breakGlass: false, expiresAt: inAnHour, ...over,
 });
-const attach = (id: string, protocol = "rdp") => ({ protocol, attach: `/sessions/${id}/screen`, expiresAt: soon });
+const attachId = "a".repeat(32);
+const attach = (id: string, protocol = "rdp") => ({ protocol, attach: `/sessions/${id}/screen`, attachId, expiresAt: soon });
+// What the Gateway answers to the ticket request of that attach.
+const attachTicket = (over: Record<string, unknown> = {}) => ({ ticket: "t".repeat(43), attachId, protocol: "rdp", channel: "screen", expiresAt: new Date(Date.now() + 20_000).toISOString(), ...over });
 
 async function openSessions(sessions: unknown[], routes: Record<string, Answer | Answer[]> = {}) {
   const fake = fakeApi({
     "POST /auth/login": { body: { accessToken: token } },
     "GET /me/accounts": { body: { accounts: [{ id: "acc_win", name: "Serveur Windows", protocol: "rdp", approvalRequired: false }], truncated: false } },
     "GET /me/sessions": { body: { sessions, next: "" } },
+    ...Object.fromEntries(["s1", "s2"].map((id) => [`POST /sessions/${id}/attach-ticket`, { body: attachTicket() }])),
     ...routes,
   });
   render(<App api={fake.api} />);
@@ -324,14 +333,14 @@ describe("User Portal — UP-05, the screen of a session (ADR-0162)", () => {
     expect(screen.queryByText("one-time")).toBeNull();
   });
 
-  it("opens the screen on this session's own attach: one request, the only one that keeps a cookie", async () => {
+  it("opens the screen on this session's own attach: the calls of the attach are the only ones that keep a cookie", async () => {
     const { calls } = await openSessions([session("s1")], { "POST /sessions/s1/connect": { body: attach("s1") } });
     fireEvent.click(openButton()!);
     await screen.findByRole("tab", { name: /Serveur Windows/ });
     await socketOpened();
     expect(connects(calls)).toEqual([{ method: "POST", path: "/sessions/s1/connect", credentials: "same-origin", body: undefined }]);
-    // Every other call leaves cookies out (ADR-0075 § 6).
-    expect(calls.filter((c) => !c.path.endsWith("/connect")).every((c) => c.credentials === "omit")).toBe(true);
+    // Every call but the two of the attach leaves cookies out (ADR-0075 § 6, ADR-0201).
+    expect(calls.filter((c) => !/\/(connect|attach-ticket)$/.test(c.path)).every((c) => c.credentials === "omit")).toBe(true);
     expect(FakeSocket.opened).toHaveLength(1);
     expect(FakeSocket.opened[0].url).toBe(`ws://${window.location.host}/sessions/s1/screen`);
     expect(FakeSocket.opened[0].protocol).toBe("openbastion.screen.v1");
@@ -533,7 +542,7 @@ describe("ScreenView multi-screen ownership", () => {
 
 describe("validScreenAttach", () => {
   const s = { id: "s 1", protocol: "vnc" };
-  const ok = { protocol: "vnc", attach: "/sessions/s%201/screen", expiresAt: soon };
+  const ok = { protocol: "vnc", attach: "/sessions/s%201/screen", attachId, expiresAt: soon };
   it("reads this session's attach, its identifier escaped once", () => {
     expect(validScreenAttach(ok, s)).toEqual(ok);
   });
@@ -549,8 +558,79 @@ describe("validScreenAttach", () => {
       { ...ok, expiresAt: "tomorrow" },
       { ...ok, attach: 1 },
       { protocol: ok.protocol, attach: ok.attach },
+      { ...ok, attachId: undefined },
+      { ...ok, attachId: "short" },
+      { protocol: ok.protocol, attach: ok.attach, expiresAt: ok.expiresAt },
     ]) {
       expect(validScreenAttach(bad, s), JSON.stringify(bad)).toBeNull();
     }
+  });
+});
+
+describe("validScreenAttachTicket (ADR-0201)", () => {
+  const now = Date.now();
+  const of = { attachId, protocol: "rdp" as const };
+  const ok = { ticket: "t".repeat(43), attachId, protocol: "rdp", channel: "screen", expiresAt: new Date(now + 20_000).toISOString() };
+  it("reads the ticket of that very attach", () => {
+    expect(validScreenAttachTicket(ok, of, now)).toBe(ok.ticket);
+  });
+  it("refuses anything else", () => {
+    for (const bad of [
+      null, [], "x",
+      { ...ok, channel: "terminal" },
+      { ...ok, protocol: "vnc" },
+      { ...ok, attachId: "b".repeat(32) },
+      { ...ok, ticket: "short" },
+      { ...ok, ticket: `${"t".repeat(42)}"` },
+      { ...ok, expiresAt: new Date(now - 1).toISOString() },
+      { ...ok, expiresAt: new Date(now + 31_000).toISOString() },
+      { ...ok, proxy: "https://proxy" },
+    ]) expect(validScreenAttachTicket(bad, of, now), JSON.stringify(bad)).toBeNull();
+  });
+});
+
+describe("User Portal — the screen's first message (ADR-0201)", () => {
+  const routes = (ticket: Answer) => ({ "POST /sessions/s1/connect": { body: attach("s1") }, "POST /sessions/s1/attach-ticket": ticket });
+
+  it("asks for the ticket, then opens the socket and says it as its first message", async () => {
+    const { calls } = await openSessions([session("s1")], routes({ body: attachTicket() }));
+    fireEvent.click(openButton()!);
+    const socket = await socketOpened();
+    expect(calls.filter((c) => c.path.endsWith("/attach-ticket"))).toEqual([
+      { method: "POST", path: "/sessions/s1/attach-ticket", credentials: "same-origin", body: JSON.stringify({ attachId }) },
+    ]);
+    expect(socket.url).not.toContain("t".repeat(43));
+    expect(socket.sent).toEqual([]);
+    socket.opened();
+    expect(socket.sent).toEqual([JSON.stringify({ type: "attach", ticket: "t".repeat(43) })]);
+    expect(document.body.innerHTML).not.toContain("t".repeat(43));
+  });
+
+  it("opens no socket when the ticket is refused or is not this attach's", async () => {
+    for (const ticket of [{ status: 401 }, { status: 429 }, { body: attachTicket({ attachId: "b".repeat(32) }) }, { body: attachTicket({ channel: "terminal" }) }]) {
+      FakeSocket.opened = [];
+      await openSessions([session("s1")], routes(ticket));
+      fireEvent.click(openButton()!);
+      expect(await screen.findByRole("button", { name: portalText.screen.reconnect })).toBeTruthy();
+      expect(FakeSocket.opened).toHaveLength(0);
+      cleanup();
+    }
+  });
+
+  it("opens no socket once closed while the ticket was being asked for, and asks once under StrictMode", async () => {
+    const open = vi.fn(() => new FakeSocket("ws://localhost/sessions/s1/screen", "openbastion.screen.v1"));
+    const deps = { open, decode: async () => ({}) as ImageBitmap, draw: () => undefined, patch: () => undefined };
+    let answer!: (ticket: string) => void;
+    const ask = vi.fn(() => new Promise<string>((resolve) => { answer = resolve; }));
+    const show = () => render(<StrictMode><ScreenView attach="/sessions/s1/screen" requestTicket={ask} text={portalText.screen} onReconnect={vi.fn()} onClose={vi.fn()} deps={deps as never} /></StrictMode>);
+    const view = show();
+    await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+    view.unmount();
+    await act(async () => answer("t".repeat(43)));
+    expect(open).not.toHaveBeenCalled();
+    show();
+    await waitFor(() => expect(ask).toHaveBeenCalledTimes(2));
+    await act(async () => answer("t".repeat(43)));
+    expect(open).toHaveBeenCalledTimes(1);
   });
 });

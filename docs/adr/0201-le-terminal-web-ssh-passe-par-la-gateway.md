@@ -98,10 +98,10 @@ La route WebSocket reste désactivée par défaut. `WEB_SSH_TERMINAL_ENABLED=tru
 Le registre serveur sépare explicitement le cookie de session, les connexions proxy en attente et les tickets de rattachement. Plusieurs `POST /connect` pour la même session réutilisent le cookie stable tout en conservant des tickets proxy et `attachId` distincts. Un ticket de rattachement ne peut être émis pour un autre utilisateur/session, consommé deux fois ou utilisé après expiration. La limite de quatre volets est contrôlée à l'émission et à la consommation, sous verrou. Chaque slot actif est associé à une fonction d'annulation ; une révocation locale invalide le cookie et les tickets en attente, retire les slots puis annule tous les relais sans conserver le verrou pendant les annulations. La Gateway déclenche cette révocation après confirmation 2xx du `DELETE /sessions/{id}` par le Session Broker ; un refus du Broker ne coupe pas la session. Une révocation qui gagne la course entre la consommation du ticket et l'installation du contexte actif empêche le dial proxy. L'expiration du cookie nettoie également les tickets et annule les relais actifs.
 
 
-**Périmètre de migration du cookie partagé.** Le contrat cible documente `ob_session_attach` comme cookie commun aux transports WebSocket. L'incrément Gateway actuel l'implémente pour le terminal SSH et ses volets simultanés. Les handlers RDP/VNC existants utilisent encore `ob_screen_attach` et leur migration vers le contrat commun n'est pas incluse dans cet incrément ; OpenAPI distingue explicitement ces deux états pour ne pas prétendre que le flux écran utilise déjà `POST /attach-ticket`.
+**Périmètre de migration du cookie partagé.** Le contrat cible documente `ob_session_attach` comme cookie commun aux transports WebSocket. L'incrément Gateway actuel l'implémente pour le terminal SSH et ses volets simultanés. ~~Les handlers RDP/VNC existants utilisent encore `ob_screen_attach` et leur migration vers le contrat commun n'est pas incluse dans cet incrément ; OpenAPI distingue explicitement ces deux états pour ne pas prétendre que le flux écran utilise déjà `POST /attach-ticket`.~~ **Levé** : les écrans RDP et VNC suivent le contrat commun, voir « Implémentation — les écrans RDP et VNC suivent le contrat commun ».
 
 
-**Limite opérationnelle de cet incrément.** Le registre de rattachement est actuellement en mémoire dans un processus Gateway. La terminaison effectuée par ce même Gateway révoque immédiatement ses relais ; une terminaison initiée par un autre replica ou directement dans le Session Broker ne peut pas encore notifier ce registre local. En déploiement multi-réplicas, le routage de `POST /connect`, `POST /attach-ticket` et de l'Upgrade WebSocket doit donc conserver la même affinité vers le même pod ; un redémarrage ou un basculement invalide les cookies/tickets en attente et impose une nouvelle action de connexion. Le partage du registre et la diffusion des révocations via Redis ou un service de coordination sont un prérequis avant une activation HA sans affinité ; aucune cohérence distribuée n'est simulée par cette implémentation.
+**Limite opérationnelle de cet incrément.** ~~Le registre de rattachement est actuellement en mémoire dans un processus Gateway. La terminaison effectuée par ce même Gateway révoque immédiatement ses relais ; une terminaison initiée par un autre replica ou directement dans le Session Broker ne peut pas encore notifier ce registre local. En déploiement multi-réplicas, le routage de `POST /connect`, `POST /attach-ticket` et de l'Upgrade WebSocket doit donc conserver la même affinité vers le même pod ; un redémarrage ou un basculement invalide les cookies/tickets en attente et impose une nouvelle action de connexion. Le partage du registre et la diffusion des révocations via Redis ou un service de coordination sont un prérequis avant une activation HA sans affinité ; aucune cohérence distribuée n'est simulée par cette implémentation.~~ **Levé pour le terminal SSH** par l'[ADR-0215](0215-le-registre-des-rattachements-ssh-web-est-partage-et-les-revocations-sont-diffusees.md). Le registre des écrans RDP/VNC reste en mémoire et garde cette limite.
 
 
 ## Implémentation SSH Proxy — point d'entrée WebSocket interne
@@ -118,6 +118,35 @@ Le SSH Proxy expose désormais `GET /internal/v1/terminal` sur son listener HTTP
 L'acceptation WebSocket interne ne vérifie pas `Origin` : ce endpoint n'est pas une surface navigateur et son contrôle d'accès est l'identité mTLS `api-gateway` imposée par le serveur HTTP. Le Gateway reste le seul point d'entrée navigateur et valide lui-même l'Origin.
 
 
+## Implémentation — les écrans RDP et VNC suivent le contrat commun
+
+Les écrans utilisent les mêmes trois étapes que le terminal : `POST /sessions/{id}/connect` (cookie `ob_session_attach` et `attachId`), `POST /sessions/{id}/attach-ticket` (ticket à usage unique, `channel: "screen"`), puis le ticket dans le premier message de `GET /sessions/{id}/screen`.
+
+- **Rupture du contrat public** : le cookie `ob_screen_attach` n'existe plus, et un client qui ouvre `/screen` sans envoyer de ticket est fermé en cinq secondes. Aucun repli n'est gardé, car il laisserait le cookie suffire à ouvrir un flux. L'Admin UI et le User Portal sont migrés dans le même incrément.
+- Rien n'est composé vers le proxy avant que le ticket soit consommé, et le premier message est borné à 256 octets.
+- Un ticket ne sert ni pour une autre session de la même personne, ni avec le cookie d'une autre personne. Dans ces deux cas il n'est pas consommé.
+- Une session d'écran garde une seule place, contre quatre pour le terminal SSH.
+- La prise en main (ADR-0206) avait déjà son ticket en premier message : inchangée.
+- Le registre des écrans reste en mémoire : avec plusieurs réplicas, `connect`, `attach-ticket` et `/screen` doivent atteindre la même Gateway.
+
+## Implémentation User Portal — onglets, volets, collage et fin de session
+
+- Un onglet par session et jusqu'à quatre volets, chacun avec son `connect`, son ticket et son WebSocket. Un onglet s'ouvre depuis les sessions SSH actives de la personne, jamais depuis une adresse saisie.
+- Les terminaux vivent au niveau de la coque : changer d'onglet ou de page ne les coupe pas, et un bandeau rappelle qu'ils restent ouverts et enregistrés. Se déconnecter les ferme tous.
+- Un collage qui contient un retour à la ligne ou un caractère de contrôle (tabulation exceptée) est montré puis confirmé avant tout envoi. Un collage de plus de 64 Kio part en plusieurs trames, coupées entre deux caractères.
+- « Terminer » demande confirmation, appelle `DELETE /sessions/{id}` et ferme tous les volets de la session. Si le serveur refuse, rien n'est coupé.
+- Un volet coupé dit pourquoi et ne se reconnecte jamais seul. « Rouvrir » n'est proposé que si la session est encore active.
+
+Trois défauts empêchaient d'utiliser le terminal du portail avec une vraie Gateway. Le test sur navigateur réel les a révélés :
+
+- la Gateway renvoie `channel` dans `TerminalAttach` depuis l'incrément SFTP, et le portail refusait ce champ inconnu : aucun terminal ne s'ouvrait. `channel: "terminal"` entre dans le contrat OpenAPI et devient exigé ;
+- la politique `style-src 'self'` ignore les styles qu'xterm écrit dans la page : texte sombre sur fond sombre. Le portail les applique par le CSSOM, sans assouplir la politique (`terminalStyles.ts`). Les couleurs 24 bits passent par une méthode privée d'xterm, dont la version est figée ; si elle disparaît, ces cellules prennent la couleur ordinaire du terminal et le test navigateur échoue ;
+- le portail espaçait ses redimensionnements d'une seconde exactement, la limite sous laquelle la Gateway coupe. Deux messages rapprochés par le réseau fermaient le terminal : l'intervalle est de 1,5 s.
+
+**Choix renversables** : huit onglets au plus ; aperçu d'un collage borné à 2 000 caractères ; deux onglets du même compte affichent aussi l'identifiant de leur session.
+
+**Limite** : `addon-clipboard` (OSC 52) reste désactivé, faute de la politique et de l'audit que cette décision exige.
+
 ## Contrat de routage privé — deux endpoints distincts
 
 Le Session Broker renvoie au Gateway, dans sa réponse interne de connexion, `proxyControlEndpoint` en plus de `proxyEndpoint`. Après vérification de l'identité du demandeur et de l'état actif de la session, il résout cet endpoint avant d'émettre un scope Vault ou un ticket ; une configuration invalide échoue donc sans créer de ticket orphelin. Le premier est dérivé de l'URL de contrôle de l'instance déterministe sélectionnée par `ProxyPool` (même hachage de rendez-vous que l'émission du ticket) ; le second reste l'adresse publique du listener SSH TCP. Le Gateway utilise exclusivement `proxyControlEndpoint` pour le dialer mTLS `/internal/v1/terminal`. Il retire ce champ de toute réponse native destinée à un client. L'absence de ce champ rend le transport `web_terminal` indisponible : aucun repli sur le port SSH natif n'est autorisé.
@@ -131,3 +160,4 @@ Le Session Broker renvoie au Gateway, dans sa réponse interne de connexion, `pr
 - `TestMTLS_TheWholeProductOverMutualTLS_AndItsAttackers_AcrossNineRealProcesses` couvre aussi le parcours navigateur avec `INTERNAL_TLS=required` pour les neuf processus, un Command Recorder en politique `required`, le WebSocket public Gateway, le canal privé mTLS Gateway → SSH Proxy, le PTY cible et la terminaison de session. Le test vérifie le cookie Secure/HttpOnly et l'annulation du WebSocket après terminaison. `TestSSHTerminalStreamDoesNotSendPTYOutputBeforeReadyControlFrame` protège la barrière d'ordre entre le message `ready` et la première sortie PTY.
 - Le test du dialer Gateway vérifie l'identité mTLS du pair, le chemin privé, le sous-protocole et le ticket exclusivement dans l'en-tête Authorization.
 - Les tests du pool vérifient que l'endpoint de contrôle correspond au même propriétaire déterministe que le ticket, même avec un ordre d'instances différent entre deux réplicas Broker.
+- `TestSSHWebTerminal_TabsAndPanesInAHeadlessBrowser_AcrossRealProcesses` pilote le portail construit dans Chromium, à travers huit processus réels et une cible SSH qui dit ce qu'elle reçoit : volets, clavier, collage confirmé puis long, couleurs sous la politique de la Gateway, onglets, navigation, écran étroit, axe-core, « Terminer » et fin décidée ailleurs. Il exige `make ui-build-terminal` et `OPENBASTION_TERMINAL_UI_DIR` ; la CI l'impose avec `OPENBASTION_TERMINAL_BROWSER_REQUIRED`.

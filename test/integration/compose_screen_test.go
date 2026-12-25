@@ -228,7 +228,7 @@ echo "head-own-after $(s3 -I https://seaweedfs:8333/openbastion-recordings)"
 	session := jsonField(t, body, "id")
 
 	attach := api.connect(operatorToken, session)
-	conn := dialScreen(t, gatewayURL, attach.path, attach.cookie)
+	conn := dialScreen(t, gatewayURL, attach)
 	defer conn.Close(websocket.StatusNormalClosure, "")
 	if hello := readScreen(t, conn); hello.kind != 2 || hello.helloProtocol != 2 || hello.helloSession != session {
 		t.Fatalf("first message: %+v", hello)

@@ -47,7 +47,7 @@ func TestScreenFlow_RDPShadowObservationIsReadOnlyAndDoesNotOwnTheTarget(t *test
 	}
 	sessionID := jsonField(t, raw, "id")
 	ownerAttach := stack.api.connect(stack.stepUpToken, sessionID)
-	owner, err := tryDialScreen(stack.gatewayURL, ownerAttach.path, ownerAttach.cookie)
+	owner, err := tryDialScreen(stack.gatewayURL, ownerAttach)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +259,7 @@ func TestScreenFlow_VNCShadowObservationIsReadOnlyAndDoesNotOwnTheTarget(t *test
 	}
 	sessionID := jsonField(t, raw, "id")
 	ownerAttach := stack.api.connect(stack.stepUpToken, sessionID)
-	owner, err := tryDialScreen(stack.gatewayURL, ownerAttach.path, ownerAttach.cookie)
+	owner, err := tryDialScreen(stack.gatewayURL, ownerAttach)
 	if err != nil {
 		t.Fatal(err)
 	}

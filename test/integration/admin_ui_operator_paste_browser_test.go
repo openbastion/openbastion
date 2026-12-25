@@ -71,6 +71,11 @@ func TestAdminUI_OperatorPasteIsOpenedByTheProxysCodeInAHeadlessBrowser(t *testi
 				return
 			}
 			defer conn.CloseNow()
+			// The page says its one-use ticket before anything else (ADR-0201).
+			if err := readBrowserAttachTicket(r.Context(), conn); err != nil {
+				t.Errorf("the screen's first message: %v", err)
+				return
+			}
 			hello, err := screenstream.Encode(screenstream.Message{Type: screenstream.TypeHello, Timestamp: time.Now().UTC(),
 				Protocol: screenstream.ProtocolVNC, ExpiresAt: time.Now().Add(10 * time.Minute), SessionID: id, PasteKey: key.Public()})
 			if err != nil {
@@ -111,7 +116,9 @@ func TestAdminUI_OperatorPasteIsOpenedByTheProxysCodeInAHeadlessBrowser(t *testi
 				"expiresAt": time.Now().Add(10 * time.Minute).UTC().Format(time.RFC3339),
 			})
 		case r.Method == http.MethodPost && r.URL.Path == "/sessions/"+id+"/connect":
-			writeBrowserJSON(w, http.StatusOK, map[string]any{"protocol": "vnc", "attach": "/sessions/" + id + "/screen"})
+			writeBrowserJSON(w, http.StatusOK, map[string]any{"protocol": "vnc", "attach": "/sessions/" + id + "/screen", "attachId": browserAttachID})
+		case r.Method == http.MethodPost && r.URL.Path == "/sessions/"+id+"/attach-ticket":
+			writeBrowserJSON(w, http.StatusOK, browserAttachTicketAnswer("vnc"))
 		case r.Method == http.MethodPost && r.URL.Path == "/sessions/"+id+"/secret-paste-step-up":
 			w.Header().Set("Cache-Control", "no-store")
 			writeBrowserJSON(w, http.StatusOK, map[string]any{"challenge": "opaque-paste-challenge", "expires_in": 120, "factors": []string{"totp"}})

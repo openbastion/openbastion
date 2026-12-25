@@ -45,12 +45,16 @@ jobs:
         with:
           node-version: "24.21.0"
       - name: Build Admin UI and User Portal for browser integration tests
-        run: make ui-build
+        run: |
+          make ui-build
+          make ui-build-terminal TERMINAL_UI_DIR="$RUNNER_TEMP/terminal-ui"
       - name: PostgreSQL integration on real processes (fake VNC target)
         env:
           OPENBASTION_ADR0138_BROWSER_REQUIRED: "1"
           OPENBASTION_SCREEN_BROWSER_REQUIRED: "1"
+          OPENBASTION_TERMINAL_BROWSER_REQUIRED: "1"
         run: |
+          export OPENBASTION_TERMINAL_UI_DIR="$RUNNER_TEMP/terminal-ui"
           source "$RUNNER_TEMP/postgres-test-env.sh"
           psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -q -c "$PURGE"
           # The suite takes 14 to 15 minutes here, plus about 4 for the takeover (ADR-0206): 1,333 s measured on 24 December 2026. The rest of the job takes about 9 of its 45.

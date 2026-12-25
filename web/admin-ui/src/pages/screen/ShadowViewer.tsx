@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { attachUrl, decodeScreenMessage, type ScreenMessage } from "@openbastion/screen";
-import { Button, hintClass, surfaceClass, panelClass } from "@openbastion/ui";
+import { Button, cn, hintClass, surfaceClass, panelClass } from "@openbastion/ui";
+import { shadowViewerCanvasClass, shadowViewerClass, shadowViewerHeadingClass } from "../sessions/shadow-classes";
 import { useAppTranslation } from "../../shared/i18n";
 
 // The Shadow channel is deliberately separate from the operator screen protocol. It sends one
@@ -96,15 +97,15 @@ export function ShadowViewer({ sessionId, protocol, attach, ticket, onStop }: {
   }, [attach, protocol, sessionId, t, ticket]);
 
   return (
-    <section className={`${surfaceClass} ${panelClass} shadow-viewer`} aria-label={t("sessions.shadow.viewerTitle")}>
-      <div className="shadow-viewer-heading">
+    <section className={cn(surfaceClass, panelClass, shadowViewerClass)} aria-label={t("sessions.shadow.viewerTitle")}>
+      <div className={shadowViewerHeadingClass}>
         <div>
           <h3>{t("sessions.shadow.viewerTitle")}</h3>
           <p data-slot="hint" className={hintClass} role="status">{status === "live" ? t("sessions.shadow.live") : status === "connecting" ? t("sessions.shadow.connecting") : problem ?? t("sessions.shadow.ended")}</p>
         </div>
         <Button type="button" variant="danger" onClick={onStop}>{t("sessions.shadow.stop")}</Button>
       </div>
-      <canvas ref={canvas} role="img" aria-label={t("sessions.shadow.canvasLabel")} tabIndex={-1} draggable={false} className="shadow-viewer-canvas" />
+      <canvas ref={canvas} role="img" aria-label={t("sessions.shadow.canvasLabel")} tabIndex={-1} draggable={false} className={shadowViewerCanvasClass} />
     </section>
   );
 }

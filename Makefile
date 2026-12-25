@@ -32,7 +32,7 @@ SCHEME := https
 tls = INTERNAL_TLS=$(INTERNAL_TLS) TLS_CERT_FILE=$(PKI_DIR)/$(1)/cert.pem TLS_KEY_FILE=$(PKI_DIR)/$(1)/key.pem TLS_CA_FILE=$(PKI_DIR)/ca.pem
 endif
 
-.PHONY: build version version-check test fuzz test-rdp-interop test-rsync-interop test-rdp-recording test-rdp-windows test-video-restore test-integration test-postgres test-compose vuln scan-images scan-postgres-image ui-build ui-build-takeover ui-test ui-icons ui-tokens-test vet pki proto-tools proto-gen proto-lint db-pool-budget-check run-vault run-audit run-authorization run-authentication run-broker run-ssh-proxy run-rdp-vnc-proxy run-recorder run-video-recorder run-workflow-service run-gateway clean license-check adr-index-check help help-check agent-tooling-test
+.PHONY: build version version-check test fuzz test-rdp-interop test-rsync-interop test-rdp-recording test-rdp-windows test-video-restore test-integration test-postgres test-compose vuln scan-images scan-postgres-image ui-build ui-build-takeover ui-build-terminal ui-test ui-icons ui-tokens-test vet pki proto-tools proto-gen proto-lint db-pool-budget-check run-vault run-audit run-authorization run-authentication run-broker run-ssh-proxy run-rdp-vnc-proxy run-recorder run-video-recorder run-workflow-service run-gateway clean license-check adr-index-check help help-check agent-tooling-test
 
 ## `make` seul affiche l'aide. Chaque cible se décrit sur sa propre ligne (`cible: … ## description`),
 ## et `make help-check` (lancé par `make agent-tooling-test`, en CI) refuse une cible sans description.
@@ -323,6 +323,12 @@ TAKEOVER_UI_DIR ?= $(CURDIR)/bin/takeover-ui
 ui-build-takeover: ## Interfaces avec la prise en main visible, pour son test navigateur (après ui-build ; ADR-0206)
 	cd web/admin-ui && VITE_SESSION_TAKEOVER_ENABLED=true npx vite build --outDir $(TAKEOVER_UI_DIR)/admin-ui --emptyOutDir
 	cd web/user-portal && VITE_SESSION_TAKEOVER_ENABLED=true npx vite build --outDir $(TAKEOVER_UI_DIR)/user-portal --emptyOutDir
+
+## The User Portal with the web terminal shown (ADR-0201), for its browser test alone: the shipped build
+## hides it. After ui-build, which installs the dependencies.
+TERMINAL_UI_DIR ?= $(CURDIR)/bin/terminal-ui
+ui-build-terminal: ## User Portal avec le terminal web visible, pour son test navigateur (après ui-build ; ADR-0201)
+	cd web/user-portal && VITE_OPENBASTION_WEB_TERMINAL=true npx vite build --outDir $(TERMINAL_UI_DIR) --emptyOutDir
 
 ## Les vulnérabilités connues (ADR-0052) : govulncheck, épinglé, sur chaque module du go.work
 ## (une vulnérabilité dont le code est appelé fait échouer), puis audit npm strict sur les lockfiles (Admin UI, User Portal, icônes).

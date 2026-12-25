@@ -8381,3 +8381,31 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Coût** : médiane d'un changement de 3,4–3,6 ms à 3,9–4,9 ms (même machine, mTLS).
 - **Écart avec le texte accepté, renversable** : une ligne en avance d'une seule révision et sans aucune entrée se répare encore comme avant, sinon une mise à jour progressive bloquerait des sessions.
 - **Limites** : les sessions bloquées avant cette version le restent. Une ligne remise à sa dernière version attestée pendant la panne est toujours acceptée. Un ancien réplica n'écrit pas d'entrée. La durée du rattrapage après une très longue panne n'est pas mesurée.
+
+## 25 décembre 2026 — Les écrans prennent le ticket du terminal, et le terminal ses onglets (ADR-0201)
+
+- **Livré** : les écrans RDP et VNC se rattachent comme le terminal SSH (cookie `ob_session_attach`, ticket à usage unique, premier message). Le portail a un onglet par session SSH, jusqu'à quatre volets, un collage confirmé et « Terminer ». Avec cela, l'ADR-0201 n'a plus d'incrément en attente.
+- **Rupture** : le cookie `ob_screen_attach` n'existe plus. Un client tiers qui ouvre `/screen` avec le cookie seul est fermé en cinq secondes ; aucun repli n'est gardé.
+- **Trouvé par le navigateur réel**, et déjà sur `main` : le terminal du portail ne s'ouvrait pas contre une vraie Gateway (champ `channel` refusé), son texte était illisible sous `style-src 'self'`, et deux redimensionnements rapprochés le coupaient. Les tests unitaires ne voyaient rien : leur faux serveur répondait encore l'ancien contrat.
+- **Prouvé** : `TestSSHWebTerminal_TabsAndPanesInAHeadlessBrowser_AcrossRealProcesses` (huit processus, Chromium, cible SSH) ; parcours VNC public, observation, prise en main à deux navigateurs, à deux réplicas et sous pannes ; parcours SSH, SFTP et mTLS existants. 28 mutations, 28 tuées, dont quatre après un test ajouté. Deux autres, écartées, sont sans effet possible : le cas est déjà interdit plus haut (`Register`, `TerminalPane.end`).
+- **Choix renversables** : huit onglets, aperçu d'un collage à 2 000 caractères, 1,5 s entre deux redimensionnements.
+- **Limites** : le registre des écrans reste en mémoire (affinité entre réplicas) ; OSC 52 désactivé. ~~L'ADR-0215 est toujours `Proposé` alors que son code est livré.~~ Accepté le même jour par le propriétaire du projet. Exécutés en CI seulement : RDP et Kerberos sous Windows, FreeRDP, Compose. Jamais rejoué : base44.
+
+## 25 décembre 2026 — ADR-0167, famille 45 : l'observation Shadow, et la fin de la migration
+
+- **Constat** : depuis la PR des teintes, `main` a reçu plus de cent PR. Une autre session a migré `portal.css` vers Tailwind (`8f52fc0a`). L'observation Shadow en lecture seule (`5c78ddb8`, `2df749c2`) avait écrit six règles de classes dans la feuille d'entrée de l'Admin UI (`web/admin-ui/src/app/tailwind.css`) : `.shadow-observation`, `.shadow-observation-form`, `.shadow-observation-state`, `.shadow-viewer`, `.shadow-viewer-heading` (et ses `h3` et `p`) et `.shadow-viewer-canvas`. Posées sans couche, après les utilitaires, elles l'emportaient par l'ordre sur le `gap` de `panelClass`. Aucune garde ne lisait cette feuille.
+- **Changement** :
+  - Les six règles deviennent des utilitaires sur les tokens, dans `web/admin-ui/src/pages/sessions/shadow-classes.ts`.
+  - Les deux sections composent `cn(surfaceClass, panelClass, …)` : `gap-3` écarte `gap-[0.9rem]`, comme le faisait la cascade.
+  - Les `h3` et `p` de l'en-tête deviennent des variantes de descendant (`[&_h3]:m-0`), au même poids (0,1,1) que la règle qu'elles remplacent.
+  - Le canevas garde `[user-select:none]`, sans le préfixe que `select-none` ajouterait.
+- **Garde** : `styles-after-utilities.test.ts` vérifie que les feuilles d'entrée Tailwind des deux applications ne portent que des `@import` et des `@source`. Contre-épreuve : sur la feuille de `main`, elle échoue et nomme les six règles.
+- **Test non affaibli** : `ShadowObservation.test.tsx` cherchait `.shadow-observation` pour prouver que la section est absente devant le demandeur. Ce sélecteur, devenu vide, aurait gardé le test vert sans plus rien prouver. Le test cherche désormais la section par son `aria-labelledby`, et le test de la demande approuvée vérifie que ce même sélecteur la trouve quand elle est rendue.
+- **Mesures** :
+  - Banc d'équivalence sur le balisage des deux composants avec leurs vraies classes, dans 8 modes (clair, sombre, couleurs forcées, cinq largeurs), au repos et sous `:hover`, `:focus-visible` et `:active` forcés : **0 écart sur 1 372 relevés**. Le banc est construit sur les dépendances actuelles du dépôt.
+  - Contre-épreuve : sans les utilitaires Shadow, le banc trouve 7 350 écarts.
+- **Fin de la migration** : aucune classe `ob-*` ne reste dans les sources (la seule occurrence est le commentaire qui raconte la disparition de `ob-muted`). Aucune feuille ne porte de règle de classe applicative. `styles.css` garde ses quatre règles de page. La ligne ADR-0166 du backlog est close.
+- Corrigés au passage :
+  - l'en-tête de `foundation.css`, qui décrivait encore des primitives `.ob-*` et des « motifs applicatifs » dans `styles.css` ;
+  - la règle 10 du frontend, qui citait `portal.css`.
+- `make ui-test ui-build` est vert : 703 tests pour l'Admin UI, 370 pour le portail. `tsc` est vert dans les deux applications.

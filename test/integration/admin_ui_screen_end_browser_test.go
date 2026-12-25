@@ -51,7 +51,9 @@ func TestAdminUI_ScreenEndIsSeenInAHeadlessBrowser(t *testing.T) {
 				"expiresAt": time.Now().Add(5 * time.Minute).UTC().Format(time.RFC3339),
 			})
 		case r.Method == http.MethodPost && r.URL.Path == "/sessions/"+id+"/connect":
-			writeBrowserJSON(w, http.StatusOK, map[string]any{"protocol": "rdp", "attach": "/sessions/" + id + "/screen"})
+			writeBrowserJSON(w, http.StatusOK, map[string]any{"protocol": "rdp", "attach": "/sessions/" + id + "/screen", "attachId": browserAttachID})
+		case r.Method == http.MethodPost && r.URL.Path == "/sessions/"+id+"/attach-ticket":
+			writeBrowserJSON(w, http.StatusOK, browserAttachTicketAnswer("rdp"))
 		case r.URL.Path == "/sessions/"+id+"/screen":
 			// The upgrade is held, so the viewer is seen connecting, then refused: the screen ends.
 			upgrades.Add(1)

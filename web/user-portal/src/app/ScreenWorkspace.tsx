@@ -1,14 +1,15 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ScreenView } from "@openbastion/screen";
 import { Alert, Button, mutedTextClass, cn } from "@openbastion/ui";
-import { ApiError, type Api } from "../shared/api";
+import { type Api } from "../shared/api";
 import { text } from "../shared/text";
-import { holderOf, validScreenAttach, type MySession } from "../pages/sessions/sessions";
+import { holderOf, validScreenAttach, validScreenAttachTicket, type MySession, type ScreenAttach } from "../pages/sessions/sessions";
+import { connectionProblem, type ConnectionProblem } from "../pages/sessions/connectionProblem";
 import { screenWorkspaceClass, screenWorkspaceCountClass, screenWorkspaceHeaderClass, screenWorkspaceNoteClass, screenWorkspaceNoticeClass, screenWorkspacePanelClass, screenWorkspaceRecordedClass, screenWorkspaceTabClass, screenWorkspaceTabsClass, screenWorkspaceToastClass, screenWorkspaceTakeoverClass } from "./screen-workspace-classes";
 
 type ScreenPhase = "connecting" | "live" | "ended";
-type WorkspaceNotice = { message: string; tone: "warning" | "danger" | "success" };
-type OpenScreen = { session: MySession; attach: string; accountName: string; generation: number; phase: ScreenPhase };
+type WorkspaceNotice = ConnectionProblem;
+type OpenScreen = { session: MySession; attach: ScreenAttach; accountName: string; generation: number; phase: ScreenPhase };
 type TakeoverStatus = "pending_consent" | "notification_required" | "approved" | "active" | "rejected" | "ended" | "expired" | "revoked";
 type TakeoverRequestView = { id: string; sessionId: string; adminUserId: string; requesterUserId: string; status: TakeoverStatus; consentMode: string; mode: "shared" | "exclusive"; justification: string; ticketReference: string; durationMinutes: number };
 type WorkspaceContextValue = {
@@ -24,19 +25,6 @@ export function useScreenWorkspace(): WorkspaceContextValue {
   const value = useContext(WorkspaceContext);
   if (!value) throw new Error("useScreenWorkspace must be used inside ScreenWorkspaceProvider");
   return value;
-}
-
-function connectionProblem(error: unknown): WorkspaceNotice {
-  if (!(error instanceof ApiError)) return { message: text.sessions.errors.unexpected, tone: "danger" };
-  switch (error.status) {
-    case 401: return { message: text.catalogue.expired, tone: "warning" };
-    case 403: return { message: text.sessions.errors.forbidden, tone: "danger" };
-    case 404: return { message: text.sessions.errors.notFound, tone: "danger" };
-    case 409: return { message: text.sessions.errors.connectConflict, tone: "warning" };
-    case 429: return { message: text.sessions.errors.tooMany(error.retryAfter), tone: "warning" };
-    case 503: return { message: text.sessions.errors.connectUnavailable, tone: "danger" };
-    default: return { message: text.sessions.errors.unexpected, tone: "danger" };
-  }
 }
 
 export function ScreenWorkspaceProvider({ api, children }: { api: Api; children: ReactNode }) {
@@ -143,7 +131,7 @@ export function ScreenWorkspaceProvider({ api, children }: { api: Api; children:
     try {
       const attach = validScreenAttach(await api.connectScreen<unknown>(session.id), session);
       if (!attach) { setNotice({ message: text.sessions.errors.unexpectedAttach, tone: "danger" }); return false; }
-      const next = [...screensRef.current, { session, attach: attach.attach, accountName, generation: 0, phase: "connecting" as const }];
+      const next = [...screensRef.current, { session, attach, accountName, generation: 0, phase: "connecting" as const }];
       replaceScreens(next);
       setActiveId(session.id);
       void refreshTakeovers();
@@ -164,7 +152,7 @@ export function ScreenWorkspaceProvider({ api, children }: { api: Api; children:
     try {
       const attach = validScreenAttach(await api.connectScreen<unknown>(sessionId), current.session);
       if (!attach) { setNotice({ message: text.sessions.errors.unexpectedAttach, tone: "danger" }); return; }
-      replaceScreens(screensRef.current.map((item) => item.session.id === sessionId ? { ...item, attach: attach.attach, generation: item.generation + 1, phase: "connecting" as const } : item));
+      replaceScreens(screensRef.current.map((item) => item.session.id === sessionId ? { ...item, attach, generation: item.generation + 1, phase: "connecting" as const } : item));
       setActiveId(sessionId);
     } catch (error) {
       setNotice(connectionProblem(error));
@@ -172,6 +160,14 @@ export function ScreenWorkspaceProvider({ api, children }: { api: Api; children:
       opening.current.delete(sessionId);
     }
   }, [api, replaceScreens]);
+
+  // The one-use ticket of a screen (ADR-0201): asked for by the socket that has just opened, checked
+  // against that very attach, and never kept in this workspace's state.
+  const requestTicket = useCallback(async (sessionId: string, attach: ScreenAttach) => {
+    const ticket = validScreenAttachTicket(await api.createScreenAttachTicket<unknown>(sessionId, attach.attachId), attach);
+    if (!ticket) throw new Error("invalid screen attach ticket");
+    return ticket;
+  }, [api]);
 
   const terminate = useCallback(async (sessionId: string) => {
     await api.request<unknown>("DELETE", `/sessions/${encodeURIComponent(sessionId)}`);
@@ -229,7 +225,8 @@ export function ScreenWorkspaceProvider({ api, children }: { api: Api; children:
                 <h2 id={selected ? "portal-screen-title" : undefined}>{text.sessions.screenTitle(item.accountName)}</h2>
                 <ScreenView
                   key={`${item.session.id}:${item.generation}`}
-                  attach={item.attach}
+                  attach={item.attach.attach}
+                  requestTicket={() => requestTicket(item.session.id, item.attach)}
                   text={text.screen}
                   active={selected}
                   onPhaseChange={(phase) => updatePhase(item.session.id, phase)}

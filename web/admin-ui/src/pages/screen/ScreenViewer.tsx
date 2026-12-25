@@ -9,7 +9,7 @@ import { useAppTranslation } from "../../shared/i18n";
 // the operator and the browser tests see is what it was before the move.
 export { attachUrl, RESIZE_DEBOUNCE_MS, type ScreenDeps, type ScreenSocket } from "@openbastion/screen";
 
-export function ScreenViewer({ attach, ticket, onReconnect, onClose, onPhaseChange, deps }: { attach: string; ticket?: string; onReconnect: () => void; onClose: () => void; onPhaseChange?: (phase: "connecting" | "live" | "ended") => void; deps?: ScreenDeps }) {
+export function ScreenViewer({ attach, ticket, requestTicket, onReconnect, onClose, onPhaseChange, deps }: { attach: string; ticket?: string; requestTicket?: () => Promise<string>; onReconnect: () => void; onClose: () => void; onPhaseChange?: (phase: "connecting" | "live" | "ended") => void; deps?: ScreenDeps }) {
   const { t, i18n } = useAppTranslation();
   const text = useMemo<ScreenText>(() => ({
     close: t("screen.close"),
@@ -52,6 +52,7 @@ export function ScreenViewer({ attach, ticket, onReconnect, onClose, onPhaseChan
     <ScreenView
       attach={attach}
       ticket={ticket}
+      requestTicket={requestTicket}
       text={text}
       onPhaseChange={onPhaseChange}
       onReconnect={onReconnect}

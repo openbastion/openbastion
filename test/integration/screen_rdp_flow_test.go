@@ -58,7 +58,7 @@ func TestScreenFlow_RDPFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 
 	// connect answers a path and an HttpOnly cookie: the proxy's ticket stays in the Gateway.
 	attach := api.connect(stepUpToken, id)
-	conn := dialScreen(t, gatewayURL, attach.path, attach.cookie)
+	conn := dialScreen(t, gatewayURL, attach)
 	defer conn.Close(websocket.StatusNormalClosure, "")
 	// One reader for the whole session: a read whose context ends closes a WebSocket.
 	messages := make(chan screenMessage, 256)
