@@ -60,6 +60,7 @@ type earlyCloseResult struct {
 	Lit              float64 `json:"lit"`
 	Black            bool    `json:"black"`
 	Recovery         string  `json:"recovery,omitempty"`
+	Ended            string  `json:"ended,omitempty"`
 	At               string  `json:"at"`
 }
 
@@ -115,10 +116,42 @@ func TestRDPWindows_EarlyCloseLeavesTheSessionUsable(t *testing.T) {
 		defer out.Close()
 	}
 
+	// The connection lives as long as the context it was opened with (pkg/rdp, DialHybrid): this one
+	// ends with the test, never with open.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	// A connection Windows ends is an outcome of the measure, counted and said with the reason
+	// Windows gave, not the end of an hour's run: attempt hands it back.
+	type cutShort struct{ error }
+	give := func(format string, args ...any) { panic(cutShort{fmt.Errorf(format, args...)}) }
+	var opened proxycore.ScreenSession
+	attempt := func(step func()) (err error) {
+		defer func() {
+			if r := recover(); r != nil {
+				short, ok := r.(cutShort)
+				if !ok {
+					panic(r)
+				}
+				err = short.error
+			}
+			if opened != nil {
+				_ = opened.Close() // closing twice is closing once
+				opened = nil
+			}
+		}()
+		step()
+		return nil
+	}
+	reason := func(session proxycore.ScreenSession) string {
+		if target, ok := session.(*rdpScreenSessionAdapter).target.(*rdpTargetSession); ok {
+			if code, said := target.session.ErrorInfo(); said {
+				return fmt.Sprintf("Set Error Info 0x%08X", code)
+			}
+		}
+		return "no Set Error Info"
+	}
 	open := func() proxycore.ScreenSession {
 		t.Helper()
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
 		cred, err := proxycore.NewCredentialFetcher(testMetadataVault{fetched: proxycore.Fetched{
 			Type: "password", Material: []byte(target.password), TargetHost: target.address,
 			TargetUser: target.user, TLSCertificateSHA256: target.pin, TargetDomain: target.name,
@@ -130,8 +163,9 @@ func TestRDPWindows_EarlyCloseLeavesTheSessionUsable(t *testing.T) {
 		session, err := (&RDPCodec{Dial: plainDial, TLSRoots: target.roots, DialTimeout: 15 * time.Second, DrawPointer: true,
 			FrameInterval: 50 * time.Millisecond, Resize: true}).Open(ctx, cred)
 		if err != nil {
-			t.Fatalf("opening the screen of Windows: %v", err)
+			give("opening the screen of Windows: %w", err)
 		}
+		opened = session
 		return session
 	}
 	next := func(session proxycore.ScreenSession, limit time.Duration) (screenstream.Message, bool) {
@@ -139,7 +173,7 @@ func TestRDPWindows_EarlyCloseLeavesTheSessionUsable(t *testing.T) {
 		select {
 		case m, ok := <-session.Frames():
 			if !ok {
-				t.Fatalf("the stream ended: %v", session.Err())
+				give("the stream ended: %v; %s", session.Err(), reason(session))
 			}
 			return m, true
 		case <-time.After(limit):
@@ -179,22 +213,6 @@ func TestRDPWindows_EarlyCloseLeavesTheSessionUsable(t *testing.T) {
 		return err == nil, after, lit, frame
 	}
 
-	// healthy brings the session to a desktop, logging off the one a cycle left black.
-	healthy := func() {
-		t.Helper()
-		for deadline := time.Now().Add(4 * time.Minute); ; {
-			session := open()
-			notified, _, lit, _ := look(session, 60*time.Second)
-			session.Close()
-			if notified && lit > blackLit {
-				return
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("no desktop after a logoff: open %v, %.3f of the screen lit", notified, lit)
-			}
-			time.Sleep(5 * time.Second)
-		}
-	}
 	logoff := func() {
 		t.Helper()
 		shared := os.Getenv("RDP_WINDOWS_SHARED")
@@ -215,6 +233,33 @@ func TestRDPWindows_EarlyCloseLeavesTheSessionUsable(t *testing.T) {
 			if time.Now().After(deadline) {
 				t.Fatal("Windows did not acknowledge the logoff of a black session within 2 minutes")
 			}
+		}
+	}
+	// healthy brings the session to a desktop, at the start and after a logoff. A new logon closed
+	// before its shell is up is ended by Windows (NOTES_SANDBOX, 24 December 2026): it is left alone
+	// until the screen is quiet.
+	healthy := func() {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Minute); ; {
+			var notified bool
+			var lit float64
+			err := attempt(func() {
+				session := open()
+				var frame screenstream.Message
+				notified, _, lit, frame = look(session, 60*time.Second)
+				quiet(session, frame, 5*time.Second, 30*time.Second)
+			})
+			if err == nil && notified && lit > blackLit {
+				return
+			}
+			t.Logf("no desktop yet: %v; open said %v, %.3f of the screen lit", err, notified, lit)
+			if time.Now().After(deadline) {
+				t.Fatal("no desktop within 5 minutes")
+			}
+			if err == nil {
+				logoff() // connected, and nothing to see: it does not come back by itself
+			}
+			time.Sleep(5 * time.Second)
 		}
 	}
 	// revive says what brings a black session back, short of a logoff: time, a connection left
@@ -268,7 +313,17 @@ func TestRDPWindows_EarlyCloseLeavesTheSessionUsable(t *testing.T) {
 	random := rand.New(rand.NewSource(seed))
 	t.Logf("%d cycle(s) of %d arm(s), %v at most, seed %d", cycles, len(earlyCloseArms), budget, seed)
 	healthy()
-	blacks, runs := map[string]int{}, map[string]int{}
+	write := func(result earlyCloseResult) {
+		if out == nil {
+			return
+		}
+		line, err := json.Marshal(result)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = out.Write(append(line, '\n'))
+	}
+	blacks, runs, ends := map[string]int{}, map[string]int{}, map[string]int{}
 	early, earlyBlack, late, lateBlack := 0, 0, 0, 0
 	recovered := 0
 cycle:
@@ -281,50 +336,68 @@ cycle:
 			}
 			arm := earlyCloseArms[i]
 			result := earlyCloseResult{Arm: arm.name, Cycle: n, At: time.Now().UTC().Format(time.RFC3339Nano)}
-			session := open()
-			notified := windowsLogonNotified(t, session)
-			first, ok := next(session, 30*time.Second)
-			if !ok {
-				t.Fatalf("%s: no frame in 30 s: %v", arm.name, session.Err())
-			}
-			start := time.Now()
-			if arm.resizeAt == "logon" {
-				if _, err := waitForWindowsLogon(session.Frames(), notified, 30*time.Second); err != nil {
-					t.Fatalf("%s: %v", arm.name, err)
+			var reopened, second bool
+			var after time.Duration
+			var lit float64
+			var frame screenstream.Message
+			if err := attempt(func() {
+				session := open()
+				notified := windowsLogonNotified(t, session)
+				first, ok := next(session, 30*time.Second)
+				if !ok {
+					give("no frame in 30 s")
 				}
-				quiet(session, first, time.Second, 5*time.Second)
-			}
-			if arm.resizeAt == "never" {
-				// The delays the resize had in the jobs that failed: 63 to 201 ms.
-				for deadline := time.Now().Add(time.Duration(60+random.Intn(141)) * time.Millisecond); time.Now().Before(deadline); {
-					next(session, time.Until(deadline))
-				}
-			} else {
-				for deadline := time.Now().Add(60 * time.Second); ; {
-					if err := session.Input(screenstream.InputEvent{Type: screenstream.InputResize, X: 1023, Y: 768}); err != nil {
-						t.Fatalf("resize refused: %v", err)
+				start := time.Now()
+				if arm.resizeAt == "logon" {
+					if _, err := waitForWindowsLogon(session.Frames(), notified, 30*time.Second); err != nil {
+						give("%w", err)
 					}
-					if m, ok := next(session, 2*time.Second); ok && m.Width == 1022 && m.Height == 768 {
-						break
+					quiet(session, first, time.Second, 5*time.Second)
+				}
+				if arm.resizeAt == "never" {
+					// The delays the resize had in the jobs that failed: 63 to 201 ms.
+					for deadline := time.Now().Add(time.Duration(60+random.Intn(141)) * time.Millisecond); time.Now().Before(deadline); {
+						next(session, time.Until(deadline))
 					}
-					if time.Now().After(deadline) {
-						t.Fatalf("%s: Windows did not follow the resize in 60 s", arm.name)
+				} else {
+					for deadline := time.Now().Add(60 * time.Second); ; {
+						if err := session.Input(screenstream.InputEvent{Type: screenstream.InputResize, X: 1023, Y: 768}); err != nil {
+							give("resize refused: %w", err)
+						}
+						if m, ok := next(session, 2*time.Second); ok && m.Width == 1022 && m.Height == 768 {
+							break
+						}
+						if time.Now().After(deadline) {
+							give("Windows did not follow the resize in 60 s")
+						}
 					}
 				}
-			}
-			if arm.closeAt == "logon" {
-				if _, err := waitForWindowsLogon(session.Frames(), notified, 30*time.Second); err != nil {
-					t.Fatalf("%s: %v", arm.name, err)
+				if arm.closeAt == "logon" {
+					if _, err := waitForWindowsLogon(session.Frames(), notified, 30*time.Second); err != nil {
+						give("%w", err)
+					}
 				}
-			}
-			result.ClosedAfterMS, result.NotifiedAtClose = time.Since(start).Milliseconds(), notified()
-			session.Close()
+				result.ClosedAfterMS, result.NotifiedAtClose = time.Since(start).Milliseconds(), notified()
+				session.Close()
 
-			// At once, as the test that follows does.
-			session = open()
-			reopened, after, lit, frame := look(session, earlyCloseReopenLimit)
-			session.Close()
-			result.ReopenNotified, result.ReopenNotifiedMS, result.Lit = reopened, after.Milliseconds(), lit
+				// At once, as the test that follows does.
+				second = true
+				session = open()
+				reopened, after, lit, frame = look(session, earlyCloseReopenLimit)
+				session.Close()
+				result.ReopenNotified, result.ReopenNotifiedMS, result.Lit = reopened, after.Milliseconds(), lit
+			}); err != nil {
+				ends[arm.name]++
+				which := "the first connection"
+				if second {
+					which = "the one opened again"
+				}
+				result.Ended = which + ": " + err.Error()
+				t.Logf("cycle %d, %s: %s", n, arm.name, result.Ended)
+				write(result)
+				healthy()
+				continue
+			}
 			result.Black = lit <= blackLit
 			runs[arm.name]++
 			if result.NotifiedAtClose {
@@ -345,30 +418,26 @@ cycle:
 				}
 				if recovered < 4 { // about a minute each
 					recovered++
-					result.Recovery = revive(name)
+					if err := attempt(func() { result.Recovery = revive(name) }); err != nil {
+						result.Recovery = err.Error()
+					}
 				}
 				t.Logf("cycle %d, %s: closed %d ms after the first frame (session said open: %v), then black (%.3f lit), open said %v; %s",
 					n, arm.name, result.ClosedAfterMS, result.NotifiedAtClose, lit, reopened, result.Recovery)
 				logoff()
 				healthy()
 			}
-			if out != nil {
-				line, err := json.Marshal(result)
-				if err != nil {
-					t.Fatal(err)
-				}
-				_, _ = out.Write(append(line, '\n'))
-			}
+			write(result)
 		}
 	}
 	total := 0
 	for _, arm := range earlyCloseArms {
-		t.Logf("EARLY-CLOSE %-16s %d black of %d", arm.name, blacks[arm.name], runs[arm.name])
-		total += blacks[arm.name]
+		t.Logf("EARLY-CLOSE %-16s %d black of %d; %d more cut short", arm.name, blacks[arm.name], runs[arm.name], ends[arm.name])
+		total += blacks[arm.name] + ends[arm.name]
 	}
 	t.Logf("EARLY-CLOSE closed before Windows said the session is open: %d black of %d; after: %d of %d", earlyBlack, early, lateBlack, late)
 	if total > 0 {
-		t.Fatalf("%d connection(s) closed early left the Windows session black for the next one", total)
+		t.Fatalf("%d time(s), a connection closed early left the Windows session black for the next one, or a connection was cut short", total)
 	}
 }
 
