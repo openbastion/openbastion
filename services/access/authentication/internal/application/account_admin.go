@@ -408,6 +408,17 @@ func (s *AuthenticationService) ProvePolicyWithdrawal(ctx context.Context, actor
 	return s.proveAccountAction(ctx, actor, domain.ActionPolicyWithdraw, policyID, proof, reason)
 }
 
+// CreatedPolicy is a policy that does not exist yet: what its author proves is the whole of it.
+type CreatedPolicy struct{ Name, Role, ResourcePattern, ActionPattern, Effect string }
+
+// policiesTarget stands for the policies themselves: one that is not created has no identifier.
+const policiesTarget = "authz:policy-admin"
+
+// ProvePolicyCreation is the second factor of actor for the creation of exactly p (ADR-0232 §3).
+func (s *AuthenticationService) ProvePolicyCreation(ctx context.Context, actor string, p CreatedPolicy, proof *ActionProof) error {
+	return s.proveAccountAction(ctx, actor, domain.ActionPolicyCreate, policiesTarget, proof, p)
+}
+
 func accountRoles(roles []string) ([]string, error) {
 	if len(roles) > MaxAccountRoles {
 		return nil, fmt.Errorf("%w: at most %d roles", ErrInvalidUserChange, MaxAccountRoles)

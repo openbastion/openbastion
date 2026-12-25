@@ -6,12 +6,14 @@ package integration_test
 // A scenario about the audit passes its own AUDIT_URL — a real Audit Service, or a dead address.
 
 import (
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"testing"
 )
 
 type sunkEvent struct {
@@ -67,17 +69,46 @@ func sunk(resourceID string) []sunkEvent {
 // what it is, not by the name a scenario gave it (authn-39, authentication-61…).
 var builtFrom sync.Map
 
+var noFactor struct {
+	once sync.Once
+	srv  *httptest.Server
+}
+
+// answersNoSecondFactor is the Authentication Service of an installation without a second factor, for
+// the Authorization Service: since ADR-0232 an allow is created once that one has answered.
+func answersNoSecondFactor(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || r.URL.Path != "/auth/v1/internal/policy-proof" {
+		http.NotFound(w, r)
+		return
+	}
+	http.Error(w, "second_factor_unavailable", http.StatusForbidden)
+}
+
+// insertAllow writes an allow straight into the database, for a scenario that is not about creating one
+// and whose installation has a second factor.
+func insertAllow(t *testing.T, db *sql.DB, role, resource, action string) {
+	t.Helper()
+	if _, err := db.Exec(`INSERT INTO policies (id, name, role, resource_pattern, action_pattern, effect) VALUES (md5($1 || $2 || $3), 'it', $1, $2, $3, 'allow')`, role, resource, action); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func noFactorURL() string {
+	noFactor.once.Do(func() { noFactor.srv = httptest.NewServer(http.HandlerFunc(answersNoSecondFactor)) })
+	return noFactor.srv.URL
+}
+
 // withAuditSink adds AUDIT_URL=<sink> to the environment of an Authentication or an Authorization
-// Service started without one.
+// Service started without one, and for the second AUTHENTICATION_URL=<no second factor>.
 func withAuditSink(binPath string, env []string) []string {
 	pkg, _ := builtFrom.Load(binPath)
 	if p, _ := pkg.(string); !strings.HasSuffix(p, "/services/access/authentication/cmd/authentication") && !strings.HasSuffix(p, "/services/access/authorization/cmd/authorization") {
 		return env
 	}
-	for _, kv := range env {
-		if strings.HasPrefix(kv, "AUDIT_URL=") {
-			return env
-		}
+	// Of two values of one variable, the process takes the last: what the scenario passes wins.
+	defaults := []string{"AUDIT_URL=" + auditSinkURL()}
+	if strings.HasSuffix(pkg.(string), "/authorization") {
+		defaults = append(defaults, "AUTHENTICATION_URL="+noFactorURL())
 	}
-	return append([]string{"AUDIT_URL=" + auditSinkURL()}, env...)
+	return append(defaults, env...)
 }

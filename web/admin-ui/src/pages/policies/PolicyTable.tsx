@@ -53,3 +53,16 @@ export function PolicyTable({ caption, rows, busy, gesture }: { caption: string;
     </div>
   );
 }
+
+// PolicyTerms is what one policy says, in the window that acts on it.
+export function PolicyTerms({ policy }: { policy: Pick<Policy, "effect" | "role" | "resourcePattern" | "actionPattern"> }) {
+  const { t } = useAppTranslation();
+  return (
+    <dl className="grid grid-cols-[minmax(6rem,0.4fr)_minmax(0,1.6fr)] gap-x-4 gap-y-2 m-0 text-sm [&_dd]:m-0 [&_dd]:[overflow-wrap:anywhere]">
+      <dt>{t("policies.columns.effect")}</dt><dd><EffectBadge effect={policy.effect} /></dd>
+      <dt>{t("policies.columns.role")}</dt><dd>{policy.role}</dd>
+      <dt>{t("policies.columns.resource")}</dt><dd><code>{policy.resourcePattern}</code></dd>
+      <dt>{t("policies.columns.action")}</dt><dd><code>{policy.actionPattern}</code></dd>
+    </dl>
+  );
+}

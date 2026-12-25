@@ -19,7 +19,7 @@ import (
 const testAdminRole = "test-admin"
 
 func newRawTestService() *application.AuthorizationService {
-	return application.NewAuthorizationService(infrastructure.NewInMemoryStore(), &fakeAudit{})
+	return application.NewAuthorizationService(infrastructure.NewInMemoryStore(), &fakeAudit{}).WithProofs(noFactor{})
 }
 
 func newTestService() *application.AuthorizationService {
@@ -87,7 +87,7 @@ func TestCheckAccess_AllowsWhenAnAllowPolicyMatches(t *testing.T) {
 	svc := newTestService()
 	ctx := context.Background()
 
-	if _, err := svc.CreatePolicy(ctx, []string{testAdminRole}, "dba-prod-db", "dba", "vault:account:prod-db-*", "*", domain.EffectAllow, "admin1", "usr_admin1"); err != nil {
+	if _, err := svc.CreatePolicy(ctx, []string{testAdminRole}, "dba-prod-db", "dba", "vault:account:prod-db-*", "*", domain.EffectAllow, "admin1", "usr_admin1", nil); err != nil {
 		t.Fatalf("CreatePolicy: %v", err)
 	}
 
@@ -103,7 +103,7 @@ func TestCheckAccess_AllowsWhenAnAllowPolicyMatches(t *testing.T) {
 func TestCheckAccess_WildcardDoesNotMatchUnrelatedResource(t *testing.T) {
 	svc := newTestService()
 	ctx := context.Background()
-	_, _ = svc.CreatePolicy(ctx, []string{testAdminRole}, "dba-prod-db", "dba", "vault:account:prod-db-*", "*", domain.EffectAllow, "admin1", "usr_admin1")
+	_, _ = svc.CreatePolicy(ctx, []string{testAdminRole}, "dba-prod-db", "dba", "vault:account:prod-db-*", "*", domain.EffectAllow, "admin1", "usr_admin1", nil)
 
 	decision, err := svc.CheckAccess(ctx, []string{"dba"}, "vault:account:staging-db-01", "session:create")
 	if err != nil {
@@ -117,7 +117,7 @@ func TestCheckAccess_WildcardDoesNotMatchUnrelatedResource(t *testing.T) {
 func TestCheckAccess_RoleWithoutMatchingRoleGetsNoAccess(t *testing.T) {
 	svc := newTestService()
 	ctx := context.Background()
-	_, _ = svc.CreatePolicy(ctx, []string{testAdminRole}, "dba-prod-db", "dba", "vault:account:prod-db-*", "*", domain.EffectAllow, "admin1", "usr_admin1")
+	_, _ = svc.CreatePolicy(ctx, []string{testAdminRole}, "dba-prod-db", "dba", "vault:account:prod-db-*", "*", domain.EffectAllow, "admin1", "usr_admin1", nil)
 
 	// Caller has a DIFFERENT role than the one the policy is attached to.
 	decision, err := svc.CheckAccess(ctx, []string{"network-engineer"}, "vault:account:prod-db-01", "session:create")
@@ -136,8 +136,8 @@ func TestCheckAccess_ExplicitDenyOverridesAllow(t *testing.T) {
 	// A broad allow for the role, and a narrower explicit deny that should
 	// win even though it's evaluated after the allow in creation order —
 	// order of policy creation must not matter (docs/security/authorization-rbac-abac.md).
-	_, _ = svc.CreatePolicy(ctx, []string{testAdminRole}, "dba-all-db", "dba", "vault:account:*", "*", domain.EffectAllow, "admin1", "usr_admin1")
-	_, _ = svc.CreatePolicy(ctx, []string{testAdminRole}, "dba-no-payments-db", "dba", "vault:account:payments-db-*", "*", domain.EffectDeny, "admin1", "usr_admin1")
+	_, _ = svc.CreatePolicy(ctx, []string{testAdminRole}, "dba-all-db", "dba", "vault:account:*", "*", domain.EffectAllow, "admin1", "usr_admin1", nil)
+	_, _ = svc.CreatePolicy(ctx, []string{testAdminRole}, "dba-no-payments-db", "dba", "vault:account:payments-db-*", "*", domain.EffectDeny, "admin1", "usr_admin1", nil)
 
 	decision, err := svc.CheckAccess(ctx, []string{"dba"}, "vault:account:payments-db-01", "session:create")
 	if err != nil {
@@ -162,7 +162,7 @@ func TestCheckAccess_NewRoleWithNoPoliciesHasZeroAccess(t *testing.T) {
 	// inherit any implicit access, including from other roles' policies.
 	svc := newTestService()
 	ctx := context.Background()
-	_, _ = svc.CreatePolicy(ctx, []string{testAdminRole}, "dba-prod-db", "dba", "vault:account:prod-db-*", "*", domain.EffectAllow, "admin1", "usr_admin1")
+	_, _ = svc.CreatePolicy(ctx, []string{testAdminRole}, "dba-prod-db", "dba", "vault:account:prod-db-*", "*", domain.EffectAllow, "admin1", "usr_admin1", nil)
 
 	decision, err := svc.CheckAccess(ctx, []string{"brand-new-role"}, "vault:account:prod-db-01", "session:create")
 	if err != nil {
@@ -187,7 +187,7 @@ func TestCreatePolicy_DeniedWithoutPolicyAdminAccess(t *testing.T) {
 	svc := newRawTestService()
 	ctx := context.Background()
 
-	_, err := svc.CreatePolicy(ctx, []string{"dba"}, "dba-prod-db", "dba", "vault:account:prod-db-*", "*", domain.EffectAllow, "admin1", "usr_admin1")
+	_, err := svc.CreatePolicy(ctx, []string{"dba"}, "dba-prod-db", "dba", "vault:account:prod-db-*", "*", domain.EffectAllow, "admin1", "usr_admin1", nil)
 	if err == nil {
 		t.Fatal("expected CreatePolicy to be denied on an unbootstrapped store, regardless of caller role")
 	}
@@ -199,9 +199,9 @@ func TestCreatePolicy_DeniedForARoleThatOnlyHasUnrelatedAccess(t *testing.T) {
 	// TestOnboardAccount_SessionCreationRightsAloneDoNotGrantAdminAccess.
 	svc := newTestService()
 	ctx := context.Background()
-	_, _ = svc.CreatePolicy(ctx, []string{testAdminRole}, "dba-prod-db", "dba", "vault:account:prod-db-*", "*", domain.EffectAllow, "admin1", "usr_admin1")
+	_, _ = svc.CreatePolicy(ctx, []string{testAdminRole}, "dba-prod-db", "dba", "vault:account:prod-db-*", "*", domain.EffectAllow, "admin1", "usr_admin1", nil)
 
-	_, err := svc.CreatePolicy(ctx, []string{"dba"}, "dba-more", "dba", "vault:account:staging-*", "*", domain.EffectAllow, "dba", "usr_dba")
+	_, err := svc.CreatePolicy(ctx, []string{"dba"}, "dba-more", "dba", "vault:account:staging-*", "*", domain.EffectAllow, "dba", "usr_dba", nil)
 	if err == nil {
 		t.Fatal("expected CreatePolicy to be denied — the 'dba' role has vault access, not authz:policy-admin")
 	}
@@ -219,7 +219,7 @@ func TestBootstrapAdminPolicy_CreatesFirstPolicyOnEmptyStoreAndGrantsAccess(t *t
 		t.Fatal("expected BootstrapAdminPolicy to create the first policy on an empty store")
 	}
 
-	if _, err := svc.CreatePolicy(ctx, []string{"platform-admin"}, "first-real-policy", "dba", "vault:account:*", "*", domain.EffectAllow, "platform-admin", "usr_platform-admin"); err != nil {
+	if _, err := svc.CreatePolicy(ctx, []string{"platform-admin"}, "first-real-policy", "dba", "vault:account:*", "*", domain.EffectAllow, "platform-admin", "usr_platform-admin", nil); err != nil {
 		t.Fatalf("expected the bootstrapped role to be able to create further policies: %v", err)
 	}
 }
@@ -250,17 +250,17 @@ func TestBootstrapAdminPolicy_NoOpWhenAnyPolicyAlreadyExists(t *testing.T) {
 }
 
 func TestCreatePolicy_FailsClosedWhenPolicyStoreErrors(t *testing.T) {
-	svc := application.NewAuthorizationService(erroringPolicyRepository{}, &fakeAudit{})
+	svc := application.NewAuthorizationService(erroringPolicyRepository{}, &fakeAudit{}).WithProofs(noFactor{})
 	ctx := context.Background()
 
-	_, err := svc.CreatePolicy(ctx, []string{"platform-admin"}, "p", "dba", "vault:account:*", "*", domain.EffectAllow, "x", "usr_x")
+	_, err := svc.CreatePolicy(ctx, []string{"platform-admin"}, "p", "dba", "vault:account:*", "*", domain.EffectAllow, "x", "usr_x", nil)
 	if err == nil {
 		t.Fatal("expected CreatePolicy to fail closed when the policy store is unreachable")
 	}
 }
 
 func TestBootstrapAdminPolicy_FailsClosedWhenPolicyStoreErrors(t *testing.T) {
-	svc := application.NewAuthorizationService(erroringPolicyRepository{}, &fakeAudit{})
+	svc := application.NewAuthorizationService(erroringPolicyRepository{}, &fakeAudit{}).WithProofs(noFactor{})
 	ctx := context.Background()
 
 	if _, err := svc.BootstrapAdminPolicy(ctx, "platform-admin", "system"); err == nil {
@@ -271,7 +271,7 @@ func TestBootstrapAdminPolicy_FailsClosedWhenPolicyStoreErrors(t *testing.T) {
 func TestCheckAccess_RequiresResourceAndActionToMatch(t *testing.T) {
 	svc := newTestService()
 	ctx := context.Background()
-	_, err := svc.CreatePolicy(ctx, []string{testAdminRole}, "audit-read", "auditor", "audit:secret-injections:all", "audit:secret-injections:read", domain.EffectAllow, "admin1", "usr_admin1")
+	_, err := svc.CreatePolicy(ctx, []string{testAdminRole}, "audit-read", "auditor", "audit:secret-injections:all", "audit:secret-injections:read", domain.EffectAllow, "admin1", "usr_admin1", nil)
 	if err != nil {
 		t.Fatalf("CreatePolicy: %v", err)
 	}
@@ -301,8 +301,8 @@ func TestCheckAccess_RequiresResourceAndActionToMatch(t *testing.T) {
 func TestCheckAccess_ActionDenyOverridesActionAllowOnlyWhenBothMatch(t *testing.T) {
 	svc := newTestService()
 	ctx := context.Background()
-	_, _ = svc.CreatePolicy(ctx, []string{testAdminRole}, "audit-all", "auditor", "audit:*", "audit:*", domain.EffectAllow, "admin1", "usr_admin1")
-	_, _ = svc.CreatePolicy(ctx, []string{testAdminRole}, "audit-delete-deny", "auditor", "audit:secret-injections:*", "audit:secret-injections:delete", domain.EffectDeny, "admin1", "usr_admin1")
+	_, _ = svc.CreatePolicy(ctx, []string{testAdminRole}, "audit-all", "auditor", "audit:*", "audit:*", domain.EffectAllow, "admin1", "usr_admin1", nil)
+	_, _ = svc.CreatePolicy(ctx, []string{testAdminRole}, "audit-delete-deny", "auditor", "audit:secret-injections:*", "audit:secret-injections:delete", domain.EffectDeny, "admin1", "usr_admin1", nil)
 
 	denied, err := svc.CheckAccess(ctx, []string{"auditor"}, "audit:secret-injections:all", "audit:secret-injections:delete")
 	if err != nil {
@@ -337,7 +337,7 @@ func TestCheckAccess_EmptyActionOrResourceIsDenied(t *testing.T) {
 
 func TestCreatePolicy_RejectsInvalidActionPattern(t *testing.T) {
 	svc := newTestService()
-	_, err := svc.CreatePolicy(context.Background(), []string{testAdminRole}, "bad", "auditor", "audit:all", "audit:*:read", domain.EffectAllow, "admin1", "usr_admin1")
+	_, err := svc.CreatePolicy(context.Background(), []string{testAdminRole}, "bad", "auditor", "audit:all", "audit:*:read", domain.EffectAllow, "admin1", "usr_admin1", nil)
 	if !errors.Is(err, domain.ErrInvalidPolicyPattern) {
 		t.Fatalf("CreatePolicy error=%v, want invalid pattern", err)
 	}
@@ -355,7 +355,7 @@ func TestCapabilities_AnswersEachQuestionInOrder(t *testing.T) {
 		{"ops-list", "ops", "vault:account-admin:*", "vault:account:list", domain.EffectAllow},
 		{"ops-no-delete", "ops", "vault:account-admin:*", "vault:account:delete", domain.EffectDeny},
 	} {
-		if _, err := svc.CreatePolicy(ctx, []string{testAdminRole}, p.name, p.role, p.resource, p.action, p.effect, "admin", "usr_admin"); err != nil {
+		if _, err := svc.CreatePolicy(ctx, []string{testAdminRole}, p.name, p.role, p.resource, p.action, p.effect, "admin", "usr_admin", nil); err != nil {
 			t.Fatalf("CreatePolicy %s: %v", p.name, err)
 		}
 	}
@@ -393,7 +393,7 @@ func TestCapabilities_RefusesAnUnboundedOrEmptyListAndFailsClosed(t *testing.T) 
 	if _, err := svc.Capabilities(ctx, []string{"ops"}, []application.CapabilityQuery{{Resource: "", Action: "a"}}); !errors.Is(err, application.ErrInvalidCapabilityQuery) {
 		t.Fatalf("empty resource: %v", err)
 	}
-	broken := application.NewAuthorizationService(erroringPolicyRepository{}, &fakeAudit{})
+	broken := application.NewAuthorizationService(erroringPolicyRepository{}, &fakeAudit{}).WithProofs(noFactor{})
 	if got, err := broken.Capabilities(ctx, []string{"platform-admin"}, []application.CapabilityQuery{{Resource: "r", Action: "a"}}); err == nil || got != nil {
 		t.Fatalf("a failing store must answer nothing: %v %v", got, err)
 	}

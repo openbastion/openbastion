@@ -41,7 +41,7 @@ func TestUserAdministration_ThroughThePublicAPI_OverMutualTLS(t *testing.T) {
 		authnURL = "https://127.0.0.1:20363"
 	)
 	run := fmt.Sprint(time.Now().UnixNano())
-	adm, dba, ops, policies := "adm"+run, "dba"+run, "ops"+run, "pol"+run
+	adm, dba, ops := "adm"+run, "dba"+run, "ops"+run
 	boss, peer, carol := "boss"+run, "peer"+run, "carol"+run
 
 	truncateAuditEvents(t, db)
@@ -86,15 +86,8 @@ func TestUserAdministration_ThroughThePublicAPI_OverMutualTLS(t *testing.T) {
 		}
 	}
 
-	if _, err := db.Exec(`INSERT INTO policies (id, name, role, resource_pattern, action_pattern, effect) VALUES ($1, 'it', $1, 'authz:policy-admin', '*', 'allow')`, policies); err != nil {
-		t.Fatal(err)
-	}
-	asGateway := p.clientAs(t, mtls.APIGateway)
 	for _, rule := range [][2]string{{"directory:user-admin", "directory:user:*"}, {"directory:role:" + dba, "directory:role:assign"}, {"directory:role:" + ops, "directory:role:assign"}} {
-		if status, raw := mustCall(t, asGateway, http.MethodPost, authzURL+"/authz/v1/policies", map[string]any{"name": "it", "role": adm,
-			"resourcePattern": rule[0], "actionPattern": rule[1], "effect": "allow", "createdBy": "it", "actorRoles": []string{policies}}); status != http.StatusCreated {
-			t.Fatalf("policy %v: %d %s", rule, status, raw)
-		}
+		insertAllow(t, db, adm, rule[0], rule[1])
 	}
 
 	// The CLI makes the first administrators (§11); boss enrolls, and proves with codes of steps not used.

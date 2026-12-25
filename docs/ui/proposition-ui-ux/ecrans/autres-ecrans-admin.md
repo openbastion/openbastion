@@ -29,7 +29,7 @@
 - Ressources et comptes : adresse, protocole, approbation, état du compte.
 - Droits par vue : `resources` et `accounts` (`accounts.list`), `policies` (`policies.create` ou `policies.read`), `requests` (`sessions.approve`), `hierarchy` (`approvalHierarchy.*`), `users` (`users.read`). Une vue sans droit est absente, et `/access` ouvre sur la première permise.
 - Utilisateurs (ADR-0229) : chercher, créer, rôles, désactiver, réactiver, code d'activation ; un geste qui donne un accès demande le second facteur.
-- Politiques (ADR-0225) : lister avec filtres ; « Pourquoi cet accès ? », pour des rôles ou un utilisateur ; essayer une politique, avant et après, sans la créer ; créer. Lire demande `policies.read`, créer `policies.create`. Retirer (ADR-0231) demande `policies.withdraw` : une fenêtre montre l'essai du retrait, dit si un accès est pris ou rendu, demande le motif puis, pour un refus, le second facteur. La modification n'est pas au contrat.
+- Politiques (ADR-0225) : lister avec filtres ; « Pourquoi cet accès ? », pour des rôles ou un utilisateur ; essayer une politique, avant et après, sans la créer ; créer. Lire demande `policies.read`, créer `policies.create`. Créer une autorisation demande le second facteur, dans une fenêtre qui montre la politique envoyée (ADR-0232). Retirer (ADR-0231) demande `policies.withdraw` : une fenêtre montre l'essai du retrait, dit si un accès est pris ou rendu, demande le motif puis, pour un refus, le second facteur. La modification n'est pas au contrat.
 - Santé, charge, passerelles, maintenance, bases de données, Kubernetes, matrice à priorités [Cible].
 
 ## `/audit/:view`

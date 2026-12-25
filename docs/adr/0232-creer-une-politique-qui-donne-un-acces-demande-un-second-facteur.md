@@ -1,6 +1,6 @@
 # ADR-0232 — Créer une politique qui donne un accès demande un second facteur
 
-**Statut** `Accepté` · proposé et accepté le 25 décembre 2026 par le propriétaire du projet (« Accepter ADR-0232 »), avec les quatre propositions de fin de document.
+**Statut** `Accepté, mis en œuvre` · proposé et accepté le 25 décembre 2026 par le propriétaire du projet (« Accepter ADR-0232 »), avec les quatre propositions de fin de document.
 
 **Contexte** — Limite écrite dans ADR-0231. Relevé dans le code le 25 décembre 2026 :
 

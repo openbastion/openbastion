@@ -41,6 +41,11 @@ func (p Policy) Matches(resource, action string) bool {
 	return matchesPattern(p.ResourcePattern, resource) && matchesPattern(p.ActionPattern, action)
 }
 
+// SameRule reports whether p and q say the same: the store keeps such a policy once, whatever its name.
+func (p Policy) SameRule(q Policy) bool {
+	return p.Role == q.Role && p.ResourcePattern == q.ResourcePattern && p.ActionPattern == q.ActionPattern && p.Effect == q.Effect
+}
+
 // ValidPattern accepts a non-empty exact value or a value with one trailing wildcard.
 func ValidPattern(pattern string) bool {
 	if pattern == "" {

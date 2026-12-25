@@ -2627,5 +2627,9 @@ func (g *GatewayServer) handlePoliciesCollection(w http.ResponseWriter, r *http.
 	if !ok {
 		return
 	}
-	g.forwardJSON(w, r.Context(), http.MethodPost, g.authorizationURL+"/authz/v1/policies", body)
+	// The second factor of an allow only passes here, as for a withdrawal (ADR-0232 §4).
+	ctx, cancel := policyChange(r)
+	defer cancel()
+	w.Header().Set("Cache-Control", "no-store")
+	g.forwardJSON(w, ctx, http.MethodPost, g.authorizationURL+"/authz/v1/policies", body)
 }

@@ -1,6 +1,7 @@
 package interfaces_test
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -164,6 +165,43 @@ func TestWithdrawPolicy_IsBudgeted(t *testing.T) {
 		gw.ServeHTTP(rec, req)
 		if rec.Code != want || sent != 1 {
 			t.Fatalf("withdrawal %d: %d, %d sent", i+1, rec.Code, sent)
+		}
+	}
+}
+
+// A change of the policies may be in the audit already, its proof spent: it is finished without its client.
+func TestPolicyChange_IsFinishedWhenItsClientGoesAway(t *testing.T) {
+	var leave context.CancelFunc
+	finished := false
+	up := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/auth/v1/verify" {
+			_ = json.NewEncoder(rw).Encode(map[string]any{"userId": "user_op", "username": "op", "roles": []string{"admins"}})
+			return
+		}
+		_, _ = io.Copy(io.Discard, r.Body) // the server sees its client leave once the body is read
+		leave()
+		select {
+		case <-r.Context().Done():
+		case <-time.After(300 * time.Millisecond):
+			finished = true
+		}
+		_, _ = rw.Write([]byte(`{}`))
+	}))
+	defer up.Close()
+	gw := interfaces.NewGatewayServer(&infrastructure.AuthenticationHTTPClient{BaseURL: up.URL},
+		application.NewRateLimiter(1000, time.Minute), application.NewRateLimiter(1000, time.Minute), up.URL, "", "", up.URL, "").
+		WithSessionActionLimiter(application.NewRateLimiter(10, time.Hour)).WithHTTPClient(http.DefaultClient).Routes()
+	for path, body := range map[string]string{"/policies": `{"name":"n"}`, "/policies/p1/withdraw": `{"reason":"it is over"}`} {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		leave = cancel
+		finished = false
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body)).WithContext(ctx)
+		req.Header.Set("Authorization", "Bearer t")
+		rec := httptest.NewRecorder()
+		gw.ServeHTTP(rec, req)
+		if !finished || rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: finished %v, %d %q", path, finished, rec.Code, rec.Header().Get("Cache-Control"))
 		}
 	}
 }

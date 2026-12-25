@@ -327,7 +327,7 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 	start("./services/recording-audit/audit-service/cmd/audit-service", "audit", "18842", mtls.AuditService)
 	brokerAuditURL := "https://127.0.0.1:18856"
 	brokerAudit := start("./services/recording-audit/audit-service/cmd/audit-service", "broker-audit", "18856", mtls.AuditService)
-	start("./services/access/authorization/cmd/authorization", "authz", "18843", mtls.Authorization, "AUDIT_URL="+auditURL)
+	start("./services/access/authorization/cmd/authorization", "authz", "18843", mtls.Authorization, "AUDIT_URL="+auditURL, "AUTHENTICATION_URL="+startNoSecondFactor(t, p))
 	mfaKey := testKMSKeyHex(t)
 	start("./services/access/authentication/cmd/authentication", "authn", "18847", mtls.Authentication, "SKIP_DEMO_SEED=1", "AUDIT_URL="+auditURL, "MFA_REQUIRED_ROLES=screen-stepup", "MFA_SECRET_KEY_HEX="+mfaKey)
 	start("./services/recording-audit/command-recorder/cmd/command-recorder", "command", "18849", mtls.CommandRecorder, "AUTHORIZATION_URL="+authzURL, "AUDIT_URL="+auditURL)
@@ -2321,6 +2321,21 @@ func (s *screenAuditSpy) saw(action, sessionID string) bool {
 
 // startScreenAuditSpy serves under the Audit Service's own certificate, since the proxy accepts no
 // other, and forwards under the proxy's: the real audit chain stays complete.
+// startNoSecondFactor is answersNoSecondFactor under the Authentication Service's identity, for a scenario
+// whose users have a second factor and whose administrator sets the policies without one.
+func startNoSecondFactor(t *testing.T, p *testPKI) string {
+	t.Helper()
+	cert, err := tls.LoadX509KeyPair(pki.CertFile(p.dir, mtls.Authentication), pki.KeyFile(p.dir, mtls.Authentication))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(answersNoSecondFactor))
+	srv.TLS = &tls.Config{Certificates: []tls.Certificate{cert}, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: p.roots(), MinVersion: tls.VersionTLS13}
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
 func startScreenAuditSpy(t *testing.T, p *testPKI, upstream string) *screenAuditSpy {
 	t.Helper()
 	cert, err := tls.LoadX509KeyPair(pki.CertFile(p.dir, mtls.AuditService), pki.KeyFile(p.dir, mtls.AuditService))

@@ -722,6 +722,7 @@ func TestHandlePoliciesCollection_InjectsVerifiedUsernameAsCreatedByOverridingCl
 		"effect": "allow", "createdBy": "someone-else-entirely", "actorId": "user_somebody",
 		"actorRoles": []string{"super-admin-i-am-not"},
 		"actorid":    "user_somebody", "createdby": "someone-else-entirely", // read as the same fields behind
+		"proof": map[string]any{"challenge": "c", "factor": "totp", "code": "1"}, // ADR-0232: only passes
 	})
 	req := httptest.NewRequest(http.MethodPost, "/policies", bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+validToken)
@@ -744,7 +745,10 @@ func TestHandlePoliciesCollection_InjectsVerifiedUsernameAsCreatedByOverridingCl
 	if authz.lastBody["actorId"] != "user_admin" {
 		t.Fatalf("expected actorId to be overridden to the verified user, got %v", authz.lastBody["actorId"])
 	}
-	if len(authz.lastBody) != 7 {
+	if proof, _ := authz.lastBody["proof"].(map[string]any); len(proof) != 3 || proof["code"] != "1" {
+		t.Fatalf("the proof did not reach the Authorization Service: %v", authz.lastBody["proof"])
+	}
+	if len(authz.lastBody) != 8 {
 		t.Fatalf("another spelling of the identity was forwarded: %v", authz.lastBody)
 	}
 }
