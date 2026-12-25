@@ -1,4 +1,5 @@
 import { Account } from "../../shared/api";
+import { useCapabilities } from "../../shared/capabilities";
 import { GatedButton } from "../../shared/ui/GatedButton";
 import { useAppTranslation } from "../../shared/i18n";
 import { Badge, Button, cn, dataTableClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
@@ -50,6 +51,7 @@ export function AccountStatePill({ account }: { account: Account }) {
 }
 
 export function AccountTable({ accounts, actions }: { accounts: Account[]; actions: AccountActions }) {
+  const { can } = useCapabilities();
   const { t } = useAppTranslation();
   return (
     <div className={cn(tableWrapClass, referenceTableWrapClass)}>
@@ -91,7 +93,7 @@ export function AccountTable({ accounts, actions }: { accounts: Account[]; actio
               </td>
               <td data-slot="table-actions">
                 <div className={referenceRowActionsClass}>
-                  <GatedButton capability="sessions.create" onClick={() => actions.requestSession(a)}>{t("accounts.table.requestSession")}</GatedButton>
+                  <GatedButton capability="sessions.create" extraAllowed={can("sessions.createOnBehalf")} onClick={() => actions.requestSession(a)}>{t("accounts.table.requestSession")}</GatedButton>
                   {a.protocol === "ssh" ? (
                     <GatedButton capability="accounts.pin" onClick={() => actions.pinKey(a)}>
                       {a.hostKeyFingerprint ? t("accounts.table.changeHostKey") : t("accounts.table.pinHostKey")}

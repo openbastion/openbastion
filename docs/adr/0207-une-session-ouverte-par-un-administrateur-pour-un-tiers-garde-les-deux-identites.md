@@ -1,6 +1,6 @@
 # ADR-0207 — Une session ouverte par un administrateur pour un tiers garde les deux identités
 
-**Statut** `Accepté` · proposé le 11 décembre 2026, cadré sur le code puis accepté le 24 décembre 2026 par le propriétaire du projet (« Accepter ADR-0207 »), avec les cinq propositions de fin de document. Incréments (a) et (b) mis en œuvre le même jour ; (c) reste à faire. La conception a été validée sur maquettes le 11 décembre 2026 ([proposition](../ui/proposition-ui-ux/README.md)).
+**Statut** `Accepté` · proposé le 11 décembre 2026, cadré sur le code puis accepté le 24 décembre 2026 par le propriétaire du projet (« Accepter ADR-0207 »), avec les cinq propositions de fin de document. Incréments (a), (b) et (c) mis en œuvre le même jour ; restent les preuves sur une vraie cible citées plus bas. La conception a été validée sur maquettes le 11 décembre 2026 ([proposition](../ui/proposition-ui-ux/README.md)).
 
 **Contexte** — Un administrateur ne peut pas préparer une session pour quelqu'un d'autre : la session appartient toujours à celui dont le jeton l'a demandée. Écran [07](../ui/proposition-ui-ux/ecrans/07-admin-demande-de-session.md).
 
@@ -67,8 +67,8 @@ Invariants touchés : ADR-0010 (identité prouvée), ADR-0011 et ADR-0067 (une a
 
 10. **`session.admin_launch_started` est écrit avant la création**, avec les deux identités, le compte et le ticket. Audit muet : `503`, rien n'est créé. Les refus sont écrits sous la même action, avec leur cause, et ne laissent aucune ligne : elle apparaîtrait dans « Mes sessions » du bénéficiaire.
 11. **Chaque événement du Broker et du Workflow Service sur ces sessions porte `requested_by` et `on_behalf_of`.** L'acteur reste celui qui agit. Le journal (ADR-0212) passe en version 3 et les sert au détail d'un événement.
-12. **Le bénéficiaire voit la session dans « Mes sessions »**, avec le nom de l'administrateur, et peut la terminer sans s'en servir. Le badge « Admin-Initiated » vient de `onBehalfOf`, jamais d'un rôle. L'administrateur n'a ni bouton de connexion ni ticket.
-13. **Le choix du bénéficiaire réutilise la recherche d'ADR-0229**, avec son droit `directory:user:read`. Aucune nouvelle lecture d'annuaire.
+12. **Le bénéficiaire voit la session dans « Mes sessions »**, avec le nom de l'administrateur, et peut la terminer sans s'en servir. Le badge « Admin-Initiated » vient de `onBehalfOf`, jamais d'un rôle ; en français, « Ouverte par un administrateur ». *(Précisé à l'incrément (c) : le portail montre l'identifiant de l'administrateur, pas son nom affiché. Lire ce nom demande `directory:users:read`, qu'un utilisateur du portail n'a pas, et le point 13 exclut une nouvelle lecture.)* L'administrateur n'a ni bouton de connexion ni ticket.
+13. **Le choix du bénéficiaire réutilise la recherche d'ADR-0229**, avec son droit `directory:user:read`. Aucune nouvelle lecture d'annuaire. Sans ce droit, l'administrateur saisit l'identifiant ; le serveur vérifie la personne dans les deux cas.
 
 *Hors de cet ADR*
 
@@ -132,6 +132,11 @@ L'ordre compte : une Gateway ou un portail d'avant (a) ne sait pas afficher ces 
 - Chaque événement du parcours porte les deux identités, Broker et Workflow Service.
 - Mutations : voir `NOTES_SANDBOX.md`.
 - **Reste à prouver** : tunnel et auteurs de la vidéo sur une vraie cible.
+
+**Vérifié à l'incrément (c)** (24 décembre 2026)
+
+- Le formulaire de l'écran 07 appelle la route à part et n'y envoie que ses six champs ; sans le droit, il ne change pas. Chaque refus dit quoi faire ; toute autre panne dit que le résultat est inconnu.
+- Le badge et la personne sont dans chaque liste et chaque décision de l'Admin UI, et dans le portail. Vu dans un navigateur, large et étroit, sur des réponses simulées.
 
 **Conséquences**
 

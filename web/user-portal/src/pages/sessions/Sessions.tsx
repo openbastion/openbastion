@@ -315,12 +315,14 @@ export function Sessions({ api, requester, accountNames, onSignOut, onOpenTermin
                   {name(s) ? <>{name(s)} <br /></> : null}
                   <code>{s.privilegedAccountId}</code>
                   <br /><span className={mutedTextClass}>{text.sessions.sessionId} <button type="button" className={portalLinkButtonClass} onClick={() => onOpenDetail(s.id)}><code>{s.id}</code></button></span>
+                  {s.onBehalfOf ? <><br /><span className={mutedTextClass}>{text.sessions.openedBy} <code>{s.requestedBy}</code></span></> : null}
                 </TableCell>
                 <TableCell>{s.protocol}</TableCell>
                 <TableCell>
                   <Badge tone={statusTone[s.status]}>{text.sessions.status[s.status]}</Badge>
                   {s.breakGlass ? <> <Badge tone="warning">{text.sessions.breakGlass}</Badge></> : null}
                   {s.approvalRequired ? <> <Badge tone="neutral">{text.sessions.approvalRequired}</Badge></> : null}
+                  {s.onBehalfOf ? <> <Badge tone="info">{text.sessions.adminInitiated}</Badge></> : null}
                 </TableCell>
                 <TableCell>
                   <time dateTime={s.expiresAt}>{when().format(new Date(s.expiresAt))}</time>

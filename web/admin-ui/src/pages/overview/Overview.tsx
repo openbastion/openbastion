@@ -1,3 +1,4 @@
+import { OnBehalfNote } from "../sessions/OnBehalf";
 import { useEffect, useMemo, useState } from "react";
 import { Account, Page, Session } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
@@ -194,7 +195,7 @@ export function Overview({ onNavigate }: { onNavigate?: (tab: "accounts" | "sess
               </tr></thead>
               <tbody>{pendingItems.slice(0, 5).map((session) => (
                 <tr key={session.id}>
-                  <td><strong>{session.requestedBy}</strong><small>{session.id}</small></td>
+                  <td><strong>{session.requestedBy}</strong><small>{session.id}</small><OnBehalfNote session={session} /></td>
                   <td>{session.privilegedAccountId}</td>
                   <td><span className={protocolClass}>{session.protocol.toUpperCase()}</span></td>
                   <td><time dateTime={session.createdAt}>{formatTime(session.createdAt, locale)}</time></td>

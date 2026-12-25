@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { Account, Session, SessionSearchResult, Page, isSessionParty } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
+import { OnBehalfNote } from "./OnBehalf";
 import { BulkTerminationDialog, BulkTerminationResults, TerminationResult } from "./BulkTermination";
 import { GatedButton } from "../../shared/ui/GatedButton";
 import { useCapabilities } from "../../shared/capabilities";
@@ -69,7 +70,7 @@ export function ActiveSessions({ onInspect }: { onInspect?: (sessionId: string, 
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [confirming, setConfirming] = useState<Session[]>();
   const [results, setResults] = useState<TerminationResult[]>();
-  const requesterName = useDirectoryDisplayNames(page?.sessions.map((session) => session.requestedBy) ?? [], directoryRefreshKey);
+  const requesterName = useDirectoryDisplayNames(page?.sessions.flatMap((session) => [session.requestedBy, session.onBehalfOf ?? ""]) ?? [], directoryRefreshKey);
 
   useEffect(() => {
     if (!page?.sessions.length || !can("accounts.list")) return;
@@ -242,6 +243,7 @@ export function ActiveSessions({ onInspect }: { onInspect?: (sessionId: string, 
                 <td>
                   <span className={referenceIdentifierClass}>{requesterName(session.requestedBy)}</span>
                   <span className={referenceCellNoteClass}><code>{session.id}</code></span>
+                  <OnBehalfNote session={session} person={requesterName} />
                 </td>
                 <td><span className={referenceAddressClass}>{accountName(session.privilegedAccountId)}</span></td>
                 <td><Badge className={referencePillClass}>{session.protocol.toUpperCase()}</Badge></td>
