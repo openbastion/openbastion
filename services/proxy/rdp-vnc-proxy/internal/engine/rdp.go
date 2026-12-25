@@ -28,8 +28,8 @@ const (
 	rdpReadTimeout          = 24 * time.Hour
 	rdpInputTimeout         = 2 * time.Second
 	// rdpLogonGrace is how long after its opening a connection the operator left still waits for
-	// Windows to say the user's session is open (ADR-0232). Windows says it within 2.9 s of the
-	// opening (25 December 2026, four guests in CI); a target that never says it costs this once, to
+	// Windows to say the user's session is open (ADR-0232). Windows says it within 3.1 s of the
+	// opening (25 December 2026, seven guests in CI); a target that never says it costs this once, to
 	// a session left that early or to the next one opened on the same account meanwhile.
 	rdpLogonGrace = 5 * time.Second
 	rdpLogonPoll  = 20 * time.Millisecond
