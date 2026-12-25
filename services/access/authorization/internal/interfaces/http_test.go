@@ -29,6 +29,10 @@ func (s store) Create(_ context.Context, _ *domain.Policy, recorded func() error
 	}
 	return recorded()
 }
+func (store) All(context.Context) ([]*domain.Policy, error) { return nil, nil }
+func (store) List(context.Context, domain.PolicyFilter, int, int) ([]*domain.Policy, int, error) {
+	return nil, 0, nil
+}
 func (s store) CreateOwing(context.Context, *domain.Policy, domain.AuditEvent) error {
 	return s.createErr
 }

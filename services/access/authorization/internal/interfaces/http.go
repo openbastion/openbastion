@@ -33,6 +33,9 @@ func NewHTTPServer(svc *application.AuthorizationService) *HTTPServer {
 func (s *HTTPServer) Routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/authz/v1/policies", s.handleCreatePolicy)
+	mux.HandleFunc("POST /authz/v1/policies/list", s.handleListPolicies) // ADR-0225
+	mux.HandleFunc("POST /authz/v1/policies/explain", s.handleExplain)
+	mux.HandleFunc("POST /authz/v1/policies/simulate", s.handleSimulate)
 	mux.HandleFunc("/authz/v1/check-access", s.handleCheckAccess)
 	mux.HandleFunc("/authz/v1/capabilities", s.handleCapabilities)
 	mux.HandleFunc("/healthz", s.handleHealthz)

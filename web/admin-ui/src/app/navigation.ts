@@ -47,11 +47,11 @@ export const destinations: readonly Destination[] = [
     path: "/access",
     icon: Users,
     group: "workspace",
-    needs: ["accounts.list", "accounts.onboard", "policies.create", "sessions.approve", "users.read"],
+    needs: ["accounts.list", "accounts.onboard", "policies.create", "policies.read", "sessions.approve", "users.read"],
     views: [
       { id: "resources", needs: ["accounts.list"] },
       { id: "accounts", needs: ["accounts.list"] },
-      { id: "policies", needs: ["policies.create"] },
+      { id: "policies", needs: ["policies.create", "policies.read"] },
       { id: "requests", needs: ["sessions.approve"] },
       { id: "hierarchy", needs: ["approvalHierarchy.read", "approvalHierarchy.manage", "approvalHierarchy.reports"] },
       { id: "users", needs: ["users.read"] },

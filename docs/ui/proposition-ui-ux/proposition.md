@@ -478,14 +478,14 @@ Identité `ephemeral_admin`, profil de base `ro` ou `rw`, ouverture au nom d'un 
 ### 8.7 Inventaire — `/access` et `/infrastructure`
 
 * [Livré] Ressources et comptes comme points d'accès : adresse, protocole, approbation, état du compte.
-* Droits par vue : `resources` et `accounts` (`accounts.list`), `policies` (`policies.create`), `requests` (`sessions.approve`), `hierarchy` (`approvalHierarchy.*`), `users` (`users.read`). Une vue sans droit est absente. États et erreurs : table 4.3.
+* Droits par vue : `resources` et `accounts` (`accounts.list`), `policies` (`policies.create` ou `policies.read`), `requests` (`sessions.approve`), `hierarchy` (`approvalHierarchy.*`), `users` (`users.read`). Une vue sans droit est absente. États et erreurs : table 4.3.
 * [Cible] Santé, charge, passerelles, maintenance et drainage, bases de données, Kubernetes, équipements.
 * « Tester la connectivité » et « ouvrir une session directe » ne sont pas proposés. Le navigateur ne joint jamais une cible.
 
 ### 8.8 Utilisateurs, groupes et politiques
 
 * **Utilisateurs** [Livré] : `/access/users` (`users.read`, ADR-0229) : chercher, créer, rôles, désactiver, réactiver, code d'activation. **Groupes** : pas de groupes locaux (ADR-0229, point 14).
-* **Politiques** [Livré] : lister et créer (`name`, `role`, `resourcePattern`, `actionPattern`, `effect`). La modification et la suppression ne figurent pas dans le contrat.
+* **Politiques** [Livré] : lister, expliquer une décision (« Pourquoi cet accès ? »), essayer avant de créer, créer (`name`, `role`, `resourcePattern`, `actionPattern`, `effect`) (ADR-0225). La modification et la suppression ne figurent pas dans le contrat.
 * [Cible] Matrice à priorités, conditions horaires et IP, DLP, délai d'inactivité, quotas.
 * [Cible] Simulateur « qui est affecté ? » et aperçu avant publication. La règle affichée devra être celle du moteur, calculée par le serveur.
 

@@ -377,7 +377,7 @@ func TestMTLS_TheWholeProductOverMutualTLS_AndItsAttackers_AcrossNineRealProcess
 			token string
 			want  map[string]bool
 		}{
-			{"the platform and vault admin", adminToken, map[string]bool{"accounts.list": true, "accounts.rotate": true, "accounts.onboard": true, "policies.create": true, "sessions.create": false, "recordings.read": false}},
+			{"the platform and vault admin", adminToken, map[string]bool{"accounts.list": true, "accounts.rotate": true, "accounts.onboard": true, "policies.create": true, "policies.read": false, "sessions.create": false, "recordings.read": false}},
 			{"the operator, on one account", operatorToken, map[string]bool{"accounts.list": false, "accounts.rotate": false, "policies.create": false, "sessions.create": true, "recordings.read": false, "sessions.approve": false, "audit.activityReport": false, "audit.journal": false}},
 			{"the auditor", auditorToken, map[string]bool{"accounts.list": false, "policies.create": false, "sessions.create": false, "recordings.read": true, "audit.activityReport": true, "audit.journal": true}},
 		} {
