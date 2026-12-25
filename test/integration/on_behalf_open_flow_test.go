@@ -4,9 +4,13 @@ package integration_test
 // is written before anything exists, and who decides.
 
 import (
+	"bufio"
+	"bytes"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -61,9 +65,10 @@ func TestPostgresFlow_AnAdministratorOpensASessionForSomebodyElse_AcrossRealProc
 	tokens, ids := map[string]string{}, map[string]string{}
 	for user, roles := range map[string][]string{
 		"root":     {"vault-admin"},
-		"admin":    {"launchers", "approvers"}, // may open for others and approve: the worst case
+		"admin":    {"launchers", "approvers", "tunnelers"}, // may open for others and approve: the worst case
 		"second":   {"launchers"},
-		"dylan":    {"vendors", "approvers"}, // so may the person it is for
+		"dylan":    {"vendors", "approvers", "tunnelers"}, // so may the person it is for
+		"casey":    {"vendors"},
 		"outsider": {"nothing"},
 		"left":     {"vendors"},
 		"boss":     {"approvers"},
@@ -228,6 +233,92 @@ func TestPostgresFlow_AnAdministratorOpensASessionForSomebodyElse_AcrossRealProc
 			if d := spy.detailsOf(action, id); d["requested_by"] != ids["admin"] || d["on_behalf_of"] != ids["dylan"] {
 				t.Errorf("%s names %v", action, d)
 			}
+		}
+	})
+
+	t.Run("the tunnel is the beneficiary's: their right opens it, their name is on it, the end of the session or of their account cuts it", func(t *testing.T) {
+		host, port, hostKey := tunnelDestination(t)
+		if code, _, answer := rawRequest(t, http.MethodPut, gw.baseURL+"/vault/accounts/"+open+"/ssh-tunnel-policy", tokens["root"],
+			fmt.Sprintf(`{"sshTunnelPolicy":{"destinations":[{"host":%q,"port":%d}]}}`, host, port)); code != http.StatusOK {
+			t.Fatalf("the tunnel policy: %d %s", code, answer)
+		}
+		// The administrator holds the right too: it must give nothing to somebody without it.
+		authzCreatePolicy(t, authz.baseURL, platform, "tunnelers", "ssh-tunnel:account:"+open, "allow")
+		tunnelFor := func(who string) (string, *sshForward) {
+			t.Helper()
+			code, answer := launch("admin", body(open, ids[who]))
+			if code != http.StatusCreated {
+				t.Fatalf("open for %s: %d %s", who, code, answer)
+			}
+			id := decodeSessionID(t, answer)
+			endpoint, ticket, status := gatewayConnect(t, gw.baseURL, tokens[who], id)
+			if status != http.StatusOK {
+				t.Fatalf("%s connects: %d", who, status)
+			}
+			return id, openSSHForward(t, endpoint, ticket, host, port)
+		}
+		named := func(action, id, who string) {
+			t.Helper()
+			actors := spy.actorsOf(action, id)
+			if len(actors) == 0 {
+				t.Errorf("%s was not audited", action)
+			}
+			for _, actor := range actors {
+				if actor != ids[who] {
+					t.Errorf("%s names %s, want %s (%s)", action, actor, who, ids[who])
+				}
+			}
+		}
+
+		id, tunnel := tunnelFor("dylan")
+		key, err := tunnel.serverKey()
+		if err != nil || !bytes.Equal(key.Marshal(), hostKey.Marshal()) {
+			t.Fatalf("the destination's key through the tunnel: %v %v\n%s", key, err, tunnel.out.String())
+		}
+		conn, err := net.Dial("tcp", tunnel.local)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		_ = conn.SetDeadline(time.Now().Add(15 * time.Second))
+		banner, err := bufio.NewReader(conn).ReadString('\n')
+		if err != nil || !strings.HasPrefix(banner, "SSH-2.0-OpenSSH") {
+			t.Fatalf("the destination's banner: %q %v", banner, err)
+		}
+		if code, _, answer := rawRequest(t, http.MethodDelete, gw.baseURL+"/sessions/"+id, tokens["admin"], ""); code != http.StatusOK {
+			t.Fatalf("whoever opened it ends it: %d %s", code, answer)
+		}
+		if _, err := conn.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Fatalf("the tunnel outlived the session: %v", err)
+		}
+		waitUntil(t, 10*time.Second, "both ends of tunnels in the audit", func() bool { return spy.count("session.tunnel_closed", id) == 2 })
+		if n := spy.count("session.tunnel_opened", id); n != 2 {
+			t.Errorf("%d tunnels opened in the audit, want 2", n)
+		}
+		named("session.tunnel_opened", id, "dylan")
+		named("session.tunnel_closed", id, "dylan")
+
+		refused, tunnel := tunnelFor("casey")
+		if key, err := tunnel.serverKey(); err == nil {
+			t.Fatalf("a tunnel for somebody without the right: %v", key)
+		}
+		waitUntil(t, 5*time.Second, "the refusal in the audit", func() bool { return spy.count("session.tunnel_refused", refused) == 1 })
+		named("session.tunnel_refused", refused, "casey")
+		if got := spy.detailsOf("session.tunnel_refused", refused)["reason"]; got != "tunnel_capability_denied" {
+			t.Errorf("refused for %q", got)
+		}
+
+		// Without the person it was opened for, the session has nobody.
+		endpoint, ticket, status := gatewayConnect(t, gw.baseURL, tokens["casey"], refused)
+		if status != http.StatusOK {
+			t.Fatalf("casey connects again: %d", status)
+		}
+		sh := openShell(t, endpoint, ticket)
+		_, _ = sh.stdin.Write([]byte("hello\r"))
+		sh.waitFor("out:hello")
+		disable("casey")
+		if !sh.closedWithin(25 * time.Second) {
+			t.Fatal("the shell outlived the account of the person it was opened for")
 		}
 	})
 
