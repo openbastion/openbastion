@@ -3,18 +3,17 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>11 · Terminal web SSH, snippets et cible des onglets</title>
-<meta name="description" content="Maquette : le terminal web SSH livré en option (relais par la Gateway, recherche, état du programme, bibliothèque de snippets insérés sans exécution) et la cible restante, onglets et volets multiples (ADR-0201 à ADR-0203).">
+<title>11 · Terminal web SSH, onglets, volets et snippets</title>
+<meta name="description" content="Maquette : le terminal web SSH livré en option (relais par la Gateway, recherche, état du programme, onglets, volets, bibliothèque de snippets insérés sans exécution) (ADR-0201 à ADR-0203).">
 <link rel="stylesheet" href="/web/packages/design-tokens/foundation.css">
 <link rel="stylesheet" href="_maquette.css">
 <style>
   .head { display: flex; align-items: flex-start; gap: 14px; }
   .head .grow p { margin-top: 3px; }
   .lay { display: grid; grid-template-columns: 1fr 420px; gap: 18px; margin-top: 14px; }
-  .cib { border: 1.5px dashed var(--ob-color-status-warning); border-radius: 10px; padding: 8px 10px; display: flex; align-items: center; gap: 8px; background: var(--ob-color-status-warning-subtle); }
+  .cib { display: flex; align-items: center; gap: 8px; }
   .cib .t { height: 28px; display: inline-flex; align-items: center; padding: 0 11px; border-radius: 7px; font-size: 12.5px; font-weight: 600; background: var(--ob-color-bg-surface); border: 1px solid var(--ob-color-border-subtle); color: var(--ob-color-text-secondary); }
   .cib .t.on { background: var(--ob-color-chrome-background); color: var(--ob-color-chrome-text); border-color: var(--ob-color-chrome-background); }
-  .cib .lbl { font-size: 12px; color: var(--ob-color-status-warning); font-weight: 650; }
   .tool { display: flex; align-items: flex-end; gap: 8px; margin-top: 12px; }
   .tool .field { width: 300px; }
   .status { font-size: 12.5px; color: var(--ob-color-text-secondary); margin-top: 10px; }
@@ -38,14 +37,14 @@
 <main>
   <div class="head">
     <div class="grow"><h1 class="title">Terminal SSH</h1><p class="help">Identifiant de session <span class="id">sess-4c21d9</span> · srv-prod-web-01 · reste 42 min</p></div>
-    <span class="btn">Fermer les snippets</span><span class="btn">Fermer le terminal</span>
+    <span class="btn">Snippets</span><span class="btn">Mode lecteur d’écran</span><span class="btn">Fermer le terminal</span><span class="btn">Terminer la session</span>
   </div>
   <div class="lay">
     <div>
-      <div class="cib"><span class="lbl">CIBLE</span><span class="t on">srv-prod-web-01</span><span class="t">db-bastion-02</span><span class="t">+ depuis mes sessions actives</span><span class="grow"></span><span class="t">Diviser</span></div>
+      <div class="cib"><span class="t on">srv-prod-web-01</span><span class="t">db-bastion-02</span><span class="t">+ Nouvel onglet</span></div>
       <div class="tool">
         <div><p class="label">Rechercher dans le terminal</p><div class="field">nginx</div></div>
-        <span class="btn">Précédent</span><span class="btn">Suivant</span>
+        <span class="btn">Précédent</span><span class="btn">Suivant</span><span class="btn">Ajouter un volet</span>
       </div>
       <p class="status">État du programme : vim — nginx.conf</p>
       <div class="term">
@@ -72,8 +71,7 @@
 <footer class="legend">
   <div><h2>11 · Terminal web SSH</h2><p class="route">/portal/sessions/:sessionId/terminal · /sftp</p></div>
   <ul>
-    <li class="livre"><b>LIVRÉ</b>En option : terminal relayé par la Gateway, recherche, snippets sans Entrée ; explorateur SFTP sur sa page.</li>
-    <li class="cible-s"><b>CIBLE</b>Un onglet par session et 2 à 4 volets, ouverts depuis les sessions actives (ADR-0201).</li>
+    <li class="livre"><b>LIVRÉ</b>En option : terminal relayé par la Gateway, onglets et volets, recherche, snippets sans Entrée ; SFTP sur sa page.</li>
     <li class="ecarte"><b>ÉCARTÉ</b>Saisie diffusée à plusieurs serveurs, hôte saisi à la main, ProxyJump configurable.</li>
   </ul>
   <aside>Maquette de validation<br>Données d’illustration<br>Proposition v3 · 19 déc. 2026</aside>

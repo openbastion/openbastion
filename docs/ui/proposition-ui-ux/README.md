@@ -33,7 +33,7 @@
 | 08 | [Assistant WebAuthn](ecrans/08-authentification-webauthn.md) | Les deux | [Livré] |
 | 09 | [Palette et typographie](ecrans/09-charte.md) | Les deux | [Livré] |
 | 10 | [États et erreurs](ecrans/10-etats-et-erreurs.md) | Les deux | [Livré] et [Interface] |
-| 11 | [Terminal web SSH](ecrans/11-portail-terminal-ssh.md) | Portail | [Livré] en option ; onglets et volets [Cible] |
+| 11 | [Terminal web SSH](ecrans/11-portail-terminal-ssh.md) | Portail | [Livré] en option |
 | 12 | [Observation et prise en main](ecrans/12-admin-observation-prise-en-main.md) | Admin | [Cible] |
 | 14 | [Demandes à décider (approbations)](ecrans/14-portail-approbations.md) | Portail | [Livré] |
 | — | [Autres écrans du portail](ecrans/autres-ecrans-portail.md) | Portail | [Livré] |

@@ -146,14 +146,18 @@ export function remainingMinutes(expiresAt: string, now: number): number {
 // The answer of POST /sessions/{id}/connect for a screen (ScreenAttach): the session's own protocol,
 // the attach path of that very session, and when it lapses. Anything else opens nothing: the
 // screen opens a socket only on the path checked here (and @openbastion/screen checks it again).
-export interface ScreenAttach { protocol: "rdp" | "vnc"; attach: string; expiresAt: string }
+export interface ScreenAttach { protocol: "rdp" | "vnc"; attach: string; attachId: string; expiresAt: string }
+
+const opaqueAttachId = /^[A-Za-z0-9_-]{32,64}$/;
+const opaqueTicket = /^[A-Za-z0-9_-]{43,128}$/;
 
 export function validScreenAttach(v: unknown, session: Pick<MySession, "id" | "protocol">): ScreenAttach | null {
   if (!v || typeof v !== "object" || Array.isArray(v)) return null;
   const a = v as Record<string, unknown>;
-  if (Object.keys(a).sort().join(",") !== "attach,expiresAt,protocol") return null;
+  if (Object.keys(a).sort().join(",") !== "attach,attachId,expiresAt,protocol") return null;
   if ((a.protocol !== "rdp" && a.protocol !== "vnc") || a.protocol !== session.protocol) return null;
   if (!isDate(a.expiresAt) || !isString(a.attach)) return null;
+  if (!isString(a.attachId) || !opaqueAttachId.test(a.attachId)) return null;
   const m = /^\/sessions\/([^/?#]+)\/screen$/.exec(a.attach);
   if (!m) return null;
   let id: string;
@@ -163,7 +167,19 @@ export function validScreenAttach(v: unknown, session: Pick<MySession, "id" | "p
     return null;
   }
   if (id !== session.id) return null;
-  return { protocol: a.protocol, attach: a.attach, expiresAt: a.expiresAt };
+  return { protocol: a.protocol, attach: a.attach, attachId: a.attachId, expiresAt: a.expiresAt };
+}
+
+// The one-use ticket of that very attach (ADR-0201): it is for a screen, for this protocol and this
+// attach, and lapses within thirty seconds. Anything else is never sent.
+export function validScreenAttachTicket(v: unknown, attach: Pick<ScreenAttach, "attachId" | "protocol">, now = Date.now()): string | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const a = v as Record<string, unknown>;
+  if (Object.keys(a).sort().join(",") !== "attachId,channel,expiresAt,protocol,ticket") return null;
+  if (a.channel !== "screen" || a.protocol !== attach.protocol || a.attachId !== attach.attachId) return null;
+  if (!isString(a.ticket) || !opaqueTicket.test(a.ticket) || !isDate(a.expiresAt)) return null;
+  const expiry = Date.parse(a.expiresAt);
+  return expiry > now && expiry <= now + 30_000 ? a.ticket : null;
 }
 
 export const isScreenProtocol = (protocol: string): protocol is "rdp" | "vnc" => protocol === "rdp" || protocol === "vnc";

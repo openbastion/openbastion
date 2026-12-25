@@ -32,7 +32,7 @@ Le test vérifie aussi le snapshot immuable de l'approbateur après changement d
 
 Le workflow `.github/workflows/postgres.yml` répartit les validations PostgreSQL sur trois runners indépendants :
 
-- **Cœur sans TigerVNC** : `make test`, `make test-postgres`, puis la suite complète `test/integration/...` avec PostgreSQL, Chromium et les deux frontends construits. Les parcours VNC utilisent la cible RFB factice.
+- **Cœur sans TigerVNC** : `make test`, `make test-postgres`, puis la suite complète `test/integration/...` avec PostgreSQL, Chromium et les deux frontends construits. Les parcours VNC utilisent la cible RFB factice. Le parcours navigateur du terminal SSH (`TestSSHWebTerminal_TabsAndPanes…`) exige en plus `make ui-build-terminal` et `OPENBASTION_TERMINAL_UI_DIR`.
 - **VNC réel** : uniquement les parcours qui exigent TigerVNC (`TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses`, `TestScreenFlow_VNCInAHeadlessBrowser` et la prise en main `TestTakeoverFlow_VNC…`, dont le parcours navigateur exige `make ui-build-takeover` et `OPENBASTION_TAKEOVER_UI_DIR`), avec le vrai serveur et l'oracle X11.
 - **Enregistrement RDP** : `make test-rdp-recording`, avec son serveur FreeRDP en Docker et PostgreSQL, sans installer TigerVNC.
 

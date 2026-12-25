@@ -1999,13 +1999,13 @@ paths:
       description: >
         Ne retourne jamais de secret cible. SSH natif renvoie une adresse de proxy et un ticket à usage unique.
         Le navigateur SSH demande `transport: web_terminal` : la Gateway conserve le ticket proxy et renvoie
-        seulement un chemin d'attachement. Chaque volet SSH effectue son propre POST /connect. VNC et RDP
-        renvoient également un chemin d'attachement. Pour ces trois protocoles, la Gateway pose un cookie
-        Pour SSH navigateur, la Gateway pose ob_session_attach, cookie HttpOnly, Secure, SameSite=Strict,
+        seulement un chemin d'attachement et un `attachId`. Chaque volet SSH effectue son propre
+        POST /connect. VNC et RDP renvoient de même un chemin d'attachement et un `attachId`.
+        Dans ces cas, la Gateway pose ob_session_attach, cookie HttpOnly, Secure, SameSite=Strict,
         stable pour l'utilisateur/session et limité à `/sessions/{sessionId}`. Le cookie ne suffit pas à
-        ouvrir un flux : chaque volet SSH exige un ticket distinct obtenu par POST
-        /sessions/{sessionId}/attach-ticket (ADR-0201). Le flux écran RDP/VNC conserve son mécanisme
-        ob_screen_attach existant ; sa migration vers le contrat commun est distincte.
+        ouvrir un flux : chaque volet SSH et chaque écran exige un ticket distinct obtenu par POST
+        /sessions/{sessionId}/attach-ticket (ADR-0201). Le cookie ob_screen_attach, qui ouvrait seul
+        l'écran, n'existe plus : un client qui n'envoie pas le ticket est fermé après cinq secondes.
         RDP est ouvert par défaut (depuis le 13 novembre 2026) ; une installation qui met `RDP_ENABLED=false` au Broker ou au proxy écran le ferme
         (ADR-0088) : sinon `409`, avant qu'aucun scope Vault ne soit émis.
 
@@ -2062,11 +2062,10 @@ paths:
           headers:
             Set-Cookie:
               description: >
-                Pour SSH navigateur : ob_session_attach, HttpOnly, Secure, SameSite=Strict, limité au chemin
-                /sessions/{sessionId}, stable pour l'utilisateur/session et partagé entre volets. Le flux
-                écran RDP/VNC conserve actuellement ob_screen_attach. Aucun cookie ne remplace le Bearer
-                token REST ni le ticket de rattachement à usage unique ; aucun ticket proxy n'est présent
-                dans la réponse SSH navigateur.
+                Pour SSH navigateur, RDP et VNC : ob_session_attach, HttpOnly, Secure, SameSite=Strict, limité
+                au chemin /sessions/{sessionId}, stable pour l'utilisateur/session et partagé entre volets SSH.
+                Aucun cookie ne remplace le Bearer token REST ni le ticket de rattachement à usage unique ;
+                aucun ticket proxy n'est présent dans la réponse faite au navigateur.
               schema: { type: string }
         "400":
           description: >
@@ -2324,12 +2323,12 @@ paths:
       tags: [sessions]
       summary: Émet un ticket WebSocket à usage unique
       description: >
-        Pour le terminal SSH web (ADR-0201). Requiert le Bearer token de l'utilisateur authentifié et le
-        cookie ob_session_attach posé par POST /sessions/{sessionId}/connect. Le flux écran RDP/VNC conserve
-        son rattachement historique ob_screen_attach et n'utilise pas encore cette route.
+        Pour le terminal SSH web et pour l'écran RDP/VNC (ADR-0201). Requiert le Bearer token de
+        l'utilisateur authentifié et le cookie ob_session_attach posé par POST /sessions/{sessionId}/connect.
         La Gateway vérifie que l'appelant Bearer correspond au propriétaire lié au cookie et que
-        l'attachId désigne une connexion SSH précédemment ouverte par ce même utilisateur et cette session.
-        Le ticket proxy sous-jacent reste soumis aux contrôles de révocation et d'admission du SSH Proxy au
+        l'attachId désigne une connexion précédemment ouverte par ce même utilisateur et cette session.
+        La réponse nomme le protocole (`ssh`, `rdp`, `vnc`) et le canal (`terminal`, `screen`).
+        Le ticket proxy sous-jacent reste soumis aux contrôles de révocation et d'admission du proxy au
         moment du dial. Le ticket de rattachement est lié à l'utilisateur, la session, le protocole, le canal et à l'attachId ; il
         expire au plus tard 30 secondes après émission et sa consommation est atomique. Un ticket ne peut
         ouvrir qu'un seul WebSocket. Le cookie seul ne donne jamais accès au proxy. Aucun ticket ou cookie
@@ -2349,7 +2348,7 @@ paths:
               schema: { $ref: "#/components/schemas/WebSocketAttachTicket" }
         "400": { description: Corps JSON invalide ou attachId mal formé. }
         "401": { description: Bearer token absent/invalide ou cookie absent. }
-        "409": { description: Cookie expiré, session ou attachId non associé à une connexion SSH valide, ou connexion déjà convertie en ticket. }
+        "409": { description: Cookie expiré, session ou attachId non associé à une connexion valide, ou connexion déjà convertie en ticket. }
         "429": { description: Limite de création de tickets atteinte. }
         "503": { description: Gateway, Session Broker ou dépendance de sécurité indisponible. }
 
@@ -2409,11 +2408,12 @@ paths:
       - $ref: "#/components/parameters/SessionId"
     get:
       tags: [sessions]
-      summary: Relais WebSocket du flux écran VNC
+      summary: Relais WebSocket du flux écran RDP ou VNC
       description: >
         Upgrade WebSocket même origine, sous-protocole openbastion.screen.v1. Le handshake utilise le
         cookie HttpOnly ob_session_attach posé par POST /sessions/{sessionId}/connect ; aucun bearer token
-        ni ticket n'est accepté dans l'URL. Après l'Upgrade, le premier message texte JSON doit contenir
+        ni ticket n'est accepté dans l'URL. Après l'Upgrade, le premier message texte JSON doit être
+        {"type":"attach","ticket":"…"}, de 256 octets au plus et reçu en cinq secondes, avec
         le ticket à usage unique obtenu par POST /sessions/{sessionId}/attach-ticket. La Gateway le
         consomme atomiquement avant de joindre le proxy sous mTLS ; le proxy n'envoie une frame qu'après son acquittement
         durable par Video Recorder (ADR-0071). Les frames sont limitées à 4 Mio et l'entrée à 16 octets.
@@ -5775,9 +5775,10 @@ components:
     TerminalAttach:
       type: object
       additionalProperties: false
-      required: [protocol, attach, attachId, expiresAt]
+      required: [protocol, channel, attach, attachId, expiresAt]
       properties:
         protocol: { type: string, const: ssh }
+        channel: { type: string, const: terminal }
         attach: { type: string, example: "/sessions/session-id/terminal", description: "Chemin WebSocket même origine ; cookie HttpOnly au handshake puis ticket à usage unique dans le premier message applicatif" }
         attachId: { type: string, minLength: 32, maxLength: 64, description: "Identifiant opaque de cette connexion, généré par la Gateway." }
         expiresAt: { type: string, format: date-time, description: "Expiration de l'autorisation de connexion proxy ; le ticket de rattachement reste limité à 30 secondes." }

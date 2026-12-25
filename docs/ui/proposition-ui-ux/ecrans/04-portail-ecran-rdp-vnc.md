@@ -54,7 +54,7 @@ Cycle : connexion, attente de la première image enregistrée, écran affiché, 
 
 ## Données et contrats
 
-`POST /sessions/{sessionId}/connect`, puis `/sessions/{id}/screen` avec le cookie `ob_screen_attach` (chemin propre à la session, `HttpOnly`, `SameSite=Strict`). Le message d'accueil donne les droits de presse-papiers, le redimensionnement (640 × 480 à 2560 × 1600) et l'échéance.
+`POST /sessions/{sessionId}/connect` (cookie `ob_session_attach`, chemin propre à la session, `HttpOnly`, `SameSite=Strict`), `POST /sessions/{sessionId}/attach-ticket` (ticket à usage unique, 30 secondes), puis `/sessions/{id}/screen` avec ce cookie et le ticket dans le premier message ([ADR-0201](../../../adr/0201-le-terminal-web-ssh-passe-par-la-gateway.md)). Le message d'accueil donne les droits de presse-papiers, le redimensionnement (640 × 480 à 2560 × 1600) et l'échéance.
 
 ## Navigation et textes
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ReactNode } from "react";
 import { Api } from "../shared/api";
 import { SignedInContext } from "../shared/session";
@@ -463,6 +463,7 @@ describe("Policies", () => {
 describe("Graphical accounts and sessions (ADR-0071)", () => {
   const vnc = { id: "acc_v", name: "bureau", username: "ops", targetHost: "desk:5900", protocol: "vnc", rotationPolicy: "manual", createdAt: "2026-10-30T10:00:00Z" };
   const page = (items: unknown[]) => ({ body: { items, page: 1, pageSize: 20, totalItems: items.length } });
+  const screenTicket = { ticket: "t".repeat(43), attachId: "a".repeat(32), protocol: "vnc", channel: "screen", expiresAt: "2030-01-01T00:00:00Z" };
   const session = { id: "sess_v", status: "active", protocol: "vnc", requestedBy: "alice", privilegedAccountId: "acc_v", justification: "patch", breakGlass: false, expiresAt: "2030-01-01T00:00:00Z" };
 
   it("onboards a VNC account with neither host key nor rotation, and sends its secret once", async () => {
@@ -524,7 +525,7 @@ describe("Graphical accounts and sessions (ADR-0071)", () => {
       return { close: vi.fn(), send: vi.fn(), readyState: 0 };
     });
     vi.stubGlobal("WebSocket", socketOpen);
-    const { api, calls } = fakeApi({ "GET /sessions": page([]), "POST /sessions": { status: 201, body: session }, "POST /sessions/sess_v/connect": { body: { protocol: "vnc", attach: "/sessions/sess_v/screen", expiresAt: "2030-01-01T00:00:00Z" } } });
+    const { api, calls } = fakeApi({ "GET /sessions": page([]), "POST /sessions": { status: 201, body: session }, "POST /sessions/sess_v/connect": { body: { protocol: "vnc", attach: "/sessions/sess_v/screen", attachId: "a".repeat(32), expiresAt: "2030-01-01T00:00:00Z" } }, "POST /sessions/sess_v/attach-ticket": { body: screenTicket } });
     signedIn(api, <Sessions />);
     fireEvent.click(screen.getByRole("button", { name: "Nouvelle demande" }));
     const form = await screen.findByRole("form", { name: "Demander une session" });
@@ -548,13 +549,45 @@ describe("Graphical accounts and sessions (ADR-0071)", () => {
     vi.stubGlobal("WebSocket", vi.fn(function () {
       return { close: vi.fn(), send: vi.fn(), readyState: 0 };
     }));
-    const { api, calls } = fakeApi({ "GET /sessions": page([]), "GET /sessions/sess_v": { body: session }, "POST /sessions/sess_v/connect": { body: { protocol: "vnc", attach: "/sessions/sess_v/screen", expiresAt: "2030-01-01T00:00:00Z" } } });
+    const { api, calls } = fakeApi({ "GET /sessions": page([]), "GET /sessions/sess_v": { body: session }, "POST /sessions/sess_v/connect": { body: { protocol: "vnc", attach: "/sessions/sess_v/screen", attachId: "a".repeat(32), expiresAt: "2030-01-01T00:00:00Z" } }, "POST /sessions/sess_v/attach-ticket": { body: screenTicket } });
     signedIn(api, <Sessions />);
     fireEvent.change(await screen.findByLabelText("Identifiant"), { target: { value: "sess_v" } });
     fireEvent.submit(screen.getByRole("form", { name: "Chercher une session" }));
     fireEvent.click(await screen.findByText("Ouvrir l'écran"));
     await waitFor(() => expect(calls.some((c) => c.path === "/sessions/sess_v/connect")).toBe(true));
-    for (const call of calls) expect(call.credentials, call.path).toBe(call.path === "/sessions/sess_v/connect" ? "same-origin" : "omit");
+    for (const call of calls) expect(call.credentials, call.path).toBe(/\/(connect|attach-ticket)$/.test(call.path) ? "same-origin" : "omit");
+    vi.unstubAllGlobals();
+  });
+
+  // ADR-0201: the cookie alone opens nothing. The page asks for a one-use ticket, then opens the
+  // socket and says it as its first message; a ticket of another attach opens no socket.
+  it("says a one-use ticket as the screen's first message, and never one of another attach", async () => {
+    const good = screenTicket;
+    for (const [answer, said] of [[good, [JSON.stringify({ type: "attach", ticket: good.ticket })]], [{ ...good, attachId: "b".repeat(32) }, []], [{ ...good, channel: "terminal" }, []]] as const) {
+      const sockets: { sent: unknown[]; onopen?: () => void; close: ReturnType<typeof vi.fn> }[] = [];
+      vi.stubGlobal("WebSocket", vi.fn(function () {
+        const sent: unknown[] = [];
+        const socket = { sent, send: (data: unknown) => sent.push(data), close: vi.fn(), readyState: 1 };
+        sockets.push(socket);
+        return socket;
+      }));
+      const { api, calls } = fakeApi({ "GET /sessions": page([]), "GET /sessions/sess_v": { body: session }, "POST /sessions/sess_v/connect": { body: { protocol: "vnc", attach: "/sessions/sess_v/screen", attachId: "a".repeat(32), expiresAt: "2030-01-01T00:00:00Z" } }, "POST /sessions/sess_v/attach-ticket": { body: answer } });
+      signedIn(api, <Sessions />);
+      fireEvent.change(await screen.findByLabelText("Identifiant"), { target: { value: "sess_v" } });
+      fireEvent.submit(screen.getByRole("form", { name: "Chercher une session" }));
+      fireEvent.click(await screen.findByText("Ouvrir l'écran"));
+      if (said.length) {
+        await waitFor(() => expect(sockets).toHaveLength(1));
+        expect(sockets[0].sent).toEqual([]);
+        sockets[0].onopen?.();
+        expect(sockets[0].sent).toEqual(said);
+      } else {
+        expect(await screen.findByRole("button", { name: "Se reconnecter" })).toBeTruthy();
+        expect(sockets).toHaveLength(0);
+      }
+      expect(calls.find((c) => c.path === "/sessions/sess_v/attach-ticket")).toMatchObject({ credentials: "same-origin", body: { attachId: "a".repeat(32) } });
+      cleanup();
+    }
     vi.unstubAllGlobals();
   });
 
@@ -577,7 +610,7 @@ describe("Graphical accounts and sessions (ADR-0071)", () => {
       return { close: vi.fn(), send: vi.fn(), readyState: 0 };
     });
     vi.stubGlobal("WebSocket", socketOpen);
-    const { api, calls } = fakeApi({ "GET /sessions": page([]), "POST /sessions": { status: 201, body: { ...session, protocol: "rdp" } }, "POST /sessions/sess_v/connect": { body: { protocol: "rdp", attach: "/sessions/sess_v/screen", expiresAt: "2030-01-01T00:00:00Z" } } });
+    const { api, calls } = fakeApi({ "GET /sessions": page([]), "POST /sessions": { status: 201, body: { ...session, protocol: "rdp" } }, "POST /sessions/sess_v/connect": { body: { protocol: "rdp", attach: "/sessions/sess_v/screen", attachId: "a".repeat(32), expiresAt: "2030-01-01T00:00:00Z" } }, "POST /sessions/sess_v/attach-ticket": { body: screenTicket } });
     signedIn(api, <Sessions />);
     fireEvent.click(screen.getByRole("button", { name: "Nouvelle demande" }));
     const form = await screen.findByRole("form", { name: "Demander une session" });

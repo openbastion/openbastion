@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -63,6 +65,14 @@ func TestConnectWebTerminalKeepsBrokerTicketAndIssuesSharedHttpOnlyCookie(t *tes
 	var attach terminalAttachResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &attach); err != nil {
 		t.Fatal(err)
+	}
+	// The User Portal refuses a field it does not know: this is the contract of TerminalAttach (OpenAPI).
+	var fields map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &fields); err != nil {
+		t.Fatal(err)
+	}
+	if got := slices.Sorted(maps.Keys(fields)); !slices.Equal(got, []string{"attach", "attachId", "channel", "expiresAt", "protocol"}) || fields["channel"] != "terminal" {
+		t.Fatalf("terminal attach fields=%v channel=%v", got, fields["channel"])
 	}
 	if attach.Protocol != "ssh" || len(attach.AttachID) != 64 {
 		t.Fatalf("attach=%#v", attach)

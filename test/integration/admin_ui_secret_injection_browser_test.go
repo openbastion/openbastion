@@ -3,6 +3,7 @@ package integration_test
 // ADR-0097: exercise the real Admin UI in Chromium. The API boundary is deterministic and stubbed;
 // real-process integration tests separately prove the Broker/Vault/proxy/Recorder/Audit path.
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -13,10 +14,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 func TestAdminUI_SecretInjectionStepUpInAHeadlessBrowser(t *testing.T) {
@@ -175,6 +180,34 @@ func writeBrowserJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
+}
+
+// What the fake API gives for the two-step attach of a screen (ADR-0201): the attach's identifier, the
+// one-use ticket, and the message the page must say with it before anything else.
+const browserAttachID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+var browserAttachTicket = strings.Repeat("t", 43)
+
+func browserAttachTicketAnswer(protocol string) map[string]any {
+	return map[string]any{"ticket": browserAttachTicket, "attachId": browserAttachID, "protocol": protocol, "channel": "screen",
+		"expiresAt": time.Now().Add(20 * time.Second).UTC().Format(time.RFC3339)}
+}
+
+func readBrowserAttachTicket(ctx context.Context, conn *websocket.Conn) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	kind, data, err := conn.Read(ctx)
+	if err != nil {
+		return err
+	}
+	var said map[string]string
+	if err := json.Unmarshal(data, &said); err != nil {
+		return err
+	}
+	if kind != websocket.MessageText || !reflect.DeepEqual(said, map[string]string{"type": "attach", "ticket": browserAttachTicket}) {
+		return fmt.Errorf("the first message is not the attach ticket (type %v, %d bytes)", kind, len(data))
+	}
+	return nil
 }
 
 func browserTestToken(t *testing.T) string {

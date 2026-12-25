@@ -148,8 +148,12 @@ func (g *GatewayServer) revokeBatchWebTerminals(ctx context.Context, results []t
 }
 
 // revokeWebTerminals revokes the web terminals of a session the Broker ended, at every Gateway. If
-// the shared store cannot be told, those of this Gateway are closed and the answer is false.
+// the shared store cannot be told, those of this Gateway are closed and the answer is false. The
+// cookie and the unspent tickets of its screen, which are this process's, go with them.
 func (g *GatewayServer) revokeWebTerminals(ctx context.Context, sessionID string) bool {
+	if g.screenAttaches != nil {
+		g.screenAttaches.RevokeSession(sessionID)
+	}
 	if g.sshTerminalSessions == nil {
 		if g.sshTerminalRelays != nil {
 			g.sshTerminalRelays.RevokeAll(sessionID)
