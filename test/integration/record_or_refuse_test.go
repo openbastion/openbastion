@@ -287,6 +287,18 @@ func (s *auditSpy) count(action, sessionID string) int {
 	return n
 }
 
+// actorsOf is who each event of an action names, for a session.
+func (s *auditSpy) actorsOf(action, sessionID string) (actors []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, e := range s.events {
+		if e.Action == action && e.ResourceID == sessionID {
+			actors = append(actors, e.ActorID)
+		}
+	}
+	return actors
+}
+
 // shell is an operator on a real SSH session through the proxy.
 type shell struct {
 	t      *testing.T
