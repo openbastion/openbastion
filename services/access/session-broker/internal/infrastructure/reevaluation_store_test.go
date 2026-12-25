@@ -24,7 +24,7 @@ type reevaluationStore interface {
 	domain.ReevaluationRepository
 }
 
-const everySession = `TRUNCATE session_reevaluations, session_reevaluation_requests, session_takeover_requests, session_shadow_requests, session_shadow_budgets, session_workflow_outbox, sessions`
+const everySession = `TRUNCATE session_metadata_unattested, session_reevaluations, session_reevaluation_requests, session_takeover_requests, session_shadow_requests, session_shadow_budgets, session_workflow_outbox, sessions`
 
 // emptySessions gives a PostgreSQL store on empty tables: a claim reads all of them.
 func emptySessions(t *testing.T) (*sql.DB, *infrastructure.PostgresStore) {

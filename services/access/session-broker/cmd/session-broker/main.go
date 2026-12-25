@@ -169,6 +169,9 @@ func runService() {
 	}
 	sweep := boundedIntEnv("SESSION_EXPIRY_SWEEP_SECONDS", 30, 1, 3600)
 	go expireEvery(svc, time.Duration(sweep)*time.Second)
+	if pgStore != nil {
+		go attestEvery(infrastructure.NewAttestationSweep(pgStore, time.Minute), time.Duration(sweep)*time.Second)
+	}
 	ctx, stopWorkflowDispatch := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stopWorkflowDispatch()
 	go svc.RunWorkflowDispatch(ctx)
@@ -386,6 +389,26 @@ func redactDSN(dsn string) string {
 	return "***@" + dsn[at+1:]
 }
 
+// attestEvery attests the changes an outage of the Audit Service left behind (ADR-0234 §7), a batch a
+// tick: after a long outage, they do not reach it all at once. A failure is written once per episode.
+func attestEvery(sweep *infrastructure.AttestationSweep, every time.Duration) {
+	failing := false
+	for range time.Tick(every) {
+		attested, err := sweep.Run(context.Background(), 200)
+		if attested > 0 {
+			log.Printf("session-broker: ADR-0234: the changes of %d session(s) left without attestation are attested", attested)
+		}
+		switch {
+		case err != nil && !failing:
+			log.Printf("session-broker: ADR-0234: changes wait for their attestation, tried again at each sweep (written once until it works again): %v", err)
+			failing = true
+		case err == nil && failing:
+			log.Printf("session-broker: ADR-0234: attesting the changes left behind works again")
+			failing = false
+		}
+	}
+}
+
 // expireEvery runs the expiry sweep at every tick (ADR-0034). A failure is written once per
 // episode: what is expired stays expired, the expiries not written wait for the next sweep.
 func expireEvery(svc *application.SessionBrokerService, every time.Duration) {
@@ -546,7 +569,7 @@ func metadataRotation(store *infrastructure.PostgresStore, rotating bool) {
 			case err != nil:
 				log.Printf("session-broker: re-signing session rows under the current key: %v", err)
 			case done > 0 || remaining > 0:
-				log.Printf("session-broker: %d session row(s) re-signed under the current key, %d still under another", done, remaining)
+				log.Printf("session-broker: %d session row(s) re-signed under the current key, %d row(s) or unattested change(s) still under another", done, remaining)
 			}
 			if err == nil && remaining == 0 {
 				log.Printf("session-broker: every session row is signed under the current key: SESSION_METADATA_HMAC_PREVIOUS_KEY_FILE can be withdrawn (ADR-0116 §7)")
