@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/commandpolicy"
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/infrastructure"
@@ -104,11 +105,16 @@ type establishSessionRequest struct {
 	AccountID                  string           `json:"account_id,omitempty"`
 	SSHTunnelAllowed           bool             `json:"ssh_tunnel_allowed"`
 	SSHTunnelPolicy            sshtunnel.Policy `json:"ssh_tunnel_policy"`
+	// CommandPolicy is what happens to the commands of the session (ADR-0228); absent, they all run.
+	CommandPolicy commandpolicy.Policy `json:"command_policy"`
 }
 
 type establishSessionResponse struct {
 	ProxyEndpoint    string `json:"proxy_endpoint"`
 	ConnectionTicket string `json:"connection_ticket"`
+	// CommandPolicySHA256 tells the Broker which command policy is enforced, so that it does not
+	// open a session on a proxy that ignores it. Empty when there is none.
+	CommandPolicySHA256 string `json:"command_policy_sha256,omitempty"`
 }
 
 func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Request) {
@@ -139,6 +145,26 @@ func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Reque
 	if (req.ActorID == "") != (req.AccountID == "") || ((req.SSHTunnelAllowed || len(req.SSHTunnelPolicy.Destinations) > 0) && req.ActorID == "") {
 		http.Error(w, "incomplete SSH tunnel session identity", http.StatusBadRequest)
 		return
+	}
+	commandPolicy, err := req.CommandPolicy.Normalized()
+	if err != nil {
+		http.Error(w, "invalid command policy", http.StatusBadRequest)
+		return
+	}
+	var commandPolicyDigest string
+	if !commandPolicy.Empty() {
+		if req.Protocol != "ssh" || req.ActorID == "" {
+			http.Error(w, "a command policy needs an SSH session and its identity", http.StatusBadRequest)
+			return
+		}
+		if s.SSH == nil || s.SSH.CommandAudit == nil {
+			http.Error(w, "command policy unavailable: the session was not started", http.StatusServiceUnavailable)
+			return
+		}
+		if commandPolicyDigest, err = commandPolicy.Digest(); err != nil {
+			http.Error(w, "invalid command policy", http.StatusBadRequest)
+			return
+		}
 	}
 	if s.Live == nil {
 		http.Error(w, "revocation unavailable: the session was not started", http.StatusServiceUnavailable)
@@ -176,7 +202,8 @@ func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Reque
 		BreakGlass:               req.BreakGlass,
 		BrowserSFTPUploadEnabled: req.BrowserSFTPUploadEnabled, BrowserSFTPDownloadEnabled: req.BrowserSFTPDownloadEnabled,
 		ActorID: req.ActorID, AccountID: req.AccountID, TunnelAllowed: req.SSHTunnelAllowed,
-		TunnelPolicy: sshtunnel.Policy{Destinations: append([]sshtunnel.Destination(nil), req.SSHTunnelPolicy.Destinations...)},
+		TunnelPolicy:  sshtunnel.Policy{Destinations: append([]sshtunnel.Destination(nil), req.SSHTunnelPolicy.Destinations...)},
+		CommandPolicy: commandPolicy,
 	})
 	// The check above and the registration are not one step; a revocation that
 	// landed between them did not see this ticket. Look again, and take it back.
@@ -188,8 +215,9 @@ func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Reque
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(establishSessionResponse{
-		ProxyEndpoint:    s.proxyEndpoint,
-		ConnectionTicket: ticket,
+		ProxyEndpoint:       s.proxyEndpoint,
+		ConnectionTicket:    ticket,
+		CommandPolicySHA256: commandPolicyDigest,
 	})
 }
 

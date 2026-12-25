@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/openbastion/openbastion/pkg/commandpolicy"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/infrastructure"
@@ -77,5 +78,41 @@ func TestAccountLookup_GetShadowPolicyRefusesMismatchedBindingOrHardLimit(t *tes
 		if err == nil {
 			t.Fatalf("accepted invalid policy response %s", body)
 		}
+	}
+}
+
+// ADR-0228 § 10: the Broker opens a session under the policy the Vault says, and none is not the
+// same as nothing said.
+func TestAccountLookup_GetCommandPolicyIsReadOrRefused(t *testing.T) {
+	read := func(status int, body string) (commandpolicy.Policy, error) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/vault/v1/accounts/account-1" {
+				t.Errorf("asked %s", r.URL.Path)
+			}
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(body))
+		}))
+		defer srv.Close()
+		return (&infrastructure.AccountLookupHTTPClient{BaseURL: srv.URL}).GetCommandPolicy(context.Background(), "account-1")
+	}
+	if p, err := read(http.StatusOK, `{"commandPolicy":{"default":"allow","rules":[]}}`); err != nil || !p.Empty() {
+		t.Fatalf("empty policy: %+v, %v", p, err)
+	}
+	p, err := read(http.StatusOK, `{"commandPolicy":{"default":"deny","rules":[{"program":"systemctl","words":["status"],"outcome":"allow"}]}}`)
+	if err != nil || p.Default != commandpolicy.Deny || len(p.Rules) != 1 || p.Rules[0].Words[0] != "status" {
+		t.Fatalf("%+v, %v", p, err)
+	}
+	for name, body := range map[string]string{
+		"a Vault that does not know the policy": `{"id":"account-1"}`,
+		"null":                                  `{"commandPolicy":null}`,
+		"an outcome not enforced here":          `{"commandPolicy":{"default":"allow","rules":[{"program":"rm","words":[],"outcome":"review"}]}}`,
+		"not JSON":                              `{`,
+	} {
+		if p, err := read(http.StatusOK, body); err == nil {
+			t.Errorf("%s: read as %+v", name, p)
+		}
+	}
+	if _, err := read(http.StatusServiceUnavailable, `{"commandPolicy":{"default":"allow","rules":[]}}`); err == nil {
+		t.Error("a Vault that is down was read")
 	}
 }

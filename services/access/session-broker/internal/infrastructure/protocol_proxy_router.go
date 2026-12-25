@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/commandpolicy"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 )
@@ -79,9 +80,9 @@ func (r *ProtocolProxyRouter) SupportsSSHTunnelPolicy(sessionID string) bool {
 	return pool != nil && pool.SupportsSSHTunnelPolicy(sessionID)
 }
 
-// EstablishSessionWithSSHTunnelPolicy routes session-scoped tunnel rights and account allowlist
+// EstablishSSHSession routes session-scoped tunnel rights and account allowlist
 // through the SSH pool only (ADR-0204).
-func (r *ProtocolProxyRouter) EstablishSessionWithSSHTunnelPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy) (string, string, error) {
+func (r *ProtocolProxyRouter) EstablishSSHSession(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy, commands commandpolicy.Policy) (string, string, error) {
 	if protocol != "ssh" {
 		return "", "", fmt.Errorf("SSH tunnel policy is only valid for SSH")
 	}
@@ -89,7 +90,7 @@ func (r *ProtocolProxyRouter) EstablishSessionWithSSHTunnelPolicy(ctx context.Co
 	if pool == nil {
 		return "", "", fmt.Errorf("no proxy pool for protocol %q", protocol)
 	}
-	return pool.EstablishSessionWithSSHTunnelPolicy(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen, browserSFTP, actorID, accountID, allowed, policy)
+	return pool.EstablishSSHSession(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen, browserSFTP, actorID, accountID, allowed, policy, commands)
 }
 
 // EstablishSessionWithBrowserSFTPPolicy routes the direction grant through the SSH pool only.

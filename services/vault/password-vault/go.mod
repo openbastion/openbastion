@@ -56,6 +56,11 @@ require (
 	github.com/openbastion/openbastion/pkg/sshtunnel v0.0.0
 )
 
+// La politique de commande d'un compte SSH (ADR-0228). Un replace local, comme pour pkg/mtls.
+require github.com/openbastion/openbastion/pkg/commandpolicy v0.0.0
+
+replace github.com/openbastion/openbastion/pkg/commandpolicy => ../../../pkg/commandpolicy
+
 replace github.com/openbastion/openbastion/pkg/command => ../../../pkg/command
 
 replace github.com/openbastion/openbastion/pkg/tlspin => ../../../pkg/tlspin

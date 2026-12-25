@@ -29,6 +29,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/openbastion/openbastion/pkg/commandpolicy"
 	"github.com/openbastion/openbastion/pkg/hostkey"
 	"github.com/openbastion/openbastion/pkg/hostkey/sshcert"
 	"github.com/openbastion/openbastion/pkg/proxycore"
@@ -81,6 +82,13 @@ type Codec struct {
 	// AccountID is the account of the session (from the Broker): a certificate must name it, and it
 	// alone (ADR-0226).
 	AccountID string
+
+	// CommandPolicy says which of the operator's commands run, alert or are refused in shell mode
+	// (ADR-0228). Unless it is empty the three fields after it and SessionID are required.
+	CommandPolicy commandpolicy.Policy
+	CommandTap    CommandTap // the tap that is also Recorder
+	CommandAudit  CommandAuditor
+	ActorID       string // who the session belongs to (from the Broker)
 
 	// Mode is what the client asked for on its session channel (ADR-0038): an interactive
 	// shell (the zero value), the SFTP subsystem, or a legacy scp sink or source (SCP).
@@ -278,7 +286,12 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 	// Both ordinary operator input and privileged secret injection share one
 	// serialized writer. The secret path writes directly to target stdin and
 	// bypasses Recorder; it is never copied into the client-to-target tee.
-	input := &serializedSSHInput{writer: stdin}
+	operator := &serializedWriter{w: client}
+	guard, err := c.newCommandGuard(ctx, stdin, operator)
+	if err != nil {
+		return err
+	}
+	input := &serializedSSHInput{writer: stdin, guard: guard}
 	if c.SecretTyperReady != nil {
 		cleanup := c.SecretTyperReady(ctx, c.SessionID, "ssh", c.TargetHost, c.TargetUser, input, c.SecretInputRecorder)
 		if cleanup != nil {
@@ -302,7 +315,7 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 		fromClient <- err
 	}()
 	go func() {
-		_, err := io.Copy(client, targetReader)
+		_, err := io.Copy(operator, targetReader)
 		toClient <- err
 	}()
 
@@ -516,11 +529,18 @@ func pinnedTrust(credential *proxycore.Credential) (hostkey.Trust, error) {
 type serializedSSHInput struct {
 	mu     sync.Mutex
 	writer io.Writer
+	guard  *commandGuard // nil: no command policy
 }
 
 func (w *serializedSSHInput) writeOperatorInput(p []byte, recorder io.Writer) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.guard != nil {
+		if err := w.guard.write(p); err != nil { // it records what it relays
+			return 0, err
+		}
+		return len(p), nil
+	}
 	if recorder != nil {
 		n, err := recorder.Write(p)
 		if err != nil {
@@ -581,6 +601,11 @@ func (w *serializedSSHInput) TypeSecret(ctx context.Context, secret []byte) erro
 			return proxycore.ErrSecretInjectionInvalid
 		}
 		remaining = remaining[size:]
+	}
+	if w.guard != nil {
+		if err := w.guard.beforeSecret(); err != nil {
+			return err
+		}
 	}
 	if _, err := w.writer.Write(secret); err != nil {
 		return err

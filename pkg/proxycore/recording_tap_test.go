@@ -556,3 +556,52 @@ func TestRecordingTap_RecordSecretInputRejectsUntrustedMarkerFields(t *testing.T
 		t.Fatalf("invalid evidence was recorded: %+v", recorder.entries)
 	}
 }
+
+func TestRecordingTap_WriteKeyReturnsTheLineItSubmits(t *testing.T) {
+	const kept = 8192
+	for name, tc := range map[string]struct {
+		output, keys string
+		want         SubmittedLine
+	}{
+		"a command":           {keys: "ls -la\r", want: SubmittedLine{Text: "ls -la"}},
+		"a blank line":        {keys: "\r", want: SubmittedLine{}},
+		"the LF of a CRLF":    {keys: "ls\r\n", want: SubmittedLine{}},
+		"a corrected command": {keys: "rm x\x17\x7f\x7fls\r", want: SubmittedLine{Text: "rls"}},
+		"after Ctrl-C":        {keys: "a\x1b[D\x03ls\r", want: SubmittedLine{Text: "ls"}},
+		"a moved cursor":      {keys: "uch\x1b[Hto\r", want: SubmittedLine{Text: "uchto", Unfollowed: true}},
+		"an overlong line":    {keys: strings.Repeat("a", kept+1) + "\r", want: SubmittedLine{Text: strings.Repeat("a", kept), Truncated: true}},
+		"cut, then shortened": {keys: strings.Repeat("a", kept+1) + "\x7f\r", want: SubmittedLine{Text: strings.Repeat("a", kept-1), Truncated: true}},
+		"cut, then erased":    {keys: strings.Repeat("a", kept+1) + "\x15ls\r", want: SubmittedLine{Text: "ls"}},
+		"a secret":            {output: "Password: ", keys: "hunter2\r", want: SubmittedLine{Text: "hunter2", Secret: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tap := NewRecordingTap(&captureRecorder{}, "session-123")
+			_, _ = tap.Output().Write([]byte(tc.output))
+			var last *SubmittedLine
+			for i := range len(tc.keys) {
+				line, err := tap.WriteKey(tc.keys[i])
+				if err != nil {
+					t.Fatal(err)
+				}
+				if enter := tc.keys[i] == '\r' || tc.keys[i] == '\n'; (line != nil) != enter {
+					t.Fatalf("key %d (%q): line %+v", i, tc.keys[i], line)
+				}
+				last = line
+			}
+			if *last != tc.want {
+				t.Fatalf("got %.80q %+v", last.Text, last)
+			}
+			if got := tap.PendingLine(); got != "" {
+				t.Fatalf("still pending: %q", got)
+			}
+		})
+	}
+}
+
+func TestWithoutLastWord(t *testing.T) {
+	for line, want := range map[string]string{"": "", "ls": "", "rm -rf /srv": "rm -rf ", "rm /srv  ": "rm "} {
+		if got := WithoutLastWord(line); got != want {
+			t.Errorf("%q: %q, want %q", line, got, want)
+		}
+	}
+}

@@ -187,6 +187,19 @@ func TestSessionAlertRules_CatalogueVersionIsPinned(t *testing.T) {
 	if v1, _ := application.SessionAlertRulesForVersion("v1"); len(v1) != 3 || v1[0].Version != "v1" {
 		t.Fatalf("v1 was changed: %+v", v1)
 	}
+	for _, action := range []string{"session.command_alerted", "session.command_refused"} { // ADR-0228
+		event := &domain.Event{Emitter: mtls.SSHProxy, Action: action, ResourceType: "session"}
+		if _, matched, err := application.MatchSessionAlertForVersion(event, "v2"); err != nil || matched {
+			t.Fatalf("a v3 rule under v2: matched=%v err=%v", matched, err)
+		}
+		if rule, matched := application.MatchSessionAlertRule(event); !matched || rule.Version != "v3" || rule.Severity != domain.AlertMedium {
+			t.Fatalf("%s: %+v matched=%v", action, rule, matched)
+		}
+		event.Emitter = mtls.RDPVNCProxy
+		if _, matched := application.MatchSessionAlertRule(event); matched {
+			t.Fatalf("%s from a proxy that judges no command", action)
+		}
+	}
 	if _, matched, err := application.MatchSessionAlertForVersion(event, "999"); err == nil || matched {
 		t.Fatalf("unknown catalogue version matched=%v err=%v", matched, err)
 	}

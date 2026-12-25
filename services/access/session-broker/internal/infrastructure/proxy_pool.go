@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/commandpolicy"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 )
@@ -46,7 +47,7 @@ type BrowserSFTPInstanceClient interface {
 	EstablishSessionWithBrowserSFTPPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, policy domain.BrowserSFTPPolicy) (string, string, error)
 }
 type SSHTunnelInstanceClient interface {
-	EstablishSessionWithSSHTunnelPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy) (string, string, error)
+	EstablishSSHSession(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy, commands commandpolicy.Policy) (string, string, error)
 }
 
 // ProxyInstance is one proxy, addressed directly. Name is its stable identity within the pool
@@ -221,9 +222,9 @@ func (p *ProxyPool) SupportsSSHTunnelPolicy(sessionID string) bool {
 	return ok
 }
 
-// EstablishSessionWithSSHTunnelPolicy sends the session capability and exact allowlist only to
+// EstablishSSHSession sends the session capability and exact allowlist only to
 // the deterministic owner; no fallback is safe because it would change ticket ownership.
-func (p *ProxyPool) EstablishSessionWithSSHTunnelPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy) (string, string, error) {
+func (p *ProxyPool) EstablishSSHSession(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy, commands commandpolicy.Policy) (string, string, error) {
 	if protocol != "ssh" || actorID == "" || accountID == "" {
 		return "", "", fmt.Errorf("invalid SSH tunnel session metadata")
 	}
@@ -236,7 +237,7 @@ func (p *ProxyPool) EstablishSessionWithSSHTunnelPolicy(ctx context.Context, ses
 	if !ok {
 		return "", "", fmt.Errorf("%s: proxy cannot enforce SSH tunnel account policy", in.Name)
 	}
-	endpoint, ticket, err := client.EstablishSessionWithSSHTunnelPolicy(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen, browserSFTP, actorID, accountID, allowed, normalized)
+	endpoint, ticket, err := client.EstablishSSHSession(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen, browserSFTP, actorID, accountID, allowed, normalized, commands)
 	if err != nil {
 		if errors.Is(err, domain.ErrRecordingUnavailable) {
 			return "", "", err

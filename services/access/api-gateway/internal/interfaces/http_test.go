@@ -1069,6 +1069,50 @@ func TestHandleVaultAccountItem_SetSSHTunnelPolicyTakesOnlyDestinationList(t *te
 	}
 }
 
+// ADR-0228: the policy is the client's, who sets it is the token's.
+func TestHandleVaultAccountItem_SetCommandPolicyTakesOnlyThePolicy(t *testing.T) {
+	const validToken = "tok-admin"
+	authSrv := newFakeTokenVerifierServer(t, validToken, "user_admin", "admin1", []string{"operator"})
+	defer authSrv.Close()
+	broker := newCapturingSessionBroker(t)
+	defer broker.srv.Close()
+	vault := newCapturingVault(t)
+	defer vault.srv.Close()
+	gw := newTestGateway(t, authSrv.URL, broker.srv.URL, vault.srv.URL, "")
+	send := func(method, path, token, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		gw.Routes().ServeHTTP(rec, req)
+		return rec
+	}
+	const path, policy = "/vault/accounts/acc1/command-policy", `{"commandPolicy":{"default":"allow","rules":[{"program":"rm","words":[],"outcome":"deny"}]}}`
+	for name, tc := range map[string]struct {
+		method, path, token, body string
+		want                      int
+	}{
+		"without a valid token": {http.MethodPut, path, "forged", policy, http.StatusUnauthorized},
+		"another method":        {http.MethodPost, path, validToken, policy, http.StatusMethodNotAllowed},
+		"a nested path":         {http.MethodPut, "/vault/accounts/a/b/command-policy", validToken, policy, http.StatusNotFound},
+		"no policy":             {http.MethodPut, path, validToken, `{}`, http.StatusBadRequest},
+		"no rules":              {http.MethodPut, path, validToken, `{"commandPolicy":{"default":"deny"}}`, http.StatusBadRequest},
+		"no default":            {http.MethodPut, path, validToken, `{"commandPolicy":{"rules":[]}}`, http.StatusBadRequest},
+		"an actor of its own":   {http.MethodPut, path, validToken, `{"commandPolicy":{"default":"allow","rules":[]},"actorId":"root","actorRoles":["vault-admin"]}`, http.StatusBadRequest},
+		"an unknown field":      {http.MethodPut, path, validToken, `{"commandPolicy":{"default":"allow","rules":[],"enforce":false}}`, http.StatusBadRequest},
+	} {
+		if rec := send(tc.method, tc.path, tc.token, tc.body); rec.Code != tc.want || vault.lastPinPath != "" {
+			t.Errorf("%s: %d, want %d; forwarded to %q", name, rec.Code, tc.want, vault.lastPinPath)
+		}
+	}
+	if rec := send(http.MethodPut, path, validToken, policy); rec.Code != http.StatusOK || vault.lastPinPath != "/vault/v1/accounts/acc1/command-policy" {
+		t.Fatalf("%d forwarded to %q", rec.Code, vault.lastPinPath)
+	}
+	forwarded, _ := json.Marshal(vault.lastPin)
+	if want := `{"actorId":"user_admin","actorRoles":["operator"],"commandPolicy":{"default":"allow","rules":[{"outcome":"deny","program":"rm","words":[]}]}}`; string(forwarded) != want {
+		t.Fatalf("forwarded %s", forwarded)
+	}
+}
+
 // ADR-0226: the conversion erases a password; the Gateway passes the two words of the client as they
 // are, never one it did not say, with the identity of the token.
 func TestHandleVaultAccountItem_ConversionPassesTheConfirmationAndTheVerifiedIdentity(t *testing.T) {

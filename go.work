@@ -5,6 +5,8 @@ use (
 	./pkg/accesschange
 	./pkg/buildinfo
 	./pkg/command
+	./pkg/commandjudge
+	./pkg/commandpolicy
 	./pkg/dbpool
 	./pkg/hostkey
 	./pkg/migrate

@@ -8418,3 +8418,17 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Changement visible** : les lignes complétées par Tab portent aussi la marque, et des entrées réduites à la marque apparaissent (historique, `vi`, `less`). La recherche trouve toujours le texte tapé.
 - **Choix renversables** : le texte de la marque ; Échap puis `a` compte comme une validation, à cause de zsh, donc ajoute des entrées pendant une édition dans `vi`.
 - **Limites** : le texte exécuté reste inconnu. Restent possibles sans trace : une touche redéfinie dans le shell, l'éditeur ouvert par `v` en mode vi, une ligne remise à l'écran par le shell (`push-line` de zsh). Les enregistrements antérieurs ne sont pas complétés.
+
+## 25 décembre 2026 — Une politique de commande par compte SSH (ADR-0228, incrément (a))
+
+- **Livré** : un compte SSH porte jusqu'à 64 règles (`allow`, `alert`, `deny`) et une issue par défaut, vides à la création. Le Vault les garde (migration `017`, `PUT /vault/accounts/{id}/command-policy`), le Broker les fige à la connexion, le proxy SSH juge chaque ligne avant de transmettre l'Entrée. Analyse par `mvdan.cc/sh/v3` (`pkg/commandjudge`). Ni écran (b), ni revue (c) : `review` est refusé.
+- **Échec fermé** : politique illisible au Vault, proxy qui ne répond pas l'empreinte de la politique, session sans auditeur : pas de session. Alerte non écrite : la commande ne part pas. Le break-glass n'y échappe pas.
+- **Jamais la ligne à l'audit** : `session.command_alerted` et `session.command_refused` portent le rang de la règle et le programme qu'elle nomme ; la ligne est dans l'enregistrement. Le catalogue v3 des alertes de session les reprend.
+- **Défauts trouvés en tapant dans de vrais bash 5.2 et dash**, invisibles avec un faux shell, corrigés avant livraison :
+  - Ctrl-U suivi aussitôt de Ctrl-C est jeté par le terminal : un shell qui ignore SIGINT gardait la ligne refusée ;
+  - ce qui est tapé pendant que bash reprend son terminal ne s'efface plus par Ctrl-U : une ligne reçue entière est donc jugée avant que la cible en voie un octet, et la frappe attend 100 ms après une Entrée ;
+  - bash perd la première lettre qui suit un Ctrl-C lu avec un Ctrl-U : `xrm` exécutait `rm` ;
+  - `fc` rappelait l'historique sans `!` ni flèche.
+- **Prouvé** : `command_policy_linux_test.go` (32 façons de faire partir une ligne, chacune s'exécute sans politique et aucune avec ; 920 sessions de touches au hasard sans qu'une commande refusée parte) ; `bash_test.go` compare l'analyse à bash ; `TestCommandPolicyFlow_…` sur huit processus réels : la cible ne reçoit rien de la commande refusée. 86 mutations, 84 tuées, dont quatre après un test ajouté. Les deux autres : le LF d'un CRLF non jugé ne change aucun verdict, puisque chaque ligne est aussi jugée seule ; la garde contre une panique de l'analyseur n'a pas de texte connu qui la déclenche.
+- **Écarts avec le texte de l'ADR, renversables** : sous une politique qui contient `deny`, les lettres non ASCII ne passent pas (dans une locale d'un octet, readline les prend pour des touches Meta, dont certaines rappellent l'historique). Après un refus, la frappe est ignorée jusqu'à 200 ms de silence, pour abandonner le reste d'un collage.
+- **Limites** : voir `docs/security/known-limitations.md`. zsh, fish et les équipements réseau ne sont pas éprouvés. Non rejoué ici : Compose, base44.

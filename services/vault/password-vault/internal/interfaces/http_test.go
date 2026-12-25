@@ -553,6 +553,74 @@ func TestSSHTunnelPolicy_OverHTTP(t *testing.T) {
 	}
 }
 
+// ADR-0228: the command policy of an account is empty by default, validated before it is stored,
+// and read by the Session Broker with the account.
+func TestCommandPolicy_OverHTTP(t *testing.T) {
+	const hostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC4DoGHWLAW6lDc2nUPEk0OinOIhont/UMnJzJUQCiKK"
+	kms, _ := infrastructure.NewLocalKMS()
+	store := infrastructure.NewInMemoryStore()
+	svc := application.NewVaultService(store, store, store, kms, allowAll{}).WithRotation(noTarget{}, &okAudit{})
+	for _, in := range []application.OnboardInput{
+		{ID: "ssh-acc", Name: "ssh", Username: "root", TargetHost: "10.0.0.1:22", Protocol: "ssh", HostKey: hostKey},
+		{ID: "rdp-acc", Name: "rdp", Username: "Administrator", TargetHost: "10.0.0.2:3389", Protocol: "rdp"},
+	} {
+		in.Policy, in.InitialSecret = domain.RotationManual, []byte("pw")
+		if err := svc.OnboardPinned(context.Background(), []string{"vault-admin"}, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv := interfaces.NewHTTPServer(svc)
+	call := func(method, path, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		srv.Routes().ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
+		return rec
+	}
+	stored := func() string {
+		t.Helper()
+		var account struct {
+			CommandPolicy json.RawMessage `json:"commandPolicy"`
+		}
+		if rec := call(http.MethodGet, "/vault/v1/accounts/ssh-acc", ""); json.Unmarshal(rec.Body.Bytes(), &account) != nil {
+			t.Fatalf("GET account: %d %s", rec.Code, rec.Body.String())
+		}
+		return string(account.CommandPolicy)
+	}
+	const empty = `{"default":"allow","rules":[]}`
+	if got := stored(); got != empty {
+		t.Fatalf("new account command policy = %s", got)
+	}
+	for _, invalid := range []string{
+		`{"commandPolicy":{"default":"allow","rules":[{"program":"/bin/rm","outcome":"deny"}]}}`,
+		`{"commandPolicy":{"default":"allow","rules":[{"program":"rm","outcome":"review"}]}}`,
+		`{"commandPolicy":{"default":"alert","rules":[]}}`,
+		`{"commandPolicy":{"default":"allow","rules":[{"program":"rm","outcome":"deny","pattern":".*"}]}}`,
+		`{"commandPolicy":{"rules":[]}}`,
+		`{"commandPolicy":{"default":"deny"}}`,
+		`{}`,
+	} {
+		if rec := call(http.MethodPut, "/vault/v1/accounts/ssh-acc/command-policy", invalid); rec.Code != http.StatusBadRequest {
+			t.Errorf("accepted %s: %d %s", invalid, rec.Code, rec.Body.String())
+		}
+	}
+	const policy = `{"default":"allow","rules":[{"program":"systemctl","words":["stop"],"outcome":"deny"},{"program":"rm","words":[],"outcome":"alert"}]}`
+	body := `{"commandPolicy":` + policy + `,"actorId":"operator","actorRoles":["vault-admin"]}`
+	if rec := call(http.MethodPut, "/vault/v1/accounts/rdp-acc/command-policy", body); rec.Code != http.StatusBadRequest {
+		t.Fatalf("RDP account: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := call(http.MethodPost, "/vault/v1/accounts/ssh-acc/command-policy", body); rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST: %d", rec.Code)
+	}
+	if got := stored(); got != empty {
+		t.Fatalf("a refused request changed the policy: %s", got)
+	}
+	if rec := call(http.MethodPut, "/vault/v1/accounts/ssh-acc/command-policy", body); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"commandPolicy":`+policy+`}` {
+		t.Fatalf("PUT: %d %s", rec.Code, rec.Body.String())
+	}
+	if got := stored(); got != policy {
+		t.Fatalf("stored %s", got)
+	}
+}
+
 // ADR-0205: only the Broker's dedicated mTLS route reads the runtime policy;
 // administrators change it through the audited Gateway route.
 func TestShadowPolicy_OverHTTP(t *testing.T) {

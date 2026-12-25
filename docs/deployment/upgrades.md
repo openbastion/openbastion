@@ -147,3 +147,12 @@ La migration `021_session_metadata_unattested.sql` ajoute une table au Session B
 - **Mettez à jour tous les réplicas du Session Broker, l'Audit Service en marche.** Un ancien réplica n'écrit pas les nouvelles entrées : une session qu'il change pendant une panne reste bloquée comme avant.
 - Les sessions déjà bloquées avant la mise à jour le restent.
 - L'Audit Service n'a pas à être mis à jour.
+
+## ADR-0228 — la politique de commande d'un compte SSH
+
+La migration `017_ssh_command_policy.sql` ajoute au Vault une colonne avec valeur par défaut (politique vide), sans fenêtre de maintenance. Rien ne change tant qu'aucune politique n'est posée.
+
+- **Mettez à jour, dans cet ordre : le Password Vault, tous les proxys SSH, le Session Broker, la Gateway.** Un Broker récent devant un Vault ancien refuse **toutes** les connexions SSH (`503`), faute de savoir si le compte a une politique.
+- Un proxy ancien ignorerait la politique : le Broker récent refuse donc d'y ouvrir une session sur un compte qui en porte une.
+- **Ne posez aucune politique avant la fin de la mise à jour** : un Broker ancien ne la lit pas et ouvre la session sans elle.
+- L'Audit Service peut se mettre à jour à tout moment ; un ancien garde les événements, sans en faire des alertes de session.

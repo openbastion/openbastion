@@ -6,7 +6,7 @@ import (
 	"github.com/openbastion/openbastion/services/recording-audit/audit-service/internal/domain"
 )
 
-const SessionAlertCatalogVersion = "v2"
+const SessionAlertCatalogVersion = "v3"
 
 type SessionAlertRule struct {
 	ID           string
@@ -42,6 +42,16 @@ func SessionAlertRulesForVersion(version string) ([]SessionAlertRule, bool) {
 		}
 		return append(rules, SessionAlertRule{ID: "session.reevaluation-unavailable", Version: "v2", Emitter: mtls.SessionBroker, Action: "session.reevaluation_unavailable",
 			ResourceType: "session", Severity: domain.AlertHigh, Summary: "Open sessions can no longer be reevaluated"}), true
+	case "v3": // v2, and the commands an SSH command policy reports or refuses (ADR-0228)
+		rules, _ := SessionAlertRulesForVersion("v2")
+		for i := range rules {
+			rules[i].Version = "v3"
+		}
+		return append(rules,
+			SessionAlertRule{ID: "session.command-alerted", Version: "v3", Emitter: mtls.SSHProxy, Action: "session.command_alerted",
+				ResourceType: "session", Severity: domain.AlertMedium, Summary: "A command reported by the account's policy was run"},
+			SessionAlertRule{ID: "session.command-refused", Version: "v3", Emitter: mtls.SSHProxy, Action: "session.command_refused",
+				ResourceType: "session", Severity: domain.AlertMedium, Summary: "A command was refused by the account's policy"}), true
 	default:
 		return nil, false
 	}

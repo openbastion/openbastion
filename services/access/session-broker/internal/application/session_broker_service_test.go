@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/commandpolicy"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/application"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
@@ -101,6 +102,8 @@ type fakeAccountLookup struct {
 	browserSFTPPolicyErr error
 	sshTunnelPolicy      sshtunnel.Policy
 	sshTunnelPolicyErr   error
+	commandPolicy        commandpolicy.Policy // ADR-0228
+	commandPolicyErr     error
 }
 
 func (f *fakeAccountLookup) GetScreenProfile(context.Context, string) (*domain.ScreenProfile, error) {
@@ -113,6 +116,10 @@ func (f *fakeAccountLookup) GetBrowserSFTPPolicy(context.Context, string) (domai
 
 func (f *fakeAccountLookup) GetSSHTunnelPolicy(context.Context, string) (sshtunnel.Policy, error) {
 	return f.sshTunnelPolicy, f.sshTunnelPolicyErr
+}
+
+func (f *fakeAccountLookup) GetCommandPolicy(context.Context, string) (commandpolicy.Policy, error) {
+	return f.commandPolicy, f.commandPolicyErr
 }
 
 func (f *fakeAccountLookup) CheckAccount(context.Context, string) (bool, string, error) {
@@ -151,6 +158,7 @@ type fakeProxyClient struct {
 	sshTunnelActorID           string
 	sshTunnelAccountID         string
 	sshTunnelPolicySupported   *bool
+	commandPolicy              commandpolicy.Policy
 	lastBreakGlass             bool
 	lastClipboard              domain.ClipboardRights
 	lastScreen                 domain.ScreenChoice
@@ -181,8 +189,8 @@ func (f *fakeProxyClient) SupportsSSHTunnelPolicy(string) bool {
 	return f.sshTunnelPolicySupported == nil || *f.sshTunnelPolicySupported
 }
 
-func (f *fakeProxyClient) EstablishSessionWithSSHTunnelPolicy(_ context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy) (string, string, error) {
-	f.sshTunnelPolicy = policy
+func (f *fakeProxyClient) EstablishSSHSession(_ context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy, commands commandpolicy.Policy) (string, string, error) {
+	f.sshTunnelPolicy, f.commandPolicy = policy, commands
 	f.sshTunnelAllowed = allowed
 	f.sshTunnelActorID = actorID
 	f.sshTunnelAccountID = accountID
@@ -795,6 +803,55 @@ func TestConnect_SSHWithoutTunnelPermissionDoesNotDependOnVaultTunnelPolicy(t *t
 	}
 	if proxy.calls != 1 || proxy.sshTunnelAllowed || len(proxy.sshTunnelPolicy.Destinations) != 0 {
 		t.Fatalf("tunnel capability was not disabled: %+v", proxy)
+	}
+}
+
+// ADR-0228 § 10 and § 11: the policy of the account goes to the proxy with every SSH session, and a
+// session whose policy cannot be read is not opened, break-glass included.
+func TestConnect_TheCommandPolicyIsFrozenForTheSession(t *testing.T) {
+	policy, err := commandpolicy.Policy{Rules: []commandpolicy.Rule{{Program: "rm", Outcome: commandpolicy.Deny}}}.Normalized()
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, _ := policy.Digest()
+	for _, breakGlass := range []bool{false, true} {
+		audit, accounts, proxy := &fakeAudit{}, &fakeAccountLookup{commandPolicy: policy}, &fakeProxyClient{}
+		broker := newTestBroker(&fakeAuthz{allowed: true}, &fakeVaultAuthorizer{}, audit, accounts, proxy).WithBreakGlass(60).WithoutBreakGlassApproval()
+		create := broker.CreateSession
+		if breakGlass {
+			create = func(ctx context.Context, requester string, roles []string, account, protocol, reason, _ string, minutes int) (*domain.Session, error) {
+				return broker.CreateBreakGlassSession(ctx, requester, roles, account, protocol, reason, minutes)
+			}
+		}
+		sess, err := create(context.Background(), "user1", []string{"dba"}, "acc1", "ssh", "incident 42", "", 30)
+		if err != nil {
+			t.Fatal(err)
+		}
+		connect := func() error {
+			_, _, _, _, err := broker.ConnectDetails(context.Background(), sess.ID, sess.RequesterID, domain.ScreenChoice{})
+			return err
+		}
+		if err := connect(); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := proxy.commandPolicy.Digest(); got != digest || proxy.calls != 1 {
+			t.Fatalf("break-glass %v: the proxy was given %+v", breakGlass, proxy.commandPolicy)
+		}
+		if d := audit.details["session.connect"]; d["command_policy_sha256"] != digest || d["command_policy_rule_count"] != "1" {
+			t.Fatalf("break-glass %v: session.connect says %v", breakGlass, d)
+		}
+		accounts.commandPolicyErr = errors.New("Vault is down")
+		if err := connect(); !errors.Is(err, domain.ErrUnavailable) || proxy.calls != 1 {
+			t.Fatalf("break-glass %v: a policy that cannot be read: %v, %d calls to the proxy", breakGlass, err, proxy.calls)
+		}
+		// Without a policy the event is as it was.
+		accounts.commandPolicyErr, accounts.commandPolicy = nil, commandpolicy.Policy{}
+		if err := connect(); err != nil {
+			t.Fatal(err)
+		}
+		if _, said := audit.details["session.connect"]["command_policy_sha256"]; said || !proxy.commandPolicy.Empty() {
+			t.Fatalf("no policy: %v", audit.details["session.connect"])
+		}
 	}
 }
 

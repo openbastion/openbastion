@@ -548,6 +548,10 @@ func connectFailureStage(err error) string {
 	switch {
 	case strings.Contains(message, "reading the account's screen profile"):
 		return "account_screen_profile"
+	case strings.Contains(message, "reading the account's command policy"):
+		return "account_command_policy"
+	case strings.Contains(message, "does not enforce the account's command policy"):
+		return "proxy_command_policy"
 	case strings.Contains(message, "resolving account"):
 		return "account_lookup"
 	case strings.Contains(message, "authorizing vault scope"):

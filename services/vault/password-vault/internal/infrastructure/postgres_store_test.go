@@ -8,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/commandpolicy"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/domain"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/infrastructure"
@@ -847,6 +849,58 @@ func TestPostgresStore_SSHTunnelPolicyRoundTripsAndCanBeCleared(t *testing.T) {
 		if _, err := db.ExecContext(ctx, `UPDATE privileged_accounts SET ssh_tunnel_policy=$1::jsonb WHERE id=$2`, invalid, id); err == nil {
 			t.Fatalf("database accepted malformed or oversized SSH tunnel policy: %s", invalid)
 		}
+	}
+}
+
+func TestPostgresStore_CommandPolicyRoundTripsAndCanBeCleared(t *testing.T) {
+	db := testDB(t)
+	store := infrastructure.NewPostgresStore(db)
+	ctx := context.Background()
+	id := uniqueID("command_policy")
+	if err := store.Create(ctx, &domain.PrivilegedAccount{ID: id, Name: id, Username: "root", TargetHost: id + ":22", Protocol: "ssh", RotationPolicy: domain.RotationManual}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	read := func() commandpolicy.Policy {
+		t.Helper()
+		a, err := store.Get(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a.CommandPolicy
+	}
+	if !read().Empty() {
+		t.Fatalf("new account command policy = %+v", read())
+	}
+	policy, err := commandpolicy.Policy{Default: commandpolicy.Deny, Rules: []commandpolicy.Rule{{Program: "systemctl", Words: []string{"status"}, Outcome: commandpolicy.Allow}, {Program: "journalctl", Outcome: commandpolicy.Alert}}}.Normalized()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetCommandPolicy(ctx, id, policy); err != nil {
+		t.Fatalf("SetCommandPolicy: %v", err)
+	}
+	if got := read(); !reflect.DeepEqual(got, policy) {
+		t.Fatalf("read %+v, stored %+v", got, policy)
+	}
+	if err := store.SetCommandPolicy(ctx, "missing-account", policy); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("unknown account = %v, want ErrNotFound", err)
+	}
+	for _, invalid := range []string{`{}`, `[]`, `{"default":"allow"}`, `{"default":"alert","rules":[]}`, `{"default":"deny","rules":{}}`, `{"default":"deny","rules":[` + strings.Repeat(`{},`, 64) + `{}]}`} {
+		if _, err := db.ExecContext(ctx, `UPDATE privileged_accounts SET command_policy=$1::jsonb WHERE id=$2`, invalid, id); err == nil {
+			t.Errorf("the database accepted %s", invalid)
+		}
+	}
+	// A policy this version does not enforce is an error, never an empty policy.
+	if _, err := db.ExecContext(ctx, `UPDATE privileged_accounts SET command_policy='{"default":"allow","rules":[{"program":"rm","words":[],"outcome":"review"}]}'::jsonb WHERE id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := store.Get(ctx, id); !errors.Is(err, commandpolicy.ErrInvalidPolicy) {
+		t.Fatalf("an unknown outcome was read as %+v, %v", a, err)
+	}
+	if err := store.SetCommandPolicy(ctx, id, commandpolicy.Policy{}); err != nil {
+		t.Fatalf("clear: %v", err)
+	}
+	if !read().Empty() {
+		t.Fatalf("cleared policy = %+v", read())
 	}
 }
 

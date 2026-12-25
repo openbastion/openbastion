@@ -1,6 +1,6 @@
 # ADR-0228 — Les politiques de commande SSH sont un garde-fou appliqué par le proxy ; une ligne qu'il ne sait pas lire est refusée
 
-**Statut** `Accepté` · proposé et accepté le 25 décembre 2026 par le propriétaire du projet (« Accepter ADR-0228 »), avec les quatre propositions de fin de document ; pas encore mis en œuvre · catégorie : Proxy SSH
+**Statut** `Accepté` · proposé et accepté le 25 décembre 2026 par le propriétaire du projet (« Accepter ADR-0228 »), avec les quatre propositions de fin de document ; incrément (a) mis en œuvre le même jour, (b) et (c) à venir · catégorie : Proxy SSH
 
 **Contexte** — GAP-020 : OpenBastion enregistre les commandes SSH, mais n'en arrête aucune. Une erreur de frappe sur un compte `root` part vers la cible. Relevé dans le code et mesuré le 25 décembre 2026 :
 

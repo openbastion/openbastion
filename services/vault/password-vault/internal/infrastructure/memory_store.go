@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/commandpolicy"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/domain"
 )
@@ -50,6 +51,7 @@ func copyAccount(a *domain.PrivilegedAccount) *domain.PrivilegedAccount {
 	} else {
 		cp.SSHTunnelPolicy.Destinations = append([]sshtunnel.Destination{}, a.SSHTunnelPolicy.Destinations...)
 	}
+	cp.CommandPolicy = copyCommandPolicy(a.CommandPolicy)
 	return &cp
 }
 
@@ -178,6 +180,31 @@ func (s *InMemoryStore) SetSSHTunnelPolicy(ctx context.Context, id string, polic
 	}
 	a.SSHTunnelPolicy = sshtunnel.Policy{Destinations: append([]sshtunnel.Destination(nil), policy.Destinations...)}
 	return nil
+}
+
+// SetCommandPolicy is domain.AccountRepository.SetCommandPolicy.
+func (s *InMemoryStore) SetCommandPolicy(ctx context.Context, id string, policy commandpolicy.Policy) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, ok := s.accounts[id]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	a.CommandPolicy = copyCommandPolicy(policy)
+	return nil
+}
+
+// copyCommandPolicy shares nothing with p, and writes an empty policy as the database does.
+func copyCommandPolicy(p commandpolicy.Policy) commandpolicy.Policy {
+	out := commandpolicy.Policy{Default: p.Default, Rules: make([]commandpolicy.Rule, len(p.Rules))}
+	if out.Default == "" {
+		out.Default = commandpolicy.Allow
+	}
+	for i, r := range p.Rules {
+		r.Words = append([]string{}, r.Words...)
+		out.Rules[i] = r
+	}
+	return out
 }
 
 // GetShadowPolicy is the runtime-only policy read used by Session Broker (ADR-0205).

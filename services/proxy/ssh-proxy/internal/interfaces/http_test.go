@@ -212,3 +212,57 @@ func TestEstablishSession_RejectsInvalidOrCrossProtocolTunnelMetadata(t *testing
 		})
 	}
 }
+
+type noCommandAudit struct{}
+
+func (noCommandAudit) EmitEventWithDetails(context.Context, string, string, string, string, map[string]string, bool) error {
+	return nil
+}
+
+// ADR-0228 § 10: the proxy says which policy it enforces, and gives no ticket for one it cannot.
+func TestEstablishSession_FreezesTheCommandPolicyAndSaysWhich(t *testing.T) {
+	const identity = `,"actor_id":"operator","account_id":"account"`
+	const policy = `,"command_policy":{"default":"allow","rules":[{"program":"rm","words":["-"],"outcome":"deny"}]}`
+	valid := strings.Replace(policy, `"-"`, `"x"`, 1)
+	establish := func(audited bool, extra string) (*httptest.ResponseRecorder, *infrastructure.PendingSession) {
+		pending := infrastructure.NewPendingSessions()
+		srv := newServer(pending)
+		srv.SSH = &interfaces.SSHServer{Pending: pending}
+		if audited {
+			srv.SSH.CommandAudit = noCommandAudit{}
+		}
+		rec := establishWith(srv, extra)
+		var out struct {
+			Ticket string `json:"connection_ticket"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		session, _ := pending.Consume(out.Ticket)
+		return rec, session
+	}
+	rec, session := establish(true, identity+valid)
+	if rec.Code != http.StatusOK || session == nil || len(session.CommandPolicy.Rules) != 1 || !session.CommandPolicy.Blocking() {
+		t.Fatalf("got %d %q, session %+v", rec.Code, rec.Body, session)
+	}
+	digest, err := session.CommandPolicy.Digest()
+	if err != nil || !strings.Contains(rec.Body.String(), `"command_policy_sha256":"`+digest+`"`) {
+		t.Fatalf("the answer does not say the policy: %q", rec.Body)
+	}
+	if rec, _ := establish(false, identity); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "command_policy_sha256") {
+		t.Fatalf("no policy: %d %q", rec.Code, rec.Body)
+	}
+	for name, tc := range map[string]struct {
+		audited bool
+		extra   string
+		want    int
+	}{
+		"an invalid rule":         {true, identity + policy, http.StatusBadRequest},
+		"an outcome not known":    {true, identity + strings.Replace(valid, "deny", "review", 1), http.StatusBadRequest},
+		"nobody to attribute to":  {true, valid, http.StatusBadRequest},
+		"no protocol named":       {true, strings.Replace(valid, `,"command`, `,"protocol":"","command`, 1), http.StatusBadRequest},
+		"a proxy without auditor": {false, identity + valid, http.StatusServiceUnavailable},
+	} {
+		if rec, session := establish(tc.audited, tc.extra); rec.Code != tc.want || session != nil {
+			t.Errorf("%s: %d %q", name, rec.Code, rec.Body)
+		}
+	}
+}

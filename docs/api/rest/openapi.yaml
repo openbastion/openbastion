@@ -4525,6 +4525,51 @@ paths:
         "429": { description: Le budget de modification du compte est épuisé. }
         "503": { description: Audit ou Vault indisponible ; la politique n'est pas modifiée. }
 
+  /vault/accounts/{accountId}/command-policy:
+    parameters:
+      - name: accountId
+        in: path
+        required: true
+        schema: { type: string }
+    put:
+      tags: [vault]
+      summary: Configure la politique de commande d'un compte SSH (ADR-0228)
+      description: >
+        Remplace la politique du compte : au plus 64 règles et une issue par
+        défaut. C'est un garde-fou contre les erreurs, pas une frontière de
+        sécurité : un script, un alias ou un interpréteur le contourne. Une
+        politique qui contient `deny` ôte la complétion, l'historique et les
+        programmes plein écran aux sessions du compte. Elle est figée à la
+        connexion : un changement vaut pour les sessions suivantes.
+        Réservé à l'administrateur du compte (`vault:account:command-policy`)
+        et audité avant persistance ; l'identité et les rôles viennent du jeton
+        vérifié. L'issue `review` n'est pas encore disponible et est refusée.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [commandPolicy]
+              properties:
+                commandPolicy: { $ref: "#/components/schemas/CommandPolicy" }
+      responses:
+        "200":
+          description: Politique mise à jour
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [commandPolicy]
+                properties:
+                  commandPolicy: { $ref: "#/components/schemas/CommandPolicy" }
+        "400": { description: Le compte n'est pas SSH ou la politique est mal formée. }
+        "403": { description: L'appelant n'administre pas ce compte. }
+        "404": { description: Compte inconnu ou désactivé. }
+        "429": { description: Le budget de modification du compte est épuisé. }
+        "503": { description: Audit ou Vault indisponible ; la politique n'est pas modifiée. }
+
   /vault/accounts/{accountId}/screen-profile:
     parameters:
       - name: accountId
@@ -5831,6 +5876,29 @@ components:
               host: { type: string, minLength: 1, maxLength: 253, description: "Nom DNS ASCII ou IP littérale normalisée ; pas de wildcard ni d'URL." }
               port: { type: integer, minimum: 1, maximum: 65535 }
 
+    CommandPolicy:
+      type: object
+      additionalProperties: false
+      required: [default, rules]
+      properties:
+        default: { type: string, enum: [allow, deny], description: "Issue d'une commande qu'aucune règle ne nomme. Avec `deny`, la politique est une liste de commandes permises." }
+        rules:
+          type: array
+          maxItems: 64
+          description: "Dans l'ordre de leur rang, que citent les refus et l'audit. Si plusieurs règles ou plusieurs commandes d'une ligne s'appliquent, l'issue la plus sévère l'emporte."
+          items:
+            type: object
+            additionalProperties: false
+            required: [program, words, outcome]
+            properties:
+              program: { type: string, minLength: 1, maxLength: 64, description: "Nom du programme, sans son chemin." }
+              words:
+                type: array
+                maxItems: 8
+                description: "Premiers mots qui suivent le programme, par exemple `stop` pour `systemctl stop`. Les options ne se comparent pas : un mot ne commence pas par `-`."
+                items: { type: string, minLength: 1, maxLength: 64 }
+              outcome: { type: string, enum: [allow, alert, deny] }
+
     BrowserSFTPPolicy:
       type: object
       additionalProperties: false
@@ -6062,6 +6130,9 @@ components:
             sshTunnelPolicy:
               $ref: "#/components/schemas/SSHTunnelPolicy"
               description: Compte SSH seulement (ADR-0204) ; destinations TCP exactes, liste vide par défaut.
+            commandPolicy:
+              $ref: "#/components/schemas/CommandPolicy"
+              description: Compte SSH seulement (ADR-0228) ; `allow` par défaut et aucune règle, rien n'est jugé.
             kerberos:
               $ref: "#/components/schemas/KerberosSettings"
               description: Compte RDP seulement (ADR-0100) ; absent, NTLMv2. Posé, Kerberos seul, sans repli vers NTLM.
@@ -6258,6 +6329,13 @@ components:
             (motif du refus). Le contenu du tunnel n'est jamais présent dans
             les événements. L'ouverture est fail-closed sur l'acquittement Audit ;
             l'échec de l'événement de fermeture est journalisé localement.
+
+            Politiques de commande SSH (ADR-0228) : `vault.command_policy_set`
+            (issue par défaut, nombre de règles et empreinte SHA-256),
+            `session.command_alerted` (écrit avant que la commande parte),
+            `session.command_refused` et `session.command_unverified` (une fois
+            par session : une ligne n'a pas pu être suivie ou lue). Ils portent
+            le rang de la règle et le programme qu'elle nomme, jamais la ligne.
 
             Observation Shadow (ADR-0205) : `vault.shadow_policy_set` (activation,
             mode de consentement et durée du compte), `session.shadow_requested`,

@@ -118,6 +118,18 @@ type RecordingTap struct {
 	ctrlX      bool     // the previous byte was Ctrl-X, the first half of a two-key chord
 	csi        []byte   // the parameters of the CSI sequence being read, capped
 	failed     error    // required mode: the recorder refused; the tap is finished
+	truncated  bool     // the line outgrew maxLineBytes: what is kept is no longer all of it
+	submitted  *SubmittedLine
+}
+
+// SubmittedLine is a line the operator asked the target to run, for a policy that judges it before
+// the key that submits it is relayed (ADR-0228). Unlike the recorded entry it holds what was typed at
+// a secret prompt: it must never be logged, recorded or audited.
+type SubmittedLine struct {
+	Text       string
+	Secret     bool // typed at what looks like a secret prompt
+	Unfollowed bool // keys that were not followed may have changed it (see UnfollowedInput)
+	Truncated  bool // it was longer than what is kept of it
 }
 
 // NewRecordingTap returns the best-effort tap: it never fails the relay.
@@ -150,6 +162,26 @@ func NewRequiredRecordingTap(strict BatchRecorder, sessionID string) *RecordingT
 // keystrokes cost nothing, so typing stays as responsive as before and only
 // pressing Enter pays one round trip.
 func (t *RecordingTap) Write(p []byte) (int, error) {
+	n, _, err := t.write(p)
+	return n, err
+}
+
+// WriteKey is Write for one byte. It also returns the line that byte submits, blank ones included,
+// once the recorder has it; nil when the byte submits nothing.
+func (t *RecordingTap) WriteKey(b byte) (*SubmittedLine, error) {
+	_, line, err := t.write([]byte{b})
+	return line, err
+}
+
+// PendingLine returns the line being typed, as far as it was followed.
+func (t *RecordingTap) PendingLine() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return string(t.line)
+}
+
+// write returns, besides Write's results, the last line p submitted.
+func (t *RecordingTap) write(p []byte) (int, *SubmittedLine, error) {
 	now := time.Now().UTC()
 	var completed []string
 
@@ -157,18 +189,21 @@ func (t *RecordingTap) Write(p []byte) (int, error) {
 	if t.failed != nil {
 		err := t.failed
 		t.mu.Unlock()
-		return 0, err
+		return 0, nil, err
 	}
+	t.submitted = nil
 	for _, b := range p {
 		if line, done := t.consume(b); done {
 			completed = append(completed, line)
 		}
 	}
+	submitted := t.submitted
+	t.submitted = nil
 	t.mu.Unlock()
 
 	if t.strict != nil {
 		if len(completed) == 0 {
-			return len(p), nil
+			return len(p), submitted, nil
 		}
 		// One batch for everything this chunk completed (a pasted script
 		// arrives as one chunk): all recorded or none, so the recording
@@ -183,9 +218,9 @@ func (t *RecordingTap) Write(p []byte) (int, error) {
 			t.mu.Lock()
 			t.failed = err
 			t.mu.Unlock()
-			return 0, err
+			return 0, nil, err
 		}
-		return len(p), nil
+		return len(p), submitted, nil
 	}
 
 	// Recorded outside the lock: Record may be slow, and holding the lock
@@ -197,7 +232,7 @@ func (t *RecordingTap) Write(p []byte) (int, error) {
 			Command:   command,
 		})
 	}
-	return len(p), nil
+	return len(p), submitted, nil
 }
 
 // consume handles one input byte. It reports a finished command line, if
@@ -228,7 +263,7 @@ func (t *RecordingTap) consume(b byte) (line string, done bool) {
 	case escCSI:
 		if b >= 0x40 && b <= 0x7e { // final byte
 			t.esc = escNone
-			if !terminalReport(t.csi, b) {
+			if !TerminalReport(t.csi, b) {
 				t.unfollowed = true
 			}
 		} else if len(t.csi) < maxCSIBytes {
@@ -256,6 +291,7 @@ func (t *RecordingTap) consume(b byte) (line string, done bool) {
 	case b == '\n':
 		if t.skipLF {
 			t.skipLF = false
+			t.submitted = &SubmittedLine{} // not worth an entry, but Enter again for a shell
 			return "", false
 		}
 		return t.finishLine()
@@ -271,17 +307,13 @@ func (t *RecordingTap) consume(b byte) (line string, done bool) {
 	case b == 0x03: // Ctrl-C: abort the line and any pending secret prompt
 		t.leftover = t.leftover || len(t.line) > 0 || t.unfollowed
 		t.line = t.line[:0]
-		t.unfollowed = false
+		t.unfollowed, t.truncated = false, false
 		t.secretNext = false
 	case b == 0x15: // Ctrl-U: kill the whole line
 		t.line = t.line[:0]
+		t.truncated = false
 	case b == 0x17: // Ctrl-W: kill the last word
-		s := strings.TrimRight(string(t.line), " \t")
-		if i := strings.LastIndexAny(s, " \t"); i >= 0 {
-			t.line = append(t.line[:0], s[:i+1]...)
-		} else {
-			t.line = t.line[:0]
-		}
+		t.line = t.line[:len(WithoutLastWord(string(t.line)))]
 	case b < 0x20:
 		// Tab, Ctrl-A, Ctrl-R, Ctrl-Y and the rest: not part of the command text, but
 		// they may change it, unless they are known to leave the line as it is.
@@ -291,17 +323,25 @@ func (t *RecordingTap) consume(b byte) (line string, done bool) {
 	default:
 		if len(t.line) < maxLineBytes {
 			t.line = append(t.line, b)
+		} else {
+			t.truncated = true
 		}
 	}
 	return "", false
 }
 
+// WithoutLastWord is what Ctrl-W leaves of a line.
+func WithoutLastWord(line string) string {
+	line = strings.TrimRight(line, " \t")
+	return line[:strings.LastIndexAny(line, " \t")+1]
+}
+
 // maxCSIBytes bounds what is kept of a CSI sequence: enough to tell a paste marker.
 const maxCSIBytes = 8
 
-// terminalReport says whether a CSI sequence is something the operator's terminal sends by
+// TerminalReport says whether a CSI sequence is something the operator's terminal sends by
 // itself — a paste marker, a focus change, an answer to the target — and not a key.
-func terminalReport(params []byte, final byte) bool {
+func TerminalReport(params []byte, final byte) bool {
 	switch final {
 	case '~':
 		return string(params) == "200" || string(params) == "201"
@@ -336,8 +376,9 @@ func (t *RecordingTap) submitWithoutEnter() (string, bool) {
 func (t *RecordingTap) finishLine() (string, bool) {
 	command := strings.TrimSpace(string(t.line))
 	unfollowed := t.unfollowed || (t.leftover && command == "")
+	t.submitted = &SubmittedLine{Text: string(t.line), Secret: t.secretNext, Unfollowed: unfollowed, Truncated: t.truncated}
 	t.line = t.line[:0]
-	t.unfollowed, t.leftover = false, false
+	t.unfollowed, t.leftover, t.truncated = false, false, false
 	if t.secretNext {
 		t.secretNext = false
 		// A blank line at a secret prompt (an empty password) is still

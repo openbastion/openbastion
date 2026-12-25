@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/commandpolicy"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 )
 
@@ -33,6 +34,8 @@ type PendingSession struct {
 	// TunnelAllowed is the session-scoped capability granted by Authorization (ADR-0204).
 	TunnelAllowed bool
 	TunnelPolicy  sshtunnel.Policy
+	// CommandPolicy is frozen here for the session (ADR-0228 § 10).
+	CommandPolicy commandpolicy.Policy
 }
 
 // PendingSessions maps a single-use connection ticket to the session it

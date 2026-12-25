@@ -172,6 +172,7 @@ func runService() {
 		WebSFTPEnabled:               webSFTPEnabled,
 		SFTPTransferAudit:            auditClient,
 		TunnelAudit:                  auditClient,
+		CommandAudit:                 auditClient,
 		Targets:                      &targetdial.Dialer{Policy: targetPolicy, Timeout: 10 * time.Second},
 		TargetAudit:                  auditClient,
 		HostSigner:                   hostSigner,

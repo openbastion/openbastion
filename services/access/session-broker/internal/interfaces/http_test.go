@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/commandpolicy"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/application"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
@@ -69,6 +70,9 @@ func (a browserSFTPAccount) GetBrowserSFTPPolicy(context.Context, string) (domai
 func (browserSFTPAccount) GetSSHTunnelPolicy(context.Context, string) (sshtunnel.Policy, error) {
 	return sshtunnel.Policy{}, nil
 }
+func (browserSFTPAccount) GetCommandPolicy(context.Context, string) (commandpolicy.Policy, error) {
+	return commandpolicy.Policy{}, nil
+}
 func (browserSFTPAccount) GetAccount(context.Context, string) (string, string, error) {
 	return "10.0.0.5:22", "root", nil
 }
@@ -86,7 +90,7 @@ func (p *browserSFTPProxy) EstablishSessionWithBrowserSFTPPolicy(_ context.Conte
 	return "ssh-proxy:2222", "opaque-ticket", nil
 }
 func (p *browserSFTPProxy) SupportsSSHTunnelPolicy(string) bool { return true }
-func (p *browserSFTPProxy) EstablishSessionWithSSHTunnelPolicy(_ context.Context, _, _, _, _, _ string, _ time.Duration, _ bool, _ domain.ClipboardRights, _ domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, _, _ string, _ bool, _ sshtunnel.Policy) (string, string, error) {
+func (p *browserSFTPProxy) EstablishSSHSession(_ context.Context, _, _, _, _, _ string, _ time.Duration, _ bool, _ domain.ClipboardRights, _ domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, _, _ string, _ bool, _ sshtunnel.Policy, _ commandpolicy.Policy) (string, string, error) {
 	p.policy = browserSFTP
 	return "ssh-proxy:2222", "opaque-ticket", nil
 }
@@ -109,6 +113,9 @@ func (oneAccount) GetBrowserSFTPPolicy(context.Context, string) (domain.BrowserS
 func (oneAccount) GetSSHTunnelPolicy(context.Context, string) (sshtunnel.Policy, error) {
 	return sshtunnel.Policy{}, nil
 }
+func (oneAccount) GetCommandPolicy(context.Context, string) (commandpolicy.Policy, error) {
+	return commandpolicy.Policy{}, nil
+}
 
 func (oneAccount) GetAccount(context.Context, string) (string, string, error) {
 	return "10.0.0.5:22", "root", nil
@@ -124,7 +131,7 @@ func (p failingProxy) EstablishSession(context.Context, string, string, string, 
 	return "", "", p.err
 }
 func (p failingProxy) SupportsSSHTunnelPolicy(string) bool { return true }
-func (p failingProxy) EstablishSessionWithSSHTunnelPolicy(context.Context, string, string, string, string, string, time.Duration, bool, domain.ClipboardRights, domain.ScreenChoice, domain.BrowserSFTPPolicy, string, string, bool, sshtunnel.Policy) (string, string, error) {
+func (p failingProxy) EstablishSSHSession(context.Context, string, string, string, string, string, time.Duration, bool, domain.ClipboardRights, domain.ScreenChoice, domain.BrowserSFTPPolicy, string, string, bool, sshtunnel.Policy, commandpolicy.Policy) (string, string, error) {
 	return "", "", p.err
 }
 
@@ -405,6 +412,9 @@ func (vncAccount) GetBrowserSFTPPolicy(context.Context, string) (domain.BrowserS
 }
 func (vncAccount) GetSSHTunnelPolicy(context.Context, string) (sshtunnel.Policy, error) {
 	return sshtunnel.Policy{}, nil
+}
+func (vncAccount) GetCommandPolicy(context.Context, string) (commandpolicy.Policy, error) {
+	return commandpolicy.Policy{}, nil
 }
 
 func (vncAccount) CheckAccount(context.Context, string) (bool, string, error) {

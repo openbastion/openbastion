@@ -158,6 +158,47 @@ Chaque canal `direct-tcpip` est revalidé par le proxy : capacité signée de se
 
 **Limite d'audit assumée :** le contenu du tunnel n'est ni enregistré ni inspecté. OpenBastion audite l'acteur, le compte, la destination, l'ouverture, la fermeture, les octets et la durée. L'ouverture est refusée si l'événement signé n'est pas acquitté. Si l'audit de fermeture échoue après coupure, l'échec apparaît dans les journaux du proxy mais n'est pas garanti par une outbox durable. Les transferts distants sont refusés ; `-D` reste borné à la même allowlist. Un opérateur peut utiliser une destination SSH explicitement autorisée comme saut `ProxyJump` : le protocole ne permet pas de distinguer ce flux TCP d'un autre sans inspecter son contenu. N'autorisez pas de serveur SSH dans l'allowlist si vous ne voulez pas cette possibilité. Une modification de politique s'applique aux tickets suivants ; révoquez la session pour couper un tunnel déjà ouvert.
 
+## Politique de commande SSH (ADR-0228)
+
+> **C'est un garde-fou, pas une frontière de sécurité.** Il arrête les erreurs et rend visible ce qui est sensible. Un opérateur décidé le contourne : un script déposé par SFTP, un alias, un éditeur, un interpréteur, une touche redéfinie. Ce qui doit être impossible se retire au compte, sur la cible.
+
+Un compte SSH peut porter une politique que le proxy applique à **chaque ligne tapée, avant de transmettre l'Entrée**. Elle est vide par défaut : rien ne change alors. Elle se pose par l'API ; l'écran d'administration n'est pas encore livré.
+
+```sh
+curl -X PUT https://bastion.example.com/api/v1/vault/accounts/acc_prod_web/command-policy \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"commandPolicy":{"default":"allow","rules":[
+        {"program":"reboot","words":[],"outcome":"deny"},
+        {"program":"systemctl","words":["stop"],"outcome":"deny"},
+        {"program":"rm","words":[],"outcome":"alert"}]}}'
+```
+
+L'action exige l'autorisation `vault:account:command-policy` sur `vault:account-admin:{id}`. Le changement est audité (`vault.command_policy_set`) avant d'avoir effet, et vaut pour les connexions suivantes.
+
+| Champ | Effet |
+|---|---|
+| `default` | `allow`, ou `deny` : la politique devient alors une liste de commandes permises |
+| `program` | le nom du programme, sans son chemin |
+| `words` | ses premiers mots, facultatifs. Les options ne se comparent pas : `rm` se refuse, `rm -rf` seul non |
+| `outcome` | `allow`, `alert` (la commande part une fois l'alerte écrite à l'audit) ou `deny`. `review` n'est pas encore disponible |
+
+Si plusieurs règles ou plusieurs commandes d'une ligne s'appliquent, **l'issue la plus sévère l'emporte**. Le proxy lit la ligne comme bash : il voit `rm` dans `ls; rm x`, `$(rm x)`, `sudo rm x`, `xargs rm`, `find . -exec rm {} \;` ou `bash -c 'rm x'`.
+
+**Une politique qui contient `deny` change le terminal.** Le proxy ne laisse passer que les touches qu'il sait suivre : la frappe en caractères ASCII, l'effacement, Ctrl-C, Ctrl-D, Ctrl-U et Ctrl-W. La complétion, l'historique, le déplacement du curseur, les lettres accentuées et les programmes plein écran ne répondent plus ; une cloche le signale. Une ligne qu'il ne sait pas lire (nom de commande calculé comme `$CMD`, syntaxe invalide, rappel d'historique `!x`, plus de 8 Kio) est refusée. Réservez-la à un compte d'exploitation aux gestes connus ; ailleurs, préférez `alert`, qui laisse toutes les touches.
+
+**Avec `"default":"deny"`** :
+
+- le mot de passe demandé par `sudo` et tapé à la main est jugé comme une commande, donc refusé : utilisez l'injection d'un secret du Vault ;
+- le contenu d'un document intégré (`cat <<EOF`) est jugé ligne à ligne, et refusé de même.
+
+**Ce que voit l'opérateur** : la ligne est effacée, la session continue, et un message dit quelle règle a refusé. Dans un collage, les lignes qui suivent la ligne refusée sont abandonnées.
+
+**Ce que voit l'auditeur** : `session.command_alerted` et `session.command_refused`, avec le rang de la règle et le programme qu'elle nomme, jamais la ligne ; ils alimentent les [alertes de session](audit-and-compliance.md). La ligne est dans l'enregistrement, suivie d'une marque si elle a été refusée. Sous une politique qui ne fait qu'alerter, `session.command_unverified` est écrit une fois par session quand une touche ou une ligne n'a pas pu être suivie : les alertes peuvent alors être incomplètes.
+
+Le break-glass n'y échappe pas. SFTP, SCP, rsync et les tunnels ne sont pas concernés.
+
+**Mise à jour** : d'abord le Password Vault, puis les proxys SSH, puis le Session Broker. Tant qu'un proxy est plus ancien, une connexion à un compte qui porte une politique y est refusée ; un Broker récent devant un Vault ancien refuse toutes les connexions SSH.
+
 ## rsync (ADR-0082)
 
 `rsync` passe par le proxy, dans les deux sens, avec le même ticket :

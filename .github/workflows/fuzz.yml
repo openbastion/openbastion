@@ -1,4 +1,4 @@
-# The parsers a target or a browser feeds, fuzzed (ADR-0071, increment 4): every Fuzz target of the
+# The parsers a target, a browser or an operator feeds, fuzzed (ADR-0071, increment 4; ADR-0228): every Fuzz target of the
 # protocol packages for 30 s, on each pull request that touches them and once a week. A failure
 # keeps the input that found it as an artifact, to become a regression test.
 name: Fuzz
@@ -11,6 +11,7 @@ on:
       - pkg/rdp/**
       - pkg/vnc/**
       - pkg/screenstream/**
+      - pkg/commandjudge/**
       - .github/workflows/fuzz.yml
 permissions:
   contents: read
@@ -28,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [./pkg/rdp, ./pkg/vnc, ./pkg/screenstream]
+        package: [./pkg/rdp, ./pkg/vnc, ./pkg/screenstream, ./pkg/commandjudge]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

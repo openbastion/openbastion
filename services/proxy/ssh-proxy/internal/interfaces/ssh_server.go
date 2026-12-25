@@ -44,6 +44,8 @@ type SSHServer struct {
 	TunnelAudit    SSHTunnelAuditor
 	TunnelResolver SSHTunnelResolver
 	TunnelDialer   SSHTunnelDialer
+	// CommandAudit is mandatory for a session with a command policy (ADR-0228).
+	CommandAudit sshcodec.CommandAuditor
 	// Targets opens every connection to a target, and holds the policy the tunnels follow without
 	// its exceptions (ADR-0222). Nil is the strict default.
 	Targets *targetdial.Dialer
@@ -64,6 +66,11 @@ type SSHServer struct {
 // unrecorded was sent to the target.
 const recordingRefusedMessage = "\r\nopenbastion: session ended because recording is unavailable. " +
 	"No command that could not be recorded was sent to the target.\r\n"
+
+// commandAlertRefusedMessage is what the operator reads when a command that alerts could be neither
+// audited nor taken back from the target (ADR-0228 § 9).
+const commandAlertRefusedMessage = "\r\nopenbastion: session ended because the alert of a command could not be recorded. " +
+	"The command was not run.\r\n"
 
 // sessionExpiredMessage is what the operator reads when the proxy cuts the
 // session at the end of its allotted time.
@@ -226,6 +233,11 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 		// rsync: recorded before the target starts it, and when it ends (ADR-0082).
 		Rsync:  started.rsync,
 		Events: recordingTap,
+		// The commands of a shell, judged as they were recorded (ADR-0228).
+		CommandPolicy: resolved.CommandPolicy,
+		CommandTap:    recordingTap,
+		CommandAudit:  s.CommandAudit,
+		ActorID:       resolved.ActorID,
 	}
 
 	if err := s.Listener.Serve(ctx, meta, codec, clientChannel, targetConn); err != nil {
@@ -233,6 +245,8 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 		switch {
 		case errors.Is(err, proxycore.ErrRecordingUnavailable):
 			tell(clientChannel, shellRequested, recordingRefusedMessage)
+		case errors.Is(err, sshcodec.ErrCommandAlertNotRecorded):
+			tell(clientChannel, shellRequested, commandAlertRefusedMessage)
 		case errors.Is(err, proxycore.ErrSessionExpired):
 			tell(clientChannel, shellRequested, sessionExpiredMessage)
 		case errors.Is(err, proxycore.ErrSessionRevoked):

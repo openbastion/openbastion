@@ -63,6 +63,19 @@ replace github.com/openbastion/openbastion/pkg/sftpstream => ../../../pkg/sftpst
 
 replace github.com/openbastion/openbastion/pkg/sshtunnel => ../../../pkg/sshtunnel
 
+// La politique de commande d'un compte et le juge des lignes tapées (ADR-0228). Des replace locaux,
+// comme pour pkg/mtls ; le juge apporte l'analyseur de shell, que seul ce proxy lie.
+require (
+	github.com/openbastion/openbastion/pkg/commandjudge v0.0.0
+	github.com/openbastion/openbastion/pkg/commandpolicy v0.0.0
+)
+
+require mvdan.cc/sh/v3 v3.15.0 // indirect
+
+replace github.com/openbastion/openbastion/pkg/commandjudge => ../../../pkg/commandjudge
+
+replace github.com/openbastion/openbastion/pkg/commandpolicy => ../../../pkg/commandpolicy
+
 // The one way to connect to a target (ADR-0222). A local replace, as for pkg/mtls.
 require github.com/openbastion/openbastion/pkg/targetdial v0.0.0
 

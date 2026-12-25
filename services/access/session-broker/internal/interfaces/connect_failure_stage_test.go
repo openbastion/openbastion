@@ -12,6 +12,8 @@ func TestConnectFailureStageUsesOnlySafeCategories(t *testing.T) {
 		want string
 	}{
 		{name: "screen profile", err: errors.New("unavailable: reading the account's screen profile: private detail"), want: "account_screen_profile"},
+		{name: "command policy not read", err: errors.New("unavailable: reading the account's command policy: private detail"), want: "account_command_policy"},
+		{name: "command policy not enforced", err: errors.New("establishing session on proxy: unavailable: the selected proxy does not enforce the account's command policy"), want: "proxy_command_policy"},
 		{name: "account lookup", err: errors.New("resolving account: private detail"), want: "account_lookup"},
 		{name: "vault scope", err: errors.New("authorizing vault scope: private detail"), want: "vault_scope"},
 		{name: "proxy establish", err: errors.New("establishing session on proxy: private detail"), want: "proxy_establish"},

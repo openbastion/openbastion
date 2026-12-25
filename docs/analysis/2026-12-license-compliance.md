@@ -163,7 +163,7 @@ flowchart TD
 
 | Dépendance | Pour | Licence | Statut |
 |---|---|---|---|
-| `mvdan.cc/sh` | ADR-0228 (politiques de commande) | BSD-3-Clause | acceptée par le propriétaire le 25 décembre 2026, pas encore ajoutée |
+| `mvdan.cc/sh` | ADR-0228 (politiques de commande) | BSD-3-Clause | acceptée par le propriétaire le 25 décembre 2026 ; ajoutée en v3.15.0, dans `pkg/commandjudge` et le SSH Proxy |
 | moteur SSH d'OpenBao | ADR-0226 (certificats éphémères) | MPL-2.0 | OpenBao est déjà le fournisseur Transit pris en charge (ADR-0049, ADR-0058) ; un moteur de plus, aucune licence nouvelle |
 
 Les autres propositions (ADR-0222 à 0225, 0227, 0229 et 0230) n'utilisent que la bibliothèque standard Go et des briques déjà présentes.

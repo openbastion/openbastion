@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/commandpolicy"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/infrastructure"
@@ -181,7 +182,7 @@ func TestProxyClient_SendsSSHTunnelCapabilityAndExactAccountPolicy(t *testing.T)
 	}))
 	defer srv.Close()
 	policy := sshtunnel.Policy{Destinations: []sshtunnel.Destination{{Host: "DB.INTERNAL.", Port: 5432}}}
-	endpoint, ticket, err := (&infrastructure.ProxyClientHTTPClient{BaseURL: srv.URL}).EstablishSessionWithSSHTunnelPolicy(context.Background(), "session-1", "ssh", "target:22", "root", "opaque-scope", time.Minute, false, domain.ClipboardRights{}, domain.ScreenChoice{}, domain.BrowserSFTPPolicy{UploadEnabled: true}, "operator-1", "account-1", true, policy)
+	endpoint, ticket, err := (&infrastructure.ProxyClientHTTPClient{BaseURL: srv.URL}).EstablishSSHSession(context.Background(), "session-1", "ssh", "target:22", "root", "opaque-scope", time.Minute, false, domain.ClipboardRights{}, domain.ScreenChoice{}, domain.BrowserSFTPPolicy{UploadEnabled: true}, "operator-1", "account-1", true, policy, commandpolicy.Policy{})
 	if err != nil || endpoint != "ssh-proxy:2222" || ticket != "ticket_x" {
 		t.Fatalf("endpoint=%q ticket=%q err=%v", endpoint, ticket, err)
 	}
@@ -198,6 +199,45 @@ func TestProxyClient_SendsSSHTunnelCapabilityAndExactAccountPolicy(t *testing.T)
 	}
 }
 
+// ADR-0228 § 10: a proxy that does not answer that it enforces the policy opens no session. An older
+// one answers with a ticket and says nothing.
+func TestProxyClient_RefusesAProxyThatDoesNotEnforceTheCommandPolicy(t *testing.T) {
+	policy := commandpolicy.Policy{Rules: []commandpolicy.Rule{{Program: "rm", Outcome: commandpolicy.Deny}}}
+	digest, err := policy.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, _ := commandpolicy.Policy{Rules: []commandpolicy.Rule{{Program: "rm", Outcome: commandpolicy.Alert}}}.Digest()
+	for name, tc := range map[string]struct {
+		policy commandpolicy.Policy
+		answer string
+		opens  bool
+	}{
+		"it enforces the policy":          {policy, `,"command_policy_sha256":"` + digest + `"`, true},
+		"an older proxy":                  {policy, ``, false},
+		"it enforces another policy":      {policy, `,"command_policy_sha256":"` + other + `"`, false},
+		"no policy, an older proxy":       {commandpolicy.Policy{}, ``, true},
+		"no policy, a proxy of this kind": {commandpolicy.Policy{}, `,"command_policy_sha256":""`, true},
+	} {
+		var got map[string]any
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_ = json.NewDecoder(r.Body).Decode(&got)
+			_, _ = w.Write([]byte(`{"proxy_endpoint":"ssh-proxy:2222","connection_ticket":"ticket_x"` + tc.answer + `}`))
+		}))
+		_, ticket, err := (&infrastructure.ProxyClientHTTPClient{BaseURL: srv.URL}).EstablishSSHSession(context.Background(), "s", "ssh", "h:22", "root", "scope", time.Minute, false, domain.ClipboardRights{}, domain.ScreenChoice{}, domain.BrowserSFTPPolicy{}, "operator", "account", false, sshtunnel.Policy{}, tc.policy)
+		srv.Close()
+		if tc.opens != (err == nil) || tc.opens != (ticket != "") {
+			t.Errorf("%s: ticket %q, error %v", name, ticket, err)
+		}
+		if err != nil && !errors.Is(err, domain.ErrUnavailable) {
+			t.Errorf("%s: %v is not said to be an unavailability", name, err)
+		}
+		if _, sent := got["command_policy"]; sent == tc.policy.Empty() {
+			t.Errorf("%s: sent %v", name, got["command_policy"])
+		}
+	}
+}
+
 func TestProxyClient_RejectsMalformedSSHTunnelMetadataBeforeSending(t *testing.T) {
 	for _, tc := range []struct {
 		actorID, accountID, protocol string
@@ -207,7 +247,7 @@ func TestProxyClient_RejectsMalformedSSHTunnelMetadataBeforeSending(t *testing.T
 		{actorID: "operator", accountID: "account", protocol: "ssh", policy: sshtunnel.Policy{Destinations: []sshtunnel.Destination{{Host: "*", Port: 22}}}},
 		{actorID: "operator", accountID: "", protocol: "ssh"},
 	} {
-		_, _, err := (&infrastructure.ProxyClientHTTPClient{BaseURL: "http://127.0.0.1:1"}).EstablishSessionWithSSHTunnelPolicy(context.Background(), "s", tc.protocol, "h", "u", "scope", time.Minute, false, domain.ClipboardRights{}, domain.ScreenChoice{}, domain.BrowserSFTPPolicy{}, tc.actorID, tc.accountID, true, tc.policy)
+		_, _, err := (&infrastructure.ProxyClientHTTPClient{BaseURL: "http://127.0.0.1:1"}).EstablishSSHSession(context.Background(), "s", tc.protocol, "h", "u", "scope", time.Minute, false, domain.ClipboardRights{}, domain.ScreenChoice{}, domain.BrowserSFTPPolicy{}, tc.actorID, tc.accountID, true, tc.policy, commandpolicy.Policy{})
 		if err == nil {
 			t.Fatalf("invalid metadata accepted: %+v", tc)
 		}
