@@ -317,10 +317,11 @@ L'ADR fait foi. Par rapport à ce qui était proposé ici :
 - **Écarts de l'ADR rédigé.** Pas d'outbox par puits, pas de syslog, de CEF ni d'OCSF dans le service, pas de route `/audit/sinks` ; l'alerte passe par ADR-0045, car celles d'ADR-0117 appartiennent à une session.
 - **Référence.** Werbot (`audit/export`), JumpServer.
 
-### ADR-0228 (proposé) — Les politiques de commande sont une aide à l'audit appliquée par le proxy ; une commande illisible est refusée
+### [ADR-0228](../adr/0228-les-politiques-de-commande-ssh-sont-un-garde-fou-applique-par-le-proxy.md) (proposé, rédigé le 25 décembre 2026) — Les politiques de commande SSH sont un garde-fou appliqué par le proxy
 
-- **Décision.** Un nouveau paquet `pkg/cmdpolicy` classe chaque `exec` et chaque ligne validée par analyse syntaxique shell, en classes de risque. L'issue est `allow`, `alert`, `deny` ou `review`. La revue passe par le Workflow Service, avec refus à l'expiration. Une ligne non reconstructible donne `deny` (leçon d'OneTerm). L'interface le présente comme une aide à l'audit, pas comme une frontière de sécurité.
-- **À décider.** **Dépendance nouvelle** : l'analyseur `mvdan.cc/sh` (BSD-3-Clause).
+- **Décision.** Une politique par compte SSH : `allow`, `alert`, `review` ou `deny` par programme, jugée par analyse syntaxique avant l'Entrée. Une ligne illisible est refusée. Présenté comme un garde-fou, pas comme une frontière de sécurité.
+- **Écarts de l'ADR rédigé.** Pas de classes de risque ; pas d'`exec` à classer, le proxy les refuse déjà ; une politique bloquante ne transmet pas les touches que le proxy ne sait pas suivre (complétion, historique), sinon elles la contourneraient.
+- **À décider.** La dépendance `mvdan.cc/sh/v3` (BSD-3-Clause) et cette perte de confort.
 
 ### [ADR-0229](../adr/0229-un-utilisateur-se-desactive-et-ses-roles-se-reverifient-tant-que-son-jeton-vit.md) (accepté le 23 décembre 2026) — Un utilisateur se crée, change de rôles et se désactive par l'API publique
 
