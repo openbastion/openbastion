@@ -8361,3 +8361,22 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Prouvé** : `read_during_transition_test.go`. Ancien code : 8 scénarios sur 8 échouent, ainsi que le test où quatre lecteurs lisent pendant qu'un Broker travaille ; corrigé, 20 passages sur 20 avec `-race`. Un retour en arrière est refusé après une seule tête lue ; deux anciennes lignes posées tour à tour sont refusées. 10 mutations, 10 tuées. Sur vrais processus : retour en arrière refusé par un vrai Broker face à un vrai Audit Service, prise en main sur deux réplicas et observation VNC (cible simulée).
 - **Choix renversables** : six lectures, 20 ms entre deux lectures d'une ligne en avance.
 - **Limites** : une ligne réellement en avance de deux révisions est refusée en 100 ms environ au lieu d'aussitôt. Lire une demande ouvre une transaction de lecture ; son coût n'est pas mesuré. Deux *écritures* concurrentes peuvent encore rendre l'erreur à celle qui atteste la première, alors que son changement est fait : reproduit, au backlog (§2.1). Non rejoué ici : TigerVNC réel, RDP et Compose.
+
+## 25 décembre 2026 — ADR-0167, famille 45 : l'observation Shadow, et la fin de la migration
+
+- **Constat** : depuis la PR des teintes, `main` a reçu plus de cent PR. Une autre session a migré `portal.css` vers Tailwind (`8f52fc0a`). L'observation Shadow en lecture seule (`5c78ddb8`, `2df749c2`) avait écrit six règles de classes dans la feuille d'entrée de l'Admin UI (`web/admin-ui/src/app/tailwind.css`) : `.shadow-observation`, `.shadow-observation-form`, `.shadow-observation-state`, `.shadow-viewer`, `.shadow-viewer-heading` (et ses `h3` et `p`) et `.shadow-viewer-canvas`. Posées sans couche, après les utilitaires, elles l'emportaient par l'ordre sur le `gap` de `panelClass`. Aucune garde ne lisait cette feuille.
+- **Changement** :
+  - Les six règles deviennent des utilitaires sur les tokens, dans `web/admin-ui/src/pages/sessions/shadow-classes.ts`.
+  - Les deux sections composent `cn(surfaceClass, panelClass, …)` : `gap-3` écarte `gap-[0.9rem]`, comme le faisait la cascade.
+  - Les `h3` et `p` de l'en-tête deviennent des variantes de descendant (`[&_h3]:m-0`), au même poids (0,1,1) que la règle qu'elles remplacent.
+  - Le canevas garde `[user-select:none]`, sans le préfixe que `select-none` ajouterait.
+- **Garde** : `styles-after-utilities.test.ts` vérifie que les feuilles d'entrée Tailwind des deux applications ne portent que des `@import` et des `@source`. Contre-épreuve : sur la feuille de `main`, elle échoue et nomme les six règles.
+- **Test non affaibli** : `ShadowObservation.test.tsx` cherchait `.shadow-observation` pour prouver que la section est absente devant le demandeur. Ce sélecteur, devenu vide, aurait gardé le test vert sans plus rien prouver. Le test cherche désormais la section par son `aria-labelledby`, et le test de la demande approuvée vérifie que ce même sélecteur la trouve quand elle est rendue.
+- **Mesures** :
+  - Banc d'équivalence sur le balisage des deux composants avec leurs vraies classes, dans 8 modes (clair, sombre, couleurs forcées, cinq largeurs), au repos et sous `:hover`, `:focus-visible` et `:active` forcés : **0 écart sur 1 372 relevés**. Le banc est construit sur les dépendances actuelles du dépôt.
+  - Contre-épreuve : sans les utilitaires Shadow, le banc trouve 7 350 écarts.
+- **Fin de la migration** : aucune classe `ob-*` ne reste dans les sources (la seule occurrence est le commentaire qui raconte la disparition de `ob-muted`). Aucune feuille ne porte de règle de classe applicative. `styles.css` garde ses quatre règles de page. La ligne ADR-0166 du backlog est close.
+- Corrigés au passage :
+  - l'en-tête de `foundation.css`, qui décrivait encore des primitives `.ob-*` et des « motifs applicatifs » dans `styles.css` ;
+  - la règle 10 du frontend, qui citait `portal.css`.
+- `make ui-test ui-build` est vert : 703 tests pour l'Admin UI, 370 pour le portail. `tsc` est vert dans les deux applications.

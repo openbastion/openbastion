@@ -3,10 +3,11 @@
  * --------------------------------------------------------------------------
  * The stylesheets load in this order (ADR-0166):
  *   1. foundation.css  — tokens (--ob-*), light and dark themes, element defaults;
- *   2. primitives.css  — the .ob-* primitives not yet written in Tailwind utilities;
+ *   2. primitives.css  — what the shared primitives keep on data-slot (no .ob-* class any more);
  *   3. the application's Tailwind entry (utilities on the token theme, tailwind.css) —
- *      they take the place the primitives had in the cascade;
- *   4. styles.css      — application patterns, which may still refine a primitive.
+ *      they take the place the primitives had in the cascade; the entry holds no rule;
+ *   4. styles.css      — only the page's rules that must follow the utilities (focus outline,
+ *      its forced-colors forms, reduced motion; ADR-0167, family 44).
  *
  * Visual authority: docs/ui/style-guide/ and docs/ui/reference-screens/.
  */
