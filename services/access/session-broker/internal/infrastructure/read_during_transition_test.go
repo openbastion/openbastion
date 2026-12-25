@@ -83,10 +83,11 @@ func TestPostgresRead_DuringATransitionIsNotAnAlteration(t *testing.T) {
 			t.Fatalf("%+v %v", got, err)
 		}
 	})
-	t.Run("two changes are written, and their attestations are on their way", func(t *testing.T) {
+	t.Run("two changes are written by a Broker from before ADR-0234, and their attestations are on their way", func(t *testing.T) {
 		sess := attestedSession(t, other, domain.StatusActive)
 		second := change(t, silent, sess)
 		change(t, silent, second)
+		dropEntries(t, db, sess.ID)
 		late := make(chan error, 1)
 		store, l := reader()
 		l.beforeHead = func() {

@@ -91,7 +91,7 @@ func TestPostgresWrite_TwoBrokersAttestInAnyOrder(t *testing.T) {
 		}
 		at(t, sess.ID, 3)
 	})
-	t.Run("the third of three, the first on its way", func(t *testing.T) {
+	t.Run("the third of three, the first on its way from a Broker from before ADR-0234", func(t *testing.T) {
 		sess := attestedSession(t, other, domain.StatusActive)
 		if err := owe(silent, sess, true); err != nil {
 			t.Fatal(err)
@@ -101,6 +101,9 @@ func TestPostgresWrite_TwoBrokersAttestInAnyOrder(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := owe(silent, sess, false); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`DELETE FROM session_metadata_unattested WHERE session_id = $1 AND revision = 2`, sess.ID); err != nil {
 			t.Fatal(err)
 		}
 		late := make(chan error, 1)

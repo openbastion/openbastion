@@ -74,8 +74,9 @@ func (s *PostgresStore) WithHeads(h domain.MetadataHeadReader) *PostgresStore {
 //   - the head's revision and digest: valid;
 //   - an older revision than the head: a rollback, refused;
 //   - the head's revision with another digest or key: an alteration, refused;
-//   - exactly one revision ahead (a change whose attestation was lost, §5), or no head yet: the row
-//     is attested now, and valid once the Audit Service has taken it;
+//   - ahead of the head: changes whose attestation was lost, attested now if their entries prove them
+//     (ADR-0234), and valid once the Audit Service has taken them;
+//   - no head yet: the row is attested now;
 //   - anything else, or the Audit Service not answering: refused. No cache.
 //
 // The head is read after the row, and a change made in between looks like a rollback: read decides.
@@ -94,26 +95,29 @@ func (s *PostgresStore) againstHead(ctx context.Context, sess *domain.Session) e
 	switch {
 	case found && sess.MetadataRevision == head.Revision && digest == head.Digest:
 		return nil
-	case !found || sess.MetadataRevision == head.Revision+1:
-		err := s.attestOne(ctx, sess)
-		if errors.Is(err, domain.ErrMetadataIntegrity) {
+	case !found || sess.MetadataRevision > head.Revision:
+		if !found {
+			err = s.attestOne(ctx, sess)
+		} else {
+			err = s.catchUp(ctx, sess, head)
+		}
+		var refusal headRefusal
+		if errors.Is(err, domain.ErrMetadataIntegrity) && !errors.As(err, &refusal) {
 			return headRefusal{why: fmt.Sprintf("the audit's head refuses revision %d of session %q: %v", sess.MetadataRevision, sess.ID, err)}
 		}
 		return err
 	case sess.MetadataRevision < head.Revision:
 		return headRefusal{why: fmt.Sprintf("session %q is at revision %d, its head at %d: the row was rolled back, it is not used", sess.ID, sess.MetadataRevision, head.Revision)}
-	case sess.MetadataRevision == head.Revision:
-		return headRefusal{why: fmt.Sprintf("session %q at revision %d differs from its attested head: the row was altered, it is not used", sess.ID, sess.MetadataRevision)}
 	default:
-		return headRefusal{ahead: true, why: fmt.Sprintf("session %q is at revision %d, %d ahead of its head: it is not used", sess.ID, sess.MetadataRevision, sess.MetadataRevision-head.Revision)}
+		return headRefusal{why: fmt.Sprintf("session %q at revision %d differs from its attested head: the row was altered, it is not used", sess.ID, sess.MetadataRevision)}
 	}
 }
 
 // headRefusal is domain.ErrMetadataIntegrity: a row its session's head does not vouch for, and why.
 type headRefusal struct {
 	why string
-	// ahead: more than one change is not attested. Two Brokers changing the session one after the other
-	// leave it so while their attestations are on their way.
+	// ahead: changes are not attested, and not all recorded. Either they were attested since the head
+	// was read, or a Broker from before ADR-0234 made them and its attestations are on their way.
 	ahead bool
 }
 
@@ -209,8 +213,8 @@ func (s *PostgresStore) WithAttestor(a domain.MetadataAttestor) *PostgresStore {
 }
 
 // attest moves the head of each session written to its new revision. The rows are committed: a
-// failure here is a change not confirmed, which the next read of the session finds one revision
-// ahead of its head (§5).
+// failure here is a change not confirmed, which the next read of the session, or the sweep, attests
+// from its entry (ADR-0234).
 func (s *PostgresStore) attest(ctx context.Context, written ...*domain.Session) error {
 	for _, sess := range written {
 		if err := s.confirm(ctx, sess); err != nil {
@@ -228,31 +232,23 @@ func (s *PostgresStore) attest(ctx context.Context, written ...*domain.Session) 
 //
 //   - too late: the next change was attested first. The Audit Service says it attested this revision
 //     too, so the head follows from it; the change stands if the row is still its head's;
-//   - too early: the change before, somebody else's, is not attested yet. It is the row this one was
-//     made from, read under the lock and its MAC verified: it is attested first, as a read would (§6).
+//   - too early: changes before it are not attested yet. A read attests them all from their entries,
+//     this one with them (ADR-0234); it is then asked again whether this one is among them.
 //
 // Anything else is the refusal it was.
 func (s *PostgresStore) confirm(ctx context.Context, sess *domain.Session) error {
-	for n := 1; ; n++ {
-		err := s.attestOne(ctx, sess)
-		if errors.Is(err, domain.ErrMetadataSuperseded) && s.heads != nil {
-			_, err := s.read(ctx, sess.ID, nil)
+	err := s.attestOne(ctx, sess)
+	if s.heads != nil && errors.Is(err, domain.ErrMetadataGap) {
+		if _, err := s.read(ctx, sess.ID, nil); err != nil {
 			return err
 		}
-		before := sess.Stored
-		if !errors.Is(err, domain.ErrMetadataGap) || before.Revision+1 != sess.MetadataRevision || n == maxReads {
-			return err
-		}
-		switch err := s.attestRow(ctx, sess.ID, before); {
-		case err == nil, errors.Is(err, domain.ErrMetadataSuperseded):
-		case errors.Is(err, domain.ErrMetadataGap): // a third Broker's, on its way
-			if err := sleep(ctx, attestationLag); err != nil {
-				return err
-			}
-		default:
-			return err
-		}
+		err = s.attestOne(ctx, sess)
 	}
+	if s.heads != nil && errors.Is(err, domain.ErrMetadataSuperseded) {
+		_, err := s.read(ctx, sess.ID, nil)
+		return err
+	}
+	return err
 }
 
 func sleep(ctx context.Context, d time.Duration) error {
@@ -270,7 +266,11 @@ func (s *PostgresStore) attestOne(ctx context.Context, sess *domain.Session) err
 	if sess.Stored.Revision == row.Revision {
 		row.KeyID = sess.Stored.KeyID
 	}
-	return s.attestRow(ctx, sess.ID, row)
+	if err := s.attestRow(ctx, sess.ID, row); err != nil {
+		return err
+	}
+	s.forget(ctx, sess.ID, row.Revision)
+	return nil
 }
 
 func (s *PostgresStore) attestRow(ctx context.Context, id string, row domain.MetadataHead) error {
@@ -409,6 +409,9 @@ func nullableDigest(digest []byte) any {
 func (s *PostgresStore) update(ctx context.Context, q querier, next *domain.Session, extraSet string, extra ...any) error {
 	domain.TruncateMetadataTimes(next)
 	read := next.MetadataRevision
+	if next.Stored.Revision != read {
+		return fmt.Errorf("session-broker: session %q is changed from revision %d, and was read at %d", next.ID, read, next.Stored.Revision)
+	}
 	revision := read + 1
 	key := s.keys[0]
 	mac := domain.SignMetadata(key, next, revision)
@@ -439,7 +442,7 @@ func (s *PostgresStore) update(ctx context.Context, q querier, next *domain.Sess
 		return fmt.Errorf("session-broker: session %q changed under its lock", next.ID)
 	}
 	next.MetadataRevision, next.Integrity = revision, domain.IntegrityAttested
-	return nil
+	return s.record(ctx, q, next, next.Stored.Digest)
 }
 
 // insert writes a new session as revision 1, signed.
@@ -466,7 +469,7 @@ func (s *PostgresStore) insert(ctx context.Context, q querier, sess *domain.Sess
 		return err
 	}
 	sess.MetadataRevision, sess.Integrity = 1, domain.IntegrityAttested
-	return nil
+	return s.record(ctx, q, sess, [32]byte{})
 }
 
 // Save creates a session, or changes the one stored. What a change may touch is deliberately short:
@@ -1022,8 +1025,8 @@ func (s *PostgresStore) ExpireDue(ctx context.Context, now time.Time, limit int)
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	// The expiries are committed and stand; a revision not attested now is found one ahead of its
-	// head by the next read (§5), and does not hold up the others.
+	// The expiries are committed and stand; a revision not attested now is attested from its entry
+	// later (ADR-0234), and does not hold up the others.
 	for _, sess := range due {
 		if err := s.attest(ctx, sess); err != nil {
 			log.Printf("session-broker: the expiry of session %q: %v", sess.ID, err)
@@ -1117,8 +1120,9 @@ func (s *PostgresStore) MarkAfterUseDelivered(ctx context.Context, id string) er
 // Reattest re-signs under the current key up to limit rows still signed under another one (ADR-0116
 // §7), and says how many it did and how many remain. Each row is verified under the key that signed
 // it and compared with its head before it is signed again: a rotation never makes valid a row that
-// was altered or rolled back. A row that fails either is left as it is, and logged. Once remaining
-// is 0, the previous key can be withdrawn.
+// was altered or rolled back. A row that fails either is left as it is, and logged. A change not
+// attested yet counts too: its entry is verified under the key that signed it (ADR-0234). Once
+// remaining is 0, the previous key can be withdrawn.
 func (s *PostgresStore) Reattest(ctx context.Context, limit int) (reattested, remaining int, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -1157,7 +1161,9 @@ func (s *PostgresStore) Reattest(ctx context.Context, limit int) (reattested, re
 			log.Printf("session-broker: the re-signed revision of session %q: %v", sess.ID, err)
 		}
 	}
-	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM sessions WHERE metadata_key_id <> $1 AND NOT legacy_unverified`, s.keys[0].ID).Scan(&remaining); err != nil {
+	if err := s.db.QueryRowContext(ctx, `
+		SELECT (SELECT count(*) FROM sessions WHERE metadata_key_id <> $1 AND NOT legacy_unverified)
+		     + (SELECT count(*) FROM session_metadata_unattested WHERE key_id <> $1)`, s.keys[0].ID).Scan(&remaining); err != nil {
 		return len(done), 0, err
 	}
 	return len(done), remaining, nil

@@ -1,6 +1,6 @@
 # ADR-0234 — Une session changée pendant une panne de l'Audit se répare par ses révisions signées
 
-**Statut** `Proposé` · 25 décembre 2026 · demandé par le propriétaire du projet (« Rédiger cet ADR »)
+**Statut** `Accepté, mis en œuvre` · 25 décembre 2026 · demandé (« Rédiger cet ADR ») puis accepté (« Accepter ADR-0234 ») par le propriétaire du projet
 
 **Contexte** — Limite écrite dans ADR-0116 §5 : une ligne de session en avance d'une seule révision sur sa tête se répare, un écart plus grand est refusé. Mesuré le 25 décembre 2026 sur `e48e135`, avec un vrai Session Broker, un vrai Audit Service et deux bases PostgreSQL (Vault simulé) :
 
@@ -92,10 +92,22 @@ sequenceDiagram
 - **Mettre l'attestation en file dans l'Audit** : il est justement en panne.
 - **Ne rien faire et corriger le guide** : les revues de break-glass concernées resteraient impossibles.
 
-**Questions pour le propriétaire**
+**Questions tranchées par le propriétaire**
 
-| Question | Proposition |
+| Question | Réponse retenue |
 |---|---|
 | Ajouter une table et une écriture par changement de session, pour ne rien céder sur l'intégrité ? | oui |
 | Laisser refusées les sessions déjà bloquées avant la livraison ? | oui ; les débloquer demanderait de croire une ligne sans preuve |
 | Livrer en une seule fois, sans variable pour l'activer ? | oui ; une panne ne prévient pas |
+
+**Mise en œuvre** (25 décembre 2026)
+
+- **Où** : migration `021_session_metadata_unattested.sql`, `domain/metadata_unattested.go`, `infrastructure/unattested_store.go`.
+- **Deux précisions, pour les mises à jour progressives** :
+  - Une ligne en avance d'**une seule** révision **sans aucune entrée** se répare encore selon ADR-0116 §5 : un Broker d'avant cet ADR l'a écrite. Supprimer l'entrée d'un changement unique ne bloque donc pas la session ; elle reste celle que sa signature et sa tête désignent.
+  - Quand des entrées manquent, le Broker regarde encore jusqu'à six fois en 100 ms avant de refuser : elles ont pu être attestées et supprimées entre-temps, ou venir d'un ancien Broker.
+- **En plus** : le balayage nomme une session dont une entrée est plus récente que la ligne. C'est la trace d'une ligne remise en arrière pendant la panne, si l'auteur a laissé l'entrée. La session reste lisible, comme dit plus haut.
+- **Prouvé sur processus réels** (`session_metadata_outage_test.go`, deux Brokers) : avec l'ancien Broker, cinq sessions sur cinq répondent `500` et la revue aussi ; avec le nouveau, cinq sur cinq répondent `200`, la revue est enregistrée, et le journal contient chaque révision une fois, dans l'ordre, sa chaîne vérifiée.
+- **Attaques** : chaque ligne du tableau est jouée sur PostgreSQL, sauf la dernière, limite connue. 24 gardes retirées une à une, 24 vues par les tests.
+- **Coût d'un changement de session**, PostgreSQL et mTLS sur la même machine, trois passages de 1 000 changements : médiane de 3,4 à 3,6 ms avant, de 3,9 à 4,9 ms après.
+- **Non mesuré** : la durée du rattrapage après une très longue panne. Le balayage traite 200 sessions au plus par passage, toutes les 30 secondes par défaut ; une session lue avant est réparée aussitôt.
