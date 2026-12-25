@@ -4599,10 +4599,22 @@ paths:
   /policies:
     get:
       tags: [policies]
-      summary: Liste les politiques RBAC
+      summary: Liste les politiques RBAC (ADR-0225)
+      description: >-
+        Requiert `authz:policy:read` sur `authz:policy-admin`. Dans l'ordre du rôle, du motif de
+        ressource, du motif d'action, puis de l'effet. Chaque page est écrite à l'audit
+        (`authz.policies_read`) avant d'être rendue.
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { in: query, name: role, description: "Rôle exact.", schema: { type: string, minLength: 1, maxLength: 256 } }
+        - { in: query, name: effect, schema: { type: string, enum: [allow, deny] } }
       responses:
         "200":
           description: Page de politiques
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
           content:
             application/json:
               schema:
@@ -4613,6 +4625,11 @@ paths:
                       items:
                         type: array
                         items: { $ref: "#/components/schemas/Policy" }
+        "400": { description: "Paramètre inconnu, répété, vide ou hors bornes" }
+        "401": { description: "Jeton absent, invalide ou révoqué" }
+        "403": { description: "Permission authz:policy:read absente" }
+        "429": { description: "Limite de requêtes de la Gateway atteinte ; réessayer après Retry-After" }
+        "503": { description: "Authorization ou l'Audit Service ne répond pas ; rien n'est rendu" }
     post:
       tags: [policies]
       summary: Crée une politique RBAC
@@ -4650,6 +4667,65 @@ paths:
             Le magasin des politiques ne répond pas ou, pour un `allow`, l'Audit Service n'a pas pris
             l'événement ; rien n'est créé. Le corps ne dit pas la cause (ADR-0043). Un `deny` est créé
             même sans l'audit : son événement part dès que l'Audit Service répond (ADR-0225).
+
+  /policies/explain:
+    post:
+      tags: [policies]
+      summary: Dit pourquoi un accès est permis ou refusé (ADR-0225)
+      description: >-
+        Requiert `authz:policy:read` sur `authz:policy-admin` et, pour un `userId`,
+        `directory:user:read` sur `directory:user-admin`. La réponse est celle que les politiques
+        donnent maintenant, aux rôles que le compte a maintenant. Elle ne dit pas qu'une session
+        s'ouvrira : l'approbation, l'épinglage de la cible, les quotas et le second facteur se
+        décident ailleurs. Écrite à l'audit (`authz.decision_explained`) avant d'être rendue.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExplainPolicyRequest" }
+      responses:
+        "200":
+          description: La réponse et toutes les politiques qui couvrent la question
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PolicyExplanation" }
+        "400": { description: "Joker dans la question, userId et roles ensemble (ou aucun des deux), champ inconnu, texte ou nombre hors bornes, corps de plus de 64 Kio" }
+        "401": { description: "Jeton absent, invalide ou révoqué" }
+        "403": { description: "Une des permissions requises est absente" }
+        "404": { description: "Aucun compte de cet identifiant" }
+        "429": { description: "Limite de requêtes de la Gateway atteinte ; réessayer après Retry-After" }
+        "503": { description: "Authorization, Authentication ou l'Audit Service ne répond pas ; aucune explication partielle" }
+
+  /policies/simulate:
+    post:
+      tags: [policies]
+      summary: Essaie une politique sans la créer (ADR-0225)
+      description: >-
+        Requiert `authz:policy:read` sur `authz:policy-admin`. Rien n'est écrit dans les politiques.
+        Une politique que la création refuserait n'est pas une erreur ici : `refusal` dit pourquoi.
+        Écrite à l'audit (`authz.policy_simulated`) avant d'être rendue.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SimulatePolicyRequest" }
+      responses:
+        "200":
+          description: Ce que la politique changerait
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PolicySimulation" }
+        "400": { description: "Joker dans une question, champ inconnu, plus de 100 questions, texte ou nombre hors bornes, corps de plus de 64 Kio" }
+        "401": { description: "Jeton absent, invalide ou révoqué" }
+        "403": { description: "Permission authz:policy:read absente" }
+        "429": { description: "Limite de requêtes de la Gateway atteinte ; réessayer après Retry-After" }
+        "503": { description: "Authorization ou l'Audit Service ne répond pas ; rien n'est rendu" }
 
   /audit/events:
     get:
@@ -5382,6 +5458,7 @@ components:
             accounts.kerberos: false
             accounts.sshAuthentication: false
             policies.create: false
+            policies.read: false
             sessions.create: true
             sessions.breakglass: false
             sessions.approve: false
@@ -5853,8 +5930,125 @@ components:
         - $ref: "#/components/schemas/PolicyInput"
         - type: object
           properties:
-            id: { type: string, format: uuid }
+            id: { type: string, example: "policy_5f0c2a9be41d7733" }
+            createdBy: { type: string, description: "Nom de connexion de l'auteur" }
             createdAt: { type: string, format: date-time }
+
+    PolicyOutcome:
+      type: string
+      enum: [allowed, denied_by_policy, no_policy]
+      description: "Permis ; refusé par une politique `deny` ; refusé parce qu'aucune politique ne le permet"
+
+    PolicyQuestionRoles:
+      type: array
+      minItems: 1
+      maxItems: 32
+      items: { type: string, minLength: 1, maxLength: 256 }
+
+    ExplainPolicyRequest:
+      type: object
+      additionalProperties: false
+      required: [resource, action]
+      description: Exactement l'un de `userId` et `roles`.
+      oneOf:
+        - required: [userId]
+        - required: [roles]
+      properties:
+        userId: { type: string, pattern: '^[A-Za-z0-9_-]{1,128}$' }
+        roles: { $ref: "#/components/schemas/PolicyQuestionRoles" }
+        resource: { type: string, minLength: 1, maxLength: 256, example: "vault:account:prod-db-01", description: "Exacte, sans joker" }
+        action: { type: string, minLength: 1, maxLength: 256, example: "session:create", description: "Exacte, sans joker" }
+
+    PolicyExplanation:
+      type: object
+      required: [allowed, outcome, roles, policies, totalPolicies]
+      properties:
+        allowed: { type: boolean }
+        outcome: { $ref: "#/components/schemas/PolicyOutcome" }
+        userId: { type: string, description: "Pour une question sur un compte" }
+        userActive: { type: boolean, description: "Pour une question sur un compte : faux, il ne peut pas se connecter, quoi que disent les politiques" }
+        roles: { type: array, items: { type: string }, description: "Les rôles pris en compte" }
+        policies:
+          type: array
+          maxItems: 100
+          description: Celles qui donnent la réponse d'abord
+          items:
+            type: object
+            required: [policy, part]
+            properties:
+              policy: { $ref: "#/components/schemas/Policy" }
+              part:
+                type: string
+                enum: [decides, overridden, inert]
+                description: >-
+                  `decides` : elle donne la réponse, seule ou avec d'autres ; `overridden` : un `allow`
+                  annulé par un `deny` ; `inert` : un `allow` qui n'ouvre pas le break-glass, faute de
+                  le nommer (ADR-0191)
+        totalPolicies: { type: integer, minimum: 0 }
+
+    SimulatePolicyRequest:
+      type: object
+      additionalProperties: false
+      required: [policy]
+      properties:
+        policy: { $ref: "#/components/schemas/PolicyInput" }
+        questions:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [roles, resource, action]
+            properties:
+              roles: { $ref: "#/components/schemas/PolicyQuestionRoles" }
+              resource: { type: string, minLength: 1, maxLength: 256 }
+              action: { type: string, minLength: 1, maxLength: 256 }
+
+    PolicyOverlaps:
+      type: object
+      required: [policies, total]
+      properties:
+        policies: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/Policy" } }
+        total: { type: integer, minimum: 0 }
+
+    PolicyAnswer:
+      type: object
+      required: [allowed, outcome]
+      properties:
+        allowed: { type: boolean }
+        outcome: { $ref: "#/components/schemas/PolicyOutcome" }
+
+    PolicySimulation:
+      type: object
+      required: [overlaps, questions]
+      properties:
+        refusal:
+          type: string
+          enum: [invalid_effect, invalid_text, invalid_pattern, break_glass_not_named, right_missing, locks_author_out, already_exists]
+          description: >-
+            Pourquoi la création la refuserait à l'appelant ; absent, elle la créerait. Avec l'une des
+            quatre premières valeurs, personne ne peut la créer et le reste est vide ou inchangé.
+        redundant:
+          allOf: [{ $ref: "#/components/schemas/Policy" }]
+          description: Une politique du même rôle et du même effet qui couvre déjà tout ce qu'elle couvre
+        overlaps:
+          type: object
+          required: [sameRole, otherRoles]
+          description: Les politiques d'effet contraire qui se croisent avec elle
+          properties:
+            sameRole: { $ref: "#/components/schemas/PolicyOverlaps" }
+            otherRoles:
+              allOf: [{ $ref: "#/components/schemas/PolicyOverlaps" }]
+              description: Ne comptent que pour qui porte les deux rôles
+        questions:
+          type: array
+          description: Une réponse par question, dans l'ordre
+          items:
+            type: object
+            required: [before, after]
+            properties:
+              before: { $ref: "#/components/schemas/PolicyAnswer" }
+              after: { $ref: "#/components/schemas/PolicyAnswer" }
 
     AuditEvent:
       type: object

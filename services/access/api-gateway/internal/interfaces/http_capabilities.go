@@ -42,6 +42,7 @@ var capabilityCatalogue = []struct {
 	{"accounts.sshAuthentication", []capabilityCheck{{"vault:account-admin:", "vault:account:ssh-authentication", true}}},  // ADR-0226
 	// Authorization (requirePolicyAdmin).
 	{"policies.create", []capabilityCheck{{"authz:policy-admin", "authz:policy:create", false}}},
+	{"policies.read", []capabilityCheck{{"authz:policy-admin", "authz:policy:read", false}}}, // ADR-0225
 	// ADR-0138 — the UI uses these only to expose relevant controls; every targeted route
 	// still checks the exact user or manager resource independently.
 	{"approvalHierarchy.read", []capabilityCheck{{"approval-hierarchy:user:", "approval-hierarchy:read", true}, {"approval-hierarchy:all", "approval-hierarchy:read", false}}},

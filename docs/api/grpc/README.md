@@ -627,6 +627,8 @@ message CapabilitiesResponse {
 
 Depuis ADR-0138, le certificat mTLS `workflow-service` est également autorisé à appeler `CheckAccess` pour vérifier le candidat N+1 : `resource=session-approve:account:{account_id}`, `action=session:approve`, `context.actor_user_id` égal à l'approbateur candidat. Cette vérification est indépendante de la relation hiérarchique ; le service refuse si la politique n'autorise pas explicitement l'action.
 
+Depuis ADR-0225, trois routes de plus, HTTP/JSON sous mTLS, pour le certificat `api-gateway` **seul** : `POST /authz/v1/policies/list`, `/authz/v1/policies/explain` et `/authz/v1/policies/simulate`. Pas de RPC Protobuf. Leurs corps sont ceux des routes publiques (`docs/api/rest/openapi.yaml`), en camelCase, avec deux champs que seule la Gateway remplit, depuis le jeton vérifié : `actorId` et `actorRoles`. Pour `explain`, elle envoie aussi `userId` **et** les rôles actuels du compte, lus dans Authentication (jusqu'à 1 024, ou aucun) ; sans `userId`, 1 à 32 rôles. Authorization vérifie elle-même `authz:policy:read` et écrit l'audit avant de répondre. Champ inconnu ou valeur hors bornes : `400` ; droit absent : `403` ; politiques ou audit muets : `503`.
+
 ## 9. Flux MVP annoté au niveau RPC
 
 ```mermaid

@@ -39,6 +39,12 @@ type erroringPolicyRepository struct{}
 func (erroringPolicyRepository) Create(context.Context, *domain.Policy, func() error) error {
 	return errors.New("store unreachable")
 }
+func (erroringPolicyRepository) All(context.Context) ([]*domain.Policy, error) {
+	return nil, errors.New("store unreachable")
+}
+func (erroringPolicyRepository) List(context.Context, domain.PolicyFilter, int, int) ([]*domain.Policy, int, error) {
+	return nil, 0, errors.New("store unreachable")
+}
 func (erroringPolicyRepository) CreateOwing(context.Context, *domain.Policy, domain.AuditEvent) error {
 	return errors.New("store unreachable")
 }

@@ -40,13 +40,11 @@ const PolicyAdminResource = "authz:policy-admin"
 // PolicyCreateAction is the action CreatePolicy asks for on PolicyAdminResource.
 const PolicyCreateAction = "authz:policy:create"
 
-// requirePolicyAdmin is CreatePolicy's gate. It calls CheckAccess
-// in-process — Authorization is its own authority here, there is no
-// network hop and so no "unreachable" failure mode distinct from a
-// repository error, which already propagates as an error (fail-closed:
-// an error from the policy store is never treated as an allow).
-func (s *AuthorizationService) requirePolicyAdmin(ctx context.Context, actorRoles []string) error {
-	decision, err := s.CheckAccess(ctx, actorRoles, PolicyAdminResource, PolicyCreateAction)
+// requirePolicyRight is the gate of what is done with policies. It calls CheckAccess in-process:
+// Authorization is its own authority here, and an error of the policy store is an error, never an
+// allow (fail-closed).
+func (s *AuthorizationService) requirePolicyRight(ctx context.Context, actorRoles []string, action string) error {
+	decision, err := s.CheckAccess(ctx, actorRoles, PolicyAdminResource, action)
 	if err != nil {
 		return fmt.Errorf("checking access (fail-closed): %w", err)
 	}
@@ -56,7 +54,7 @@ func (s *AuthorizationService) requirePolicyAdmin(ctx context.Context, actorRole
 	return nil
 }
 
-// ErrAccessDenied: the caller may not create policies (ADR-0043: its message, the reason, is
+// ErrAccessDenied: the caller may not create, or read, policies (ADR-0043: its message, the reason, is
 // what a client reads; any other error is a failure, never shown).
 var ErrAccessDenied = errors.New("access denied")
 
@@ -64,6 +62,36 @@ var ErrAccessDenied = errors.New("access denied")
 // (ADR-0225 §10). Nothing removes a policy, and a deny wins over any allow added later: only SQL
 // would undo it.
 var ErrLocksAuthorOut = errors.New("this policy would take away your own right to create policies, and no policy could restore it")
+
+// checkPolicy refuses what no author may create. Simulate asks it too (ADR-0225 §4).
+func checkPolicy(p domain.Policy) error {
+	if !p.Effect.Valid() {
+		return domain.ErrInvalidEffect
+	}
+	for _, text := range []string{p.Name, p.Role, p.ResourcePattern, p.ActionPattern} {
+		if !domain.ValidText(text) {
+			return domain.ErrInvalidPolicyText
+		}
+	}
+	if !domain.ValidPattern(p.ResourcePattern) || !domain.ValidPattern(p.ActionPattern) {
+		return domain.ErrInvalidPolicyPattern
+	}
+	// ADR-0191: such an allow would grant no break-glass (AllowGrants); refused rather than
+	// written, so that its author does not believe otherwise.
+	if p.Effect == domain.EffectAllow && domain.CoversBreakGlassUnnamed(p.ResourcePattern) {
+		return domain.ErrBreakGlassNotNamed
+	}
+	return nil
+}
+
+// checkAuthorStaysIn refuses a deny that takes from its author, who holds actorRoles, the right to
+// create policies.
+func checkAuthorStaysIn(p domain.Policy, actorRoles []string) error {
+	if p.Effect == domain.EffectDeny && slices.Contains(actorRoles, p.Role) && p.Matches(PolicyAdminResource, PolicyCreateAction) {
+		return ErrLocksAuthorOut
+	}
+	return nil
+}
 
 // CreatePolicy mirrors POST /policies (docs/api/rest/openapi.yaml). Closes the RBAC gap
 // this increment addresses: creating a policy — the platform's own
@@ -75,29 +103,16 @@ var ErrLocksAuthorOut = errors.New("this policy would take away your own right t
 //
 // createdBy is the author's login name, kept with the policy; actorID is who the audit names.
 func (s *AuthorizationService) CreatePolicy(ctx context.Context, actorRoles []string, name, role, resourcePattern, actionPattern string, effect domain.Effect, createdBy, actorID string) (*domain.Policy, error) {
-	if effect != domain.EffectAllow && effect != domain.EffectDeny {
-		return nil, domain.ErrInvalidEffect
-	}
-	for _, text := range []string{name, role, resourcePattern, actionPattern} {
-		if !domain.ValidText(text) {
-			return nil, domain.ErrInvalidPolicyText
-		}
-	}
-	if !domain.ValidPattern(resourcePattern) || !domain.ValidPattern(actionPattern) {
-		return nil, domain.ErrInvalidPolicyPattern
-	}
-	// ADR-0191: such an allow would grant no break-glass (AllowGrants); refused rather than
-	// written, so that its author does not believe otherwise.
-	if effect == domain.EffectAllow && domain.CoversBreakGlassUnnamed(resourcePattern) {
-		return nil, domain.ErrBreakGlassNotNamed
-	}
 	p := &domain.Policy{
 		ID: randomID("policy"), Name: name, Role: role,
 		ResourcePattern: resourcePattern, ActionPattern: actionPattern, Effect: effect, CreatedBy: createdBy,
 		CreatedAt: time.Now().UTC(),
 	}
+	if err := checkPolicy(*p); err != nil {
+		return nil, err
+	}
 	event := creationEvent(p, actorID)
-	if err := s.requirePolicyAdmin(ctx, actorRoles); err != nil {
+	if err := s.requirePolicyRight(ctx, actorRoles, PolicyCreateAction); err != nil {
 		if errors.Is(err, ErrAccessDenied) {
 			refused := event
 			refused.ResourceID = PolicyAdminResource // what was asked for: there is no policy
@@ -108,8 +123,8 @@ func (s *AuthorizationService) CreatePolicy(ctx context.Context, actorRoles []st
 		return nil, err
 	}
 	if effect == domain.EffectDeny {
-		if slices.Contains(actorRoles, role) && p.Matches(PolicyAdminResource, PolicyCreateAction) {
-			return nil, ErrLocksAuthorOut
+		if err := checkAuthorStaysIn(*p, actorRoles); err != nil {
+			return nil, err
 		}
 		if err := s.policies.CreateOwing(ctx, p, event); err != nil {
 			return nil, err
@@ -132,7 +147,7 @@ func (s *AuthorizationService) CreatePolicy(ctx context.Context, actorRoles []st
 // the one seam where the chicken-and-egg problem CreatePolicy's own RBAC
 // gate would otherwise create is deliberately broken: on a brand-new
 // deployment, the policy store is empty, so no actor could ever pass
-// requirePolicyAdmin, and nobody could ever create the first policy at
+// requirePolicyRight, and nobody could ever create the first policy at
 // all. This method bypasses that gate, but ONLY when the store currently
 // has zero policies of ANY kind — not just zero policies for
 // PolicyAdminResource. On every other call it is a deliberate no-op,
@@ -191,14 +206,7 @@ func (s *AuthorizationService) InertBreakGlassAllows(ctx context.Context) ([]*do
 	return out, nil
 }
 
-// CheckAccess evaluates every policy attached to any of the caller's roles
-// against BOTH resource and action. A match on only one dimension grants nothing. The rule, in order:
-//
-//  1. No matching policy at all -> deny (deny-by-default, docs/security/authorization-rbac-abac.md:
-//     "un rôle sans politique associée n'ouvre l'accès à rien").
-//  2. Any matching policy with Effect == deny -> deny, even if another
-//     matching policy allows it. An explicit deny always wins.
-//  3. Otherwise, any matching policy with Effect == allow -> allow.
+// CheckAccess answers one question for the caller's roles, by domain.Evaluate, the one rule.
 func (s *AuthorizationService) CheckAccess(ctx context.Context, actorRoles []string, resource, action string) (Decision, error) {
 	if resource == "" || action == "" {
 		return Decision{Allowed: false, Reason: "resource and action are required"}, nil
@@ -216,34 +224,15 @@ func decide(policies []*domain.Policy, resource, action string) Decision {
 	if resource == "" || action == "" {
 		return Decision{Allowed: false, Reason: "resource and action are required"}
 	}
-	matched := false
-	allowed := false
-	for _, p := range policies {
-		if !p.Matches(resource, action) {
-			continue
-		}
-		// ADR-0191: an allow grants a break-glass resource only by naming it; a deny denies
-		// whatever it matches.
-		if p.Effect == domain.EffectAllow && !p.AllowGrants(resource, action) {
-			continue
-		}
-		matched = true
-		if p.Effect == domain.EffectDeny {
-			// Not which one: this goes to whoever is refused (ADR-0225 §11).
-			return Decision{Allowed: false, Reason: "an explicit policy denies this access"}
-		}
-		if p.Effect == domain.EffectAllow {
-			allowed = true
-		}
-	}
-
-	if !matched {
+	switch domain.Evaluate(policies, resource, action).Outcome {
+	case domain.OutcomeAllowed:
+		return Decision{Allowed: true, Reason: "allow policy matched"}
+	case domain.OutcomeDenied:
+		// Not which one: this goes to whoever is refused (ADR-0225 §11).
+		return Decision{Allowed: false, Reason: "an explicit policy denies this access"}
+	default:
 		return Decision{Allowed: false, Reason: "no policy matches this resource for the caller's roles"}
 	}
-	if !allowed {
-		return Decision{Allowed: false, Reason: "matching policies present but none grant allow"}
-	}
-	return Decision{Allowed: true, Reason: "allow policy matched"}
 }
 
 // MaxCapabilityQueries bounds one Capabilities call (ADR-0131): the Gateway's catalogue is a

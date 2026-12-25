@@ -394,6 +394,8 @@ func (g *GatewayServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/vault/accounts", g.requireAuth(g.handleVaultAccountsCollection))
 	mux.HandleFunc("/vault/accounts/", g.requireAuth(g.handleVaultAccountItem))
 	mux.HandleFunc("/policies", g.requireAuth(g.handlePoliciesCollection))
+	mux.HandleFunc("/policies/explain", g.requireAuth(g.handleExplainPolicies)) // ADR-0225
+	mux.HandleFunc("/policies/simulate", g.requireAuth(g.handleSimulatePolicy)) // ADR-0225
 	mux.HandleFunc("/healthz", g.handleHealthz)
 	if g.ui != nil {
 		mux.Handle("/ui/", g.ui) // the Admin UI, same origin (ADR-0036)
@@ -2590,9 +2592,13 @@ func (g *GatewayServer) handleVaultAccountItem(w http.ResponseWriter, r *http.Re
 	}
 }
 
-// -- POST /policies — identity injection on createdBy ----------------------
+// -- /policies — GET lists them (ADR-0225), POST injects the identity on createdBy ----------------------
 
 func (g *GatewayServer) handlePoliciesCollection(w http.ResponseWriter, r *http.Request, id identity) {
+	if r.Method == http.MethodGet {
+		g.listPolicies(w, r, id)
+		return
+	}
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return

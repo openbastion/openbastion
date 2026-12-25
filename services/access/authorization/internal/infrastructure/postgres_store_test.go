@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -237,5 +238,48 @@ func TestPostgresStore_WildcardAllows_ReadsEveryWildcardAllowAndNothingElse(t *t
 	}
 	if !seen["broad"] || !seen["prefix"] || seen["exact"] || seen["deny"] || len(seen) != 2 {
 		t.Fatalf("this run's policies read: %v, want broad and prefix", seen)
+	}
+}
+
+// ADR-0225 §6: the pages follow one another in the order of the unique key, with the count.
+func TestPostgresStore_ListPagesAndAll(t *testing.T) {
+	db := testDB(t)
+	store, ctx := infrastructure.NewPostgresStore(db), context.Background()
+	role := uniqueID("role")
+	for i, p := range [][3]string{{"b", "a", "allow"}, {"B", "a", "allow"}, {"a:*", "z", "deny"}, {"a:*", "z", "allow"}, {"a:*", "b", "allow"}} {
+		if err := store.Create(ctx, &domain.Policy{ID: fmt.Sprintf("%s-%d", role, i), Name: "n", Role: role, ResourcePattern: p[0], ActionPattern: p[1], Effect: domain.Effect(p[2])}, recorded); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list := func(f domain.PolicyFilter, limit, offset int) (out string) {
+		items, total, err := store.List(ctx, f, limit, offset)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range items {
+			out += p.ID[len(p.ID)-1:]
+		}
+		return fmt.Sprintf("%s/%d", out, total)
+	}
+	f := domain.PolicyFilter{Role: role}
+	for _, tc := range []struct{ got, want string }{
+		{list(f, 100, 0), "14320/5"}, {list(f, 2, 0) + list(f, 2, 2) + list(f, 2, 4), "14/532/50/5"}, {list(f, 2, 9), "/5"},
+		{list(domain.PolicyFilter{Role: role, Effect: domain.EffectDeny}, 9, 0), "2/1"},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("got %s, want %s", tc.got, tc.want)
+		}
+	}
+	if err := store.Create(ctx, &domain.Policy{ID: role + "-9", Name: "n", Role: "R" + role, ResourcePattern: "a", ActionPattern: "a", Effect: domain.EffectAllow}, recorded); err != nil {
+		t.Fatal(err)
+	}
+	listed, total, err := store.List(ctx, domain.PolicyFilter{}, 1<<20, 0)
+	all, err2 := store.All(ctx)
+	domain.SortPolicies(all) // the one order, whatever stores them
+	if !slices.EqualFunc(listed, all, func(a, b *domain.Policy) bool { return a.ID == b.ID }) {
+		t.Error("the pages are not in the order of SortPolicies")
+	}
+	if err != nil || err2 != nil || total != len(all) || total < 5 {
+		t.Errorf("%d listed, %d in all, %v %v", total, len(all), err, err2)
 	}
 }
