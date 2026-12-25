@@ -90,6 +90,7 @@ build: proto-gen ## Compile tous les modules, estampillés de leur version
 		./pkg/securemem/... \
 		./pkg/proxycore/... \
 		./pkg/sshtunnel/... \
+		./pkg/cmdpolicy/... \
 		./pkg/targetdial/... \
 		./pkg/rdp/... \
 		./pkg/vnc/... \
@@ -132,6 +133,7 @@ vet: proto-gen ## go vet sur tous les modules
 	$(GO) vet ./pkg/securemem/...
 	$(GO) vet ./pkg/proxycore/...
 	$(GO) vet ./pkg/sshtunnel/...
+	$(GO) vet ./pkg/cmdpolicy/...
 	$(GO) vet ./pkg/targetdial/...
 	$(GO) vet ./pkg/rdp/...
 	$(GO) vet ./pkg/vnc/...
@@ -175,6 +177,7 @@ test: proto-gen ## Tests unitaires de tous les modules (hermétique ; PostgreSQL
 		./pkg/securemem/... \
 		./pkg/proxycore/... \
 		./pkg/sshtunnel/... \
+		./pkg/cmdpolicy/... \
 		./pkg/targetdial/... \
 		./pkg/rdp/... \
 		./pkg/vnc/... \
@@ -258,8 +261,8 @@ test: proto-gen ## Tests unitaires de tous les modules (hermétique ; PostgreSQL
 ## Fuzz every parser a target or a browser feeds (ADR-0071, increment 4): each Fuzz target of the
 ## protocol packages, FUZZTIME each. A failure leaves its input in the package's testdata/fuzz.
 FUZZTIME ?= 30s
-FUZZ_PACKAGES ?= ./pkg/rdp ./pkg/vnc ./pkg/screenstream
-fuzz: ## Chaque fuzzer de pkg/rdp, pkg/vnc et pkg/screenstream, FUZZTIME (30s) chacun (ADR-0071)
+FUZZ_PACKAGES ?= ./pkg/rdp ./pkg/vnc ./pkg/screenstream ./pkg/cmdpolicy/judge
+fuzz: ## Chaque fuzzer de pkg/rdp, pkg/vnc, pkg/screenstream et pkg/cmdpolicy, FUZZTIME (30s) chacun (ADR-0071, ADR-0228)
 	@set -e; for p in $(FUZZ_PACKAGES); do \
 		for t in $$($(GO) test -list '^Fuzz' $$p | grep '^Fuzz'); do \
 			echo "fuzz $$p $$t ($(FUZZTIME))"; \

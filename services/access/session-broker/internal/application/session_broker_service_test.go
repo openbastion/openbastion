@@ -3,11 +3,13 @@ package application_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/application"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
@@ -101,6 +103,12 @@ type fakeAccountLookup struct {
 	browserSFTPPolicyErr error
 	sshTunnelPolicy      sshtunnel.Policy
 	sshTunnelPolicyErr   error
+	commandPolicy        cmdpolicy.Policy
+	commandPolicyErr     error
+}
+
+func (f *fakeAccountLookup) GetCommandPolicy(context.Context, string) (cmdpolicy.Policy, error) {
+	return f.commandPolicy, f.commandPolicyErr
 }
 
 func (f *fakeAccountLookup) GetScreenProfile(context.Context, string) (*domain.ScreenProfile, error) {
@@ -151,6 +159,7 @@ type fakeProxyClient struct {
 	sshTunnelActorID           string
 	sshTunnelAccountID         string
 	sshTunnelPolicySupported   *bool
+	commandPolicy              cmdpolicy.Policy
 	lastBreakGlass             bool
 	lastClipboard              domain.ClipboardRights
 	lastScreen                 domain.ScreenChoice
@@ -181,8 +190,9 @@ func (f *fakeProxyClient) SupportsSSHTunnelPolicy(string) bool {
 	return f.sshTunnelPolicySupported == nil || *f.sshTunnelPolicySupported
 }
 
-func (f *fakeProxyClient) EstablishSessionWithSSHTunnelPolicy(_ context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy) (string, string, error) {
+func (f *fakeProxyClient) EstablishSessionWithSSHTunnelPolicy(_ context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy, commands cmdpolicy.Policy) (string, string, error) {
 	f.sshTunnelPolicy = policy
+	f.commandPolicy = commands
 	f.sshTunnelAllowed = allowed
 	f.sshTunnelActorID = actorID
 	f.sshTunnelAccountID = accountID
@@ -813,5 +823,37 @@ func TestConnect_SSHWithTunnelPermissionFailsClosedWhenVaultPolicyCannotBeRead(t
 	}
 	if proxy.calls != 0 {
 		t.Fatalf("proxy was called despite missing allowlist: %+v", proxy)
+	}
+}
+
+// ADR-0228: the command policy of the account goes with the ticket, break-glass included, and what
+// cannot be read refuses the connection.
+func TestConnect_TheCommandPolicyGoesWithTheTicketOrNothingOpens(t *testing.T) {
+	ctx := context.Background()
+	policy := cmdpolicy.Policy{Rules: []cmdpolicy.Rule{{Command: "reboot", Outcome: cmdpolicy.Deny}}, Otherwise: cmdpolicy.Allow}
+	digest, _ := policy.Digest()
+	accounts := &fakeAccountLookup{commandPolicy: policy}
+	proxy, audit := &fakeProxyClient{proxyEndpoint: "ssh-proxy:2222", connectionTicket: "ticket-1"}, &fakeAudit{}
+	broker := newTestBroker(&tunnelSelectiveAuthz{}, &fakeVaultAuthorizer{}, audit, accounts, proxy)
+	sess, err := broker.CreateSession(ctx, "operator-1", []string{"dba"}, "account-1", "ssh", "maintenance", "", 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := broker.Connect(ctx, sess.ID, "operator-1"); err != nil || !reflect.DeepEqual(proxy.commandPolicy, policy) || proxy.sshTunnelActorID != "operator-1" {
+		t.Fatalf("%v, the proxy got %+v", err, proxy)
+	}
+	if got := audit.details["session.connect"]; got["command_policy_sha256"] != digest || got["command_rule_count"] != "1" {
+		t.Errorf("session.connect says %v", got)
+	}
+	calls := proxy.calls
+	for name, spoil := range map[string]func(){
+		"unreadable": func() { accounts.commandPolicyErr = errors.New("down") },
+		"invalid":    func() { accounts.commandPolicy = cmdpolicy.Policy{Otherwise: "later"} },
+	} {
+		accounts.commandPolicy, accounts.commandPolicyErr = policy, nil
+		spoil()
+		if _, _, _, err := broker.Connect(ctx, sess.ID, "operator-1"); !errors.Is(err, domain.ErrUnavailable) || proxy.calls != calls {
+			t.Errorf("%s: %v, %d calls", name, err, proxy.calls-calls)
+		}
 	}
 }

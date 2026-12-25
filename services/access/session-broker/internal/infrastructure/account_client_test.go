@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/infrastructure"
@@ -77,5 +78,31 @@ func TestAccountLookup_GetShadowPolicyRefusesMismatchedBindingOrHardLimit(t *tes
 		if err == nil {
 			t.Fatalf("accepted invalid policy response %s", body)
 		}
+	}
+}
+
+// ADR-0228: a Vault that does not give a policy this version understands is an error, never "no policy".
+func TestAccountLookup_GetCommandPolicy(t *testing.T) {
+	var answer string
+	status := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(answer))
+	}))
+	defer srv.Close()
+	client := &infrastructure.AccountLookupHTTPClient{BaseURL: srv.URL}
+	answer = `{"commandPolicy":{"rules":[{"command":"systemctl stop","outcome":"deny"}],"otherwise":"allow"}}`
+	if got, err := client.GetCommandPolicy(context.Background(), "a"); err != nil || len(got.Rules) != 1 || got.Rules[0] != (cmdpolicy.Rule{Command: "systemctl stop", Outcome: cmdpolicy.Deny}) || got.Otherwise != cmdpolicy.Allow {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	for _, answer = range []string{`{}`, `{"commandPolicy":null}`, `{"commandPolicy":{"otherwise":"allow"}}`, `{"commandPolicy":{"rules":[]}}`,
+		`{"commandPolicy":{"rules":[],"otherwise":"later"}}`, `{"commandPolicy":{"rules":[{"command":"reboot","outcome":"review"}],"otherwise":"allow"}}`, `no`} {
+		if got, err := client.GetCommandPolicy(context.Background(), "a"); err == nil {
+			t.Errorf("%s: %+v", answer, got)
+		}
+	}
+	answer, status = `{"commandPolicy":{"rules":[],"otherwise":"allow"}}`, http.StatusInternalServerError
+	if got, err := client.GetCommandPolicy(context.Background(), "a"); err == nil {
+		t.Errorf("status 500: %+v", got)
 	}
 }

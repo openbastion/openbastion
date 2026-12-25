@@ -61,6 +61,11 @@ type Codec struct {
 	// captured — the relay itself never depends on it.
 	Recorder io.Writer
 
+	// Commands is the command policy of the account (ADR-0228), applied to an interactive shell; the
+	// zero value changes nothing. With a policy, Recorder must be the Recording Tap: a line is judged
+	// once it is recorded.
+	Commands CommandPolicy
+
 	// OutputObserver receives everything the target sends back, so the
 	// Recorder side can tell when the target is asking for a secret (sudo,
 	// su, ssh prompts) and avoid storing what the operator types next —
@@ -240,6 +245,11 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 		return c.relayTransfer(ctx, client, session)
 	}
 
+	toOperator := &syncWriter{w: client}
+	guard, err := c.newCommandGuard(ctx, toOperator)
+	if err != nil {
+		return err
+	}
 	if err := session.RequestPty("xterm", 80, 40, ssh.TerminalModes{}); err != nil {
 		return fmt.Errorf("target pty request: %w", err)
 	}
@@ -278,7 +288,7 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 	// Both ordinary operator input and privileged secret injection share one
 	// serialized writer. The secret path writes directly to target stdin and
 	// bypasses Recorder; it is never copied into the client-to-target tee.
-	input := &serializedSSHInput{writer: stdin}
+	input := &serializedSSHInput{writer: stdin, guard: guard}
 	if c.SecretTyperReady != nil {
 		cleanup := c.SecretTyperReady(ctx, c.SessionID, "ssh", c.TargetHost, c.TargetUser, input, c.SecretInputRecorder)
 		if cleanup != nil {
@@ -302,7 +312,10 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 		fromClient <- err
 	}()
 	go func() {
-		_, err := io.Copy(client, targetReader)
+		if guard != nil && guard.blocking {
+			_, _ = io.WriteString(toOperator, commandGuardNotice)
+		}
+		_, err := io.Copy(toOperator, targetReader)
 		toClient <- err
 	}()
 
@@ -314,6 +327,7 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 			if err != nil && err != io.EOF {
 				return err
 			}
+			input.end()
 			_ = stdin.Close()
 			fromClient = nil // nothing more from the operator; wait for the target
 		case err := <-toClient:
@@ -516,11 +530,27 @@ func pinnedTrust(credential *proxycore.Credential) (hostkey.Trust, error) {
 type serializedSSHInput struct {
 	mu     sync.Mutex
 	writer io.Writer
+	guard  *commandGuard // the account's command policy (ADR-0228); nil without one
+}
+
+// end is called when the operator's input ends, before the target's is closed.
+func (w *serializedSSHInput) end() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.guard != nil {
+		w.guard.end(w.writer)
+	}
 }
 
 func (w *serializedSSHInput) writeOperatorInput(p []byte, recorder io.Writer) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.guard != nil {
+		if err := w.guard.write(p, w.writer); err != nil {
+			return 0, err
+		}
+		return len(p), nil
+	}
 	if recorder != nil {
 		n, err := recorder.Write(p)
 		if err != nil {
@@ -581,6 +611,15 @@ func (w *serializedSSHInput) TypeSecret(ctx context.Context, secret []byte) erro
 			return proxycore.ErrSecretInjectionInvalid
 		}
 		remaining = remaining[size:]
+	}
+	if w.guard != nil {
+		// The Enter that ends the secret would run what the operator typed before it, unjudged.
+		if w.guard.pendingLine() {
+			return proxycore.ErrSecretInjectionInvalid
+		}
+		if err := w.guard.beforeSecret(w.writer); err != nil {
+			return err
+		}
 	}
 	if _, err := w.writer.Write(secret); err != nil {
 		return err

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/infrastructure"
@@ -30,6 +31,7 @@ type fakeInstance struct {
 	injectErr                            error
 	browserSFTPPolicy                    domain.BrowserSFTPPolicy
 	sshTunnelPolicy                      sshtunnel.Policy
+	commandPolicy                        cmdpolicy.Policy
 	sshTunnelAllowed                     bool
 	sshTunnelActorID, sshTunnelAccountID string
 	revokeDelay                          time.Duration
@@ -63,9 +65,9 @@ func (f *fakeInstance) EstablishSessionWithBrowserSFTPPolicy(ctx context.Context
 	f.browserSFTPPolicy = policy
 	return f.EstablishSession(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen)
 }
-func (f *fakeInstance) EstablishSessionWithSSHTunnelPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy) (string, string, error) {
+func (f *fakeInstance) EstablishSessionWithSSHTunnelPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy, commands cmdpolicy.Policy) (string, string, error) {
 	f.browserSFTPPolicy = browserSFTP
-	f.sshTunnelPolicy = policy
+	f.sshTunnelPolicy, f.commandPolicy = policy, commands
 	f.sshTunnelAllowed = allowed
 	f.sshTunnelActorID, f.sshTunnelAccountID = actorID, accountID
 	return f.EstablishSession(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen)
@@ -374,11 +376,11 @@ func TestProxyPool_SSHTunnelPolicyIsSentOnlyToDeterministicOwner(t *testing.T) {
 		t.Fatal("selected SSH proxy does not advertise tunnel policy support")
 	}
 	policy := sshtunnel.Policy{Destinations: []sshtunnel.Destination{{Host: "db.internal", Port: 5432}}}
-	endpoint, ticket, err := p.EstablishSessionWithSSHTunnelPolicy(context.Background(), sessionID, "ssh", "target:22", "root", "scope", time.Minute, false, domain.ClipboardRights{}, domain.ScreenChoice{}, domain.BrowserSFTPPolicy{}, "operator-1", "account-1", true, policy)
+	endpoint, ticket, err := p.EstablishSessionWithSSHTunnelPolicy(context.Background(), sessionID, "ssh", "target:22", "root", "scope", time.Minute, false, domain.ClipboardRights{}, domain.ScreenChoice{}, domain.BrowserSFTPPolicy{}, "operator-1", "account-1", true, policy, cmdpolicy.Policy{Otherwise: cmdpolicy.Deny})
 	if err != nil || endpoint != "b:2222" || ticket != "ticket-from-b" {
 		t.Fatalf("endpoint=%q ticket=%q err=%v", endpoint, ticket, err)
 	}
-	if a.establishes != 0 || b.establishes != 1 || !b.sshTunnelAllowed || b.sshTunnelActorID != "operator-1" || b.sshTunnelAccountID != "account-1" || len(b.sshTunnelPolicy.Destinations) != 1 {
+	if a.establishes != 0 || b.establishes != 1 || !b.sshTunnelAllowed || b.sshTunnelActorID != "operator-1" || b.sshTunnelAccountID != "account-1" || len(b.sshTunnelPolicy.Destinations) != 1 || b.commandPolicy.Otherwise != cmdpolicy.Deny {
 		t.Fatalf("policy was not bound to the deterministic owner: a=%+v b=%+v", a, b)
 	}
 }

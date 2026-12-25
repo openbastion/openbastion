@@ -17,6 +17,7 @@ import (
 	"github.com/lib/pq"
 
 	"github.com/openbastion/openbastion/pkg/accesschange"
+	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/dbpool"
 	"github.com/openbastion/openbastion/pkg/migrate"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
@@ -75,13 +76,13 @@ func (s *PostgresStore) Get(ctx context.Context, id string) (*domain.PrivilegedA
 	var a domain.PrivilegedAccount
 	var rotationPolicy string
 	var lastRotatedAt, disabledAt, attemptedAt, owedSince sql.NullTime
-	var profile, kerberos, tunnelPolicy []byte
+	var profile, kerberos, tunnelPolicy, commandPolicy []byte
 	row := s.db.QueryRowContext(ctx, `
 		SELECT id, name, username, target_host, protocol, rotation_policy, last_rotated_at, created_at, disabled_at, reconciliation_account_id, host_key,
-		       rotation_interval_days, rotation_attempted_at, rotation_failures, rotation_owed_since, approval_required, tls_certificate_sha256, target_domain, screen_profile, kerberos, browser_sftp_upload_enabled, browser_sftp_download_enabled, ssh_tunnel_policy, shadow_enabled, shadow_consent_required, shadow_default_duration_minutes, takeover_max_minutes, ssh_authentication
+		       rotation_interval_days, rotation_attempted_at, rotation_failures, rotation_owed_since, approval_required, tls_certificate_sha256, target_domain, screen_profile, kerberos, browser_sftp_upload_enabled, browser_sftp_download_enabled, ssh_tunnel_policy, command_policy, shadow_enabled, shadow_consent_required, shadow_default_duration_minutes, takeover_max_minutes, ssh_authentication
 		FROM privileged_accounts WHERE id = $1`, id)
 	if err := row.Scan(&a.ID, &a.Name, &a.Username, &a.TargetHost, &a.Protocol, &rotationPolicy, &lastRotatedAt, &a.CreatedAt, &disabledAt, &a.ReconciliationAccountID, &a.HostKey,
-		&a.RotationIntervalDays, &attemptedAt, &a.RotationFailures, &owedSince, &a.ApprovalRequired, &a.TLSCertificateSHA256, &a.TargetDomain, &profile, &kerberos, &a.BrowserSFTPPolicy.UploadEnabled, &a.BrowserSFTPPolicy.DownloadEnabled, &tunnelPolicy, &a.ShadowPolicy.Enabled, &a.ShadowPolicy.ConsentRequired, &a.ShadowPolicy.DefaultDurationMinutes, &a.ShadowPolicy.TakeoverMaxMinutes, &a.SSHAuthentication); err != nil {
+		&a.RotationIntervalDays, &attemptedAt, &a.RotationFailures, &owedSince, &a.ApprovalRequired, &a.TLSCertificateSHA256, &a.TargetDomain, &profile, &kerberos, &a.BrowserSFTPPolicy.UploadEnabled, &a.BrowserSFTPPolicy.DownloadEnabled, &tunnelPolicy, &commandPolicy, &a.ShadowPolicy.Enabled, &a.ShadowPolicy.ConsentRequired, &a.ShadowPolicy.DefaultDurationMinutes, &a.ShadowPolicy.TakeoverMaxMinutes, &a.SSHAuthentication); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, domain.ErrNotFound
 		}
@@ -96,6 +97,9 @@ func (s *PostgresStore) Get(ctx context.Context, id string) (*domain.PrivilegedA
 		return nil, err
 	}
 	if a.SSHTunnelPolicy, err = decodeSSHTunnelPolicy(tunnelPolicy); err != nil {
+		return nil, err
+	}
+	if a.CommandPolicy, err = decodeCommandPolicy(commandPolicy); err != nil {
 		return nil, err
 	}
 	a.RotationPolicy = domain.RotationPolicy(rotationPolicy)
@@ -128,7 +132,7 @@ func (s *PostgresStore) List(ctx context.Context, page, pageSize int) ([]*domain
 
 	offset := (page - 1) * pageSize
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, name, username, target_host, protocol, rotation_policy, last_rotated_at, created_at, disabled_at, host_key, rotation_interval_days, rotation_failures, approval_required, tls_certificate_sha256, target_domain, screen_profile, kerberos, browser_sftp_upload_enabled, browser_sftp_download_enabled, ssh_tunnel_policy, shadow_enabled, shadow_consent_required, shadow_default_duration_minutes, takeover_max_minutes, ssh_authentication
+		SELECT id, name, username, target_host, protocol, rotation_policy, last_rotated_at, created_at, disabled_at, host_key, rotation_interval_days, rotation_failures, approval_required, tls_certificate_sha256, target_domain, screen_profile, kerberos, browser_sftp_upload_enabled, browser_sftp_download_enabled, ssh_tunnel_policy, command_policy, shadow_enabled, shadow_consent_required, shadow_default_duration_minutes, takeover_max_minutes, ssh_authentication
 		FROM privileged_accounts WHERE disabled_at IS NULL
 		ORDER BY id
 		LIMIT $1 OFFSET $2`, pageSize, offset)
@@ -142,8 +146,8 @@ func (s *PostgresStore) List(ctx context.Context, page, pageSize int) ([]*domain
 		var a domain.PrivilegedAccount
 		var rotationPolicy string
 		var lastRotatedAt, disabledAt sql.NullTime
-		var profile, kerberos, tunnelPolicy []byte
-		if err := rows.Scan(&a.ID, &a.Name, &a.Username, &a.TargetHost, &a.Protocol, &rotationPolicy, &lastRotatedAt, &a.CreatedAt, &disabledAt, &a.HostKey, &a.RotationIntervalDays, &a.RotationFailures, &a.ApprovalRequired, &a.TLSCertificateSHA256, &a.TargetDomain, &profile, &kerberos, &a.BrowserSFTPPolicy.UploadEnabled, &a.BrowserSFTPPolicy.DownloadEnabled, &tunnelPolicy, &a.ShadowPolicy.Enabled, &a.ShadowPolicy.ConsentRequired, &a.ShadowPolicy.DefaultDurationMinutes, &a.ShadowPolicy.TakeoverMaxMinutes, &a.SSHAuthentication); err != nil {
+		var profile, kerberos, tunnelPolicy, commandPolicy []byte
+		if err := rows.Scan(&a.ID, &a.Name, &a.Username, &a.TargetHost, &a.Protocol, &rotationPolicy, &lastRotatedAt, &a.CreatedAt, &disabledAt, &a.HostKey, &a.RotationIntervalDays, &a.RotationFailures, &a.ApprovalRequired, &a.TLSCertificateSHA256, &a.TargetDomain, &profile, &kerberos, &a.BrowserSFTPPolicy.UploadEnabled, &a.BrowserSFTPPolicy.DownloadEnabled, &tunnelPolicy, &commandPolicy, &a.ShadowPolicy.Enabled, &a.ShadowPolicy.ConsentRequired, &a.ShadowPolicy.DefaultDurationMinutes, &a.ShadowPolicy.TakeoverMaxMinutes, &a.SSHAuthentication); err != nil {
 			return nil, 0, err
 		}
 		var err error
@@ -154,6 +158,9 @@ func (s *PostgresStore) List(ctx context.Context, page, pageSize int) ([]*domain
 			return nil, 0, err
 		}
 		if a.SSHTunnelPolicy, err = decodeSSHTunnelPolicy(tunnelPolicy); err != nil {
+			return nil, 0, err
+		}
+		if a.CommandPolicy, err = decodeCommandPolicy(commandPolicy); err != nil {
 			return nil, 0, err
 		}
 		a.RotationPolicy = domain.RotationPolicy(rotationPolicy)
@@ -371,6 +378,36 @@ func decodeSSHTunnelPolicy(raw []byte) (sshtunnel.Policy, error) {
 	normalized, err := policy.Normalized()
 	if err != nil {
 		return sshtunnel.Policy{}, fmt.Errorf("reading stored SSH tunnel policy: %w", err)
+	}
+	return normalized, nil
+}
+
+// SetCommandPolicy is domain.AccountRepository.SetCommandPolicy.
+func (s *PostgresStore) SetCommandPolicy(ctx context.Context, id string, policy cmdpolicy.Policy) error {
+	raw, err := json.Marshal(policy)
+	if err != nil {
+		return err
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE privileged_accounts SET command_policy = $2::jsonb WHERE id = $1`, id, string(raw))
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+// decodeCommandPolicy refuses a stored policy that this version does not understand: taking it as
+// no policy would let through what it refuses.
+func decodeCommandPolicy(raw []byte) (cmdpolicy.Policy, error) {
+	var policy cmdpolicy.Policy
+	if err := json.Unmarshal(raw, &policy); err != nil {
+		return cmdpolicy.Policy{}, fmt.Errorf("reading stored command policy: %w", err)
+	}
+	normalized, err := policy.Normalized()
+	if err != nil {
+		return cmdpolicy.Policy{}, fmt.Errorf("reading stored command policy: %w", err)
 	}
 	return normalized, nil
 }
