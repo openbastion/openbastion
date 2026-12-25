@@ -36,7 +36,8 @@ type earlyCloseArm struct {
 	// closeAt is when the connection closes: "frame" at the first frame of the new size, or shortly
 	// after the first one without a resize; "logon" once Windows also said the session is open;
 	// "leave" at the first frame of the new size, as the relay does when the operator goes (Leave);
-	// "overtaken" the same, the next connection opened meanwhile: a tab reloaded.
+	// "overtaken" the same, the next connection opened meanwhile: a tab reloaded. Left alone, 52 of
+	// 217 were black: the codec makes the next one wait (rdpOpenings).
 	closeAt string
 	// control: a raw cut before the notification, which may leave the session black.
 	control bool

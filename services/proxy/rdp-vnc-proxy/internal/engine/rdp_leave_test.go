@@ -88,6 +88,7 @@ func TestRDPLeave_IsBoundedFromTheOpening(t *testing.T) {
 	if took := leaveWithin(t, s, context.Background(), 3*time.Second); took > time.Second {
 		t.Fatalf("an old session was left after %v", took)
 	}
+	_ = s.Close() // the next connection to the account waits for this one
 	// Opened just now, it gets what remains of the grace, and no more.
 	s = openLogonDesktop(t, &logonDesktop{}, 1)
 	s.openedAt = time.Now().Add(300*time.Millisecond - rdpLogonGrace)

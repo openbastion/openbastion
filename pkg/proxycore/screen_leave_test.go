@@ -112,7 +112,7 @@ func TestRelayScreen_AnOperatorWhoGoesLeavesTheTargetBeforeItCloses(t *testing.T
 			close(s.gone)
 			return s
 		},
-		"nothing can be sent": func() ScreenSink { return &fakeScreenSink{err: errors.New("broken pipe")} },
+		"nothing can be sent":    func() ScreenSink { return &fakeScreenSink{err: errors.New("broken pipe")} },
 		"a frame cannot be sent": func() ScreenSink { return &deafSink{} },
 	} {
 		t.Run(name, func(t *testing.T) {

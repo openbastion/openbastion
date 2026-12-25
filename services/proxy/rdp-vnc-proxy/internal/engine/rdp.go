@@ -28,9 +28,9 @@ const (
 	rdpReadTimeout          = 24 * time.Hour
 	rdpInputTimeout         = 2 * time.Second
 	// rdpLogonGrace is how long after its opening a connection the operator left still waits for
-	// Windows to say the user's session is open (ADR-0232). Windows says it within 1.6 s of the
-	// first frame (290 measures in CI); a target that never says it costs this once, and only to a
-	// session left that early.
+	// Windows to say the user's session is open (ADR-0232). Windows says it within 2.9 s of the
+	// opening (25 December 2026, four guests in CI); a target that never says it costs this once, to
+	// a session left that early or to the next one opened on the same account meanwhile.
 	rdpLogonGrace = 5 * time.Second
 	rdpLogonPoll  = 20 * time.Millisecond
 )
@@ -159,8 +159,18 @@ func (c *RDPCodec) open(ctx context.Context, cred *proxycore.Credential, clipboa
 		c.DialTimeout < 0 || c.InputTimeout < 0 {
 		return nil, &proxycore.ScreenFailure{Code: "pin_missing", Err: ErrRDPConfiguration}
 	}
+	// One connection to a Windows account at a time until its session is open (ADR-0232).
+	opening, err := rdpOpenings.enter(ctx, rdpOpeningAccount(cred), rdpOpeningWait)
+	if err != nil {
+		return nil, err
+	}
+	opened := false
+	defer func() {
+		if !opened {
+			opening.settle()
+		}
+	}()
 	var target rdpScreenSession
-	var err error
 	switch {
 	case c.openSessionWith != nil:
 		target, err = c.openSessionWith(ctx, cred, clipboard)
@@ -222,6 +232,8 @@ func (c *RDPCodec) open(ctx context.Context, cred *proxycore.Credential, clipboa
 		s.keyWanted = make(chan struct{}, 1)
 	}
 	go s.readLoop(sessionCtx)
+	opened = true
+	go opening.settleOnceOpen(target, s.done, s.openedAt.Add(rdpLogonGrace))
 	return s, nil
 }
 
