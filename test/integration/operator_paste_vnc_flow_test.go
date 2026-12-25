@@ -46,7 +46,7 @@ func testScreenOperatorPaste(t *testing.T, gatewayURL string, api screenAPI, ope
 	sessionID := jsonField(t, raw, "id")
 	defer func() { _, _ = api.in(t).call(token, http.MethodDelete, "/sessions/"+sessionID, nil) }()
 	attach := api.in(t).connect(token, sessionID)
-	conn := dialScreen(t, gatewayURL, attach.path, attach.cookie)
+	conn := dialScreen(t, gatewayURL, attach)
 	defer conn.Close(websocket.StatusNormalClosure, "")
 	hello := readScreen(t, conn)
 	if hello.kind != 2 || hello.helloSession != sessionID || hello.helloFlags&helloPaste == 0 || len(hello.helloPasteKey) != 65 {

@@ -19,12 +19,21 @@ import (
 
 var ErrScreenAttachInvalid = errors.New("screen attach is unknown, expired, or already used")
 
+// ScreenAttach holds one connection to the screen proxy. Neither the endpoint nor the proxy ticket
+// may be serialized into a browser response.
 type ScreenAttach struct {
 	SessionID string
 	UserID    string
+	Protocol  string
+	AttachID  string
 	Endpoint  string
 	Ticket    string
 	ExpiresAt time.Time
+}
+
+type screenCookie struct {
+	SessionID, UserID string
+	ExpiresAt         time.Time
 }
 
 type upgradeWindow struct {
@@ -32,64 +41,166 @@ type upgradeWindow struct {
 	count     int
 }
 
+// ScreenAttachRegistry applies the two-step attachment of ADR-0201 to the RDP and VNC screens: a
+// cookie, stable for a user and a session, which never opens a stream by itself, then a one-use
+// ticket per connection. At most one screen is attached to a session. The state is this process's.
 type ScreenAttachRegistry struct {
 	mu             sync.Mutex
-	entries        map[string]ScreenAttach
+	cookies        map[string]screenCookie // opaque cookie -> who holds it, for which session
+	connections    map[string]ScreenAttach // attach ID -> connection waiting for its ticket
+	tickets        map[string]ScreenAttach // attach ticket -> connection waiting for its WebSocket
 	activeSessions map[string]string
 	upgrades       map[string]upgradeWindow
 }
 
 func NewScreenAttachRegistry() *ScreenAttachRegistry {
-	return &ScreenAttachRegistry{entries: make(map[string]ScreenAttach), activeSessions: make(map[string]string), upgrades: make(map[string]upgradeWindow)}
-}
-func (r *ScreenAttachRegistry) Register(a ScreenAttach) (string, error) {
-	if a.SessionID == "" || a.UserID == "" || a.Endpoint == "" || a.Ticket == "" || a.ExpiresAt.IsZero() {
-		return "", ErrScreenAttachInvalid
+	return &ScreenAttachRegistry{
+		cookies: make(map[string]screenCookie), connections: make(map[string]ScreenAttach), tickets: make(map[string]ScreenAttach),
+		activeSessions: make(map[string]string), upgrades: make(map[string]upgradeWindow),
 	}
+}
+
+func opaqueScreenToken() (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return "", fmt.Errorf("screen attach token generation failed")
 	}
-	token := hex.EncodeToString(b)
-	r.mu.Lock()
-	now := time.Now()
-	r.pruneLocked(now)
-	if _, active := r.activeSessions[a.SessionID]; active {
-		r.mu.Unlock()
-		return "", ErrScreenAttachInvalid
-	}
-	for key, entry := range r.entries {
-		if entry.SessionID == a.SessionID {
-			delete(r.entries, key)
-		}
-	}
-	r.entries[token] = a
-	r.mu.Unlock()
-	return token, nil
+	return hex.EncodeToString(b), nil
 }
-func (r *ScreenAttachRegistry) Consume(token, sessionID string, now time.Time) (ScreenAttach, error) {
+
+// EnsureSessionCookie returns the cookie of this user for this session: the same one until it
+// expires, at the latest deadline the Broker has given for the session.
+func (r *ScreenAttachRegistry) EnsureSessionCookie(sessionID, userID string, expires time.Time) (string, time.Time, error) {
+	now := time.Now()
+	if sessionID == "" || userID == "" || !expires.After(now) {
+		return "", time.Time{}, ErrScreenAttachInvalid
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	a, ok := r.entries[token]
-	if !ok || token == "" {
+	r.pruneLocked(now)
+	for token, c := range r.cookies {
+		if c.SessionID == sessionID && c.UserID == userID {
+			if expires.After(c.ExpiresAt) {
+				c.ExpiresAt = expires
+				r.cookies[token] = c
+			}
+			return token, c.ExpiresAt, nil
+		}
+	}
+	token, err := opaqueScreenToken()
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	r.cookies[token] = screenCookie{SessionID: sessionID, UserID: userID, ExpiresAt: expires}
+	return token, expires, nil
+}
+
+// HoldsCookie says whether this cookie was given for this session and still stands.
+func (r *ScreenAttachRegistry) HoldsCookie(cookie, sessionID string, now time.Time) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, ok := r.cookieLocked(cookie, sessionID, now)
+	return ok
+}
+
+func (r *ScreenAttachRegistry) cookieLocked(cookie, sessionID string, now time.Time) (screenCookie, bool) {
+	c, ok := r.cookies[cookie]
+	return c, ok && cookie != "" && c.SessionID == sessionID && now.Before(c.ExpiresAt)
+}
+
+// Register keeps a connection the Broker has just opened and returns its attach ID. It replaces the
+// session's connections nobody has attached yet.
+func (r *ScreenAttachRegistry) Register(a ScreenAttach) (string, error) {
+	if a.SessionID == "" || a.UserID == "" || a.Protocol == "" || a.Endpoint == "" || a.Ticket == "" || a.ExpiresAt.IsZero() {
+		return "", ErrScreenAttachInvalid
+	}
+	id, err := opaqueScreenToken()
+	if err != nil {
+		return "", err
+	}
+	a.AttachID = id
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.pruneLocked(time.Now())
+	if _, active := r.activeSessions[a.SessionID]; active {
+		return "", ErrScreenAttachInvalid
+	}
+	r.dropPendingLocked(a.SessionID)
+	r.connections[id] = a
+	return id, nil
+}
+
+// IssueAttachTicket exchanges a waiting connection for its one-use ticket, for the user who opened
+// it and holds the session's cookie. The connection is then known by its ticket alone.
+func (r *ScreenAttachRegistry) IssueAttachTicket(cookie, sessionID, userID, attachID string, now time.Time) (string, ScreenAttach, error) {
+	ticket, err := opaqueScreenToken()
+	if err != nil {
+		return "", ScreenAttach{}, err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	c, ok := r.cookieLocked(cookie, sessionID, now)
+	if !ok || c.UserID != userID {
+		return "", ScreenAttach{}, ErrScreenAttachInvalid
+	}
+	a, ok := r.connections[attachID]
+	if !ok || a.SessionID != sessionID || a.UserID != userID || !now.Before(a.ExpiresAt) {
+		return "", ScreenAttach{}, ErrScreenAttachInvalid
+	}
+	delete(r.connections, attachID)
+	r.tickets[ticket] = a
+	return ticket, a, nil
+}
+
+// Consume spends a ticket, once, and holds the session's only place. A ticket presented with
+// another cookie or on another session's path is not spent: whoever learnt one half could
+// otherwise void it.
+func (r *ScreenAttachRegistry) Consume(cookie, ticket, sessionID string, now time.Time) (ScreenAttach, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	c, ok := r.cookieLocked(cookie, sessionID, now)
+	if !ok {
 		return ScreenAttach{}, ErrScreenAttachInvalid
 	}
-	// A token presented on another session path is not consumed: otherwise a
-	// caller who learned one cookie could invalidate it by guessing another ID.
-	if a.SessionID != sessionID {
+	a, ok := r.tickets[ticket]
+	if !ok || ticket == "" || a.SessionID != sessionID || a.UserID != c.UserID {
 		return ScreenAttach{}, ErrScreenAttachInvalid
 	}
+	delete(r.tickets, ticket)
 	if !now.Before(a.ExpiresAt) {
-		delete(r.entries, token)
 		return ScreenAttach{}, ErrScreenAttachInvalid
 	}
 	if _, active := r.activeSessions[sessionID]; active {
-		delete(r.entries, token)
 		return ScreenAttach{}, ErrScreenAttachInvalid
 	}
-	delete(r.entries, token)
 	r.activeSessions[sessionID] = a.UserID
 	return a, nil
+}
+
+// RevokeSession voids the cookies, the waiting connections and the tickets of a session the Broker
+// has ended. The proxy closes the attached screen itself, with its reason.
+func (r *ScreenAttachRegistry) RevokeSession(sessionID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for token, c := range r.cookies {
+		if c.SessionID == sessionID {
+			delete(r.cookies, token)
+		}
+	}
+	r.dropPendingLocked(sessionID)
+}
+
+func (r *ScreenAttachRegistry) dropPendingLocked(sessionID string) {
+	for id, a := range r.connections {
+		if a.SessionID == sessionID {
+			delete(r.connections, id)
+		}
+	}
+	for ticket, a := range r.tickets {
+		if a.SessionID == sessionID {
+			delete(r.tickets, ticket)
+		}
+	}
 }
 
 // AllowUpgrade bounds successful screen WebSocket upgrades to ten per user per minute.
@@ -120,9 +231,19 @@ func (r *ScreenAttachRegistry) ReleaseSession(sessionID string) {
 }
 
 func (r *ScreenAttachRegistry) pruneLocked(now time.Time) {
-	for token, entry := range r.entries {
-		if !now.Before(entry.ExpiresAt) {
-			delete(r.entries, token)
+	for token, c := range r.cookies {
+		if !now.Before(c.ExpiresAt) {
+			delete(r.cookies, token)
+		}
+	}
+	for id, a := range r.connections {
+		if !now.Before(a.ExpiresAt) {
+			delete(r.connections, id)
+		}
+	}
+	for ticket, a := range r.tickets {
+		if !now.Before(a.ExpiresAt) {
+			delete(r.tickets, ticket)
 		}
 	}
 	for user, window := range r.upgrades {

@@ -30,7 +30,7 @@ function setup() {
   const api = new Api(async (input, init) => {
     calls.push(`${init?.method} ${input}`);
     const id = input.split("/")[2];
-    return new Response(JSON.stringify({ protocol: "rdp", attach: `/sessions/${id}/screen`, expiresAt: "2027-01-01T00:00:00.000Z" }), { status: 200 });
+    return new Response(JSON.stringify({ protocol: "rdp", attach: `/sessions/${id}/screen`, attachId: "a".repeat(32), expiresAt: "2027-01-01T00:00:00.000Z" }), { status: 200 });
   });
   const items = [session("s1"), session("s2"), session("s3"), session("s4"), session("s5")];
   render(<ScreenWorkspaceProvider api={api}><Controls items={items} /></ScreenWorkspaceProvider>);
@@ -55,7 +55,7 @@ function setupWithTakeover(initialStatus: "pending_consent" | "notification_requ
     }
     if (path.endsWith("/decision") || path.endsWith("/notification-ack")) status = "approved";
     if (path.endsWith("/restore")) status = "ended";
-    return new Response(JSON.stringify({ protocol: "rdp", attach: "/sessions/s1/screen", expiresAt: "2027-01-01T00:00:00.000Z" }), { status: 200 });
+    return new Response(JSON.stringify({ protocol: "rdp", attach: "/sessions/s1/screen", attachId: "a".repeat(32), expiresAt: "2027-01-01T00:00:00.000Z" }), { status: 200 });
   });
   render(<ScreenWorkspaceProvider api={api}><Controls items={[{ ...session("s1"), ...over }]} /></ScreenWorkspaceProvider>);
   return { calls };

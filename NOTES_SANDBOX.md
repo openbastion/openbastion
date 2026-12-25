@@ -8381,3 +8381,12 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Coût** : médiane d'un changement de 3,4–3,6 ms à 3,9–4,9 ms (même machine, mTLS).
 - **Écart avec le texte accepté, renversable** : une ligne en avance d'une seule révision et sans aucune entrée se répare encore comme avant, sinon une mise à jour progressive bloquerait des sessions.
 - **Limites** : les sessions bloquées avant cette version le restent. Une ligne remise à sa dernière version attestée pendant la panne est toujours acceptée. Un ancien réplica n'écrit pas d'entrée. La durée du rattrapage après une très longue panne n'est pas mesurée.
+
+## 25 décembre 2026 — Les écrans prennent le ticket du terminal, et le terminal ses onglets (ADR-0201)
+
+- **Livré** : les écrans RDP et VNC se rattachent comme le terminal SSH (cookie `ob_session_attach`, ticket à usage unique, premier message). Le portail a un onglet par session SSH, jusqu'à quatre volets, un collage confirmé et « Terminer ». Avec cela, l'ADR-0201 n'a plus d'incrément en attente.
+- **Rupture** : le cookie `ob_screen_attach` n'existe plus. Un client tiers qui ouvre `/screen` avec le cookie seul est fermé en cinq secondes ; aucun repli n'est gardé.
+- **Trouvé par le navigateur réel**, et déjà sur `main` : le terminal du portail ne s'ouvrait pas contre une vraie Gateway (champ `channel` refusé), son texte était illisible sous `style-src 'self'`, et deux redimensionnements rapprochés le coupaient. Les tests unitaires ne voyaient rien : leur faux serveur répondait encore l'ancien contrat.
+- **Prouvé** : `TestSSHWebTerminal_TabsAndPanesInAHeadlessBrowser_AcrossRealProcesses` (huit processus, Chromium, cible SSH) ; parcours VNC public, observation, prise en main à deux navigateurs, à deux réplicas et sous pannes ; parcours SSH, SFTP et mTLS existants. 28 mutations, 28 tuées, dont quatre après un test ajouté. Deux autres, écartées, sont sans effet possible : le cas est déjà interdit plus haut (`Register`, `TerminalPane.end`).
+- **Choix renversables** : huit onglets, aperçu d'un collage à 2 000 caractères, 1,5 s entre deux redimensionnements.
+- **Limites** : le registre des écrans reste en mémoire (affinité entre réplicas) ; OSC 52 désactivé. ~~L'ADR-0215 est toujours `Proposé` alors que son code est livré.~~ Accepté le même jour par le propriétaire du projet. Exécutés en CI seulement : RDP et Kerberos sous Windows, FreeRDP, Compose. Jamais rejoué : base44.

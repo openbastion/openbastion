@@ -253,10 +253,32 @@ export const portalTerminalToolbarClass = "flex flex-wrap [align-items:end] gap-
 
 export const portalTerminalStatusClass = "[overflow-wrap:anywhere] text-fg-secondary";
 
-export const portalTerminalHostClass = [
-  "min-w-0 h-[min(68vh,52rem)] min-h-[20rem] overflow-hidden p-2 border border-edge rounded-md bg-[#101820]",
-  "[&_.xterm]:h-full [&_.xterm-viewport]:overscroll-contain",
+// The panes of one tab (ADR-0201): alone, two side by side, or two rows of two. On a narrow screen
+// they follow one another. The grid has the height one terminal had, shared by its rows.
+export const portalTerminalPanesClass = [
+  "grid gap-3 min-w-0 [grid-template-columns:minmax(0,1fr)]",
+  "[@media(min-width:64rem)]:h-[min(68vh,52rem)] [@media(min-width:64rem)]:min-h-[20rem] [@media(min-width:64rem)]:[grid-auto-rows:minmax(0,1fr)]",
+  "[@media(min-width:64rem)]:[&:not([data-panes='1'])]:[grid-template-columns:repeat(2,minmax(0,1fr))]",
 ].join(" ");
+
+// The pane that has the keyboard is outlined; its header says so in words too.
+export const portalTerminalPaneClass = [
+  "flex flex-col gap-2 min-w-0 min-h-0",
+  "[&[data-focused=true]>[role=region]]:[outline:2px_solid_var(--ob-color-focus)] [&[data-focused=true]>[role=region]]:[outline-offset:-1px]",
+].join(" ");
+
+export const portalTerminalPaneHeadClass = "flex flex-wrap items-center gap-2 [&>span]:text-fg-secondary";
+
+export const portalTerminalHostClass = "min-w-0 flex-[1_1_auto] h-[min(60vh,32rem)] min-h-[12rem] [@media(min-width:64rem)]:h-0 [@media(min-width:64rem)]:min-h-0 overflow-hidden p-2 border border-edge rounded-md bg-[#101820]";
+
+// The element the terminal keeps for itself, moved from page to page inside a host.
+export const portalTerminalScreenClass = "h-full min-w-0 [&_.xterm]:h-full [&_.xterm-viewport]:overscroll-contain [&_.xterm-viewport]:overflow-hidden! [&_.xterm-viewport]:bg-transparent!";
+
+export const portalTerminalBarClass = "flex flex-wrap items-center gap-2 min-w-0 [&_[role=tablist]]:flex-wrap [&_[role=tablist]]:max-w-full";
+
+export const portalTerminalPickerClass = "grid gap-2 min-w-0 p-3 border border-edge rounded-md bg-surface-subtle [&_ul]:grid [&_ul]:gap-2 [&_ul]:m-0 [&_ul]:p-0 [&_ul]:list-none [&_code]:[overflow-wrap:anywhere] [&_p]:m-0";
+
+export const portalTerminalsOpenClass = "flex flex-wrap items-center justify-between gap-2 mb-3 py-2 px-3 border border-edge rounded-md bg-surface-subtle";
 
 export const portalSnippetsClass = [
   "grid gap-3 min-w-0 p-4 border border-edge rounded-md bg-surface-subtle",

@@ -31,7 +31,8 @@ export class Api {
   }
 
   // credentials stays "omit" for everything but the calls whose answer sets a one-use attach cookie:
-  // connectScreen, the Shadow attach ticket and the takeover attach.
+  // connectScreen, the Shadow attach ticket and the takeover attach; and the screen attach ticket, which
+  // presents the cookie connectScreen left.
   async request<T>(method: string, path: string, body?: unknown, credentials: RequestCredentials = "omit", extraHeaders: Record<string, string> = {}): Promise<T> {
     const headers: Record<string, string> = { ...extraHeaders };
     if (this.token) headers["Authorization"] = `Bearer ${this.token}`;
@@ -59,6 +60,14 @@ export class Api {
   connectScreen(sessionId: string, screen?: ScreenChoice): Promise<ScreenAttach> {
     const body = screen && (screen.channel || screen.colorDepth) ? { screen } : undefined;
     return this.request<ScreenAttach>("POST", `/sessions/${encodeURIComponent(sessionId)}/connect`, body, "same-origin");
+  }
+
+  // The screen's one-use ticket (ADR-0201): the attach cookie connectScreen let land and this
+  // client's token are both required. An answer for anything but that attach is refused, not sent.
+  async screenAttachTicket(sessionId: string, attachId: string): Promise<string> {
+    const got = await this.request<ScreenAttachTicket>("POST", `/sessions/${encodeURIComponent(sessionId)}/attach-ticket`, { attachId }, "same-origin");
+    if (got?.channel !== "screen" || got.attachId !== attachId || typeof got.ticket !== "string" || !/^[A-Za-z0-9_-]{43,128}$/.test(got.ticket)) throw new Error("invalid screen attach ticket");
+    return got.ticket;
   }
 }
 
@@ -294,10 +303,22 @@ export interface RecordingSearchResult {
   sessions: { sessionId: string; hits: { timestamp?: string; command?: string }[] }[];
 }
 
-// What connecting to a graphical session gives the page: a path, no ticket and no proxy address.
+// What connecting to a graphical session gives the page: a path and the attach's identifier, no
+// ticket and no proxy address.
 export interface ScreenAttach {
   protocol: string;
   attach: string;
+  attachId: string;
+  expiresAt: string;
+}
+
+// The one-use ticket a screen says as its first message (ADR-0201). The page asks for it when the
+// socket opens and keeps it nowhere.
+export interface ScreenAttachTicket {
+  ticket: string;
+  attachId: string;
+  protocol: string;
+  channel: string;
   expiresAt: string;
 }
 

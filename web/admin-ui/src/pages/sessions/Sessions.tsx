@@ -232,8 +232,8 @@ export function Sessions({
     setOk(undefined);
     setScreen(undefined);
     try {
-      const { attach } = await api.connectScreen(sessionId, choice);
-      setScreen((previous) => ({ sessionId, attach, key: (previous?.key ?? 0) + 1, choice }));
+      const { attach, attachId } = await api.connectScreen(sessionId, choice);
+      setScreen((previous) => ({ sessionId, attach, attachId, key: (previous?.key ?? 0) + 1, choice }));
     } catch (err) {
       setError(err);
       void refreshAfterConflict(sessionId, err);
@@ -449,6 +449,7 @@ export function Sessions({
                     <ScreenViewer
                       key={screen.key}
                       attach={screen.attach}
+                      requestTicket={() => api.screenAttachTicket(screen.sessionId, screen.attachId)}
                       onReconnect={() => openScreen(screen.sessionId, screen.choice)}
                       onClose={() => setScreen(undefined)}
                     />

@@ -65,7 +65,7 @@ describe("The screen profile of an RDP account", () => {
 // ADR-0132: the operator chooses at "Open the screen"; the Broker bounds the choice.
 describe("The operator's screen choice", () => {
   const session = { id: "sess_r", status: "active", protocol: "rdp", requestedBy: "alice", privilegedAccountId: "acc_r", justification: "patch", breakGlass: false, expiresAt: "2030-01-01T00:00:00Z" };
-  const attach = { body: { protocol: "rdp", attach: "/sessions/sess_r/screen", expiresAt: "2030-01-01T00:00:00Z" } };
+  const attach = { body: { protocol: "rdp", attach: "/sessions/sess_r/screen", attachId: "a".repeat(32), expiresAt: "2030-01-01T00:00:00Z" } };
 
   async function find(id: string) {
     fireEvent.change(await screen.findByLabelText("Identifiant"), { target: { value: id } });

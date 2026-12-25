@@ -237,7 +237,7 @@ func testScreenVaultSecretInjectionRevokedDuringRealTyping(
 	}()
 
 	attach := api.in(t).connect(actorToken, sessionID)
-	conn := dialScreen(t, gatewayURL, attach.path, attach.cookie)
+	conn := dialScreen(t, gatewayURL, attach)
 	defer conn.Close(websocket.StatusNormalClosure, "")
 	if hello := readScreen(t, conn); hello.kind != 2 || hello.helloSession != sessionID {
 		t.Fatalf("SI-02 screen did not become active: %+v", hello)

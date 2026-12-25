@@ -249,7 +249,7 @@ describe("User Portal — UP-04, sessions", () => {
   });
 
   it.each([
-    ["a screen attach", { protocol: "rdp", attach: "/sessions/s1/screen", expiresAt: inAnHour }],
+    ["a screen attach", { protocol: "rdp", attach: "/sessions/s1/screen", attachId: "a".repeat(32), expiresAt: inAnHour }],
     ["an endpoint that is not host:port", { proxyEndpoint: "https://evil.example/x", ticket: "t", expiresAt: inAnHour }],
     ["a port out of range", { proxyEndpoint: "localhost:70000", ticket: "t", expiresAt: inAnHour }],
     ["no ticket", { proxyEndpoint: "localhost:2222", expiresAt: inAnHour }],
