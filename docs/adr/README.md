@@ -19,7 +19,7 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 | 5 | [Coffre, secrets et confiance dans les cibles](#5-coffre-secrets-et-confiance-dans-les-cibles) | 15 |
 | 6 | [Sessions : cycle de vie et contrôle](#6-sessions--cycle-de-vie-et-contrôle) | 16 |
 | 7 | [Break-glass](#7-break-glass) | 6 |
-| 8 | [Proxy SSH](#8-proxy-ssh) | 12 |
+| 8 | [Proxy SSH](#8-proxy-ssh) | 13 |
 | 9 | [Proxy écran RDP et VNC](#9-proxy-écran-rdp-et-vnc) | 41 |
 | 10 | [Proxy base de données](#10-proxy-base-de-données) | 2 |
 | 11 | [Chaîne d'audit](#11-chaîne-daudit) | 16 |
@@ -176,6 +176,7 @@ Le pipeline proxy partagé, les transferts, la mise à l'échelle et la biblioth
 | 10 | [ADR-0202](0202-l-explorateur-sftp-du-navigateur-passe-par-le-proxy-et-s-audite.md) | L'explorateur SFTP du navigateur passe par le proxy SSH, et chaque fichier s'enregistre | Accepté |
 | 11 | [ADR-0203](0203-les-snippets-sont-gardes-cote-serveur-et-ne-s-executent-jamais-seuls.md) | Les snippets sont gardés côté serveur et ne s'exécutent jamais seuls | Accepté |
 | 12 | [ADR-0204](0204-les-tunnels-ssh-locaux-sont-bornes-par-une-politique-de-compte.md) | Un tunnel SSH ne s'ouvre que par politique de compte, et le bastion reste le seul saut | Accepté |
+| 13 | [ADR-0228](0228-les-politiques-de-commande-ssh-sont-un-garde-fou-applique-par-le-proxy.md) | Les politiques de commande SSH sont un garde-fou appliqué par le proxy ; une ligne qu'il ne sait pas lire est refusée | Accepté |
 
 ### 9. Proxy écran RDP et VNC
 
@@ -631,6 +632,7 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0225](0225-une-decision-s-explique-et-une-politique-s-essaie-avant-d-etre-creee.md) | Une décision d'accès s'explique, et une politique s'essaie avant d'être créée | Accepté, mis en œuvre | Invariants de sécurité transverses |
 | [ADR-0226](0226-une-session-ssh-s-ouvre-avec-un-certificat-ephemere-propre-au-compte.md) | Une session SSH peut s'ouvrir avec un certificat éphémère, propre au compte, à la place d'un mot de passe | Accepté | Coffre, secrets et confiance dans les cibles |
 | [ADR-0227](0227-le-journal-d-audit-s-exporte-vers-un-siem-dans-l-ordre-et-une-perte-s-y-voit.md) | Le journal d'audit s'exporte en continu vers un collecteur SIEM, dans l'ordre, et une perte s'y voit | Accepté, mis en œuvre | Chaîne d'audit |
+| [ADR-0228](0228-les-politiques-de-commande-ssh-sont-un-garde-fou-applique-par-le-proxy.md) | Les politiques de commande SSH sont un garde-fou appliqué par le proxy ; une ligne qu'il ne sait pas lire est refusée | Accepté | Proxy SSH |
 | [ADR-0229](0229-un-utilisateur-se-desactive-et-ses-roles-se-reverifient-tant-que-son-jeton-vit.md) | Un utilisateur se crée, change de rôles et se désactive par l'API publique ; un compte désactivé n'entre plus, et ses rôles se revérifient tant que son jeton vit | Accepté, mis en œuvre | Identité et authentification |
 | [ADR-0230](0230-les-points-de-controle-et-les-archives-d-audit-sont-signes-et-copies-dans-un-stockage-verrouille.md) | Les points de contrôle et les archives d'audit sont signés par Transit et copiés dans un stockage verrouillé | Accepté | Chaîne d'audit |
 | [ADR-0231](0231-une-politique-se-retire-et-retirer-un-refus-demande-un-second-facteur.md) | Une politique se retire par l'API et l'écran ; retirer un refus demande un second facteur | Accepté, mis en œuvre | Invariants de sécurité transverses |

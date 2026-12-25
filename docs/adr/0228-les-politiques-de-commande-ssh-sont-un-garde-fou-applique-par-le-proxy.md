@@ -1,0 +1,105 @@
+# ADR-0228 — Les politiques de commande SSH sont un garde-fou appliqué par le proxy ; une ligne qu'il ne sait pas lire est refusée
+
+**Statut** `Accepté` · proposé et accepté le 25 décembre 2026 par le propriétaire du projet (« Accepter ADR-0228 »), avec les quatre propositions de fin de document ; pas encore mis en œuvre · catégorie : Proxy SSH
+
+**Contexte** — GAP-020 : OpenBastion enregistre les commandes SSH, mais n'en arrête aucune. Une erreur de frappe sur un compte `root` part vers la cible. Relevé dans le code et mesuré le 25 décembre 2026 :
+
+- **Le proxy ne voit que des touches.** Il reconstruit la ligne comme un éditeur simple (`pkg/proxycore/recording_tap.go`) et ignore les autres touches. Comparé à un vrai bash 5.2 dans un pseudo-terminal :
+
+  | Geste de l'opérateur | Le proxy lit | bash exécute |
+  |---|---|---|
+  | ligne tapée, puis Entrée | la ligne | la même |
+  | complétion par Tab | `tou A3` | `touch A3` |
+  | curseur déplacé, puis insertion | `ouch A5t` | `touch A5` |
+  | rappel de l'historique | rien | la commande rappelée |
+  | certaines touches d'édition de bash (coller le texte effacé, valider sans Entrée) | rien | la commande |
+
+  Une politique posée sur cette lecture se contournerait donc par une flèche du clavier.
+- **Interrompre ne suffit pas à annuler une ligne déjà envoyée.** Les caractères partent vers la cible à mesure de la frappe ; seule l'Entrée peut être retenue. Avec Ctrl-C, un shell qui ignore ce signal garde la ligne et l'exécute à l'Entrée suivante. Effacer la ligne (Ctrl-U) fonctionne, sauf si le curseur a été déplacé.
+- **Il n'y a pas de commande `exec` à classer** : le proxy les refuse déjà toutes, sauf `scp` et `rsync` dans leur grammaire fermée (ADR-0038, ADR-0082).
+- **Un analyseur shell existe** : `mvdan.cc/sh/v3` v3.15.0, BSD-3-Clause, en Go. Il trouve `rm` dans `ls; rm x`, `echo $(rm x)` ou `f(){ rm x; }`. Une ligne ordinaire prend environ 4 µs ; la pire des lignes hostiles essayées (8 Kio, la borne du proxy), 14 ms. Son paquet `syntax` ne tire aucun autre module.
+
+ADR et invariants touchés : ADR-0008, ADR-0009, ADR-0067, ADR-0117, ADR-0138, ADR-0204. Aucun n'est assoupli.
+
+**Décision**
+
+1. **C'est un garde-fou, pas une frontière de sécurité.** Il arrête les erreurs et rend visible ce qui est sensible. Un opérateur décidé le contourne : un script déposé par SFTP, un alias, un éditeur, un interpréteur. L'écran d'administration et la documentation le disent en ces termes. Ce qui doit être impossible se retire au compte, sur la cible.
+2. **La politique appartient au compte SSH**, comme celle des tunnels (ADR-0204). Elle est vide par défaut, et rien ne change alors. Elle contient au plus 64 règles et une issue par défaut, `allow` ou `deny` :
+   - une règle nomme un programme et, si besoin, ses premiers mots : `reboot`, `systemctl stop` ;
+   - son issue est `allow`, `alert`, `review` ou `deny` ;
+   - si plusieurs règles ou plusieurs commandes d'une ligne s'appliquent, **l'issue la plus sévère l'emporte**. Avec `deny` par défaut, la politique devient une liste de commandes permises.
+3. **Le proxy juge chaque ligne validée, avant de transmettre l'Entrée**, par analyse syntaxique :
+   - il juge chaque commande de la ligne : enchaînements, tubes, substitutions, fonctions ;
+   - il regarde à travers une liste fermée de lanceurs (`sudo`, `env`, `xargs`, `nohup`…) et dans `bash -c '…'` quand le texte est écrit en clair ;
+   - il compare le nom sans son chemin ni ses guillemets : `/bin/rm`, `'rm'` et `r\m` sont `rm` ;
+   - une construction sur plusieurs lignes est jugée entière, à la ligne qui la termine.
+4. **Une politique qui contient `deny` ou `review` est dite bloquante, et change le terminal** :
+   - **les touches que le proxy ne sait pas suivre ne sont pas transmises** : Tab, flèches, historique, déplacement du curseur. Un signal sonore le dit. Restent la frappe, le retour arrière, Ctrl-C, Ctrl-D, Ctrl-U et Ctrl-W ;
+   - **une ligne illisible est refusée** : syntaxe invalide, nom de commande calculé (`$X`), `eval` ou `bash -c` d'un texte calculé, ligne de plus de 8 Kio ;
+   - les programmes plein écran et les consoles interactives (`vi`, `less`, `mysql`, `python`) deviennent donc inutilisables sur ce compte. C'est le prix d'un refus qui tienne.
+5. **Une politique qui n'a que des `alert` ne gêne personne** : toutes les touches passent. Une ligne modifiée par une touche non suivie passe aussi, mais la session porte alors, une seule fois, l'événement `session.command_unverified` : l'auditeur sait que les alertes de cette session ne sont pas complètes.
+6. **Un refus n'interrompt pas la session.** L'Entrée n'est pas transmise, la ligne est effacée chez la cible par Ctrl-U (suivi de Ctrl-C dans une construction sur plusieurs lignes), et l'opérateur lit la règle qui a refusé. Dans un collage, les lignes qui suivent un refus sont abandonnées. Le point 4 garantit que le curseur est en fin de ligne.
+7. **Une saisie à une invite de mot de passe est jugée par les règles, mais jamais dite illisible.** Le proxy ne peut pas distinguer une vraie invite d'une fausse affichée par l'opérateur. La saisie reste enregistrée comme masquée ; un refus à cette invite ne cite que la règle.
+8. **Une ligne `review` attend une autre personne** :
+   - l'opérateur voit l'attente et peut l'abandonner par Ctrl-C ; le reste de sa frappe est ignoré ;
+   - l'approbateur suit les règles d'ADR-0067 : un droit donné par une politique, et jamais le demandeur ;
+   - sans décision en 5 minutes, ou si un service nécessaire manque, la ligne est refusée. Si la session se termine, la demande est annulée ;
+   - l'approbation vaut pour cette ligne exacte, une seule fois. Le proxy passe par le Session Broker, qui s'adresse au Workflow Service : le proxy ne gagne aucun nouvel interlocuteur.
+9. **Enregistrer puis agir, comme aujourd'hui.** Toute ligne, refusée ou non, est d'abord acquittée par le Command Recorder (ADR-0008). `alert`, `deny` et `review` écrivent ensuite `session.command_alerted`, `session.command_refused` ou `session.command_review_*`, avec le rang de la règle et le programme, **jamais la ligne**, qui peut contenir un secret. Si l'Audit Service est muet, une ligne en `alert` n'est pas transmise. Ces événements alimentent les alertes de session (ADR-0117).
+10. **La politique est figée à la connexion.** Le Broker la lit au Vault et la remet au proxy avec le ticket. S'il ne peut pas la lire, ou si le proxy choisi ne sait pas l'appliquer, la connexion est refusée. Une modification vaut pour les connexions suivantes.
+11. **Le break-glass n'y échappe pas.** Il déroge à l'enregistrement quand le recorder est en panne, à rien d'autre (ADR-0009).
+12. **Administration** : `PUT /vault/accounts/{id}/command-policy`, sous un droit propre (`vault:account:command-policy`), écrit à l'audit avant d'avoir effet. Un compte d'un autre protocole que SSH est refusé (`400`).
+
+```mermaid
+flowchart TD
+    L["Ligne validée"] --> R["Acquittée par le Command Recorder"]
+    R --> P{"Analyse et règles"}
+    P -->|allow| T["Entrée transmise"]
+    P -->|alert| A["Événement d'audit"] --> T
+    P -->|review| W{"Une autre personne, 5 min"}
+    W -->|approuvée| T
+    W -->|refusée, expirée, panne| D
+    P -->|deny ou illisible| D["Ligne effacée, refus dit et audité"]
+```
+
+**Mise en œuvre, en trois incréments**
+
+| Incrément | Contenu | Preuve attendue |
+|---|---|---|
+| (a) | Vault, Broker, proxy : `allow`, `alert`, `deny` ; `review` est refusé à l'enregistrement de la politique | vrai bash derrière le proxy : chaque ligne du tableau de contexte est refusée ou jugée telle qu'exécutée ; aucune ligne refusée ne s'exécute à l'Entrée suivante ; fuzzing de l'analyse |
+| (b) | Admin UI : la politique d'un compte, avec l'essai d'une ligne avant d'enregistrer | l'essai et le proxy donnent la même réponse, par le même code |
+| (c) | `review`, contrats détaillés écrits d'abord | demandeur exclu ; revue expirée ou service arrêté : refus ; approbation non rejouable |
+
+**Conséquences**
+
+- (+) Attendu, à mesurer : une commande interdite tapée par erreur n'atteint pas la cible, et une commande sensible se voit sans relire l'enregistrement.
+- (+) Sur un compte à politique bloquante, l'enregistrement devient plus fidèle : ce que le proxy lit est ce que le shell reçoit.
+- (−) **Contournable par conception** : script déposé, alias, fonction du profil, `make`, éditeur, outil qui lance un shell, touches du shell redéfinies. Un compte sans droits de trop reste la vraie protection.
+- (−) Une politique bloquante ôte la complétion, l'historique et les programmes plein écran. Elle convient à un compte d'exploitation aux gestes connus, pas à un poste d'administration quotidien.
+- (−) SFTP, SCP, rsync et les tunnels ne sont pas concernés ; ils gardent leurs propres contrôles.
+- (−) Les options ne sont pas comparées : `rm` se refuse, `rm -rf` seul non. Les écritures équivalentes d'une option (`-rf`, `-r -f`, `--recursive`) donneraient une fausse assurance.
+- (−) L'analyse suit bash. Un `fish`, un `csh` ou la ligne de commande d'un équipement réseau verra des lignes valides refusées, ou mal lues.
+- (−) Une saisie destinée à un programme déjà lancé est jugée comme une commande : refus à tort possibles.
+- (−) Un proxy ancien ne sait pas appliquer une politique : pendant une mise à jour, une connexion à un compte qui en porte une peut être refusée.
+- (−) Une dépendance de plus dans le proxy, sur le chemin de chaque commande.
+- (−) Sans politique bloquante, l'écart entre ce qui est enregistré et ce qui est exécuté demeure. Il concerne ADR-0008, pas cette décision.
+
+**Alternatives envisagées**
+
+- **Expressions régulières sur la ligne** : aucune dépendance, mais `r\m`, `$(…)` ou un simple `;` les trompent, et la règle devient illisible pour qui l'administre.
+- **Écrire notre propre analyseur** : la grammaire du shell est vaste ; une erreur y serait un contournement.
+- **Laisser passer une ligne illisible avec une alerte** : le terminal resterait confortable, mais un `deny` se contournerait par la touche Tab, sans même le vouloir.
+- **Des classes de risque prêtes à l'emploi** (« destructif », « réseau »), comme prévu dans l'analyse de décembre : une classe tenue dans notre code serait toujours incomplète et donnerait une fausse assurance. Des exemples de politiques dans la documentation suffisent.
+- **Reconstruire la ligne depuis l'écho de la cible** : complétion et historique seraient lisibles, mais l'opérateur maîtrise ce que la cible affiche.
+- **Un éditeur de ligne tenu par le proxy**, qui n'enverrait que des lignes validées : la solution la plus exacte, mais il faudrait taire l'écho de la cible et masquer les mots de passe sans savoir quand. À rouvrir si le point 4 gêne trop.
+- **Couper la session à chaque refus** : plus sûr contre un shell reconfiguré, mais une faute de frappe ferait perdre le travail en cours, contre un contournement que le point 1 admet déjà.
+- **Un agent ou un shell restreint sur la cible** : seul moyen d'une vraie frontière ; il demande d'installer quelque chose sur chaque cible.
+
+**Questions tranchées par le propriétaire**
+
+| Question | Réponse retenue |
+|---|---|
+| Accepter la dépendance `mvdan.cc/sh/v3` (BSD-3-Clause) dans le proxy SSH et le Password Vault ? | oui |
+| Accepter qu'une politique bloquante ôte la complétion, l'historique et les programmes plein écran ? | oui ; sinon, s'en tenir à `alert` |
+| Garder la session ouverte après un refus ? | oui |
+| Livrer `review` en dernier, après `alert` et `deny` ? | oui |
