@@ -355,7 +355,8 @@ func clipboardAgainstWindows(t *testing.T, client *rdp.CredSSPClientSession, use
 		}
 		if time.Now().After(deadline) {
 			log.capture(t, "clipboard-failed.png")
-			t.Fatal("Notepad's text area did not appear within 60 s; refusing to send clipboard input to an unready desktop")
+			t.Fatalf("Notepad's text area did not appear within 60 s; refusing to send clipboard input to an unready desktop: %s (screen in clipboard-failed.png)",
+				withoutNotepad(log.picture(), client.LogonNotified()))
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
