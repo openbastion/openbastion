@@ -1,13 +1,9 @@
 package engine
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"image"
-	"image/draw"
-	"image/png"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -64,35 +60,10 @@ type earlyCloseResult struct {
 	At               string  `json:"at"`
 }
 
-// litFraction is the share of a frame's pixels, one in 16, that are not black. A black desktop is 0;
-// Windows' own desktop, its logon screen and "Please wait" are not.
-func litFraction(m screenstream.Message) (float64, error) {
-	img, err := png.Decode(bytes.NewReader(m.PNG))
-	if err != nil {
-		return 0, err
-	}
-	b := img.Bounds()
-	lit, seen := 0, 0
-	for y := b.Min.Y; y < b.Max.Y; y += 4 {
-		for x := b.Min.X; x < b.Max.X; x += 4 {
-			seen++
-			if r, g, bl, _ := img.At(x, y).RGBA(); r>>8 > 8 || g>>8 > 8 || bl>>8 > 8 {
-				lit++
-			}
-		}
-	}
-	if seen == 0 {
-		return 0, fmt.Errorf("an empty frame")
-	}
-	return float64(lit) / float64(seen), nil
-}
-
 const (
 	// earlyCloseReopenLimit is how long the reopened session has to show a desktop: Windows says a
 	// healthy one is open within 1.6 s of the first frame (290 measures in CI).
 	earlyCloseReopenLimit = 10 * time.Second
-	// blackLit: below, the screen is black. The pointer, drawn or not, is far under it.
-	blackLit = 0.005
 )
 
 func TestRDPWindows_EarlyCloseLeavesTheSessionUsable(t *testing.T) {
@@ -438,30 +409,5 @@ cycle:
 	t.Logf("EARLY-CLOSE closed before Windows said the session is open: %d black of %d; after: %d of %d", earlyBlack, early, lateBlack, late)
 	if total > 0 {
 		t.Fatalf("%d time(s), a connection closed early left the Windows session black for the next one, or a connection was cut short", total)
-	}
-}
-
-func TestLitFraction_TellsABlackScreenFromADesktop(t *testing.T) {
-	message := func(img image.Image) screenstream.Message {
-		var out bytes.Buffer
-		if err := png.Encode(&out, img); err != nil {
-			t.Fatal(err)
-		}
-		return screenstream.Message{PNG: out.Bytes()}
-	}
-	black := image.NewRGBA(image.Rect(0, 0, 1280, 800))
-	draw.Draw(black, black.Bounds(), image.Black, image.Point{}, draw.Src)
-	if lit, err := litFraction(message(black)); err != nil || lit != 0 {
-		t.Fatalf("a black screen: %.3f lit, %v", lit, err)
-	}
-	// The pointer alone is not a desktop.
-	if lit, err := litFraction(message(whiteMark(black, image.Rect(600, 400, 632, 432)))); err != nil || lit == 0 || lit > blackLit {
-		t.Fatalf("a pointer on a black screen: %.4f lit, %v", lit, err)
-	}
-	if lit, err := litFraction(message(notepadScreen())); err != nil || lit <= blackLit {
-		t.Fatalf("Notepad on the desktop: %.3f lit, %v", lit, err)
-	}
-	if _, err := litFraction(screenstream.Message{}); err == nil {
-		t.Fatal("no PNG: no error")
 	}
 }
