@@ -180,17 +180,20 @@ func (s *HTTPServer) handleIssueAccountCode(w http.ResponseWriter, r *http.Reque
 }
 
 type policyProofRequest struct {
-	ActorUserID string `json:"actor_user_id"`
-	PolicyID    string `json:"policy_id"`
-	Reason      string `json:"reason"`
-	Creates     *struct {
-		Name            string `json:"name"`
-		Role            string `json:"role"`
-		ResourcePattern string `json:"resource_pattern"`
-		ActionPattern   string `json:"action_pattern"`
-		Effect          string `json:"effect"`
-	} `json:"creates"`
-	Proof *accountProof `json:"proof"`
+	ActorUserID string         `json:"actor_user_id"`
+	PolicyID    string         `json:"policy_id"`
+	Reason      string         `json:"reason"`
+	Creates     *createdPolicy `json:"creates"`
+	Proof       *accountProof  `json:"proof"`
+}
+
+// createdPolicy is all a policy says, and what its proof is bound to (ADR-0232).
+type createdPolicy struct {
+	Name            string `json:"name"`
+	Role            string `json:"role"`
+	ResourcePattern string `json:"resource_pattern"`
+	ActionPattern   string `json:"action_pattern"`
+	Effect          string `json:"effect"`
 }
 
 // POST /auth/v1/internal/policy-proof (ADR-0231, ADR-0232), for the Authorization Service alone: 204
