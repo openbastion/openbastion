@@ -64,7 +64,8 @@ type attestRequestBody struct {
 // AttestMetadata tells the Audit Service that revision `revision` of the session's row, whose
 // canonical form has the given SHA-256, is signed under keyID (ADR-0116 §3): it moves the session's
 // independent head. A 409 is the head disagreeing — an older revision, another digest for the same
-// one, or a jump: the row was taken back or changed, and that is domain.ErrMetadataIntegrity.
+// one, or a jump: domain.ErrMetadataIntegrity, more precisely
+// ErrMetadataGap for a jump and ErrMetadataSuperseded for an older revision that was attested as given.
 func (c *AuditHTTPClient) AttestMetadata(ctx context.Context, sessionID string, revision uint64, digest [32]byte, keyID string) error {
 	body, _ := json.Marshal(attestRequestBody{SessionID: sessionID, Revision: revision, MetadataSHA256: hex.EncodeToString(digest[:]), KeyID: keyID})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/audit/v1/session-metadata/attestations", bytes.NewReader(body))
@@ -81,6 +82,20 @@ func (c *AuditHTTPClient) AttestMetadata(ctx context.Context, sessionID string, 
 	case http.StatusOK:
 		return nil
 	case http.StatusConflict:
+		var refusal struct {
+			Head struct {
+				Revision uint64 `json:"revision"`
+			} `json:"head"`
+			Attested bool `json:"attested"`
+		}
+		// An answer that does not say why stays a plain refusal, as does an older Audit Service's.
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 4<<10)).Decode(&refusal)
+		switch head := refusal.Head.Revision; {
+		case refusal.Attested && head > revision:
+			return domain.ErrMetadataSuperseded
+		case head > 0 && revision > head+1:
+			return domain.ErrMetadataGap
+		}
 		return fmt.Errorf("%w: the audit's head refuses revision %d of session %s", domain.ErrMetadataIntegrity, revision, sessionID)
 	default:
 		return fmt.Errorf("session metadata attestation: status %d", resp.StatusCode)

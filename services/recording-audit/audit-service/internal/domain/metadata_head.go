@@ -36,6 +36,9 @@ type MetadataHead struct {
 var (
 	// ErrMetadataRollback: a revision older than the head — the row was taken back.
 	ErrMetadataRollback = errors.New("this revision is older than the attested head: the session's row was rolled back")
+	// ErrMetadataSuperseded: a revision older than the head, which was attested as it is given: whoever
+	// signed it says so after somebody else's next change. It does not say that the row is still sound.
+	ErrMetadataSuperseded = errors.New("this revision was attested, and a later one is the head")
 	// ErrMetadataFork: the head's revision with another digest — the row was changed.
 	ErrMetadataFork = errors.New("this revision was attested with another digest: the session's row was altered")
 	// ErrMetadataGap: more than one revision ahead of the head (§5).

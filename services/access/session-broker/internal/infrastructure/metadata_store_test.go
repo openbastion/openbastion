@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -396,6 +397,7 @@ func TestMetadataStore_EveryChangeIsAttestedOnceCommitted(t *testing.T) {
 type fakeLedger struct {
 	mu       sync.Mutex
 	heads    map[string]domain.MetadataHead
+	past     map[string][]domain.MetadataHead
 	down     error
 	tampered bool
 	attested int
@@ -412,10 +414,23 @@ func (l *fakeLedger) AttestMetadata(ctx context.Context, id string, revision uin
 	if l.heads == nil {
 		l.heads = map[string]domain.MetadataHead{}
 	}
-	if h, ok := l.heads[id]; ok && revision != h.Revision+1 && !(revision == h.Revision && digest == h.Digest) {
-		return fmt.Errorf("%w: refused", domain.ErrMetadataIntegrity)
+	asked := domain.MetadataHead{Revision: revision, Digest: digest, KeyID: keyID}
+	if h, ok := l.heads[id]; ok {
+		switch {
+		case h == asked:
+			return nil
+		case revision > h.Revision+1:
+			return domain.ErrMetadataGap
+		case revision < h.Revision && slices.Contains(l.past[id], asked):
+			return domain.ErrMetadataSuperseded
+		case revision <= h.Revision:
+			return fmt.Errorf("%w: refused", domain.ErrMetadataIntegrity)
+		}
 	}
-	l.heads[id] = domain.MetadataHead{Revision: revision, Digest: digest, KeyID: keyID}
+	if l.past == nil {
+		l.past = map[string][]domain.MetadataHead{}
+	}
+	l.heads[id], l.past[id] = asked, append(l.past[id], asked)
 	l.attested++
 	return nil
 }

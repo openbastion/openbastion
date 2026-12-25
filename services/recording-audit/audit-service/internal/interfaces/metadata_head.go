@@ -35,7 +35,8 @@ func toHeadResponse(h domain.MetadataHead) headResponse {
 }
 
 // POST /audit/v1/session-metadata/attestations: 200 with the head (written, or already there); 409
-// with the head and the reason when the revision does not follow it.
+// with the head and the reason when the revision does not follow it, "attested" being true for one the
+// chain attested before the head, exactly as given.
 func (s *HTTPServer) handleAttestSessionMetadata(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -59,10 +60,12 @@ func (s *HTTPServer) handleAttestSessionMetadata(w http.ResponseWriter, r *http.
 	case err == nil:
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(toHeadResponse(head))
-	case errors.Is(err, domain.ErrMetadataFork), errors.Is(err, domain.ErrMetadataRollback), errors.Is(err, domain.ErrMetadataGap):
+	case errors.Is(err, domain.ErrMetadataFork), errors.Is(err, domain.ErrMetadataRollback), errors.Is(err, domain.ErrMetadataGap),
+		errors.Is(err, domain.ErrMetadataSuperseded):
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusConflict)
-		_ = json.NewEncoder(w).Encode(map[string]any{"error": err.Error(), "head": toHeadResponse(head)})
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": err.Error(), "head": toHeadResponse(head),
+			"attested": errors.Is(err, domain.ErrMetadataSuperseded)})
 	case errors.Is(err, domain.ErrInvalidEvent):
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	default:
