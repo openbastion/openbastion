@@ -27,6 +27,12 @@ const (
 	rdpClientName           = "OPENBASTION"
 	rdpReadTimeout          = 24 * time.Hour
 	rdpInputTimeout         = 2 * time.Second
+	// rdpLogonGrace is how long after its opening a connection the operator left still waits for
+	// Windows to say the user's session is open (ADR-0232). Windows says it within 1.6 s of the
+	// first frame (290 measures in CI); a target that never says it costs this once, and only to a
+	// session left that early.
+	rdpLogonGrace = 5 * time.Second
+	rdpLogonPoll  = 20 * time.Millisecond
 )
 
 // RDPCodec adapts the strict RDP client to the shared screen lifecycle. The
@@ -206,7 +212,8 @@ func (c *RDPCodec) open(ctx context.Context, cred *proxycore.Credential, clipboa
 		inputTimeout = rdpInputTimeout
 	}
 	s := &rdpScreenSessionAdapter{target: target, framebuffer: framebuffer, frames: make(chan screenstream.Message), cancel: cancel, done: make(chan struct{}),
-		inputTimeout: inputTimeout, width: width, height: height, pressedKeys: make(map[uint16]bool), frameInterval: c.FrameInterval}
+		inputTimeout: inputTimeout, width: width, height: height, pressedKeys: make(map[uint16]bool), frameInterval: c.FrameInterval,
+		openedAt: time.Now()}
 	if c.DrawPointer {
 		s.pointer, s.pointerMoved = rdp.NewRDPPointer(), make(chan struct{}, 1)
 	}
@@ -351,6 +358,11 @@ func runRDPConnectionSteps(ctx context.Context, steps []rdpConnectionStep) error
 	}
 	return nil
 }
+
+// rdpLogonTeller is a target that says when the user's session is open.
+type rdpLogonTeller interface{ LogonNotified() bool }
+
+func (s *rdpTargetSession) LogonNotified() bool { return s.session.LogonNotified() }
 
 type rdpTargetSession struct {
 	session       *rdp.CredSSPClientSession
@@ -617,7 +629,45 @@ type rdpScreenSessionAdapter struct {
 	// keyWanted tells the reader the relay wants a key frame (RequestKeyFrame, ADR-0092): nil
 	// without partial frames.
 	keyWanted chan struct{}
+	// openedAt is when the target opened the screen; leaving says the operator is gone (Leave):
+	// nothing more is sent to the target but the release of what is held. inputMu guards it.
+	openedAt time.Time
+	leaving  bool
 }
+
+// errRDPLeaving refuses what would still act on a target its operator has left.
+var errRDPLeaving = errors.New("rdp-vnc-proxy: the operator has left the session")
+
+// Leave waits, before the operator's departure closes the connection, until Windows says the user's
+// session is open (ADR-0232). A connection closed before that, most of all with a resize under way,
+// can leave the Windows session black for every connection after it, until it is logged off. The
+// frames of the wait are dropped: nobody watches, and nothing can be typed. It lasts until
+// rdpLogonGrace after the opening at most, and ends with ctx, whose end closes the target.
+func (s *rdpScreenSessionAdapter) Leave(ctx context.Context) {
+	s.inputMu.Lock()
+	s.leaving = true
+	s.inputMu.Unlock()
+	target, ok := s.target.(rdpLogonTeller)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithDeadline(ctx, s.openedAt.Add(rdpLogonGrace))
+	defer cancel()
+	poll := time.NewTicker(rdpLogonPoll)
+	defer poll.Stop()
+	for ctx.Err() == nil && !target.LogonNotified() {
+		select {
+		case <-ctx.Done():
+		case _, ok := <-s.frames: // read, or the reader would stop before the notification
+			if !ok {
+				return
+			}
+		case <-poll.C:
+		}
+	}
+}
+
+var _ proxycore.ScreenLeaver = (*rdpScreenSessionAdapter)(nil)
 
 // RequestKeyFrame makes the next frame a key frame, and makes one now if the screen stays still:
 // the operator's display, fallen behind, dropped partial frames and waits for it (ADR-0092).
@@ -652,6 +702,9 @@ func (s *rdpScreenSessionAdapter) Input(input screenstream.InputEvent) error {
 	defer s.inputMu.Unlock()
 	if s.target == nil {
 		return screenstream.ErrUnsupported
+	}
+	if s.leaving {
+		return errRDPLeaving
 	}
 	if input.Type == screenstream.InputResize {
 		// A size for the target's desktop, not an input event: the display control asks for it,
@@ -820,6 +873,9 @@ func (s *rdpScreenSessionAdapter) WithExclusiveInput(ctx context.Context, operat
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if s.leaving {
+		return errRDPLeaving
+	}
 	return operation()
 }
 
@@ -945,6 +1001,9 @@ func (s *rdpScreenSessionAdapter) retryResize(ctx context.Context) error {
 	// Serialize with InputResize so an older timer tick cannot overwrite a newer browser size.
 	s.inputMu.Lock()
 	defer s.inputMu.Unlock()
+	if s.leaving {
+		return nil
+	}
 	wanted := s.resizeWanted
 	current := [2]uint16{s.width, s.height}
 	if wanted == ([2]uint16{}) || wanted == current {
@@ -1158,6 +1217,12 @@ func (s *rdpScreenSessionAdapter) OfferClipboardText(text string) error {
 	target, ok := s.target.(rdpClipboardTarget)
 	if !ok {
 		return rdp.ErrRDPClipboard
+	}
+	s.inputMu.Lock()
+	leaving := s.leaving
+	s.inputMu.Unlock()
+	if leaving {
+		return errRDPLeaving
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), s.inputTimeout)
 	defer cancel()

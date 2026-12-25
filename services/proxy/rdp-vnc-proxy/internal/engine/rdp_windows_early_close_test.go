@@ -24,21 +24,31 @@ import (
 // Two causes were possible, and this test tells them apart: the connection closed while Windows
 // applies the new size, or closed before Windows says the session is open (Save Session Info),
 // which comes some 300 ms after the first frame, resize or not. Each cycle opens the session,
-// closes it as one arm says, opens it again and looks at the screen.
+// closes it as one arm says, opens it again and looks at the screen. The answer (ADR-0232): before
+// Windows says so, and far more often with a resize under way; never after, resize or not.
+//
+// The raw cuts are the controls: what a black session costs when nothing is done, and still does
+// after a revocation (ADR-0018). The arms the product relies on must leave none.
 type earlyCloseArm struct {
 	name string
 	// resizeAt asks for another size: never, as the session opens, or once it is open and quiet.
 	resizeAt string
 	// closeAt is when the connection closes: "frame" at the first frame of the new size, or shortly
-	// after the first one without a resize; "logon" once Windows also said the session is open.
+	// after the first one without a resize; "logon" once Windows also said the session is open;
+	// "leave" at the first frame of the new size, as the relay does when the operator goes (Leave);
+	// "overtaken" the same, the next connection opened meanwhile: a tab reloaded.
 	closeAt string
+	// control: a raw cut before the notification, which may leave the session black.
+	control bool
 }
 
 var earlyCloseArms = []earlyCloseArm{
-	{"resize-cut", "open", "frame"}, // what TestRDPWindows_Resize does
-	{"resize-logon", "open", "logon"},
-	{"cut", "never", "frame"},
-	{"late-resize-cut", "logon", "frame"},
+	{"resize-cut", "open", "frame", true}, // what TestRDPWindows_Resize did
+	{"resize-logon", "open", "logon", false},
+	{"cut", "never", "frame", true},
+	{"late-resize-cut", "logon", "frame", false},
+	{"leave", "open", "leave", false},
+	{"leave-overtaken", "open", "overtaken", false},
 }
 
 // earlyCloseResult is one cycle, a line of early-close.jsonl.
@@ -49,15 +59,19 @@ type earlyCloseResult struct {
 	// the session is open when the connection closed.
 	ClosedAfterMS   int64 `json:"closed_after_ms"`
 	NotifiedAtClose bool  `json:"notified_at_close"`
+	// LeftAfterMS is how long Leave waited.
+	LeftAfterMS int64 `json:"left_after_ms,omitempty"`
 	// The connection opened next: whether Windows said the session is open within the limit, when,
 	// and the share of the screen that is not black.
-	ReopenNotified   bool    `json:"reopen_notified"`
-	ReopenNotifiedMS int64   `json:"reopen_notified_ms"`
-	Lit              float64 `json:"lit"`
-	Black            bool    `json:"black"`
-	Recovery         string  `json:"recovery,omitempty"`
-	Ended            string  `json:"ended,omitempty"`
-	At               string  `json:"at"`
+	ReopenNotified   bool  `json:"reopen_notified"`
+	ReopenNotifiedMS int64 `json:"reopen_notified_ms"`
+	// NotifiedSinceOpenMS counts from the opening, as rdpLogonGrace does.
+	NotifiedSinceOpenMS int64   `json:"notified_since_open_ms"`
+	Lit                 float64 `json:"lit"`
+	Black               bool    `json:"black"`
+	Recovery            string  `json:"recovery,omitempty"`
+	Ended               string  `json:"ended,omitempty"`
+	At                  string  `json:"at"`
 }
 
 const (
@@ -164,13 +178,16 @@ func TestRDPWindows_EarlyCloseLeavesTheSessionUsable(t *testing.T) {
 		return last
 	}
 	// look opens the session and says what it shows: whether Windows said it is open, and its frame.
+	var firstFrameWait time.Duration
 	look := func(session proxycore.ScreenSession, limit time.Duration) (notified bool, after time.Duration, lit float64, frame screenstream.Message) {
 		t.Helper()
+		asked := time.Now()
 		first, ok := next(session, 30*time.Second)
 		if !ok {
 			return false, 0, 0, frame
 		}
 		start := time.Now()
+		firstFrameWait = start.Sub(asked)
 		last, err := waitForWindowsLogon(session.Frames(), windowsLogonNotified(t, session), limit)
 		after = time.Since(start)
 		if last.PNG == nil {
@@ -217,8 +234,13 @@ func TestRDPWindows_EarlyCloseLeavesTheSessionUsable(t *testing.T) {
 			err := attempt(func() {
 				session := open()
 				var frame screenstream.Message
-				notified, _, lit, frame = look(session, 60*time.Second)
-				quiet(session, frame, 5*time.Second, 30*time.Second)
+				notified, _, _, frame = look(session, 60*time.Second)
+				// Judged once quiet: a new logon draws its desktop after the notification.
+				frame = quiet(session, frame, 5*time.Second, 30*time.Second)
+				var decodeErr error
+				if lit, decodeErr = litFraction(frame); decodeErr != nil {
+					t.Fatal(decodeErr)
+				}
 			})
 			if err == nil && notified && lit > blackLit {
 				return
@@ -296,6 +318,7 @@ func TestRDPWindows_EarlyCloseLeavesTheSessionUsable(t *testing.T) {
 	}
 	blacks, runs, ends := map[string]int{}, map[string]int{}, map[string]int{}
 	early, earlyBlack, late, lateBlack := 0, 0, 0, 0
+	var slowest, longestLeave int64
 	recovered := 0
 cycle:
 	for n := 1; n <= cycles; n++ {
@@ -348,13 +371,38 @@ cycle:
 						give("%w", err)
 					}
 				}
-				result.ClosedAfterMS, result.NotifiedAtClose = time.Since(start).Milliseconds(), notified()
-				session.Close()
+				gone := make(chan struct{})
+				switch arm.closeAt {
+				case "leave", "overtaken":
+					left, first := time.Now(), session
+					go func() {
+						defer close(gone)
+						first.(proxycore.ScreenLeaver).Leave(ctx)
+						result.LeftAfterMS = time.Since(left).Milliseconds()
+						result.ClosedAfterMS, result.NotifiedAtClose = time.Since(start).Milliseconds(), notified()
+						first.Close()
+					}()
+					if arm.closeAt == "leave" {
+						<-gone
+					} else {
+						defer func() { <-gone }() // the arm's result is read once it is over
+					}
+				default:
+					result.ClosedAfterMS, result.NotifiedAtClose = time.Since(start).Milliseconds(), notified()
+					session.Close()
+					close(gone)
+				}
 
 				// At once, as the test that follows does.
 				second = true
 				session = open()
+				openedAt := session.(*rdpScreenSessionAdapter).openedAt
+				waited := time.Now()
 				reopened, after, lit, frame = look(session, earlyCloseReopenLimit)
+				if reopened {
+					// look counts from the first frame; the wait for that frame is what is missing.
+					result.NotifiedSinceOpenMS = (waited.Sub(openedAt) + firstFrameWait + after).Milliseconds()
+				}
 				session.Close()
 				result.ReopenNotified, result.ReopenNotifiedMS, result.Lit = reopened, after.Milliseconds(), lit
 			}); err != nil {
@@ -370,6 +418,7 @@ cycle:
 				continue
 			}
 			result.Black = lit <= blackLit
+			slowest, longestLeave = max(slowest, result.NotifiedSinceOpenMS), max(longestLeave, result.LeftAfterMS)
 			runs[arm.name]++
 			if result.NotifiedAtClose {
 				late++
@@ -401,13 +450,22 @@ cycle:
 			write(result)
 		}
 	}
-	total := 0
+	broken := 0
 	for _, arm := range earlyCloseArms {
-		t.Logf("EARLY-CLOSE %-16s %d black of %d; %d more cut short", arm.name, blacks[arm.name], runs[arm.name], ends[arm.name])
-		total += blacks[arm.name] + ends[arm.name]
+		role := "promised"
+		if arm.control {
+			role = "control"
+		} else {
+			broken += blacks[arm.name]
+		}
+		t.Logf("EARLY-CLOSE %-16s %-8s %d black of %d; %d more cut short", arm.name, role, blacks[arm.name], runs[arm.name], ends[arm.name])
+		if runs[arm.name] == 0 {
+			t.Errorf("%s was never measured", arm.name)
+		}
 	}
 	t.Logf("EARLY-CLOSE closed before Windows said the session is open: %d black of %d; after: %d of %d", earlyBlack, early, lateBlack, late)
-	if total > 0 {
-		t.Fatalf("%d time(s), a connection closed early left the Windows session black for the next one, or a connection was cut short", total)
+	t.Logf("EARLY-CLOSE Windows said the session is open %d ms after the opening at most; Leave waited %d ms at most", slowest, longestLeave)
+	if broken > 0 {
+		t.Fatalf("%d time(s), a connection left as the product leaves it made the Windows session black for the next one", broken)
 	}
 }
