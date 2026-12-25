@@ -77,6 +77,8 @@ func (s *PostgresStore) WithHeads(h domain.MetadataHeadReader) *PostgresStore {
 //   - exactly one revision ahead (a change whose attestation was lost, §5), or no head yet: the row
 //     is attested now, and valid once the Audit Service has taken it;
 //   - anything else, or the Audit Service not answering: refused. No cache.
+//
+// The head is read after the row, and a change made in between looks like a rollback: read decides.
 func (s *PostgresStore) againstHead(ctx context.Context, sess *domain.Session) error {
 	if s.heads == nil || sess.Integrity != domain.IntegrityAttested {
 		return nil
@@ -84,8 +86,7 @@ func (s *PostgresStore) againstHead(ctx context.Context, sess *domain.Session) e
 	head, found, err := s.heads.MetadataHead(ctx, sess.ID)
 	if err != nil {
 		if errors.Is(err, domain.ErrMetadataIntegrity) {
-			log.Printf("session-broker: ADR-0116: the head of session %q: %v", sess.ID, err)
-			return domain.ErrMetadataIntegrity
+			return headRefusal{why: fmt.Sprintf("the head of session %q: %v", sess.ID, err)}
 		}
 		return fmt.Errorf("%w: the head of session %s cannot be read, so its row is not used (ADR-0116 §6): %v", domain.ErrUnavailable, sess.ID, err)
 	}
@@ -94,15 +95,103 @@ func (s *PostgresStore) againstHead(ctx context.Context, sess *domain.Session) e
 	case found && sess.MetadataRevision == head.Revision && digest == head.Digest:
 		return nil
 	case !found || sess.MetadataRevision == head.Revision+1:
-		return s.attest(ctx, sess)
+		err := s.attestOne(ctx, sess)
+		if errors.Is(err, domain.ErrMetadataIntegrity) {
+			return headRefusal{why: fmt.Sprintf("the audit's head refuses revision %d of session %q: %v", sess.MetadataRevision, sess.ID, err)}
+		}
+		return err
 	case sess.MetadataRevision < head.Revision:
-		log.Printf("session-broker: ADR-0116: session %q is at revision %d, its head at %d: the row was rolled back, it is not used", sess.ID, sess.MetadataRevision, head.Revision)
+		return headRefusal{why: fmt.Sprintf("session %q is at revision %d, its head at %d: the row was rolled back, it is not used", sess.ID, sess.MetadataRevision, head.Revision)}
 	case sess.MetadataRevision == head.Revision:
-		log.Printf("session-broker: ADR-0116: session %q at revision %d differs from its attested head: the row was altered, it is not used", sess.ID, sess.MetadataRevision)
+		return headRefusal{why: fmt.Sprintf("session %q at revision %d differs from its attested head: the row was altered, it is not used", sess.ID, sess.MetadataRevision)}
 	default:
-		log.Printf("session-broker: ADR-0116: session %q is at revision %d, %d ahead of its head: it is not used", sess.ID, sess.MetadataRevision, sess.MetadataRevision-head.Revision)
+		return headRefusal{ahead: true, why: fmt.Sprintf("session %q is at revision %d, %d ahead of its head: it is not used", sess.ID, sess.MetadataRevision, sess.MetadataRevision-head.Revision)}
 	}
-	return domain.ErrMetadataIntegrity
+}
+
+// headRefusal is domain.ErrMetadataIntegrity: a row its session's head does not vouch for, and why.
+type headRefusal struct {
+	why string
+	// ahead: more than one change is not attested. Two Brokers changing the session one after the other
+	// leave it so while their attestations are on their way.
+	ahead bool
+}
+
+func (r headRefusal) Error() string { return domain.ErrMetadataIntegrity.Error() + ": " + r.why }
+func (r headRefusal) Unwrap() error { return domain.ErrMetadataIntegrity }
+
+const (
+	maxReads       = 6
+	attestationLag = 20 * time.Millisecond // between two reads of a row ahead of its head
+)
+
+// read is a session a decision may rest on: its MAC verified, and its row its head's (ADR-0116 §6).
+//
+// A head moves only once its row is committed. So a row refused by its head, read again after it, is
+// either the same, and refused, or a later one, which somebody changed meanwhile: that one is compared
+// in its turn. Only a whole read that holds is ever returned.
+//
+// beside, if any, reads what the session signs beside its row, in the same snapshot: a change lands
+// between two statements, never inside a snapshot. Its error is returned once the row itself is valid.
+func (s *PostgresStore) read(ctx context.Context, id string, beside func(querier, *domain.Session) error) (*domain.Session, error) {
+	var refused error
+	var revision uint64
+	for n := 1; ; n++ {
+		sess, besideErr, err := s.snapshot(ctx, id, beside)
+		if err != nil {
+			return nil, err
+		}
+		var refusal headRefusal
+		if errors.As(refused, &refusal) && !refusal.ahead && sess.MetadataRevision == revision {
+			break
+		}
+		refused, revision = s.againstHead(ctx, sess), sess.MetadataRevision
+		if refused == nil {
+			return sess, besideErr
+		}
+		if !errors.As(refused, &refusal) {
+			return nil, refused
+		}
+		if n == maxReads {
+			break
+		}
+		if refusal.ahead {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(attestationLag):
+			}
+		}
+	}
+	log.Printf("session-broker: ADR-0116: %v", refused)
+	return nil, domain.ErrMetadataIntegrity
+}
+
+// snapshot reads the row, verifies its MAC, and has beside read in the same snapshot of the database.
+func (s *PostgresStore) snapshot(ctx context.Context, id string, beside func(querier, *domain.Session) error) (sess *domain.Session, besideErr, err error) {
+	var q querier = s.db
+	if beside != nil {
+		tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+		if err != nil {
+			return nil, nil, err
+		}
+		defer func() { _ = tx.Rollback() }() // it wrote nothing
+		q = tx
+	}
+	r, err := scanRow(q.QueryRowContext(ctx, `SELECT `+sessionColumns+` FROM sessions WHERE id = $1`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil, domain.ErrNotFound
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	if sess, err = s.verified(r); err != nil {
+		return nil, nil, err
+	}
+	if beside != nil {
+		besideErr = beside(q, sess)
+	}
+	return sess, besideErr, nil
 }
 
 // WithAttestor has every committed change attested to the Audit Service (ADR-0116 §5): a change
@@ -116,20 +205,27 @@ func (s *PostgresStore) WithAttestor(a domain.MetadataAttestor) *PostgresStore {
 // failure here is a change not confirmed, which the next read of the session finds one revision
 // ahead of its head (§5).
 func (s *PostgresStore) attest(ctx context.Context, written ...*domain.Session) error {
-	if s.attestor == nil {
-		return nil
-	}
 	for _, sess := range written {
-		if err := s.attestor.AttestMetadata(ctx, sess.ID, sess.MetadataRevision, domain.MetadataDigest(sess), s.keys[0].ID); err != nil {
+		if err := s.attestOne(ctx, sess); err != nil {
 			if errors.Is(err, domain.ErrMetadataIntegrity) {
 				log.Printf("session-broker: ADR-0116: the audit's head refuses revision %d of session %q: %v", sess.MetadataRevision, sess.ID, err)
-				return err
 			}
-			return fmt.Errorf("%w: revision %d of session %s is written but not attested, so not confirmed (ADR-0116 §5): %v",
-				domain.ErrUnavailable, sess.MetadataRevision, sess.ID, err)
+			return err
 		}
 	}
 	return nil
+}
+
+func (s *PostgresStore) attestOne(ctx context.Context, sess *domain.Session) error {
+	if s.attestor == nil {
+		return nil
+	}
+	err := s.attestor.AttestMetadata(ctx, sess.ID, sess.MetadataRevision, domain.MetadataDigest(sess), s.keys[0].ID)
+	if err == nil || errors.Is(err, domain.ErrMetadataIntegrity) {
+		return err
+	}
+	return fmt.Errorf("%w: revision %d of session %s is written but not attested, so not confirmed (ADR-0116 §5): %v",
+		domain.ErrUnavailable, sess.MetadataRevision, sess.ID, err)
 }
 
 // NewPostgresStore signs with current, and verifies rows signed with current or any of previous.
@@ -569,21 +665,7 @@ func (s *PostgresStore) SaveIfStatus(ctx context.Context, sess *domain.Session, 
 }
 
 func (s *PostgresStore) Get(ctx context.Context, id string) (*domain.Session, error) {
-	r, err := scanRow(s.db.QueryRowContext(ctx, `SELECT `+sessionColumns+` FROM sessions WHERE id = $1`, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, domain.ErrNotFound
-	}
-	if err != nil {
-		return nil, err
-	}
-	sess, err := s.verified(r)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.againstHead(ctx, sess); err != nil {
-		return nil, err
-	}
-	return sess, nil
+	return s.read(ctx, id, nil)
 }
 
 // SessionParties implements domain.SessionRepository.
