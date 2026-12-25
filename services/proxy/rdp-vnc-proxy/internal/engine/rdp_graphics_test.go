@@ -229,10 +229,12 @@ func screenThroughGraphics(t *testing.T, codec *RDPCodec, cred *proxycore.Creden
 	// Wait for the white editor area before typing; otherwise a black desktop can make the graphics
 	// pipeline look broken even though it opened and delivered frames correctly.
 	if os.Getenv("RDP_WINDOWS_CONTAINER") != "" {
-		ready := false
+		ready, notified := false, windowsLogonNotified(t, session)
+		var shown image.Image
 		for deadline := time.Now().Add(60 * time.Second); !ready; {
 			if len(before.PNG) > 0 {
 				if img, err := png.Decode(bytes.NewReader(before.PNG)); err == nil {
+					shown = img
 					if x, y, found := whiteSquareCentre(img, 120); found {
 						clickX, clickY, ready = x, y, true
 					}
@@ -242,7 +244,8 @@ func screenThroughGraphics(t *testing.T, codec *RDPCodec, cred *proxycore.Creden
 				break
 			}
 			if time.Now().After(deadline) {
-				t.Fatalf("Windows' Notepad text area did not appear within 60 s; the desktop is not ready for input (session error: %v)", session.Err())
+				t.Fatalf("Windows' Notepad text area did not appear within 60 s; the desktop is not ready for input: %s (session error: %v)",
+					withoutNotepad(shown, notified()), session.Err())
 			}
 			following, ok := next(2 * time.Second)
 			if ok {

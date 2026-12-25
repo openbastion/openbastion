@@ -8312,6 +8312,18 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Pour rejouer le tunnel** : `sshd`, `ssh` et une adresse IPv4 qu'un tunnel accepte. Ce bac à sable n'a que `192.0.2.2`, une plage de documentation refusée à raison (ADR-0222) : une adresse privée ajoutée à `lo` suffit. Sans eux, le scénario est sauté sur un poste et échoue en CI.
 - **Limite** : la vidéo d'une telle session n'est pas rejouée sur une cible RDP (pas de Docker ici).
 
+## 25 décembre 2026 — L'écran noir des jobs Windows 2022 : une connexion fermée trop tôt (ADR-0233)
+
+- **Cause démontrée** : une connexion RDP fermée avant que Windows annonce la session ouverte peut laisser cette session noire jusqu'à sa fermeture. Mesuré sur huit invités Windows Server 2022 : 198 noires sur 1 118 fermées avant l'annonce, 0 sur 1 457 après. `TestRDPWindows_Resize` fermait à ce moment-là.
+- **L'hypothèse de départ était incomplète** : le redimensionnement en cours ne suffit pas (0 sur 450 une fois la session annoncée) et n'est pas nécessaire (25 sur 457 sans lui). Il rend la panne plus fréquente : 121 sur 451.
+- **Un opérateur pouvait la provoquer** en fermant ou rechargeant l'onglet juste après l'ouverture. Corrigé dans le proxy : au départ de l'opérateur, la connexion attend l'annonce, au plus jusqu'à 5 s après l'ouverture ; deux connexions au même compte Windows s'ouvrent l'une après l'autre.
+- **Prouvé** : sur vrai Windows, 0 noire sur 382 départs simples et 0 sur 165 onglets rechargés (run 51736818646), les coupures brutes en laissant toujours. Les sept jobs Windows habituels passent sur la branche (run 51746281973) ; seul, ce passage ne prouverait rien, la panne ne touchant que 9 jobs 2022 sur 151. 35 mutations du proxy, toutes tuées, dont une après un test ajouté (le message du commit `998148e` en annonce 18 pour sa part, il y en a 17). `TestRDPWindows_Resize` garde ses assertions et quitte la session comme le produit.
+- **Trouvé en mesurant** : le premier correctif ne couvrait pas l'onglet rechargé (52 noires sur 217). Deux premières mesures ont été jetées, en tout ou partie, parce que la sonde se trompait elle-même.
+- **Un invité s'est arrêté** pendant la dernière mesure (job 159938362631, 06:43 UTC, « Shutdown completed! ») : le job est rouge pour cela, pas pour un écran noir. Cause inconnue, les artefacts étant hors de portée du réseau de la session.
+- **Diagnostic** : les tests disent désormais si l'écran est noir ou si Notepad manque. L'écran noir n'est pas l'invité figé (instabilité « B », pouls arrêté), qui reste à traiter.
+- **Choix renversables** : 5 s d'attente depuis l'ouverture ; 10 s au plus pour la connexion suivante ; une file par processus, sans réglage.
+- **Limites** : une révocation ou une expiration dans les premiers instants coupe toujours aussitôt et peut laisser l'écran noir ; deux répliques du proxy ne se coordonnent pas ; une première ouverture de session plus lente que 5 s n'est pas mesurée. `pkg/proxycore/screen.go` n'est pas dans les chemins qui lancent `windows-rdp.yml` sur une PR. ADR-0233 est accepté et mis en œuvre ; les commits et runs du jour le citent sous le numéro 0232, pris depuis par un autre ADR.
+
 ## 25 décembre 2026 — Créer une politique qui donne un accès demande un second facteur (ADR-0232)
 
 - **Livré** : là où l'installation a un second facteur, `POST /policies` répond `428` à un `allow` ; la même demande avec `proof` le crée. L'Admin UI montre la politique envoyée et demande la preuve. ADR-0232 est mis en œuvre. Migration Authentication 024. Aucune dépendance, aucune route nouvelle.

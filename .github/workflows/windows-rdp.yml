@@ -11,6 +11,10 @@ on:
         description: "go test -run pattern of the pkg/rdp Windows isolation (default: the connection sequence)"
         required: false
         default: ""
+      early_close_cycles:
+        description: "only the early-close measure, on Windows Server 2022: cycles per runner (about 15 s each; empty: the ordinary jobs)"
+        required: false
+        default: ""
   schedule:
     - cron: "23 3 * * 1"
   pull_request:
@@ -71,6 +75,7 @@ jobs:
     outputs:
       kerberos_image: ${{ steps.image_refs.outputs.kerberos_image }}
       rdsh_image: ${{ steps.image_refs.outputs.rdsh_image }}
+      early_close_image: ${{ steps.image_refs.outputs.early_close_image }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -96,8 +101,10 @@ jobs:
           bash .github/scripts/check-windows-runtime-image-ref.sh "$ref_file" "$RDSH_IMAGE" rdsh "$GITHUB_SHA"
           echo "kerberos_image=$KERBEROS_IMAGE" >> "$GITHUB_OUTPUT"
           echo "rdsh_image=$RDSH_IMAGE" >> "$GITHUB_OUTPUT"
+          echo "early_close_image=$IMAGE_REF_2022" >> "$GITHUB_OUTPUT"
   windows-runtime:
     needs: validate
+    if: ${{ !inputs.early_close_cycles }}
     strategy:
       fail-fast: false
       matrix:
@@ -548,8 +555,190 @@ jobs:
           rm -f "$RUNNER_TEMP/windows/test.env" "$RUNNER_TEMP/windows/compose.env"
           rm -rf "$RUNNER_TEMP/windows/shared/run"
 
+  # On demand only (early_close_cycles): the black desktop Windows Server 2022 leaves when a
+  # connection closes too early (NOTES_SANDBOX.md, 25 December 2026). Several runners, since the
+  # failure is rare: its rate is what is measured.
+  early-close:
+    needs: validate
+    if: ${{ inputs.early_close_cycles }}
+    name: Early close against Windows Server 2022 (runner ${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: read
+    services:
+      windows:
+        image: ${{ needs.validate.outputs.early_close_image }}
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          VERSION: "2022"
+          USERNAME: operator
+          RAM_SIZE: 6G
+          CPU_CORES: 4
+          DISK_SIZE: 40G
+        ports:
+          - 3389:3389/tcp
+          - 3389:3389/udp
+        # A named volume keeps the guest's SMB share separate from the runner workspace.
+        # The job copies only the per-run material into it after checkout.
+        volumes:
+          - openbastion-windows-runtime-shared:/shared
+        options: >-
+          --device=/dev/kvm
+          --device=/dev/net/tun
+          --cap-add NET_ADMIN
+          --stop-timeout 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify KVM availability
+        run: |
+          set -euo pipefail
+          if [ ! -e /dev/kvm ]; then
+            echo "::error::this runner has no /dev/kvm"
+            exit 1
+          fi
+          ls -l /dev/kvm
+          mkdir -p "$RUNNER_TEMP/windows"
+      - name: Prepare per-run RDP credentials and certificate
+        env:
+          WINDOWS_IMAGE: clone
+        run: |
+          bash test/integration/testdata/rdp/windows/prepare.sh "$RUNNER_TEMP/windows" 16 none en-US 2022
+          rm -f "$RUNNER_TEMP/windows/compose.env"
+      - name: Transfer the ephemeral setup material to the Windows service
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          docker inspect "$WINDOWS_SERVICE_ID" >/dev/null
+          docker cp "$RUNNER_TEMP/windows/shared/." "$WINDOWS_SERVICE_ID:/shared/"
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - uses: ./.github/actions/setup-proto-tools
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Build the RDP proxy and test packages
+        run: |
+          make proto-gen build
+          go test -count=1 -run '^$' ./services/proxy/rdp-vnc-proxy/internal/engine/
+      - name: Start Windows service share synchronization
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          set -a
+          . "$RUNNER_TEMP/windows/test.env"
+          set +a
+          test -n "${RDP_WINDOWS_SHARED:-}"
+          pid_file="$RUNNER_TEMP/windows/share-sync.pid"
+          log_file="$RUNNER_TEMP/windows/share-sync.log"
+          nohup bash .github/scripts/sync-windows-service-share.sh "$WINDOWS_SERVICE_ID" "$RDP_WINDOWS_SHARED" >"$log_file" 2>&1 </dev/null &
+          echo "$!" > "$pid_file"
+          sleep 1
+          if ! kill -0 "$(cat "$pid_file")" 2>/dev/null; then
+            cat "$log_file" || true
+            echo "::error::Windows share synchronizer did not stay running"
+            exit 1
+          fi
+      - name: Wait for Windows RDP readiness
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
+          export RDP_WINDOWS_GUEST_STATE="$GITHUB_WORKSPACE/test/integration/testdata/rdp/windows/guest-state.sh"
+          go test ./services/proxy/rdp-vnc-proxy/internal/engine/ -run '^TestRDPWindows_Ready' -v -count=1 -timeout=100m
+      - name: Close the connection early, open it again, look at the screen
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+          RDP_WINDOWS_EARLY_CLOSE_CYCLES: ${{ inputs.early_close_cycles }}
+        run: |
+          set -euo pipefail
+          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
+          export RDP_WINDOWS_GUEST_STATE="$GITHUB_WORKSPACE/test/integration/testdata/rdp/windows/guest-state.sh"
+          mkdir -p "$RUNNER_TEMP/windows/dump"
+          go test ./services/proxy/rdp-vnc-proxy/internal/engine/ -run '^TestRDPWindows_EarlyCloseLeavesTheSessionUsable$' -v -count=1 -timeout=85m
+      - name: Stop Windows share synchronization
+        if: always()
+        run: |
+          set -euo pipefail
+          pid_file="$RUNNER_TEMP/windows/share-sync.pid"
+          log_file="$RUNNER_TEMP/windows/share-sync.log"
+          if [ -f "$pid_file" ]; then
+            pid=$(cat "$pid_file")
+            kill -TERM "$pid" 2>/dev/null || true
+            for _ in {1..20}; do
+              kill -0 "$pid" 2>/dev/null || break
+              sleep 0.25
+            done
+            kill -KILL "$pid" 2>/dev/null || true
+            rm -f "$pid_file"
+          fi
+          if [ -f "$log_file" ]; then
+            mkdir -p "$RUNNER_TEMP/windows/dump"
+            cp "$log_file" "$RUNNER_TEMP/windows/dump/share-sync.log"
+            tail -n 40 "$log_file"
+          fi
+      - name: Verify the guest consumed its per-run secrets
+        if: always()
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          if [ -n "${WINDOWS_SERVICE_ID:-}" ] && docker inspect "$WINDOWS_SERVICE_ID" >/dev/null 2>&1; then
+            if docker exec "$WINDOWS_SERVICE_ID" sh -c 'test -d /shared/run && find /shared/run -mindepth 1 -maxdepth 1 -print -quit | grep -q .' ; then
+              echo "::error::per-run credentials remain on the Windows share"
+              exit 1
+            fi
+            mkdir -p "$RUNNER_TEMP/windows/dump/shared"
+            # Windows exports C:\\OEM\\rdp-events files to the share root. Copy only root-level
+            # files (never /shared/run, which contains this run's credentials) plus the event folder.
+            while IFS= read -r file; do
+              [ -n "$file" ] || continue
+              docker cp "$WINDOWS_SERVICE_ID:/shared/$file" "$RUNNER_TEMP/windows/dump/shared/$file" 2>/dev/null || true
+            done < <(docker exec "$WINDOWS_SERVICE_ID" sh -c 'find /shared -mindepth 1 -maxdepth 1 -type f -printf "%f\\n"')
+            docker cp "$WINDOWS_SERVICE_ID:/shared/rdp-events/." "$RUNNER_TEMP/windows/dump/shared/rdp-events/" 2>/dev/null || true
+          fi
+      - name: Capture the Windows service log
+        if: always()
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          if [ -n "${WINDOWS_SERVICE_ID:-}" ]; then
+            docker logs --timestamps --tail 300 "$WINDOWS_SERVICE_ID" > "$RUNNER_TEMP/windows/dump/windows-container.log" 2>&1 || true
+          fi
+      - name: Upload runtime diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-rdp-early-close-${{ matrix.runner }}
+          path: ${{ runner.temp }}/windows/dump/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Remove per-run secrets from the runner
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/windows/ca.key" "$RUNNER_TEMP/windows/rdp.key" "$RUNNER_TEMP/windows/operator-auth"
+          rm -f "$RUNNER_TEMP/windows/rdp.csr" "$RUNNER_TEMP/windows/rdp.pem" "$RUNNER_TEMP/windows/rdp.ext"
+          rm -f "$RUNNER_TEMP/windows/oem/rdp.pfx" "$RUNNER_TEMP/windows/oem/rdp.pfx.pass" "$RUNNER_TEMP/windows/oem/kerberos.pass"
+          # test.env and compose.env contain the per-run operator password; neither is an artifact.
+          rm -f "$RUNNER_TEMP/windows/test.env" "$RUNNER_TEMP/windows/compose.env"
+          rm -rf "$RUNNER_TEMP/windows/shared/run"
+
   kerberos-runtime:
     needs: validate
+    if: ${{ !inputs.early_close_cycles }}
     name: Kerberos against a preinstalled Windows Server 2022 domain controller service
     runs-on: ubuntu-24.04
     timeout-minutes: 150
@@ -748,6 +937,7 @@ jobs:
 
   rdsh-runtime:
     needs: validate
+    if: ${{ !inputs.early_close_cycles }}
     name: RDP licensing against a preinstalled Windows Server 2022 session host service
     runs-on: ubuntu-24.04
     timeout-minutes: 150
