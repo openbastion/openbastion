@@ -247,7 +247,7 @@ Corps (champs inconnus refusés) : `{"session_id": "…", "revision": 3, "metada
 | Réponse | Quand |
 |---|---|
 | `200` et la tête | La révision suit la tête (ou la session n'en a pas encore) : l'événement `session.metadata_attested` (détails `revision`, `metadata_sha256`, `key_id`) est écrit dans la chaîne **et** la tête avance, dans une seule transaction. Ou c'est la tête elle-même (même révision, même digest, même clé) : rien n'est écrit, la réponse est idempotente. |
-| `409` et `{"error", "head"}` | Une révision plus ancienne que la tête (retour en arrière), la révision de la tête avec un autre digest ou une autre clé (altération), ou plus d'une révision d'avance. Rien n'est écrit. |
+| `409` et `{"error", "head", "attested"}` | Une révision plus ancienne que la tête (retour en arrière), la révision de la tête avec un autre digest ou une autre clé (altération), ou plus d'une révision d'avance. Rien n'est écrit. `attested` vaut `true` dans un seul cas : la révision est plus ancienne que la tête, et la chaîne tient son attestation signée, avec le même digest et la même clé. L'événement est recalculé avant d'être cru ; archivé, il n'est plus en base et `attested` vaut `false`. C'est toujours un refus : `attested` ne dit pas que la ligne actuelle est saine. |
 | `400` | Corps mal formé, révision 0, digest qui n'a pas 32 octets, identifiant de clé hors de `[A-Za-z0-9._-]{1,64}`, ou émetteur autre que le Broker. |
 | `503` | La base de l'Audit Service ne répond pas. |
 

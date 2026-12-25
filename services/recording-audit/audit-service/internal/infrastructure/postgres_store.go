@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strconv"
 	"time"
 
 	_ "github.com/lib/pq"
@@ -371,6 +372,20 @@ func (s *PostgresStore) MetadataHead(ctx context.Context, sessionID string) (*do
 	h.Revision = uint64(revision)
 	h.EventTime = h.EventTime.UTC()
 	return &h, nil
+}
+
+// AttestationEvent is application.MetadataHeadStore.AttestationEvent: the latest first, for it is asked
+// about a revision the head has just left behind (idx_audit_events_resource).
+func (s *PostgresStore) AttestationEvent(ctx context.Context, sessionID string, revision uint64) (*domain.Event, error) {
+	e, err := scanEvent(s.db.QueryRowContext(ctx, `
+		SELECT id, ts, actor_id, action, resource_type, resource_id, details, success, prev_hash, hash, hash_version, emitter, chain_key_id
+		FROM audit_events
+		WHERE resource_type = 'session' AND resource_id = $1 AND action = $2 AND details->>'revision' = $3
+		ORDER BY ts DESC LIMIT 1`, sessionID, domain.ActionMetadataAttested, strconv.FormatUint(revision, 10)))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return e, err
 }
 
 // PendingDetections returns due work in deterministic FIFO order.
