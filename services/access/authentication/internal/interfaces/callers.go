@@ -74,6 +74,9 @@ func CallerRules() []mtls.Rule {
 		{Method: http.MethodPost, Path: "/auth/v1/internal/accounts/{user_id}/disable", Template: true, Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPost, Path: "/auth/v1/internal/accounts/{user_id}/enable", Template: true, Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPost, Path: "/auth/v1/internal/accounts/{user_id}/activation-code", Template: true, Callers: []string{mtls.APIGateway}},
+		// ADR-0231 §7: the second factor of a withdrawal is asked by the service that does it. The
+		// Gateway cannot answer in its place.
+		{Method: http.MethodPost, Path: "/auth/v1/internal/policy-proof", Callers: []string{mtls.Authorization}},
 		{Method: http.MethodPost, Path: "/auth/v1/activate", Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodGet, Path: "/metrics", Callers: []string{mtls.Any}}, // ADR-0135: pool telemetry
 		{Path: "/healthz", Callers: []string{mtls.Any}},

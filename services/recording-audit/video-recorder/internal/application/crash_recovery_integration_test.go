@@ -48,24 +48,59 @@ func (s exitAfterS3Put) Put(ctx context.Context, key string, ciphertext []byte) 
 	if err != nil {
 		return "", err
 	}
-	marker, err := os.OpenFile(s.markerPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
-	if err != nil {
-		return "", err
-	}
-	if _, err := fmt.Fprintf(marker, "%s\n%s\n", key, versionID); err != nil {
-		_ = marker.Close()
-		return "", err
-	}
-	if err := marker.Sync(); err != nil {
-		_ = marker.Close()
-		return "", err
-	}
-	if err := marker.Close(); err != nil {
+	if err := writeCrashMarker(s.markerPath, key, versionID); err != nil {
 		return "", err
 	}
 	// Hold the child at the exact crash boundary. The parent sends SIGKILL, so no Go
 	// defers or process shutdown hooks can run after the durable S3 PUT.
 	select {}
+}
+
+// writeCrashMarker makes the marker appear whole: the parent kills this process as soon as it exists.
+func writeCrashMarker(path, key, versionID string) error {
+	marker, err := os.OpenFile(path+".tmp", os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(marker, "%s\n%s\n", key, versionID); err != nil {
+		_ = marker.Close()
+		return err
+	}
+	if err := marker.Sync(); err != nil {
+		_ = marker.Close()
+		return err
+	}
+	if err := marker.Close(); err != nil {
+		return err
+	}
+	return os.Rename(path+".tmp", path)
+}
+
+func TestWriteCrashMarker_IsNeverSeenIncomplete(t *testing.T) {
+	dir := t.TempDir()
+	for i := range 200 {
+		path := filepath.Join(dir, strconv.Itoa(i))
+		written := make(chan error, 1)
+		go func() { written <- writeCrashMarker(path, "key", "version") }()
+		var seen []byte
+		for err := os.ErrNotExist; errors.Is(err, os.ErrNotExist); {
+			seen, err = os.ReadFile(path)
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				t.Fatal(err)
+			}
+			if err != nil && len(written) == 1 {
+				if _, statErr := os.Stat(path); statErr != nil {
+					t.Fatalf("no marker: %v", <-written)
+				}
+			}
+		}
+		if string(seen) != "key\nversion\n" {
+			t.Fatalf("marker %d first seen as %q", i, seen)
+		}
+		if err := <-written; err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func TestCrashAfterS3PutBeforePostgresAppendLeavesDiscoverableVersion(t *testing.T) {

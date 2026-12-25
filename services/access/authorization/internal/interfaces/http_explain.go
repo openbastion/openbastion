@@ -126,7 +126,8 @@ type questionJSON struct {
 
 type simulateRequest struct {
 	actorJSON
-	Policy    candidateJSON  `json:"policy"`
+	Policy    *candidateJSON `json:"policy"`   // the one to create,
+	Withdraw  *string        `json:"withdraw"` // or the identifier of the one to withdraw (ADR-0231)
 	Questions []questionJSON `json:"questions"`
 }
 
@@ -164,9 +165,18 @@ func (s *HTTPServer) handleSimulate(w http.ResponseWriter, r *http.Request) {
 	for i, q := range req.Questions {
 		questions[i] = application.Question(q)
 	}
-	c := req.Policy
-	sim, err := s.svc.Simulate(r.Context(), req.actor(), domain.Policy{Name: c.Name, Role: c.Role, ResourcePattern: c.ResourcePattern,
-		ActionPattern: c.ActionPattern, Effect: domain.Effect(c.Effect)}, questions)
+	var sim application.Simulation
+	var err error
+	switch c := req.Policy; {
+	case (c == nil) == (req.Withdraw == nil):
+		http.Error(w, "either policy or withdraw is required, not both", http.StatusBadRequest)
+		return
+	case c == nil:
+		sim, err = s.svc.SimulateWithdrawal(r.Context(), req.actor(), *req.Withdraw, questions)
+	default:
+		sim, err = s.svc.Simulate(r.Context(), req.actor(), domain.Policy{Name: c.Name, Role: c.Role, ResourcePattern: c.ResourcePattern,
+			ActionPattern: c.ActionPattern, Effect: domain.Effect(c.Effect)}, questions)
+	}
 	out := simulationJSON{Refusal: string(sim.Refusal), Questions: make([]trialJSON, len(sim.Trials))}
 	if sim.Redundant != nil {
 		p := policyOf(sim.Redundant)

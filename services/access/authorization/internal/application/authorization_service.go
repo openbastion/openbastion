@@ -19,6 +19,7 @@ import (
 type AuthorizationService struct {
 	policies domain.PolicyRepository
 	audit    AuditEmitter
+	proofs   ProofVerifier // of a withdrawal that gives an access back; nil, none is possible
 }
 
 func NewAuthorizationService(policies domain.PolicyRepository, audit AuditEmitter) *AuthorizationService {
@@ -54,13 +55,12 @@ func (s *AuthorizationService) requirePolicyRight(ctx context.Context, actorRole
 	return nil
 }
 
-// ErrAccessDenied: the caller may not create, or read, policies (ADR-0043: its message, the reason, is
+// ErrAccessDenied: the caller may not create, read or withdraw policies (ADR-0043: its message, the reason, is
 // what a client reads; any other error is a failure, never shown).
 var ErrAccessDenied = errors.New("access denied")
 
 // ErrLocksAuthorOut refuses a deny that would take from its own author the right to create policies
-// (ADR-0225 §10). Nothing removes a policy, and a deny wins over any allow added later: only SQL
-// would undo it.
+// (ADR-0225 §10): a deny wins over any allow added later, and they could not withdraw it (ADR-0231).
 var ErrLocksAuthorOut = errors.New("this policy would take away your own right to create policies, and no policy could restore it")
 
 // checkPolicy refuses what no author may create. Simulate asks it too (ADR-0225 §4).
@@ -126,7 +126,15 @@ func (s *AuthorizationService) CreatePolicy(ctx context.Context, actorRoles []st
 		if err := checkAuthorStaysIn(*p, actorRoles); err != nil {
 			return nil, err
 		}
-		if err := s.policies.CreateOwing(ctx, p, event); err != nil {
+		// The right again, on the policies in force: another deny, or a withdrawal, may have taken it
+		// since, and two authors who lock each other out would leave nobody (ADR-0231 §3).
+		still := func(inForce []*domain.Policy) error {
+			if !holds(inForce, actorRoles, PolicyCreateAction) {
+				return fmt.Errorf("%w: the right to create policies was taken away", ErrAccessDenied)
+			}
+			return nil
+		}
+		if err := s.policies.CreateOwing(ctx, p, event, still); err != nil {
 			return nil, err
 		}
 		return p, nil
@@ -174,7 +182,7 @@ func (s *AuthorizationService) BootstrapAdminPolicy(ctx context.Context, role, c
 	}
 	// Owed, though it is an allow: the Audit Service may start after this one, and a platform that
 	// has just been installed must not depend on that order.
-	if err := s.policies.CreateOwing(ctx, p, creationEvent(p, "")); err != nil {
+	if err := s.policies.CreateOwing(ctx, p, creationEvent(p, ""), nil); err != nil {
 		return false, err
 	}
 	return true, nil

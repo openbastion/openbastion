@@ -45,7 +45,13 @@ func (erroringPolicyRepository) All(context.Context) ([]*domain.Policy, error) {
 func (erroringPolicyRepository) List(context.Context, domain.PolicyFilter, int, int) ([]*domain.Policy, int, error) {
 	return nil, 0, errors.New("store unreachable")
 }
-func (erroringPolicyRepository) CreateOwing(context.Context, *domain.Policy, domain.AuditEvent) error {
+func (erroringPolicyRepository) CreateOwing(context.Context, *domain.Policy, domain.AuditEvent, domain.Guard) error {
+	return errors.New("store unreachable")
+}
+func (erroringPolicyRepository) Withdraw(context.Context, domain.Withdrawal, domain.Guard, func() error) error {
+	return errors.New("store unreachable")
+}
+func (erroringPolicyRepository) WithdrawOwing(context.Context, domain.Withdrawal, domain.Guard, domain.AuditEvent) error {
 	return errors.New("store unreachable")
 }
 func (erroringPolicyRepository) NextOwedAudit(context.Context, time.Duration) (domain.AuditEvent, bool, error) {

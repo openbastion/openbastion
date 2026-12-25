@@ -17,7 +17,7 @@ import { fakeApi, fakeToken } from "../test-helpers";
 
 const none = {
   "accounts.list": false, "accounts.onboard": false, "accounts.rotate": false, "accounts.disable": false,
-  "accounts.pin": false, "accounts.approval": false, "accounts.screenProfile": false, "accounts.browserSFTPPolicy": false, "accounts.sshTunnelPolicy": false, "accounts.kerberos": false, "accounts.sshAuthentication": false, "policies.create": false, "policies.read": false, "sessions.create": false,
+  "accounts.pin": false, "accounts.approval": false, "accounts.screenProfile": false, "accounts.browserSFTPPolicy": false, "accounts.sshTunnelPolicy": false, "accounts.kerberos": false, "accounts.sshAuthentication": false, "policies.create": false, "policies.read": false, "policies.withdraw": false, "sessions.create": false,
   "sessions.breakglass": false, "sessions.approve": false, "sessions.read": false, "sessions.terminate": false,
   "secrets.inject": false, "secrets.paste": false, "recordings.read": false, "audit.secretInjections": false, "audit.activityReport": false, "audit.journal": false,
 };

@@ -395,8 +395,9 @@ func (g *GatewayServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/vault/accounts", g.requireAuth(g.handleVaultAccountsCollection))
 	mux.HandleFunc("/vault/accounts/", g.requireAuth(g.handleVaultAccountItem))
 	mux.HandleFunc("/policies", g.requireAuth(g.handlePoliciesCollection))
-	mux.HandleFunc("/policies/explain", g.requireAuth(g.handleExplainPolicies)) // ADR-0225
-	mux.HandleFunc("/policies/simulate", g.requireAuth(g.handleSimulatePolicy)) // ADR-0225
+	mux.HandleFunc("/policies/explain", g.requireAuth(g.handleExplainPolicies))            // ADR-0225
+	mux.HandleFunc("/policies/simulate", g.requireAuth(g.handleSimulatePolicy))            // ADR-0225
+	mux.HandleFunc("/policies/{policyId}/withdraw", g.requireAuth(g.handleWithdrawPolicy)) // ADR-0231
 	mux.HandleFunc("/healthz", g.handleHealthz)
 	if g.ui != nil {
 		mux.Handle("/ui/", g.ui) // the Admin UI, same origin (ADR-0036)

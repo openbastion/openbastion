@@ -1,18 +1,20 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { Button, Form, Input, Label, Select, cn, emptyStateClass, hintClass, surfaceClass } from "@openbastion/ui";
+import { Alert, Button, Form, Input, Label, Select, cn, emptyStateClass, hintClass, surfaceClass } from "@openbastion/ui";
 import { useAppTranslation } from "../../shared/i18n";
 import { Notice } from "../../shared/Notice";
 import { useSignedIn } from "../../shared/session";
+import { GatedButton } from "../../shared/ui/GatedButton";
 import { ReferencePager } from "../../shared/ui/ReferencePager";
 import { referencePanelClass, referencePanelHeadingClass, referenceTableToolbarClass } from "../../shared/ui/reference-classes";
 import { toolbarDateClass } from "../sessions/sessions-classes";
 import { PolicyTable } from "./PolicyTable";
-import { validPolicyPage, type PolicyPage } from "./policyData";
+import { PolicyWithdrawal } from "./PolicyWithdrawal";
+import { validPolicyPage, type Policy, type PolicyPage } from "./policyData";
 
 interface Filters { role: string; effect: string }
 
 // The policies as the server pages them. Each page read is written to the audit: one is asked for
-// when the tab opens and after a creation (`created` counts them), then only on demand.
+// when the tab opens and after a creation (`created` counts them) or a withdrawal, then only on demand.
 export function PolicyList({ created }: { created: number }) {
   const { api } = useSignedIn();
   const { t } = useAppTranslation();
@@ -22,6 +24,8 @@ export function PolicyList({ created }: { created: number }) {
   const [result, setResult] = useState<PolicyPage>();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<unknown>();
+  const [leaving, setLeaving] = useState<Policy>(); // the policy whose withdrawal is asked for
+  const [withdrawn, setWithdrawn] = useState<string>();
   const latest = useRef(0);
 
   async function read(filters: Filters, page: number) {
@@ -53,9 +57,19 @@ export function PolicyList({ created }: { created: number }) {
 
   function submit(event: FormEvent) {
     event.preventDefault();
+    setWithdrawn(undefined);
     const filters = { ...form, role: form.role.trim() };
     setForm(filters);
     void read(filters, 1);
+  }
+
+  function closed(outcome: "kept" | "withdrawn" | "unknown") {
+    const policy = leaving;
+    setLeaving(undefined);
+    if (outcome === "kept") return;
+    setWithdrawn(outcome === "withdrawn" ? policy?.name : undefined);
+    // The last policy of the last page leaves that page empty.
+    void read(applied, result && result.items.length === 1 && result.page > 1 ? result.page - 1 : result?.page ?? 1);
   }
 
   return (
@@ -73,14 +87,17 @@ export function PolicyList({ created }: { created: number }) {
         </Label>
         <Button type="submit" disabled={loading}>{t("policies.list.submit")}</Button>
       </Form>
+      {withdrawn ? <div className="[margin:0_var(--ob-reference-card-padding-x)_1rem]"><Alert tone="success" role="status">{t("policies.withdraw.done", { name: withdrawn })}</Alert></div> : null}
       {loading && !result ? <p role="status" data-slot="empty-state" className={emptyStateClass}>{t("common.loading")}</p> : null}
       {error ? <div className="[margin:0_var(--ob-reference-card-padding-x)_1rem]"><Notice error={error} /></div> : null}
       {result && result.items.length === 0 ? <p data-slot="empty-state" className={emptyStateClass}>{t("policies.list.empty")}</p> : null}
-      {result && result.items.length > 0 ? <PolicyTable caption={t("policies.list.title")} rows={result.items.map((policy) => ({ policy }))} busy={loading} /> : null}
+      {result && result.items.length > 0 ? <PolicyTable caption={t("policies.list.title")} rows={result.items.map((policy) => ({ policy }))} busy={loading}
+        gesture={(policy) => <GatedButton capability="policies.withdraw" disabled={loading} aria-label={t("policies.withdraw.openNamed", { name: policy.name })} onClick={() => { setWithdrawn(undefined); setLeaving(policy); }}>{t("policies.withdraw.open")}</GatedButton>} /> : null}
       {result && result.totalItems > 0 ? (
         <ReferencePager page={result.page} pageSize={result.pageSize} totalItems={result.totalItems} noun={t("policies.list.noun")} onPage={(page) => void read(applied, page)} />
       ) : null}
       <p data-slot="hint" className={cn(hintClass, "[padding:0_var(--ob-reference-card-padding-x)_1rem]")}>{t("policies.recorded")}</p>
+      {leaving ? <PolicyWithdrawal key={leaving.id} policy={leaving} onClose={closed} /> : null}
     </section>
   );
 }

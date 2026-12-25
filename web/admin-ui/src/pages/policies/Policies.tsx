@@ -7,8 +7,8 @@ import { GatedButton } from "../../shared/ui/GatedButton";
 import { useAppTranslation } from "../../shared/i18n";
 import { ExplainAccess } from "./ExplainAccess";
 import { PolicyList } from "./PolicyList";
-import { OutcomeBadge, PolicyTable } from "./PolicyTable";
-import { isExact, validSimulation, type Overlaps, type Simulation } from "./policyData";
+import { Trial } from "./Trial";
+import { isExact, validSimulation, type Simulation } from "./policyData";
 
 // The "Politiques" tab of Privileged access: the tab carries the heading and the resource patterns.
 // Reading the policies and creating them are two rights (ADR-0225): each part follows its own.
@@ -109,7 +109,7 @@ export function PolicyForm({ onCreated }: { onCreated?: () => void } = {}) {
         footer={
           <>
             {f.effect === "deny" ? <Alert tone="warning">{t("policies.form.denyWarning")}</Alert> : null}
-            {trial ? <Trial {...trial} role={f.role} /> : null}
+            {trial ? <Trial {...trial} role={f.role} of="try" /> : null}
           </>
         }
         secondaryAction={mayCreate ? <GatedButton capability="policies.read" type="button" disabled={busy !== undefined} onClick={() => void tryIt()}>{t("policies.try.submit")}</GatedButton> : undefined}
@@ -144,33 +144,5 @@ export function PolicyForm({ onCreated }: { onCreated?: () => void } = {}) {
         ) : null}
       </FormCard>
     </div>
-  );
-}
-
-function Trial({ result, asked, role }: { result: Simulation; asked?: { resource: string; action: string }; role: string }) {
-  const { t } = useAppTranslation();
-  const { refusal, redundant, overlaps, questions } = result;
-  const overlapping = (which: Overlaps, title: string) => which.total === 0 ? null : (
-    <div className="grid gap-2 min-w-0">
-      <p>{title}</p>
-      <PolicyTable caption={title} rows={which.policies.map((policy) => ({ policy }))} />
-      {which.total > which.policies.length ? <p>{t("policies.shown", { shown: which.policies.length, total: which.total })}</p> : null}
-    </div>
-  );
-  return (
-    <section className="grid gap-3 min-w-0" aria-label={t("policies.try.title")}>
-      <h4 className="m-0">{t("policies.try.title")}</h4>
-      {refusal ? <Alert tone="danger">{t(`policies.try.refusals.${refusal}`)}</Alert> : <p role="status">{t("policies.try.accepted")}</p>}
-      {asked ? (
-        <p>
-          {t("policies.try.question", { role, ...asked })} {t("policies.try.before")} <OutcomeBadge outcome={questions[0].before.outcome} />{" "}
-          {t("policies.try.after")} <OutcomeBadge outcome={questions[0].after.outcome} />
-        </p>
-      ) : <p>{t("policies.try.noQuestion")}</p>}
-      {redundant ? <Alert tone="warning">{t("policies.try.redundant", { name: redundant.name })}</Alert> : null}
-      {overlapping(overlaps.sameRole, t("policies.try.sameRole"))}
-      {overlapping(overlaps.otherRoles, t("policies.try.otherRoles"))}
-      {overlaps.sameRole.total + overlaps.otherRoles.total === 0 ? <p>{t("policies.try.noOverlap")}</p> : null}
-    </section>
   );
 }
