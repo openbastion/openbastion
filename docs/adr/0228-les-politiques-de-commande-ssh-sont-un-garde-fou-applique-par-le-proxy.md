@@ -1,6 +1,6 @@
 # ADR-0228 — Les politiques de commande SSH sont un garde-fou appliqué par le proxy ; une ligne qu'il ne sait pas lire est refusée
 
-**Statut** `Proposé` · 25 décembre 2026 · catégorie : Proxy SSH
+**Statut** `Accepté` · proposé et accepté le 25 décembre 2026 par le propriétaire du projet (« Accepter ADR-0228 »), avec les quatre propositions de fin de document ; pas encore mis en œuvre · catégorie : Proxy SSH
 
 **Contexte** — GAP-020 : OpenBastion enregistre les commandes SSH, mais n'en arrête aucune. Une erreur de frappe sur un compte `root` part vers la cible. Relevé dans le code et mesuré le 25 décembre 2026 :
 
@@ -95,9 +95,9 @@ flowchart TD
 - **Couper la session à chaque refus** : plus sûr contre un shell reconfiguré, mais une faute de frappe ferait perdre le travail en cours, contre un contournement que le point 1 admet déjà.
 - **Un agent ou un shell restreint sur la cible** : seul moyen d'une vraie frontière ; il demande d'installer quelque chose sur chaque cible.
 
-**À trancher par le propriétaire**
+**Questions tranchées par le propriétaire**
 
-| Question | Proposition |
+| Question | Réponse retenue |
 |---|---|
 | Accepter la dépendance `mvdan.cc/sh/v3` (BSD-3-Clause) dans le proxy SSH et le Password Vault ? | oui |
 | Accepter qu'une politique bloquante ôte la complétion, l'historique et les programmes plein écran ? | oui ; sinon, s'en tenir à `alert` |

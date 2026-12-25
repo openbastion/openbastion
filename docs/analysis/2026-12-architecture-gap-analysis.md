@@ -108,7 +108,7 @@ Le diagramme est une vue conceptuelle des responsabilités. Les flèches ne cons
 | GAP-017 | Pas d'explication ni de simulation de décision | Le PDP rend allow/deny sans la politique décisive | Support et revue d'accès à l'aveugle | [ADR-0225](../adr/0225-une-decision-s-explique-et-une-politique-s-essaie-avant-d-etre-creee.md) accepté le 24 décembre 2026 ; (a) livré : création auditée, verrouillage de l'auteur refusé, refus sans nom ; (b) livré : liste, explication et simulation par l'API ; (c) livré : écran ; ne dépend pas de GAP-006 |
 | GAP-018 | Mot de passe seul vers les cibles SSH | Pas de certificat signé par session | Secret statique à faire tourner | [ADR-0226](../adr/0226-une-session-ssh-s-ouvre-avec-un-certificat-ephemere-propre-au-compte.md) accepté le 24 décembre 2026 et livré |
 | GAP-019 | Pas d'export SIEM général | Outbox limitée aux webhooks d'alerte | Corrélation impossible, perte non détectable côté SIEM | [ADR-0227](../adr/0227-le-journal-d-audit-s-exporte-vers-un-siem-dans-l-ordre-et-une-perte-s-y-voit.md) accepté et livré : export, reprise, alertes, vérification hors ligne, collecteur éprouvé et règles SIEM |
-| GAP-020 | Pas de politique de commande | Commandes enregistrées et cherchables, ni filtrées ni mises en revue | Aucun frein aux commandes destructives, pas de quatre yeux | ADR-0228 proposé |
+| GAP-020 | Pas de politique de commande | Commandes enregistrées et cherchables, ni filtrées ni mises en revue | Aucun frein aux commandes destructives, pas de quatre yeux | ADR-0228 accepté, à mettre en œuvre |
 | GAP-021 | Utilisateurs gérés par la CLI seulement | `user disable`, `enable` et `set-roles` livrés (ADR-0229 (a)) : refus à chaque connexion et à chaque requête. Annuaires LDAP et AD relus toutes les 15 minutes (ADR-0229 (b)). Routes publiques, droit par rôle, second facteur et code d'activation (ADR-0229 (c)). Écran de l'Admin UI (ADR-0229 (d)). Le mapping des groupes vers les rôles existe (`role_map_file`), contrairement à la première version de cette ligne | Un groupe retiré chez un fournisseur OIDC n'a d'effet qu'à la connexion suivante | [ADR-0229](../adr/0229-un-utilisateur-se-desactive-et-ses-roles-se-reverifient-tant-que-son-jeton-vit.md) accepté et livré ; complète GAP-010 |
 
 ## 4. Dépendances et ordre de résolution
@@ -317,11 +317,11 @@ L'ADR fait foi. Par rapport à ce qui était proposé ici :
 - **Écarts de l'ADR rédigé.** Pas d'outbox par puits, pas de syslog, de CEF ni d'OCSF dans le service, pas de route `/audit/sinks` ; l'alerte passe par ADR-0045, car celles d'ADR-0117 appartiennent à une session.
 - **Référence.** Werbot (`audit/export`), JumpServer.
 
-### [ADR-0228](../adr/0228-les-politiques-de-commande-ssh-sont-un-garde-fou-applique-par-le-proxy.md) (proposé, rédigé le 25 décembre 2026) — Les politiques de commande SSH sont un garde-fou appliqué par le proxy
+### [ADR-0228](../adr/0228-les-politiques-de-commande-ssh-sont-un-garde-fou-applique-par-le-proxy.md) (accepté le 25 décembre 2026) — Les politiques de commande SSH sont un garde-fou appliqué par le proxy
 
 - **Décision.** Une politique par compte SSH : `allow`, `alert`, `review` ou `deny` par programme, jugée par analyse syntaxique avant l'Entrée. Une ligne illisible est refusée. Présenté comme un garde-fou, pas comme une frontière de sécurité.
 - **Écarts de l'ADR rédigé.** Pas de classes de risque ; pas d'`exec` à classer, le proxy les refuse déjà ; une politique bloquante ne transmet pas les touches que le proxy ne sait pas suivre (complétion, historique), sinon elles la contourneraient.
-- **À décider.** La dépendance `mvdan.cc/sh/v3` (BSD-3-Clause) et cette perte de confort.
+- **Accepté avec lui.** La dépendance `mvdan.cc/sh/v3` (BSD-3-Clause) et cette perte de confort.
 
 ### [ADR-0229](../adr/0229-un-utilisateur-se-desactive-et-ses-roles-se-reverifient-tant-que-son-jeton-vit.md) (accepté le 23 décembre 2026) — Un utilisateur se crée, change de rôles et se désactive par l'API publique
 
@@ -341,5 +341,5 @@ L'ADR fait foi. Par rapport à ce qui était proposé ici :
 | Décision | Proposition (renversable) |
 |---|---|
 | Nouveaux microservices pour Kubernetes et HTTP(S) | un service par protocole, comme `ssh-proxy` et `rdp-vnc-proxy` ; ADR dédié avant tout code |
-| Dépendance `mvdan.cc/sh` pour ADR-0228 | l'accepter : analyseur éprouvé, licence compatible |
+| Dépendance `mvdan.cc/sh` pour ADR-0228 | acceptée le 25 décembre 2026 : analyseur éprouvé, licence compatible |
 | Ordre | ADR-0222 et ADR-0223 d'abord, puis l'acceptation d'ADR-0212 et ADR-0195, puis ADR-0224 |
