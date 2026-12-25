@@ -4717,14 +4717,26 @@ paths:
       description: >-
         La création est écrite à l'audit (`authz.policy_created`, sous l'identité du jeton) avec le
         nom, le rôle, l'effet et les deux motifs : avant un `allow`, avec un `deny` (ADR-0225).
+        Un `allow` donne un accès : dans une installation qui a un second facteur, il en demande un à
+        chaque création, lié à l'appelant et à la politique entière (ADR-0232). Sans second facteur
+        dans l'installation, il est créé, et l'événement porte `second_factor` à `none`. Un `deny` n'en
+        demande jamais.
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/PolicyInput" }
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/PolicyInput"
+                - type: object
+                  properties:
+                    proof: { $ref: "#/components/schemas/UserActionProof" }
       responses:
         "201":
           description: Politique créée
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Policy" }
@@ -4737,16 +4749,28 @@ paths:
             autre que `allow` ou `deny`, et un nom, un rôle ou un motif vide, de plus de 256 octets
             ou avec un caractère de contrôle (ADR-0225).
         "403":
-          description: L'appelant ne peut pas créer de politique ; le corps dit pourquoi. Le refus est écrit à l'audit.
+          description: >-
+            L'appelant ne peut pas créer de politique ; le corps dit pourquoi et le refus est écrit à
+            l'audit. Ou, pour un `allow`, `second_factor_not_enrolled` (l'appelant n'a pas de second
+            facteur ici ; un compte OIDC n'en a jamais) ou `second_factor_refused` (preuve fausse,
+            expirée, déjà servie, ou d'une autre politique). Rien n'est créé.
         "409":
           description: >-
             Une politique pour ce rôle, ces motifs de ressource et d’action et cet effet existe déjà
             (ADR-0043, ADR-0114) ; ou ce `deny` retirerait à son auteur le droit de créer des
-            politiques, ce qu'il ne pourrait plus défaire (ADR-0225). Le corps dit lequel.
+            politiques, ce qu'il ne pourrait plus défaire (ADR-0225). Le corps dit lequel. Aucun second
+            facteur n'est demandé avant ces refus.
+        "428":
+          description: >-
+            Un `allow` : rien n'est fait. Renvoyer le même corps avec `proof`, qui répond à ce défi (120 s, une fois).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserActionChallenge" }
+        "429": { description: "Limite de requêtes atteinte, ou trop de preuves fausses (`second_factor_locked`) ; réessayer après Retry-After" }
         "503":
           description: >-
-            Le magasin des politiques ne répond pas ou, pour un `allow`, l'Audit Service n'a pas pris
-            l'événement ; rien n'est créé. Le corps ne dit pas la cause (ADR-0043). Un `deny` est créé
+            Le magasin des politiques ne répond pas ou, pour un `allow`, Authentication ne répond pas ou
+            l'Audit Service n'a pas pris l'événement ; rien n'est créé. Le corps ne dit pas la cause (ADR-0043). Un `deny` est créé
             même sans l'audit : son événement part dès que l'Audit Service répond (ADR-0225).
 
   /policies/explain:

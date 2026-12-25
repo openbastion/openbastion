@@ -259,6 +259,94 @@ describe("a policy tried before it is created (ADR-0225)", () => {
     expect((within(form).getByLabelText("Nom") as HTMLInputElement).value).toBe("");
   });
 
+  // ADR-0232: the proof goes with the policy the server was asked for, and the form is kept until it is created.
+  it("asks for the second factor of an authorization, and sends it with the same policy", async () => {
+    const challenge = { challenge: "ch-1", expiresIn: 120, factors: ["totp"] };
+    const { calls, routes } = mount({ "POST /policies": { status: 428, body: challenge } });
+    const form = await creation();
+    fill(form, "allow");
+    fireEvent.submit(form);
+    let dialog = await screen.findByRole("dialog", { name: "Créer cut" });
+    expect(within(dialog).getAllByRole("definition").map((d) => d.textContent)).toEqual(["autoriser", "dba", "vault:account:acc_1", "session:create"]);
+    const code = within(dialog).getByLabelText(/Code de vérification/);
+    expect(document.activeElement).toBe(code);
+    expect(screen.queryByRole("form", { name: "Créer une politique" })).toBeNull(); // out of reach behind the window
+    type(form, "Rôle", "everyone"); // were it reached, the proof still goes with what was asked
+    routes["POST /policies"] = { status: 403, body: "second_factor_refused" };
+    fireEvent.change(code, { target: { value: "000000" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Vérifier et continuer" }));
+    await screen.findByText("Second facteur refusé. Recommencez.");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    type(form, "Rôle", "dba");
+    routes["POST /policies"] = { status: 428, body: { ...challenge, challenge: "ch-2" } };
+    fireEvent.submit(form);
+    dialog = await screen.findByRole("dialog", { name: "Créer cut" });
+    routes["POST /policies"] = { status: 201, body: {} };
+    fireEvent.change(within(dialog).getByLabelText(/Code de vérification/), { target: { value: "123456" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Vérifier et continuer" }));
+    await screen.findByText(/cut.*créée/);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect((within(form).getByLabelText("Nom") as HTMLInputElement).value).toBe("");
+    const asked = { ...candidate, effect: "allow" };
+    expect(posts(calls).map((c) => c.body)).toEqual([
+      asked, { ...asked, proof: { challenge: "ch-1", factor: "totp", code: "000000" } }, asked, { ...asked, proof: { challenge: "ch-2", factor: "totp", code: "123456" } },
+    ]);
+  });
+
+  it("sends no proof once cancelled or expired, and says in words what the second factor refuses", async () => {
+    const { calls, routes } = mount({ "POST /policies": { status: 428, body: { challenge: "ch-1", expiresIn: 0, factors: ["totp"] } } });
+    const form = await creation();
+    fill(form, "allow");
+    fireEvent.submit(form);
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Annuler" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.submit(form);
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(/Code de vérification/), { target: { value: "123456" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Vérifier et continuer" }));
+    await screen.findByText(/a expiré/);
+    expect(posts(calls)).toHaveLength(2);
+    for (const [status, body, says] of [
+      [403, "second_factor_not_enrolled", "votre compte n'en a pas"], [429, "second_factor_locked", "Trop de seconds facteurs refusés"], [429, "too many", "Trop de demandes"], [428, "{}", "que cette page ne sait pas présenter"],
+    ] as const) {
+      routes["POST /policies"] = { status, body };
+      fireEvent.submit(form);
+      await screen.findByText((text) => text.includes(says));
+      expect((within(form).getByLabelText("Nom") as HTMLInputElement).value).toBe("cut");
+    }
+  });
+
+  it("sends one request at a time, says how long to wait, and stays open while the proof is checked", async () => {
+    let answer: (r: Response) => void = () => {};
+    const sent: unknown[] = [];
+    show(new Api(async (input, init) => {
+      if (init?.method !== "POST") return new Response(JSON.stringify(page));
+      expect(String(input)).toMatch(/\/policies$/);
+      sent.push(JSON.parse(String(init.body)));
+      return new Promise<Response>((resolve) => { answer = resolve; });
+    }), ["policies.read", "policies.create"]);
+    const challenge = JSON.stringify({ challenge: "ch-1", expiresIn: 120, factors: ["totp"] });
+    const form = await creation();
+    fill(form, "allow");
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    expect(sent).toHaveLength(1);
+    answer(new Response(challenge, { status: 428 }));
+    fireEvent.keyDown(await screen.findByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.submit(form);
+    answer(new Response(challenge, { status: 428 }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(/Code de vérification/), { target: { value: "123456" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Vérifier et continuer" }));
+    await waitFor(() => expect(dialog.getAttribute("aria-busy")).toBe("true"));
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    answer(new Response("second_factor_locked", { status: 429, headers: { "Retry-After": "40" } }));
+    await screen.findByText("Trop de seconds facteurs refusés. Réessayez dans 40 s.");
+    expect(sent).toHaveLength(3);
+  });
+
   it("keeps the form when the creation is refused", async () => {
     mount({ "POST /policies": { status: 409, body: "already exists" } });
     const form = await creation();

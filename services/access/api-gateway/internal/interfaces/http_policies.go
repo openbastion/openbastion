@@ -22,7 +22,7 @@ const (
 	defaultPolicyPage = 50
 
 	// longer than the second factor and the audit, 5 s each, that the Authorization Service waits for
-	policyWithdrawalTimeout = 15 * time.Second
+	policyChangeTimeout = 15 * time.Second
 )
 
 type policyActorJSON struct {
@@ -162,10 +162,15 @@ func (g *GatewayServer) handleWithdrawPolicy(w http.ResponseWriter, r *http.Requ
 	if !readPolicyBody(w, r, &req) {
 		return
 	}
-	// A withdrawal under way is finished even if the client goes away: it may be in the audit already.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), policyWithdrawalTimeout)
+	ctx, cancel := policyChange(r)
 	defer cancel()
 	g.askPolicies(w, r.WithContext(ctx), target+"/withdraw", withdrawRequestBody{policyActorJSON: policyActor(id), Reason: req.Reason, Proof: req.Proof}, nil)
+}
+
+// policyChange: a change of the policies under way is finished even if the client goes away, since it may
+// be in the audit already, and its proof spent.
+func policyChange(r *http.Request) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(r.Context()), policyChangeTimeout)
 }
 
 // readPolicyBody refuses a field it does not know: who asks is the token's to say.

@@ -97,7 +97,7 @@ func TestPostgresStore_TwoAdministratorsNeverLockEachOtherOut(t *testing.T) {
 			return err
 		},
 		"deny": func(by, other string) error {
-			_, err := svc.CreatePolicy(ctx, []string{by}, "n", other, "authz:policy-admin", "*", domain.EffectDeny, by, by)
+			_, err := svc.CreatePolicy(ctx, []string{by}, "n", other, "authz:policy-admin", "*", domain.EffectDeny, by, by, nil)
 			return err
 		},
 	} {
@@ -142,6 +142,15 @@ func TestProofHTTPClient_OnlyA204IsAProof(t *testing.T) {
 	}
 	if err := prove(204, "", `{"challenge":"c"}`); err != nil || got != `POST /auth/v1/internal/policy-proof {"actor_user_id":"u","policy_id":"p","reason":"why","proof":{"challenge":"c"}}` {
 		t.Fatalf("%v %s", err, got)
+	}
+	status, body = 204, ""
+	if err := c.ProveCreation(context.Background(), "u", domain.Policy{Name: "n", Role: "r", ResourcePattern: "x", ActionPattern: "y", Effect: "allow"}, []byte(`{"code":"1"}`)); err != nil ||
+		got != `POST /auth/v1/internal/policy-proof {"actor_user_id":"u","creates":{"name":"n","role":"r","resource_pattern":"x","action_pattern":"y","effect":"allow"},"proof":{"code":"1"}}` {
+		t.Fatalf("%v %s", err, got)
+	}
+	status, body = 400, "actor_user_id, policy_id and reason are required" // an Authentication Service of before ADR-0232
+	if err := c.ProveCreation(context.Background(), "u", domain.Policy{Name: "n"}, nil); err == nil || errors.As(err, new(*application.ProofRefusedError)) {
+		t.Fatal(err)
 	}
 	var need *application.ProofRequiredError
 	if err := prove(428, `{"challenge":"c","expires_in":120,"factors":["totp"],"webauthn":{"a":1}}`, ""); !errors.As(err, &need) || need.ExpiresIn != 120 || need.Factors[0] != "totp" || string(need.WebAuthn) != `{"a":1}` || strings.Contains(got, "proof\"") {

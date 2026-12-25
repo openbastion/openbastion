@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"strings"
@@ -43,7 +44,7 @@ func TestPolicyWithdrawal_ThroughThePublicAPI_OverMutualTLS(t *testing.T) {
 	audit := startMTLSService(t, root, auditBin, "20431", p, mtls.AuditService, auditEnv...)
 	startMTLSService(t, root, buildBinary(t, root, "./services/access/authorization/cmd/authorization", "authorization-231"), "20432", p, mtls.Authorization,
 		"DATABASE_URL="+dsn, "AUDIT_URL="+auditURL, "AUTHENTICATION_URL="+authnURL)
-	startMTLSService(t, root, buildBinary(t, root, "./services/access/authentication/cmd/authentication", "authentication-231"), "20433", p, mtls.Authentication,
+	authn := startMTLSService(t, root, buildBinary(t, root, "./services/access/authentication/cmd/authentication", "authentication-231"), "20433", p, mtls.Authentication,
 		"DATABASE_URL="+dsn, "AUDIT_URL="+auditURL, "TOKEN_SIGNING_KEY_HEX="+testKMSKeyHex(t), "SKIP_DEMO_SEED=1", "MFA_REQUIRED_ROLES="+adm, "MFA_SECRET_KEY_HEX="+testKMSKeyHex(t))
 	gateway := startService(t, root, buildBinary(t, root, "./services/access/api-gateway/cmd/api-gateway", "api-gateway-231"), "20434",
 		p.env(mtls.APIGateway, "AUTHENTICATION_URL="+authnURL, "AUTHORIZATION_URL="+authzURL, "AUDIT_URL="+auditURL, "CLIENT_LOGIN_BURST=100", "SESSION_ACTION_BURST=100")...)
@@ -104,9 +105,27 @@ func TestPolicyWithdrawal_ThroughThePublicAPI_OverMutualTLS(t *testing.T) {
 	other, _ := call("POST", "/auth/login", "", lightLogin, 200)["accessToken"].(string)
 	dave, _ := call("POST", "/auth/login", "", opsLogin, 200)["accessToken"].(string)
 
+	rule := func(resource, effect string) map[string]any {
+		return map[string]any{"name": effect, "role": ops, "resourcePattern": resource, "actionPattern": "session:create", "effect": effect}
+	}
+	with := func(body, proof map[string]any) map[string]any {
+		out := maps.Clone(body)
+		out["proof"] = proof
+		return out
+	}
+	// prove is the answer of boss to the 428 of a request.
+	prove := func(path string, body map[string]any) map[string]any {
+		t.Helper()
+		c := call("POST", path, boss, body, 428)
+		return map[string]any{"challenge": c["challenge"], "factor": "totp", "code": nextCode()}
+	}
 	policy := func(resource, effect string) (path string) {
 		t.Helper()
-		id, _ := call("POST", "/policies", boss, map[string]string{"name": effect, "role": ops, "resourcePattern": resource, "actionPattern": "session:create", "effect": effect}, 201)["id"].(string)
+		body := rule(resource, effect)
+		if effect == "allow" { // ADR-0232
+			body = with(body, prove("/policies", body))
+		}
+		id, _ := call("POST", "/policies", boss, body, 201)["id"].(string)
 		return "/policies/" + id + "/withdraw"
 	}
 	idOf := func(path string) string { return strings.Split(path, "/")[2] }
@@ -140,7 +159,24 @@ func TestPolicyWithdrawal_ThroughThePublicAPI_OverMutualTLS(t *testing.T) {
 		}
 	}
 
-	allow, deny, deny2 := policy(account, "allow"), policy(account, "deny"), policy(account+"-2", "deny")
+	// ADR-0232: an allow takes a proof, of its author, for exactly it, once; the audit says it was given.
+	refused("/policies", other, rule(account, "allow"), 403, "second_factor_not_enrolled")
+	call("POST", "/policies", dave, rule(account, "allow"), 403)
+	stolen := prove("/policies", rule(account, "allow"))
+	wider := rule("*", "allow")
+	refused("/policies", boss, with(wider, stolen), 400, "an allow policy grants break-glass only by naming it: its resource pattern must start with breakglass: or breakglass-approve:")
+	refused("/policies", boss, with(rule("vault:account:*", "allow"), stolen), 403, "second_factor_refused")
+	if may(account) || may("vault:account:x") {
+		t.Fatal("an access was given without its proof")
+	}
+	first := call("POST", "/policies", boss, with(rule(account, "allow"), stolen), 201)["id"].(string)
+	var proven int
+	if err := db.QueryRow(`SELECT count(*) FROM audit_events WHERE action = 'authz.policy_created' AND resource_id = $1 AND actor_id = $2 AND details->>'second_factor' = 'verified'`, first, bossID).Scan(&proven); err != nil || proven != 1 || !may(account) {
+		t.Fatalf("%d event(s), %v", proven, err)
+	}
+	refused("/policies", boss, rule(account, "allow"), 409, "a policy for this role, resource pattern, action pattern and effect already exists")
+	refused("/policies", boss, with(rule("vault:account:other", "allow"), stolen), 403, "second_factor_refused")
+	allow, deny, deny2 := "/policies/"+first+"/withdraw", policy(account, "deny"), policy(account+"-2", "deny")
 	refused(deny, dave, because(nil), 403, "forbidden")
 	refused("/policies/none/withdraw", boss, because(nil), 404, "no_such_policy")
 	refused("/policies/"+adm+"/withdraw", boss, because(nil), 409, "locks_author_out")
@@ -158,8 +194,7 @@ func TestPolicyWithdrawal_ThroughThePublicAPI_OverMutualTLS(t *testing.T) {
 	// The deny: a proof, for this policy, once.
 	proof := func(path string) map[string]any {
 		t.Helper()
-		c := call("POST", path, boss, because(nil), 428)
-		return map[string]any{"proof": map[string]any{"challenge": c["challenge"], "factor": "totp", "code": nextCode()}}
+		return map[string]any{"proof": prove(path, because(nil))}
 	}
 	good := proof(deny)
 	refused(deny2, boss, because(good), 403, "second_factor_refused")
@@ -172,11 +207,16 @@ func TestPolicyWithdrawal_ThroughThePublicAPI_OverMutualTLS(t *testing.T) {
 	refused(deny, boss, because(nil), 404, "no_such_policy")
 
 	// The audit stopped: a deny stays, an allow goes and its event is owed.
-	late := proof(deny2)
+	late, unwritten := proof(deny2), rule(account+"-3", "allow")
+	unwritten = with(unwritten, prove("/policies", unwritten))
 	_ = audit.cmd.Process.Kill()
 	_ = audit.cmd.Wait()
 	if got := call("POST", deny2, boss, because(late), 503)["text"].(string); strings.Contains(got, "127.0.0.1") {
 		t.Fatalf("the cause got out: %s", got)
+	}
+	call("POST", "/policies", boss, unwritten, 503)
+	if may(account + "-3") {
+		t.Fatal("an allow exists without its trace")
 	}
 	var kept int
 	if err := db.QueryRow(`SELECT count(*) FROM policies WHERE id = $1`, idOf(deny2)).Scan(&kept); err != nil || kept != 1 {
@@ -195,5 +235,17 @@ func TestPolicyWithdrawal_ThroughThePublicAPI_OverMutualTLS(t *testing.T) {
 	time.Sleep(1500 * time.Millisecond)
 	if n := events(idOf(allow)); n != 1 {
 		t.Fatalf("the event arrived %d times", n)
+	}
+
+	// The Authentication Service stopped: nobody is let in, and a cut waits for nothing (ADR-0232 §8). As
+	// the Gateway's certificate asks it: without that service it knows no token either.
+	_ = authn.cmd.Process.Kill()
+	_ = authn.cmd.Wait()
+	for effect, want := range map[string]int{"allow": 503, "deny": 201} {
+		body := rule(account+"-4", effect)
+		body["actorId"], body["actorRoles"] = bossID, []string{adm}
+		if status, raw := mustCall(t, p.clientAs(t, mtls.APIGateway), http.MethodPost, authzURL+"/authz/v1/policies", body); status != want || strings.Contains(string(raw), "127.0.0.1") {
+			t.Fatalf("%s: %d %s, want %d", effect, status, raw, want)
+		}
 	}
 }

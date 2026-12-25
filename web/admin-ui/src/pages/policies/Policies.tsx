@@ -1,14 +1,18 @@
 import { FormEvent, useRef, useState } from "react";
 import { Alert, FormField, Input, Select } from "@openbastion/ui";
+import type { Credentials } from "@openbastion/auth-ui";
+import { ApiError } from "../../shared/api";
 import { useCapabilities } from "../../shared/capabilities";
+import { readProofChallenge, type ProofChallenge } from "../../shared/proofChallenge";
 import { useSignedIn } from "../../shared/session";
 import { FormCard } from "../../shared/ui/FormCard";
 import { GatedButton } from "../../shared/ui/GatedButton";
 import { useAppTranslation } from "../../shared/i18n";
 import { ExplainAccess } from "./ExplainAccess";
 import { PolicyList } from "./PolicyList";
+import { PolicyCreationProof, creationRefusal } from "./PolicyCreationProof";
 import { Trial } from "./Trial";
-import { isExact, validSimulation, type Simulation } from "./policyData";
+import { isExact, validSimulation, type Candidate, type Simulation } from "./policyData";
 
 // The "Politiques" tab of Privileged access: the tab carries the heading and the resource patterns.
 // Reading the policies and creating them are two rights (ADR-0225): each part follows its own.
@@ -25,12 +29,13 @@ export function Policies() {
   );
 }
 
-const blank = { name: "", role: "", resourcePattern: "", actionPattern: "", effect: "allow" };
+const blank: Candidate = { name: "", role: "", resourcePattern: "", actionPattern: "", effect: "allow" };
 const noQuestion = { resource: "", action: "" };
 
 // Creating a policy (POST /policies), and trying it first (POST /policies/simulate, which creates
-// nothing). Who created it is the Gateway's verified identity, never this form.
-export function PolicyForm({ onCreated }: { onCreated?: () => void } = {}) {
+// nothing). Who created it is the Gateway's verified identity, never this form. For an authorization the
+// server asks for a second factor (428): the same request goes again with its proof (ADR-0232).
+export function PolicyForm({ onCreated, credentials }: { onCreated?: () => void; credentials?: Credentials } = {}) {
   const { t } = useAppTranslation();
   const { api } = useSignedIn();
   const { can, visible } = useCapabilities();
@@ -41,7 +46,9 @@ export function PolicyForm({ onCreated }: { onCreated?: () => void } = {}) {
   const [error, setError] = useState<unknown>();
   const [ok, setOk] = useState<string>();
   const [trial, setTrial] = useState<{ result: Simulation; asked?: { resource: string; action: string } }>();
+  const [asked, setAsked] = useState<{ policy: Candidate; challenge: ProofChallenge }>();
   const form = useRef<HTMLDivElement>(null);
+  const inFlight = useRef(false);
   const latest = useRef(0);
 
   // What a trial says is about the policy it tried: a change of the form takes it away.
@@ -55,21 +62,29 @@ export function PolicyForm({ onCreated }: { onCreated?: () => void } = {}) {
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => { changed(); setF({ ...f, [k]: e.target.value }); };
   const ask = (k: keyof typeof question) => (e: { target: { value: string } }) => { changed(); setQuestion({ ...question, [k]: e.target.value }); };
 
-  async function submit(e: FormEvent) {
+  function submit(e: FormEvent) {
     e.preventDefault();
-    if (!mayCreate) return tryIt();
+    void (mayCreate ? create(f) : tryIt());
+  }
+
+  async function create(policy: Candidate, proof?: Record<string, unknown>) {
+    if (inFlight.current) return;
+    inFlight.current = true;
     changed();
     setBusy("create");
     try {
-      const name = f.name;
-      await api.request("POST", "/policies", f);
-      setOk(t("policies.created", { name }));
+      await api.request("POST", "/policies", proof ? { ...policy, proof } : policy);
+      setAsked(undefined);
+      setOk(t("policies.created", { name: policy.name }));
       setF(blank);
       setQuestion(noQuestion);
       onCreated?.();
     } catch (err) {
-      setError(err);
+      const challenge = err instanceof ApiError && err.status === 428 ? readProofChallenge(err.body, Date.now()) : undefined;
+      setAsked(challenge ? { policy, challenge } : undefined);
+      if (!challenge) setError(creationRefusal(err, t));
     } finally {
+      inFlight.current = false;
       setBusy(undefined);
     }
   }
@@ -143,6 +158,10 @@ export function PolicyForm({ onCreated }: { onCreated?: () => void } = {}) {
           </>
         ) : null}
       </FormCard>
+      {asked ? (
+        <PolicyCreationProof key={asked.challenge.challenge} {...asked} credentials={credentials} working={busy === "create"} onCancel={() => setAsked(undefined)}
+          onExpired={() => { setAsked(undefined); setError(new Error(t("secondFactor.proof.expired"))); }} onProof={(proof) => void create(asked.policy, proof)} />
+      ) : null}
     </div>
   );
 }

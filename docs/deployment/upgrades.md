@@ -81,6 +81,14 @@ Un client SSH ne reçoit plus le texte de l'erreur réseau (« connection refuse
 - **L'onglet `Utilisateurs` de l'Admin UI** paraît pour qui a le droit de lire les comptes, et `J'ai un code d'activation` sur les pages de connexion. Une Gateway plus ancienne que l'Admin UI laisse l'onglet caché.
 - **La migration 021 répare aussi l'observation d'une session** (Shadow, ADR-0205) : sur PostgreSQL, son second facteur échouait toujours.
 
+## ADR-0232 — créer une politique `allow` demande le second facteur
+
+- **Donnez `AUTHENTICATION_URL` à l'Authorization Service** si ce n'est pas fait (ADR-0231). Sans cela, **aucun `allow` ne se crée** (`503`), même dans une installation sans second facteur.
+- **Mettez à jour Authentication, puis Authorization, puis la Gateway et l'Admin UI.** Une Authorization à jour devant une Authentication ancienne répond `503` à tout `allow` ; une Admin UI ancienne montre le `428` sans pouvoir y répondre. Rien n'est créé à tort.
+- **Si l'installation a un second facteur** : un administrateur qui n'en a pas, ou qui se connecte par OIDC, ne crée plus d'`allow`. Vérifiez avant la mise à jour qu'il en reste un enrôlé. Vos scripts qui créent des politiques doivent répondre au `428`.
+- Sans second facteur dans l'installation, rien d'autre ne change.
+- La migration `024_policy_creation_step_up.sql` d'Authentication remplace une contrainte d'une petite table de défis, sans fenêtre de maintenance.
+
 ## ADR-0231 — une politique se retire par l'API
 
 - **Donnez `AUTHENTICATION_URL` à l'Authorization Service**, et ouvrez-lui le réseau vers Authentication. Les fichiers Compose livrés le font. Sans cela, seul le retrait d'un `deny` échoue (`503`).

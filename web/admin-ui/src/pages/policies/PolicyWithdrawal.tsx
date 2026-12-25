@@ -8,7 +8,7 @@ import { readProofChallenge, type ProofChallenge } from "../../shared/proofChall
 import { useSignedIn } from "../../shared/session";
 import { SecondFactorProof } from "../../shared/ui/SecondFactorProof";
 import { maxReasonBytes, minReasonCharacters, validReason } from "../sessions/BulkTermination";
-import { EffectBadge } from "./PolicyTable";
+import { PolicyTerms } from "./PolicyTable";
 import { Trial } from "./Trial";
 import { isExact, validPolicy, validSimulation, withdrawalRefusals, type Policy, type Simulation } from "./policyData";
 
@@ -123,12 +123,7 @@ export function PolicyWithdrawal({ policy, credentials, onClose }: { policy: Pol
             }} />
         ) : (
           <div className="grid gap-4 min-w-0">
-            <dl className="grid grid-cols-[minmax(6rem,0.4fr)_minmax(0,1.6fr)] gap-x-4 gap-y-2 m-0 text-sm [&_dd]:m-0 [&_dd]:[overflow-wrap:anywhere]">
-              <dt>{t("policies.columns.effect")}</dt><dd><EffectBadge effect={policy.effect} /></dd>
-              <dt>{t("policies.columns.role")}</dt><dd>{policy.role}</dd>
-              <dt>{t("policies.columns.resource")}</dt><dd><code>{policy.resourcePattern}</code></dd>
-              <dt>{t("policies.columns.action")}</dt><dd><code>{policy.actionPattern}</code></dd>
-            </dl>
+            <PolicyTerms policy={policy} />
             <Alert tone={gives ? "warning" : "info"}>{t(gives ? "policies.withdraw.gives" : "policies.withdraw.takes")}</Alert>
             {trial ? <Trial {...trial} role={policy.role} of="withdraw" /> : trialError ? <Notice error={trialError} /> : <p role="status">{t("common.loading")}</p>}
             {exact ? null : (

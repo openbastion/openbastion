@@ -90,6 +90,16 @@ func TestAccountsHTTP(t *testing.T) {
 	step(proof, `{"actor_user_id":"u_adm","policy_id":"","reason":"the incident is over"}`, 400, "required")
 	step(proof, `{"actor_user_id":"u_adm","policy_id":"p"}`, 400, "required")
 
+	const policy = `{"name":"n","role":"r","resource_pattern":"x","action_pattern":"y","effect":"allow"}` // ADR-0232
+	step(proof, `{"actor_user_id":"u_adm","creates":`+policy+`}`, 403, "second_factor_unavailable")
+	step(proof, `{"actor_user_id":"","creates":`+policy+`}`, 400, "required")
+	step(proof, `{"actor_user_id":"u_adm","policy_id":"p","reason":"the incident is over","creates":`+policy+`}`, 400, "required")
+	step(proof, `{"actor_user_id":"u_adm","reason":"the incident is over","creates":`+policy+`}`, 400, "required")
+	step(proof, `{"actor_user_id":"u_adm","policy_id":"p","creates":`+policy+`}`, 400, "required")
+	for _, missing := range []string{"n", "r", "x", "y", "allow"} {
+		step(proof, `{"actor_user_id":"u_adm","creates":`+strings.Replace(policy, `:"`+missing+`"`, `:""`, 1)+`}`, 400, "required")
+	}
+
 	audit.down = true
 	step("/auth/v1/users/activation-code", `{"username":"dba","reason":"lost the password"}`, 503, "nothing was done")
 	audit.down = false

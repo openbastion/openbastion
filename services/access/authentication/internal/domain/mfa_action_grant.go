@@ -52,6 +52,14 @@ const (
 // ActionPolicyWithdraw gives an access back, when the policy is a deny (ADR-0231 §6).
 const ActionPolicyWithdraw = "authz:policy:withdraw"
 
+// ActionPolicyCreate gives an access, when the policy is an allow (ADR-0232).
+const ActionPolicyCreate = "authz:policy:create"
+
+// OnPolicy: the action is on an access policy.
+func (b MFAActionGrantBinding) OnPolicy() bool {
+	return b.Action == ActionPolicyWithdraw || b.Action == ActionPolicyCreate
+}
+
 // OnAccount: the action is on an account, not in a session.
 func (b MFAActionGrantBinding) OnAccount() bool {
 	switch b.Action {
@@ -64,7 +72,7 @@ func (b MFAActionGrantBinding) OnAccount() bool {
 // Validate admits the action of a session, or an action on an account or a policy, and never a mix: what the
 // Session Broker may ask cannot stand for the other, and no grant is ever kept for it.
 func (b MFAActionGrantBinding) Validate() error {
-	if b.OnAccount() || b.Action == ActionPolicyWithdraw {
+	if b.OnAccount() || b.OnPolicy() {
 		digest, err := hex.DecodeString(b.RequestDigest)
 		if err != nil || len(digest) != 32 || !validGrantField(b.UserID) || !validGrantField(b.Target) ||
 			b.SessionID != "" || b.AccountID != "" || b.Protocol != "" {

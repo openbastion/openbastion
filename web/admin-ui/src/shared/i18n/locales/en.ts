@@ -477,6 +477,17 @@ export default {
         uncertain: "The server did not confirm the withdrawal. Close this window: the list, read again, will tell whether the policy is still in force.",
       },
     },
+    proof: {
+      title: "Create {{name}}",
+      description: "Nothing is created yet. Your proof is good for this policy only, once.",
+      why: "This policy gives an access: confirm it with your second factor.",
+      errors: {
+        second_factor_not_enrolled: "Creating an authorization needs a second factor, and your account has none.",
+        second_factor_refused: "Second factor refused. Start again.",
+        second_factor_locked: "Too many second factors refused. Try again in {{seconds}} s.",
+        busy: "Too many requests. Try again in {{seconds}} s.",
+      },
+    },
     form: {
       lasting: "A created policy cannot be changed: withdraw it, then create another. Try it first.",
       denyWarning: "A denial also ends the open sessions it reaches. It can take a right away from everyone who holds this role.",

@@ -180,24 +180,39 @@ func (s *HTTPServer) handleIssueAccountCode(w http.ResponseWriter, r *http.Reque
 }
 
 type policyProofRequest struct {
-	ActorUserID string        `json:"actor_user_id"`
-	PolicyID    string        `json:"policy_id"`
-	Reason      string        `json:"reason"`
-	Proof       *accountProof `json:"proof"`
+	ActorUserID string `json:"actor_user_id"`
+	PolicyID    string `json:"policy_id"`
+	Reason      string `json:"reason"`
+	Creates     *struct {
+		Name            string `json:"name"`
+		Role            string `json:"role"`
+		ResourcePattern string `json:"resource_pattern"`
+		ActionPattern   string `json:"action_pattern"`
+		Effect          string `json:"effect"`
+	} `json:"creates"`
+	Proof *accountProof `json:"proof"`
 }
 
-// POST /auth/v1/internal/policy-proof (ADR-0231), for the Authorization Service alone: 204 once actor
-// has proved, by the answer to a 428, that they withdraw this policy for this reason.
+// POST /auth/v1/internal/policy-proof (ADR-0231, ADR-0232), for the Authorization Service alone: 204
+// once actor has proved, by the answer to a 428, that they withdraw this policy for this reason, or
+// create exactly this one.
 func (s *HTTPServer) handlePolicyProof(w http.ResponseWriter, r *http.Request) {
 	var req policyProofRequest
 	if !decodePost(w, r, &req) {
 		return
 	}
-	if req.ActorUserID == "" || req.PolicyID == "" || req.Reason == "" {
-		http.Error(w, "actor_user_id, policy_id and reason are required", http.StatusBadRequest)
+	var err error
+	switch c := req.Creates; {
+	case req.ActorUserID != "" && c == nil && req.PolicyID != "" && req.Reason != "":
+		err = s.svc.ProvePolicyWithdrawal(r.Context(), req.ActorUserID, req.PolicyID, req.Reason, req.Proof.proof())
+	case req.ActorUserID != "" && c != nil && req.PolicyID == "" && req.Reason == "" &&
+		c.Name != "" && c.Role != "" && c.ResourcePattern != "" && c.ActionPattern != "" && c.Effect != "":
+		err = s.svc.ProvePolicyCreation(r.Context(), req.ActorUserID, application.CreatedPolicy(*c), req.Proof.proof())
+	default:
+		http.Error(w, "actor_user_id, and either policy_id and reason, or creates and all its fields, are required", http.StatusBadRequest)
 		return
 	}
-	if err := s.svc.ProvePolicyWithdrawal(r.Context(), req.ActorUserID, req.PolicyID, req.Reason, req.Proof.proof()); err != nil {
+	if err != nil {
 		accountError(w, "check the second factor of", err)
 		return
 	}

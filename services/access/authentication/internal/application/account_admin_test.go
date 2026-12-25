@@ -847,3 +847,39 @@ func TestProvePolicyWithdrawal_IsForOneGesture_Once(t *testing.T) {
 		t.Fatalf("played again: %v", err)
 	}
 }
+
+// ADR-0232 §3: the proof of a creation is for this actor and exactly this policy, once.
+func TestProvePolicyCreation_IsForOnePolicy_Once(t *testing.T) {
+	w := accounts(t)
+	prove := func(actor string, c application.CreatedPolicy, p *application.ActionProof) error {
+		return w.svc.ProvePolicyCreation(context.Background(), actor, c, p)
+	}
+	policy := application.CreatedPolicy{Name: "n", Role: "r", ResourcePattern: "x", ActionPattern: "y", Effect: "allow"}
+	p := w.answer(t, prove(w.root, policy, nil))
+	for _, other := range []application.CreatedPolicy{
+		{Name: "other", Role: "r", ResourcePattern: "x", ActionPattern: "y", Effect: "allow"},
+		{Name: "n", Role: "other", ResourcePattern: "x", ActionPattern: "y", Effect: "allow"},
+		{Name: "n", Role: "r", ResourcePattern: "*", ActionPattern: "y", Effect: "allow"},
+		{Name: "n", Role: "r", ResourcePattern: "x", ActionPattern: "*", Effect: "allow"},
+		{Name: "n", Role: "r", ResourcePattern: "x", ActionPattern: "y", Effect: "deny"},
+	} {
+		if err := prove(w.root, other, p); !errors.Is(err, application.ErrMFAActionRejected) {
+			t.Fatalf("%+v: %v", other, err)
+		}
+	}
+	if err := prove(w.root+"x", policy, p); !errors.Is(err, application.ErrMFAActionRejected) {
+		t.Fatalf("another actor: %v", err)
+	}
+	if err := w.svc.ProvePolicyWithdrawal(context.Background(), w.root, "authz:policy-admin", why, p); !errors.Is(err, application.ErrMFAActionRejected) {
+		t.Fatalf("used for a withdrawal: %v", err)
+	}
+	if err := prove(w.root, policy, p); err != nil {
+		t.Fatal(err)
+	}
+	if e := w.audit.find("auth.mfa_action_verified"); len(e) != 1 || e[0].resourceType != "policy" || e[0].resourceID != "authz:policy-admin" || e[0].details["action"] != "authz:policy:create" {
+		t.Fatalf("%+v", e)
+	}
+	if err := prove(w.root, policy, p); !errors.Is(err, application.ErrMFAActionRejected) {
+		t.Fatalf("played again: %v", err)
+	}
+}

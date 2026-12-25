@@ -283,12 +283,12 @@ func (s *AuthenticationService) recordMFAAction(ctx context.Context, action stri
 	return s.recordWith(ctx, b.UserID, action, resourceType, resourceID, details)
 }
 
-// auditedMFAAction names what b is on: a session, an account (ADR-0229 §9) or a policy (ADR-0231).
+// auditedMFAAction names what b is on: a session, an account (ADR-0229 §9) or a policy (ADR-0231, ADR-0232).
 func auditedMFAAction(b domain.MFAActionGrantBinding) (resourceType, resourceID string, details map[string]string) {
 	if b.OnAccount() {
 		return "account", b.Target, map[string]string{"action": b.Action}
 	}
-	if b.Action == domain.ActionPolicyWithdraw {
+	if b.OnPolicy() {
 		return "policy", b.Target, map[string]string{"action": b.Action}
 	}
 	return "session", b.SessionID, map[string]string{"account_id": b.AccountID, "protocol": b.Protocol, "action": b.Action}

@@ -22,8 +22,8 @@ const (
 	maxProofAnswer = 64 << 10 // the options of a WebAuthn ceremony, and the rest
 )
 
-// ProofHTTPClient asks the Authentication Service for the second factor of a withdrawal, under this
-// service's certificate (ADR-0231 §7).
+// ProofHTTPClient asks the Authentication Service for the second factor of a withdrawal (ADR-0231 §7) or
+// of a creation (ADR-0232 §4), under this service's certificate.
 type ProofHTTPClient struct {
 	BaseURL string
 	Client  *http.Client
@@ -31,9 +31,18 @@ type ProofHTTPClient struct {
 
 type policyProofRequest struct {
 	ActorUserID string          `json:"actor_user_id"`
-	PolicyID    string          `json:"policy_id"`
-	Reason      string          `json:"reason"`
+	PolicyID    string          `json:"policy_id,omitempty"`
+	Reason      string          `json:"reason,omitempty"`
+	Creates     *createdPolicy  `json:"creates,omitempty"`
 	Proof       json.RawMessage `json:"proof,omitempty"`
+}
+
+type createdPolicy struct {
+	Name            string `json:"name"`
+	Role            string `json:"role"`
+	ResourcePattern string `json:"resource_pattern"`
+	ActionPattern   string `json:"action_pattern"`
+	Effect          string `json:"effect"`
 }
 
 type policyProofChallenge struct {
@@ -45,11 +54,23 @@ type policyProofChallenge struct {
 
 var proofRefusals = []string{"second_factor_unavailable", "second_factor_not_enrolled", "second_factor_refused"}
 
-// Prove is application.ProofVerifier: only a 204 is a proof.
+// Prove is application.ProofVerifier.Prove.
 func (c *ProofHTTPClient) Prove(ctx context.Context, w domain.Withdrawal, proof []byte) error {
+	return c.ask(ctx, policyProofRequest{ActorUserID: w.By, PolicyID: w.PolicyID, Reason: w.Reason, Proof: proof})
+}
+
+// ProveCreation is application.ProofVerifier.ProveCreation. An Authentication Service of before
+// ADR-0232 answers 400: nothing is created.
+func (c *ProofHTTPClient) ProveCreation(ctx context.Context, actorID string, p domain.Policy, proof []byte) error {
+	return c.ask(ctx, policyProofRequest{ActorUserID: actorID, Proof: proof, Creates: &createdPolicy{
+		Name: p.Name, Role: p.Role, ResourcePattern: p.ResourcePattern, ActionPattern: p.ActionPattern, Effect: string(p.Effect)}})
+}
+
+// ask: only a 204 is a proof.
+func (c *ProofHTTPClient) ask(ctx context.Context, asked policyProofRequest) error {
 	ctx, cancel := context.WithTimeout(ctx, proofTimeout)
 	defer cancel()
-	body, err := json.Marshal(policyProofRequest{ActorUserID: w.By, PolicyID: w.PolicyID, Reason: w.Reason, Proof: proof})
+	body, err := json.Marshal(asked)
 	if err != nil {
 		return err
 	}
@@ -74,9 +95,9 @@ func (c *ProofHTTPClient) Prove(ctx context.Context, w domain.Withdrawal, proof 
 	case http.StatusNoContent:
 		return nil
 	case http.StatusPreconditionRequired:
-		var asked policyProofChallenge
-		if json.Unmarshal(data, &asked) == nil && asked.Challenge != "" && asked.ExpiresIn > 0 && len(asked.Factors) > 0 {
-			return &application.ProofRequiredError{Challenge: asked.Challenge, ExpiresIn: asked.ExpiresIn, Factors: asked.Factors, WebAuthn: asked.WebAuthn}
+		var c policyProofChallenge
+		if json.Unmarshal(data, &c) == nil && c.Challenge != "" && c.ExpiresIn > 0 && len(c.Factors) > 0 {
+			return &application.ProofRequiredError{Challenge: c.Challenge, ExpiresIn: c.ExpiresIn, Factors: c.Factors, WebAuthn: c.WebAuthn}
 		}
 	case http.StatusForbidden:
 		if word := strings.TrimSpace(string(data)); slices.Contains(proofRefusals, word) {

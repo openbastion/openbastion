@@ -87,6 +87,38 @@ func (p *proofs) Prove(_ context.Context, _ domain.Withdrawal, proof []byte) err
 }
 
 // The words of a withdrawal, as the Gateway relays them (ADR-0231).
+func (p *proofs) ProveCreation(_ context.Context, actorID string, c domain.Policy, proof []byte) error {
+	p.got = actorID + " " + c.Name + " " + string(proof)
+	return p.err
+}
+
+// ADR-0232: the author is asked for a proof by a 428, and what refuses it is one word.
+func TestCreatePolicy_WhatTheClientReadsOfTheSecondFactor(t *testing.T) {
+	s, asked := infrastructure.NewInMemoryStore(), &proofs{}
+	if err := s.Create(context.Background(), &domain.Policy{ID: "p1", Role: "admin", ResourcePattern: application.PolicyAdminResource, ActionPattern: "*", Effect: "allow"}, func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	routes := interfaces.NewHTTPServer(application.NewAuthorizationService(s, &audit{}).WithProofs(asked)).Routes()
+	step := func(more string, err error, status int, want, sent string) http.Header {
+		t.Helper()
+		asked.err, asked.got = err, ""
+		rec := httptest.NewRecorder()
+		routes.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/authz/v1/policies", strings.NewReader(
+			`{"name":"n","role":"ops","resourcePattern":"vault:x","actionPattern":"open","effect":"allow","createdBy":"alice","actorId":"usr_a","actorRoles":["admin"]`+more+`}`)))
+		if got := strings.TrimSpace(rec.Body.String()); rec.Code != status || !strings.HasPrefix(got, want) || asked.got != sent {
+			t.Fatalf("%s: %d %s, asked %q", more, rec.Code, got, asked.got)
+		}
+		return rec.Header()
+	}
+	step(`,"proof":null`, &application.ProofRequiredError{Challenge: "c", ExpiresIn: 120, Factors: []string{"totp"}}, 428, `{"challenge":"c","expiresIn":120,"factors":["totp"]}`, "usr_a n ")
+	step("", &application.ProofRefusedError{Word: "second_factor_not_enrolled"}, 403, "second_factor_not_enrolled", "usr_a n ")
+	if h := step("", &application.ProofLockedError{RetryAfter: 1500 * time.Millisecond}, 429, "second_factor_locked", "usr_a n "); h.Get("Retry-After") != "2" {
+		t.Fatalf("Retry-After %q", h.Get("Retry-After"))
+	}
+	step("", errors.New("dial 10.9.8.2"), 503, "the policy was not created: a dependency is unavailable", "usr_a n ")
+	step(`,"proof":{"code":"1"}`, nil, 201, `{"id":"`, `usr_a n {"code":"1"}`)
+}
+
 func TestWithdraw_WhatTheClientReads(t *testing.T) {
 	s, a, asked := infrastructure.NewInMemoryStore(), &audit{}, &proofs{}
 	for _, p := range []domain.Policy{

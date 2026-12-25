@@ -101,8 +101,12 @@ func checkAuthorStaysIn(p domain.Policy, actorRoles []string) error {
 // sa propre logique d'autorisation" — this service is no exception to
 // its own rule, even for its own writes).
 //
-// createdBy is the author's login name, kept with the policy; actorID is who the audit names.
-func (s *AuthorizationService) CreatePolicy(ctx context.Context, actorRoles []string, name, role, resourcePattern, actionPattern string, effect domain.Effect, createdBy, actorID string) (*domain.Policy, error) {
+// An allow gives an access: its author proves again who they are, for exactly this policy, and proof is
+// their answer to an earlier challenge, nil at first (ADR-0232). An installation without a second factor
+// still creates, and the audit says so; whatever else is not a proof refuses.
+//
+// createdBy is the author's login name, kept with the policy; actorID is who the audit names, and proves.
+func (s *AuthorizationService) CreatePolicy(ctx context.Context, actorRoles []string, name, role, resourcePattern, actionPattern string, effect domain.Effect, createdBy, actorID string, proof []byte) (*domain.Policy, error) {
 	p := &domain.Policy{
 		ID: randomID("policy"), Name: name, Role: role,
 		ResourcePattern: resourcePattern, ActionPattern: actionPattern, Effect: effect, CreatedBy: createdBy,
@@ -139,7 +143,18 @@ func (s *AuthorizationService) CreatePolicy(ctx context.Context, actorRoles []st
 		}
 		return p, nil
 	}
-	err := s.policies.Create(ctx, p, func() error {
+	// Known before the second factor is asked for: nobody proves for nothing.
+	existing, err := s.policies.ForRoles(ctx, []string{role})
+	if err != nil {
+		return nil, err
+	}
+	if slices.ContainsFunc(existing, func(q *domain.Policy) bool { return q.SameRule(*p) }) {
+		return nil, domain.ErrAlreadyExists
+	}
+	if event.Details["second_factor"], err = s.proveCreation(ctx, actorID, *p, proof); err != nil {
+		return nil, err
+	}
+	err = s.policies.Create(ctx, p, func() error {
 		if err := s.audit.Emit(ctx, event, true); err != nil {
 			return fmt.Errorf("%w: %v", ErrAuditUnavailable, err)
 		}
@@ -149,6 +164,21 @@ func (s *AuthorizationService) CreatePolicy(ctx context.Context, actorRoles []st
 		return nil, err
 	}
 	return p, nil
+}
+
+// proveCreation has the author of p prove it, and returns what the audit says of it. Only the
+// Authentication Service can say that there is no second factor here: neither the author nor the Gateway
+// can claim it, and an author who has none enrolled is refused.
+func (s *AuthorizationService) proveCreation(ctx context.Context, actorID string, p domain.Policy, proof []byte) (string, error) {
+	if s.proofs == nil {
+		return "", ErrNoProofVerifier
+	}
+	err := s.proofs.ProveCreation(ctx, actorID, p, proof)
+	var refused *ProofRefusedError
+	if errors.As(err, &refused) && refused.Word == NoSecondFactorHere {
+		return "none", nil
+	}
+	return "verified", err
 }
 
 // BootstrapAdminPolicy grants role the right to create further policies —

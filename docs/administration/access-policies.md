@@ -25,13 +25,32 @@ Le comportement est **deny-by-default** (`docs/security/authorization-rbac-abac.
 |---|---|
 | `400` | `effect` autre que `allow` ou `deny` (en minuscules) ; nom, rôle ou motif vide, de plus de 256 octets ou avec un caractère de contrôle |
 | `409` « this policy would take away your own right to create policies… » | Un `deny` sur l'un de vos rôles, qui couvre `authz:policy-admin` et `authz:policy:create` (`*`/`*`, par exemple). Un `deny` l'emporte sur tout `allow`, et vous ne pourriez plus le retirer vous-même |
-| `503` | Le magasin ne répond pas ou, pour un `allow`, l'Audit Service : rien n'est créé |
+| `503` | Le magasin ne répond pas ou, pour un `allow`, l'Audit Service ou Authentication : rien n'est créé |
 
 **Ce contrôle protège l'auteur, pas ses collègues** : un `deny` sur un rôle que vous n'avez pas peut encore retirer ce droit à tous ceux qui le portent. Relisez le rôle avant de créer un `deny`.
 
 Chaque création est dans le journal d'audit : `authz.policy_created`, avec son auteur, le nom, le rôle, l'effet et les deux motifs. Un refus faute de droit y est aussi, marqué en échec. Un `allow` y est écrit **avant** d'exister. Un `deny` est créé même si l'audit est arrêté, car il retire un accès ; son événement attend dans la base et part ensuite. Les événements en attente se comptent ainsi, dans la base d'Authorization : `SELECT count(*) FROM authorization_audit_owed`.
 
 Un utilisateur refusé par un `deny` lit `an explicit policy denies this access`, **sans le nom de la politique** : ce nom peut dire à un tiers ce qui se prépare. Pour savoir laquelle refuse, demandez l'explication (ci-dessous).
+
+## Créer un `allow` demande votre second facteur (ADR-0232)
+
+Un `allow` donne un accès. Si l'installation a un second facteur (`MFA_SECRET_KEY_HEX`), chaque création d'un `allow` en demande un :
+
+1. Envoyez la politique. La réponse est `428`, avec un défi valable 120 s : `{"challenge": "…", "factors": ["totp"], …}`. Rien n'est créé.
+2. Renvoyez **la même politique**, avec la preuve : `"proof": {"challenge": "…", "factor": "totp", "code": "123456"}`.
+
+La preuve vaut pour vous, pour cette politique exacte, une seule fois. Un code TOTP ne sert qu'une fois : pour créer plusieurs politiques à la suite, attendez le code suivant, ou utilisez une clé de sécurité dans l'Admin UI.
+
+| Cas | Ce qui se passe |
+|---|---|
+| Vous créez un `deny` | Aucune preuve : couper un accès n'attend pas |
+| L'installation n'a pas de second facteur | L'`allow` est créé. L'audit porte `second_factor` : `none` au lieu de `verified` |
+| `403 second_factor_not_enrolled` | Votre compte n'a pas de second facteur : enrôlez-en un (`docs/administration/second-factor.md`). **Un compte OIDC n'en a jamais dans OpenBastion** : il ne peut pas créer d'`allow` ici |
+| `403 second_factor_refused` | Preuve fausse, expirée, déjà servie, ou donnée pour une autre politique. Recommencez à l'étape 1 |
+| `429 second_factor_locked` | Trop de preuves fausses : attendez `Retry-After` |
+
+**Avant d'activer le second facteur**, vérifiez qu'un administrateur des politiques pourra s'enrôler. **Dans l'Admin UI**, une fenêtre montre la politique et demande la preuve.
 
 ## Lire, expliquer, essayer (ADR-0225)
 

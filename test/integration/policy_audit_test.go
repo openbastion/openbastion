@@ -42,7 +42,7 @@ func TestPolicyCreation_IsAudited_AndDoesNotLockItsAuthorOut(t *testing.T) {
 	auditEnv := []string{"DATABASE_URL=" + dsn, "AUDIT_CHAIN_KEY_HEX=" + testKMSKeyHex(t), "AUDIT_ANCHOR_FILE=" + t.TempDir() + "/anchors.jsonl"}
 	audit := startMTLSService(t, root, auditBin, "20411", p, mtls.AuditService, auditEnv...)
 	startMTLSService(t, root, buildBinary(t, root, "./services/access/authorization/cmd/authorization", "authorization-225"), "20412", p, mtls.Authorization,
-		"DATABASE_URL="+dsn, "AUDIT_URL="+auditURL)
+		"DATABASE_URL="+dsn, "AUDIT_URL="+auditURL, "AUTHENTICATION_URL="+authnURL)
 	startMTLSService(t, root, buildBinary(t, root, "./services/access/authentication/cmd/authentication", "authentication-225"), "20413", p, mtls.Authentication,
 		"DATABASE_URL="+dsn, "AUDIT_URL="+auditURL, "TOKEN_SIGNING_KEY_HEX="+testKMSKeyHex(t), "SKIP_DEMO_SEED=1")
 	gateway := startService(t, root, buildBinary(t, root, "./services/access/api-gateway/cmd/api-gateway", "api-gateway-225"), "20414",

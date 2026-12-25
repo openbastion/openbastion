@@ -69,6 +69,7 @@ type createPolicyRequest struct {
 	CreatedBy       string          `json:"createdBy"`
 	ActorID         string          `json:"actorId"`
 	ActorRoles      []string        `json:"actorRoles"`
+	Proof           json.RawMessage `json:"proof"` // of an allow (ADR-0232); the Authentication Service's to read
 }
 
 type createPolicyResponse struct {
@@ -88,11 +89,12 @@ func (s *HTTPServer) handleCreatePolicy(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, domain.ErrInvalidPolicyPattern.Error(), http.StatusBadRequest)
 		return
 	}
-	p, err := s.svc.CreatePolicy(r.Context(), req.ActorRoles, req.Name, req.Role, req.ResourcePattern, actionPattern, domain.Effect(req.Effect), req.CreatedBy, cmp.Or(req.ActorID, req.CreatedBy))
+	p, err := s.svc.CreatePolicy(r.Context(), req.ActorRoles, req.Name, req.Role, req.ResourcePattern, actionPattern, domain.Effect(req.Effect), req.CreatedBy, cmp.Or(req.ActorID, req.CreatedBy), given(req.Proof))
 	if err != nil {
 		// A refusal says why; a duplicate is a conflict; anything else is the store failing —
 		// a 503 whose cause stays in this log (ADR-0043): the Gateway relays this body.
 		switch {
+		case writeProofError(w, err):
 		case errors.Is(err, application.ErrAccessDenied):
 			http.Error(w, err.Error(), http.StatusForbidden)
 		case errors.Is(err, domain.ErrAlreadyExists):

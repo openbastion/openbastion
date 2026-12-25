@@ -71,8 +71,13 @@ func (a *audit) Emit(_ context.Context, e domain.AuditEvent, _ bool) error {
 	return nil
 }
 
+// noFactor is an installation without a second factor.
+func noFactor() *proofs {
+	return &proofs{err: &application.ProofRefusedError{Word: application.NoSecondFactorHere}}
+}
+
 func newServer(s domain.PolicyRepository) *interfaces.HTTPServer {
-	return interfaces.NewHTTPServer(application.NewAuthorizationService(s, &audit{}))
+	return interfaces.NewHTTPServer(application.NewAuthorizationService(s, &audit{}).WithProofs(noFactor()))
 }
 
 func post(t *testing.T, s domain.PolicyRepository, roles []string) *httptest.ResponseRecorder {
@@ -243,7 +248,7 @@ func TestCreatePolicy_WhatIsRefusedAndTheAuthorTheAuditNames(t *testing.T) {
 	} {
 		a := &audit{down: tc.down}
 		rec := httptest.NewRecorder()
-		interfaces.NewHTTPServer(application.NewAuthorizationService(store{}, a)).Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/authz/v1/policies",
+		interfaces.NewHTTPServer(application.NewAuthorizationService(store{}, a).WithProofs(noFactor())).Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/authz/v1/policies",
 			strings.NewReader(`{"name":"p","role":"dba","resourcePattern":"r","actionPattern":"a","effect":"allow","actorRoles":["platform-admin"],`+tc.body+`}`)))
 		if rec.Code != tc.status || a.last.ActorID != tc.actor || strings.Contains(rec.Body.String(), "10.9.8.2") {
 			t.Errorf("%s down=%v: %d %q, actor %q", tc.body, tc.down, rec.Code, rec.Body.String(), a.last.ActorID)

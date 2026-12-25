@@ -7,7 +7,7 @@ import type { ProofChallenge } from "../proofChallenge";
 // The answer to a second-factor challenge: a code, or the security key. `why` says what it confirms.
 export function SecondFactorProof({ why, formRef, challenge, credentials, working, onProof, onError, onCancel }: {
   why: string;
-  formRef: RefObject<HTMLFormElement | null>;
+  formRef?: RefObject<HTMLFormElement | null>;
   challenge: ProofChallenge;
   credentials?: Credentials;
   working: boolean;

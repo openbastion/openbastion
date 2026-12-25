@@ -68,7 +68,7 @@ func TestMTLS_TheWholeProductOverMutualTLS_AndItsAttackers_AcrossNineRealProcess
 
 	startMTLSService(t, root, vaultBin, "18801", p, mtls.PasswordVault, "SKIP_DEMO_SEED=1", "AUTHORIZATION_URL="+authzURL, "AUDIT_URL="+auditURL)
 	startMTLSService(t, root, auditBin, "18802", p, mtls.AuditService)
-	startMTLSService(t, root, authzBin, "18803", p, mtls.Authorization, "AUDIT_URL="+auditURL)
+	startMTLSService(t, root, authzBin, "18803", p, mtls.Authorization, "AUDIT_URL="+auditURL, "AUTHENTICATION_URL="+authnURL)
 	// Logins are written to the real Audit Service, under the authentication certificate (ADR-0064).
 	startMTLSService(t, root, authnBin, "18807", p, mtls.Authentication, "SKIP_DEMO_SEED=1", "AUDIT_URL="+auditURL)
 	startMTLSService(t, root, workflowBin, "18811", p, mtls.WorkflowService,

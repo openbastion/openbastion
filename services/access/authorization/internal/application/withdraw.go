@@ -33,11 +33,12 @@ var (
 )
 
 // ProofVerifier is the port to the Authentication Service (POST /auth/v1/internal/policy-proof). proof
-// is the answer of the actor to an earlier challenge, nil at first. Nil: proved, once, for this actor,
-// policy and reason. Else a *ProofRequiredError, a *ProofRefusedError or a *ProofLockedError, or a
-// failure.
+// is the answer of the actor to an earlier challenge, nil at first. Nil: proved, once, for this actor
+// and this withdrawal, or the creation of exactly this policy (ADR-0232). Else a *ProofRequiredError, a
+// *ProofRefusedError or a *ProofLockedError, or a failure.
 type ProofVerifier interface {
 	Prove(ctx context.Context, w domain.Withdrawal, proof []byte) error
+	ProveCreation(ctx context.Context, actorID string, p domain.Policy, proof []byte) error
 }
 
 // ProofRequiredError: nothing was done; the same request does it with an answer to Challenge.
@@ -48,7 +49,10 @@ type ProofRequiredError struct {
 	WebAuthn  []byte
 }
 
-func (e *ProofRequiredError) Error() string { return "this withdrawal needs a second factor" }
+func (e *ProofRequiredError) Error() string { return "this needs a second factor" }
+
+// NoSecondFactorHere is the Word of a ProofRefusedError when the installation has no second factor.
+const NoSecondFactorHere = "second_factor_unavailable"
 
 // ProofRefusedError: the second factor is missing or was refused; Word says which.
 type ProofRefusedError struct{ Word string }
@@ -60,7 +64,7 @@ type ProofLockedError struct{ RetryAfter time.Duration }
 
 func (e *ProofLockedError) Error() string { return "the second factor is locked" }
 
-// WithProofs sets who checks the second factor of a withdrawal.
+// WithProofs sets who checks the second factor of what gives an access.
 func (s *AuthorizationService) WithProofs(v ProofVerifier) *AuthorizationService {
 	s.proofs = v
 	return s

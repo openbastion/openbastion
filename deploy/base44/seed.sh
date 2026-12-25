@@ -106,7 +106,8 @@ seed_vault_admin_policies() {
   step 'policy read policy' POST /policies \
     '{"name":"platform-admin-policy-read","role":"platform-admin","resourcePattern":"authz:policy-admin","actionPattern":"authz:policy:read","effect":"allow"}'
   # Neither is withdrawing one (ADR-0231). Withdrawing a denial also takes a second factor, which this
-  # preview does not have: only authorizations can be withdrawn here.
+  # preview does not have: only authorizations can be withdrawn here. For the same reason the policies
+  # below are created without a proof, which the audit says (ADR-0232).
   step 'policy withdraw policy' POST /policies \
     '{"name":"platform-admin-policy-withdraw","role":"platform-admin","resourcePattern":"authz:policy-admin","actionPattern":"authz:policy:withdraw","effect":"allow"}'
   for action in \
