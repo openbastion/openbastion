@@ -139,3 +139,11 @@ La migration `015_takeover_max_minutes.sql` ajoute au Vault une colonne avec val
 - Rien à configurer, et aucun autre service à mettre à jour.
 - **Contrôlez ce qui a été créé** : politiques et comptes que personne ne reconnaît, sessions que la personne nommée n'a pas demandées. Le champ `createdBy` d'une politique et le demandeur d'une session pouvaient être faux : ne vous y fiez pas pour écarter un doute.
 - Un corps qui n'est pas un objet JSON (`null`) est maintenant refusé en `400` sur ces trois routes.
+
+## ADR-0234 — les sessions changées pendant une panne de l'Audit Service
+
+La migration `021_session_metadata_unattested.sql` ajoute une table au Session Broker, sans fenêtre de maintenance ni réglage.
+
+- **Mettez à jour tous les réplicas du Session Broker, l'Audit Service en marche.** Un ancien réplica n'écrit pas les nouvelles entrées : une session qu'il change pendant une panne reste bloquée comme avant.
+- Les sessions déjà bloquées avant la mise à jour le restent.
+- L'Audit Service n'a pas à être mis à jour.

@@ -252,6 +252,19 @@ CREATE TABLE session_workflow_outbox (
 CREATE INDEX session_workflow_outbox_due_idx
     ON session_workflow_outbox (due_at, session_id);
 
+-- Session Broker — révisions pas encore attestées par l'Audit Service (ADR-0234, migration 021)
+-- Une entrée par changement, écrite dans sa transaction, supprimée une fois attestée. Des digests, aucune donnée de session.
+CREATE TABLE session_metadata_unattested (
+    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    revision BIGINT NOT NULL,
+    previous_sha256 BYTEA NOT NULL,       -- digest de la révision d'où part le changement ; zéro pour la première
+    metadata_sha256 BYTEA NOT NULL,
+    key_id TEXT NOT NULL,
+    mac BYTEA NOT NULL,                   -- HMAC-SHA-256 sous la clé des métadonnées, domaine séparé
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (session_id, revision)
+);
+
 -- Session Broker — réévaluation des sessions ouvertes (ADR-0223, migration 017)
 -- À part de `sessions` : un passage ne crée pas une révision attestée (ADR-0116).
 CREATE TABLE session_reevaluations (
@@ -884,6 +897,7 @@ Les tables déjà livrées sont conservées ici comme référence du schéma ré
 | `session_workflow_outbox` | Session Broker | Dispatch durable, loué et idempotent des demandes ordinaires vers Workflow (ADR-0138) |
 | `session_shadow_audit_outbox` | Session Broker | Événements d'audit dus pour la réponse du titulaire et la fin, d'une observation (ADR-0205) ou d'une prise en main (ADR-0206), inscrits dans la transaction qui les enregistre |
 | `session_reevaluations` | Session Broker | Échéance, bail et délai de grâce de la réévaluation des sessions ouvertes, et dette d'audit de leur coupure (ADR-0223) |
+| `session_metadata_unattested` | Session Broker | Révisions signées d'une session pas encore attestées par l'Audit Service, pour les attester dans l'ordre après une panne (ADR-0234) |
 | `session_reevaluation_requests` | Session Broker | Changements d'accès signalés, pour ne traiter chacun qu'une fois (ADR-0223 §4) |
 | `audit_export_cursor` | Audit Service | Avancée de chaque série de l'export vers un SIEM (ADR-0227) |
 | `authorization_access_changes`, `authentication_access_changes`, `password_vault_access_changes` | Authorization, Authentication, Password Vault | Outbox des changements à signaler au Session Broker (ADR-0223 §4) |
