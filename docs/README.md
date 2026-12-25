@@ -116,3 +116,4 @@ Jusqu'au 31 octobre 2026, la documentation était une séquence de documents num
 | doc 03 — ADR (`OpenBastion_03_ADR.md`) | §1 format, §2 index ; chaque ADR-NNNN | [`adr/README.md`](adr/README.md) ; `adr/NNNN-….md` |
 
 - [Contrats Workflow / Approval — ADR-0138](architecture/workflow-approval-contracts.md) — proposition contractuelle REST, mTLS, états, audit et PostgreSQL (non implémentée).
+- [Contrats de la revue d'une commande SSH — ADR-0228 (c)](architecture/command-review-contracts.md) — proposés, à valider avant le code.
