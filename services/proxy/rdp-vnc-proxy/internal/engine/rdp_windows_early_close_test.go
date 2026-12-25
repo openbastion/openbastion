@@ -24,7 +24,7 @@ import (
 // Two causes were possible, and this test tells them apart: the connection closed while Windows
 // applies the new size, or closed before Windows says the session is open (Save Session Info),
 // which comes some 300 ms after the first frame, resize or not. Each cycle opens the session,
-// closes it as one arm says, opens it again and looks at the screen. The answer (ADR-0232): before
+// closes it as one arm says, opens it again and looks at the screen. The answer (ADR-0233): before
 // Windows says so, and far more often with a resize under way; never after, resize or not.
 //
 // The raw cuts are the controls: what a black session costs when nothing is done, and still does

@@ -1,6 +1,6 @@
-# ADR-0232 — Une connexion RDP que l'opérateur quitte ne se ferme qu'une fois la session Windows ouverte
+# ADR-0233 — Une connexion RDP que l'opérateur quitte ne se ferme qu'une fois la session Windows ouverte
 
-**Statut** `Proposé` · 25 décembre 2026 · code et tests livrés sur la branche ; `Accepté` seulement avec le go du propriétaire du projet
+**Statut** `Accepté, mis en œuvre` · proposé et accepté le 25 décembre 2026 par le propriétaire du projet (« Passe l'ADR-0232 à Accepté »). Il portait alors le numéro 0232, pris entre-temps sur `main` par un autre ADR.
 
 **Contexte** — Sur Windows Server 2022, une session Windows peut rester entièrement noire pour toutes les connexions suivantes, jusqu'à sa fermeture. C'est ce qui faisait échouer par intermittence `TestRDPWindows_Clipboard` puis `TestRDPWindows_ScreenThroughTheGraphicsPipeline` : 9 jobs sur 151 en 2022, 0 sur 38 en 2019, d'après les journaux de CI.
 

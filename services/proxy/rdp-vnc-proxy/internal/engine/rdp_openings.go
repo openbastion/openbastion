@@ -15,7 +15,7 @@ import (
 // target that does not answer.
 const rdpOpeningWait = 10 * time.Second
 
-// rdpOpenings makes the connections to one Windows account open one after the other (ADR-0232).
+// rdpOpenings makes the connections to one Windows account open one after the other (ADR-0233).
 // Windows gives a new connection the session of the one before it, and cuts that one off: cut
 // before Windows said the session is open, it leaves it black for both. An operator who reloads
 // the tab right after opening does exactly that, and Leave cannot help: the first connection is

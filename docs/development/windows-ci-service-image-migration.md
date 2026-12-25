@@ -74,7 +74,7 @@ Les deux workflows ont des groupes de concurrence volontairement distincts :
 
 Cette séparation évite qu'un nouveau run du workflow canonique annule un run canari, ou l'inverse. Les profils spécialisés sont désormais exécutés par `kerberos-runtime` et `rdsh-runtime` ; aucun job de bootstrap spécialisé legacy n'est conservé.
 
-## Mesure à la demande : l'écran noir après une fermeture trop tôt (ADR-0232)
+## Mesure à la demande : l'écran noir après une fermeture trop tôt (ADR-0233)
 
 Lancé à la main avec l'entrée `early_close_cycles`, le workflow canonique ne joue que le job `early-close` : quatre invités Windows Server 2022 ouvrent, ferment et rouvrent la session pendant une heure au plus. `EARLY-CLOSE`, dans le journal, donne le nombre d'écrans noirs par façon de fermer. Seules les façons que le proxy garantit font échouer le job ; les coupures brutes servent de témoin.
 

@@ -28,7 +28,7 @@ const (
 	rdpReadTimeout          = 24 * time.Hour
 	rdpInputTimeout         = 2 * time.Second
 	// rdpLogonGrace is how long after its opening a connection the operator left still waits for
-	// Windows to say the user's session is open (ADR-0232). Windows says it within 3.1 s of the
+	// Windows to say the user's session is open (ADR-0233). Windows says it within 3.1 s of the
 	// opening (25 December 2026, seven guests in CI); a target that never says it costs this once, to
 	// a session left that early or to the next one opened on the same account meanwhile.
 	rdpLogonGrace = 5 * time.Second
@@ -159,7 +159,7 @@ func (c *RDPCodec) open(ctx context.Context, cred *proxycore.Credential, clipboa
 		c.DialTimeout < 0 || c.InputTimeout < 0 {
 		return nil, &proxycore.ScreenFailure{Code: "pin_missing", Err: ErrRDPConfiguration}
 	}
-	// One connection to a Windows account at a time until its session is open (ADR-0232).
+	// One connection to a Windows account at a time until its session is open (ADR-0233).
 	opening, err := rdpOpenings.enter(ctx, rdpOpeningAccount(cred), rdpOpeningWait)
 	if err != nil {
 		return nil, err
@@ -651,7 +651,7 @@ type rdpScreenSessionAdapter struct {
 var errRDPLeaving = errors.New("rdp-vnc-proxy: the operator has left the session")
 
 // Leave waits, before the operator's departure closes the connection, until Windows says the user's
-// session is open (ADR-0232). A connection closed before that, most of all with a resize under way,
+// session is open (ADR-0233). A connection closed before that, most of all with a resize under way,
 // can leave the Windows session black for every connection after it, until it is logged off. The
 // frames of the wait are dropped: nobody watches, and nothing can be typed. It lasts until
 // rdpLogonGrace after the opening at most, and ends with ctx, whose end closes the target.

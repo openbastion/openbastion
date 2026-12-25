@@ -78,7 +78,7 @@ func mustOpen(t *testing.T, result <-chan openedRDP) proxycore.ScreenSession {
 	}
 }
 
-// ADR-0232, the tab reloaded: Windows hands the second connection the session of the first and cuts
+// ADR-0233, the tab reloaded: Windows hands the second connection the session of the first and cuts
 // that one off. Before the session is open, it is black for both.
 func TestRDPOpenings_TheNextWaitsUntilTheSessionIsOpen(t *testing.T) {
 	first := newTellingDesktop()

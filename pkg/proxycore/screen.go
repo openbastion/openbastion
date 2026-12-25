@@ -278,7 +278,7 @@ type Resizer interface {
 	Resizable() bool
 }
 
-// ScreenLeaver is a ScreenSession that must not leave its target at any moment (ADR-0232): Leave is
+// ScreenLeaver is a ScreenSession that must not leave its target at any moment (ADR-0233): Leave is
 // called when the operator is gone and the session is still allowed, before Close. It takes no
 // further input, shows nothing, and returns once the target can be left, within a bound of its own,
 // or as soon as ctx ends. An end the operator did not choose (revocation, expiry, lost recording,

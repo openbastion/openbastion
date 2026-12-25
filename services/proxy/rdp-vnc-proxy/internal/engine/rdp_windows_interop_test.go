@@ -1070,7 +1070,7 @@ func TestRDPWindows_Resize(t *testing.T) {
 		t.Fatalf("opening the screen of Windows: %v", err)
 	}
 	defer session.Close()
-	// Left as the relay leaves it when the operator goes (ADR-0232): this test ends at the first
+	// Left as the relay leaves it when the operator goes (ADR-0233): this test ends at the first
 	// frame of the new size, often before Windows says the session is open, and a connection cut
 	// there left the session black for the tests that follow (9 CI jobs of 151 on 2022).
 	defer session.(proxycore.ScreenLeaver).Leave(ctx)

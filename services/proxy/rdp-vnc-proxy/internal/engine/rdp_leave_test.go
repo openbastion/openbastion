@@ -65,7 +65,7 @@ func leaveWithin(t *testing.T, s *rdpScreenSessionAdapter, ctx context.Context, 
 	}
 }
 
-// ADR-0232: closed before Windows says the session is open, a connection can leave it black. The
+// ADR-0233: closed before Windows says the session is open, a connection can leave it black. The
 // operator gone, nobody reads the frames any more, and the notification is behind them.
 func TestRDPLeave_WaitsUntilTheTargetSaysTheSessionIsOpen(t *testing.T) {
 	desktop := &logonDesktop{logonAfter: 5}

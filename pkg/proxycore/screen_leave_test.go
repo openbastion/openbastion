@@ -104,7 +104,7 @@ func relayLeaving(ctx context.Context, session ScreenSession, recorder FrameReco
 	return done
 }
 
-// ADR-0232: the operator is gone, the session is still allowed. The target is left, then closed.
+// ADR-0233: the operator is gone, the session is still allowed. The target is left, then closed.
 func TestRelayScreen_AnOperatorWhoGoesLeavesTheTargetBeforeItCloses(t *testing.T) {
 	for name, sink := range map[string]func() ScreenSink{
 		"the browser closed": func() ScreenSink {
