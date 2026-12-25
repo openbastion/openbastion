@@ -525,7 +525,7 @@ func TestMetadataStore_AReadComparesTheRowWithItsHead(t *testing.T) {
 			t.Fatal("the read did not attest the revision ahead")
 		}
 	})
-	t.Run("two revisions ahead: refused", func(t *testing.T) {
+	t.Run("two revisions ahead, without their entries: refused", func(t *testing.T) {
 		sess := attestedSession(t, store, domain.StatusActive)
 		for i := 0; i < 2; i++ {
 			next := *sess
@@ -534,6 +534,7 @@ func TestMetadataStore_AReadComparesTheRowWithItsHead(t *testing.T) {
 				t.Fatal(ok, err)
 			}
 		}
+		dropEntries(t, db, sess.ID)
 		asked := ledger.asked
 		if _, err := store.Get(ctx, sess.ID); !errors.Is(err, domain.ErrMetadataIntegrity) {
 			t.Fatalf("two ahead: %v", err)

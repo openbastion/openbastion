@@ -39,6 +39,7 @@ func TestPostgresFlow_ReplicasStartingTogetherOnAFreshDatabase_AllStart(t *testi
 	for round := 0; round < rounds; round++ {
 		// A fresh database, as far as the Session Broker is concerned.
 		for _, q := range []string{
+			`DROP TABLE IF EXISTS session_metadata_unattested`,
 			`DROP TABLE IF EXISTS session_reevaluations`,
 			`DROP TABLE IF EXISTS session_reevaluation_requests`,
 			`DROP TABLE IF EXISTS session_takeover_requests CASCADE`,
@@ -123,8 +124,8 @@ func TestPostgresFlow_ReplicasStartingTogetherOnAFreshDatabase_AllStart(t *testi
 		// 014_shadow_audit_outbox.sql, 015_shadow_observation_expiry_index.sql and
 		// 016_shadow_proxy_leases.sql (ADR-0205), 017_session_reevaluations.sql and
 		// 018_reevaluation_requests.sql (ADR-0223), then 019_session_takeover_control.sql (ADR-0206)
-		// and 020_session_on_behalf_of.sql (ADR-0207).
-		if !strings.Contains(broker.out.String(), "schema migrations [1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20] applied") {
+		// 020_session_on_behalf_of.sql (ADR-0207) and 021_session_metadata_unattested.sql (ADR-0234).
+		if !strings.Contains(broker.out.String(), "schema migrations [1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21] applied") {
 			t.Fatalf("the upgrade is not said:\n%s", broker.out.String())
 		}
 		stopService(t, broker)

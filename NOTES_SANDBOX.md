@@ -8373,6 +8373,15 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Compatibilité** : contrat interne étendu d'un champ. Un Broker ancien l'ignore et refuse comme avant ; face à un Audit Service ancien, un Broker nouveau refuse la révision dépassée comme avant.
 - **Limites** : deux changements écrits pendant que l'Audit est arrêté laissent toujours la ligne deux révisions en avance, donc refusée. Une attestation déjà archivée n'est plus reconnue. Non rejoué ici : TigerVNC réel, RDP et Compose.
 
+## 25 décembre 2026 — Une session changée pendant une panne de l'Audit se répare (ADR-0234)
+
+- **Mesuré avant** : cinq sessions actives expirées pendant l'arrêt de l'Audit, cinq refusées (`500`) après son retour, revue de break-glass impossible. L'expiration puis la notification au Vault font deux révisions non attestées : une simple expiration pendant une panne suffisait.
+- **Livré** : le Broker garde chaque révision, signée, jusqu'à son attestation (migration `021`). Au retour de l'Audit, il atteste la suite complète, dans l'ordre : à la lecture, au changement suivant, ou par un balayage qui prend les entrées de plus d'une minute. L'Audit Service ne change pas.
+- **Prouvé** : `session_metadata_outage_test.go` sur processus réels, rouge avec l'ancien Broker, vert avec le nouveau ; `unattested_store_test.go` (attaques, rotation de clé, arrêt entre deux attestations, huit lecteurs ensemble), dix passages avec `-race` sur un cœur et sur quatre ; 24 mutations sur 24 vues.
+- **Coût** : médiane d'un changement de 3,4–3,6 ms à 3,9–4,9 ms (même machine, mTLS).
+- **Écart avec le texte accepté, renversable** : une ligne en avance d'une seule révision et sans aucune entrée se répare encore comme avant, sinon une mise à jour progressive bloquerait des sessions.
+- **Limites** : les sessions bloquées avant cette version le restent. Une ligne remise à sa dernière version attestée pendant la panne est toujours acceptée. Un ancien réplica n'écrit pas d'entrée. La durée du rattrapage après une très longue panne n'est pas mesurée.
+
 ## 25 décembre 2026 — ADR-0167, famille 45 : l'observation Shadow, et la fin de la migration
 
 - **Constat** : depuis la PR des teintes, `main` a reçu plus de cent PR. Une autre session a migré `portal.css` vers Tailwind (`8f52fc0a`). L'observation Shadow en lecture seule (`5c78ddb8`, `2df749c2`) avait écrit six règles de classes dans la feuille d'entrée de l'Admin UI (`web/admin-ui/src/app/tailwind.css`) : `.shadow-observation`, `.shadow-observation-form`, `.shadow-observation-state`, `.shadow-viewer`, `.shadow-viewer-heading` (et ses `h3` et `p`) et `.shadow-viewer-canvas`. Posées sans couche, après les utilitaires, elles l'emportaient par l'ordre sur le `gap` de `panelClass`. Aucune garde ne lisait cette feuille.
