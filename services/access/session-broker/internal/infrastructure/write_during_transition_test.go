@@ -249,3 +249,87 @@ func TestPostgresWrite_AChangeThatDidNotLastIsNotConfirmed(t *testing.T) {
 		}
 	})
 }
+
+// busyLedger is the ledger of a session that somebody changes before each look at its head.
+type busyLedger struct {
+	*fakeLedger
+	change func()
+}
+
+func (l *busyLedger) MetadataHead(ctx context.Context, id string) (domain.MetadataHead, bool, error) {
+	l.change()
+	return l.fakeLedger.MetadataHead(ctx, id)
+}
+
+// A session found further at each look was changed, not altered: it is read until it holds, and one that
+// never does is unavailable. Neither is an integrity failure.
+func TestPostgresRead_ASessionThatKeepsChangingIsNotAltered(t *testing.T) {
+	ctx := context.Background()
+	db, _ := isolatedDB(t)
+	ledger := &fakeLedger{}
+	other := brokerOn(db, ledger)
+	busy := func(t *testing.T, sess *domain.Session, changes int) (*infrastructure.PostgresStore, *int) {
+		done := 0
+		return brokerOn(db, &busyLedger{fakeLedger: ledger, change: func() {
+			if done == changes {
+				return
+			}
+			done++
+			if err := owe(other, sess, done%2 == 0); err != nil {
+				t.Fatal(err)
+			}
+		}}), &done
+	}
+	t.Run("a read", func(t *testing.T) {
+		sess := attestedSession(t, other, domain.StatusActive)
+		store, _ := busy(t, sess, 20)
+		if got, err := store.Get(ctx, sess.ID); err != nil || got.MetadataRevision != 21 {
+			t.Fatalf("%+v %v, want revision 21", got, err)
+		}
+	})
+	t.Run("a change attested too late", func(t *testing.T) {
+		sess := attestedSession(t, other, domain.StatusActive)
+		store, _ := busy(t, sess, 20)
+		l := &interruptedLedger{fakeLedger: ledger}
+		l.beforeAttest = func() {
+			if _, err := other.Get(ctx, sess.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := owe(other, sess, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := owe(store.WithAttestor(l), sess, true); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("old rows brought back in turn", func(t *testing.T) {
+		sess := attestedSession(t, other, domain.StatusActive)
+		rows := []rowState{snapshot(t, db, sess.ID)}
+		for _, owed := range []bool{true, false} {
+			if err := owe(other, sess, owed); err != nil {
+				t.Fatal(err)
+			}
+			rows = append(rows, snapshot(t, db, sess.ID))
+		}
+		n := 0
+		back := func() {
+			restore(t, db, sess.ID, rows[n%2])
+			if _, err := db.Exec(`UPDATE sessions SET after_use_owed = $2 WHERE id = $1`, sess.ID, n%2 == 1); err != nil {
+				t.Fatal(err)
+			}
+			n++
+		}
+		back()
+		if _, err := brokerOn(db, &busyLedger{fakeLedger: ledger, change: back}).Get(ctx, sess.ID); !errors.Is(err, domain.ErrMetadataIntegrity) || n > 4 {
+			t.Fatalf("after %d rows: %v", n, err)
+		}
+	})
+	t.Run("for ever", func(t *testing.T) {
+		sess := attestedSession(t, other, domain.StatusActive)
+		store, done := busy(t, sess, -1)
+		if _, err := store.Get(ctx, sess.ID); !errors.Is(err, domain.ErrUnavailable) || errors.Is(err, domain.ErrMetadataIntegrity) {
+			t.Fatalf("after %d changes: %v", *done, err)
+		}
+	})
+}

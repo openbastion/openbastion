@@ -121,7 +121,8 @@ func (r headRefusal) Error() string { return domain.ErrMetadataIntegrity.Error()
 func (r headRefusal) Unwrap() error { return domain.ErrMetadataIntegrity }
 
 const (
-	maxReads       = 6
+	maxReads       = 6                     // of one revision ahead of its head, or attestations of one change
+	maxChanges     = 100                   // reads of a session found further each time
 	attestationLag = 20 * time.Millisecond // between two reads of a row ahead of its head
 )
 
@@ -129,22 +130,27 @@ const (
 //
 // A head moves only once its row is committed. So a row refused by its head, read again after it, is
 // either the same, and refused, or a later one, which somebody changed meanwhile: that one is compared
-// in its turn. Only a whole read that holds is ever returned.
+// in its turn. Only a whole read that holds is ever returned. A row found further at every read was
+// changed, not altered: past maxChanges it is unavailable. One found at an older revision is no change.
 //
 // beside, if any, reads what the session signs beside its row, in the same snapshot: a change lands
 // between two statements, never inside a snapshot. Its error is returned once the row itself is valid.
 func (s *PostgresStore) read(ctx context.Context, id string, beside func(querier, *domain.Session) error) (*domain.Session, error) {
 	var refused error
 	var revision uint64
+	still := 0 // reads of this revision
 	for n := 1; ; n++ {
 		sess, besideErr, err := s.snapshot(ctx, id, beside)
 		if err != nil {
 			return nil, err
 		}
 		var refusal headRefusal
-		if errors.As(refused, &refusal) && !refusal.ahead && sess.MetadataRevision == revision {
+		if sess.MetadataRevision > revision {
+			still = 0
+		} else if errors.As(refused, &refusal) && !refusal.ahead {
 			break
 		}
+		still++
 		refused, revision = s.againstHead(ctx, sess), sess.MetadataRevision
 		if refused == nil {
 			return sess, besideErr
@@ -152,8 +158,11 @@ func (s *PostgresStore) read(ctx context.Context, id string, beside func(querier
 		if !errors.As(refused, &refusal) {
 			return nil, refused
 		}
-		if n == maxReads {
+		if still == maxReads {
 			break
+		}
+		if n == maxChanges {
+			return nil, fmt.Errorf("%w: session %s changed at each of %d reads", domain.ErrUnavailable, id, n)
 		}
 		if refusal.ahead {
 			if err := sleep(ctx, attestationLag); err != nil {
