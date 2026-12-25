@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"strconv"
 
@@ -21,6 +22,9 @@ import (
 type MetadataHeadStore interface {
 	AppendAttestation(ctx context.Context, e *domain.Event, head domain.MetadataHead, previous *domain.MetadataHead) error
 	MetadataHead(ctx context.Context, sessionID string) (*domain.MetadataHead, error) // nil, nil without one
+	// AttestationEvent is the chain's event that attested this revision of the session; nil, nil when
+	// the database holds none (never attested, or archived).
+	AttestationEvent(ctx context.Context, sessionID string, revision uint64) (*domain.Event, error)
 }
 
 // ErrMetadataHeadsUnavailable: this Audit Service keeps no heads (a store without them).
@@ -41,11 +45,48 @@ func (s *AuditService) heads() (MetadataHeadStore, error) {
 // Only the Session Broker may (emitter, from its certificate; empty only without internal TLS).
 //
 //   - the head's revision and digest again: idempotent, the head is returned as it is;
-//   - the head's revision with another digest: ErrMetadataFork; an older one: ErrMetadataRollback;
+//   - the head's revision with another digest: ErrMetadataFork; an older one: ErrMetadataRollback,
+//     or ErrMetadataSuperseded if the chain attested it with this digest and key;
 //   - more than one ahead: ErrMetadataGap;
 //   - one ahead, or a session without a head yet (rows signed before the heads existed, or whose
 //     first attestation was lost): the event is written and the head moves, in one transaction.
 func (s *AuditService) AttestSessionMetadata(ctx context.Context, emitter, sessionID string, revision uint64, digest []byte, keyID string) (domain.MetadataHead, error) {
+	head, err := s.attestSessionMetadata(ctx, emitter, sessionID, revision, digest, keyID)
+	if !errors.Is(err, domain.ErrMetadataRollback) {
+		return head, err
+	}
+	// Outside the chain's lock: a session's events may be many, and nothing is written.
+	attested, lookupErr := s.wasAttested(ctx, sessionID, revision, digest, keyID)
+	if lookupErr != nil {
+		return domain.MetadataHead{}, lookupErr
+	}
+	if attested {
+		return head, domain.ErrMetadataSuperseded
+	}
+	return head, err
+}
+
+// wasAttested says that the chain holds the signed attestation of exactly this revision. The event is
+// recomputed under its chain key: a row put in the database is not one.
+func (s *AuditService) wasAttested(ctx context.Context, sessionID string, revision uint64, digest []byte, keyID string) (bool, error) {
+	store, err := s.heads()
+	if err != nil {
+		return false, err
+	}
+	e, err := store.AttestationEvent(ctx, sessionID, revision)
+	if err != nil || e == nil {
+		return false, err
+	}
+	key, ok := s.keys.keys[e.KeyID]
+	if !ok || e.HashVersion != domain.HashV4 || e.Emitter != mtls.SessionBroker && e.Emitter != "" ||
+		e.Action != domain.ActionMetadataAttested || e.ResourceType != "session" || e.ResourceID != sessionID ||
+		!maps.Equal(e.Details, metadataDetails(revision, digest, keyID)) {
+		return false, nil
+	}
+	return hmac.Equal(computeHashV4(key, e), e.Hash), nil
+}
+
+func (s *AuditService) attestSessionMetadata(ctx context.Context, emitter, sessionID string, revision uint64, digest []byte, keyID string) (domain.MetadataHead, error) {
 	if emitter != "" && emitter != mtls.SessionBroker {
 		return domain.MetadataHead{}, fmt.Errorf("%w: only the session broker attests session metadata", domain.ErrInvalidEvent)
 	}

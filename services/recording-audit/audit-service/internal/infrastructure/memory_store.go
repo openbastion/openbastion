@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"strconv"
 	"sync"
 	"time"
 
@@ -131,6 +132,19 @@ func (s *InMemoryStore) MetadataHead(ctx context.Context, sessionID string) (*do
 		return nil, nil
 	}
 	return &head, nil
+}
+
+// AttestationEvent is application.MetadataHeadStore.AttestationEvent.
+func (s *InMemoryStore) AttestationEvent(ctx context.Context, sessionID string, revision uint64) (*domain.Event, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, e := range s.events {
+		if e.Action == domain.ActionMetadataAttested && e.ResourceType == "session" && e.ResourceID == sessionID &&
+			e.Details["revision"] == strconv.FormatUint(revision, 10) {
+			return e, nil
+		}
+	}
+	return nil, nil
 }
 
 // PendingDetections returns a bounded snapshot of due detection work.

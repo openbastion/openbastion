@@ -58,8 +58,15 @@ func TestPostgresMetadataHeads_TheEventAndTheHeadTogether(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := svc.AttestSessionMetadata(ctx, "session-broker", "session_pg", 2, digest("2"), "k1"); !errors.Is(err, domain.ErrMetadataRollback) {
+	if _, err := svc.AttestSessionMetadata(ctx, "session-broker", "session_pg", 2, digest("forged"), "k1"); !errors.Is(err, domain.ErrMetadataRollback) {
 		t.Fatalf("a rollback: %v", err)
+	}
+	second := func() error {
+		_, err := svc.AttestSessionMetadata(ctx, "session-broker", "session_pg", 2, digest("2"), "k1")
+		return err
+	}
+	if err := second(); !errors.Is(err, domain.ErrMetadataSuperseded) {
+		t.Fatalf("an older revision attested as such: %v", err)
 	}
 	var events int
 	_ = db.QueryRow(`SELECT count(*) FROM audit_events WHERE action = 'session.metadata_attested' AND resource_id = 'session_pg'`).Scan(&events)
@@ -80,6 +87,11 @@ func TestPostgresMetadataHeads_TheEventAndTheHeadTogether(t *testing.T) {
 	}
 	if head, err := svc.SessionMetadataHead(ctx, "session_pg"); err != nil || head.Revision != 3 {
 		t.Fatalf("the head once its events are archived: %+v %v", head, err)
+	}
+
+	// What the database no longer holds is not said to have been attested.
+	if err := second(); !errors.Is(err, domain.ErrMetadataRollback) {
+		t.Fatalf("an archived attestation: %v", err)
 	}
 
 	// A head changed in SQL does not recompute.

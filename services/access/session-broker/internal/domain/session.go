@@ -115,6 +115,9 @@ type Session struct {
 	// by the store, never by a caller.
 	MetadataRevision uint64
 	Integrity        MetadataIntegrity
+	// Stored is the row as it was last read, its MAC verified: once changed, what its new revision
+	// follows. Set by the store.
+	Stored MetadataHead
 }
 
 // Holder is the one person the session belongs to: who connects to it, whose rights opened it and

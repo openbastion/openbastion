@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -42,12 +43,22 @@ const (
 // its metadata may have been changed outside the Broker. Nothing is done with it.
 var ErrMetadataIntegrity = errors.New("session metadata failed its integrity check")
 
+var (
+	// ErrMetadataSuperseded is a revision its session's head refuses because it is further, but which
+	// was attested exactly as given. An ErrMetadataIntegrity: alone, it does not say the row is sound.
+	ErrMetadataSuperseded = fmt.Errorf("%w: the revision was attested, and a later one is the head", ErrMetadataIntegrity)
+	// ErrMetadataGap is a revision more than one ahead of its session's head. An ErrMetadataIntegrity.
+	ErrMetadataGap = fmt.Errorf("%w: the revision is more than one ahead of the head", ErrMetadataIntegrity)
+)
+
 // ErrMetadataUnverified is a privileged action on a legacy, unattested session (ADR-0116 §8).
 var ErrMetadataUnverified = errors.New("this session predates the attestation of session metadata (ADR-0116): it is read-only")
 
 // MetadataAttestor moves a session's independent head to a revision (ADR-0116 §3): the Audit
 // Service's, out of reach of the Broker's database role.
 type MetadataAttestor interface {
+	// AttestMetadata fails with ErrMetadataSuperseded, ErrMetadataGap or another ErrMetadataIntegrity
+	// when the head refuses the revision.
 	AttestMetadata(ctx context.Context, sessionID string, revision uint64, digest [32]byte, keyID string) error
 }
 
