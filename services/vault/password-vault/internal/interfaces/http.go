@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/hostkey/sshcert"
 	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
@@ -205,7 +206,7 @@ func writeAdminError(w http.ResponseWriter, what string, err error) {
 		// What the target answered: an administrator configured it, and needs it to act.
 		errors.Is(err, application.ErrRotationRefused), errors.Is(err, application.ErrRotationUnverified),
 		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, domain.ErrInvalidShadowPolicy), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH),
-		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, application.ErrKerberosNeedsName), errors.Is(err, sshtunnel.ErrInvalidPolicy):
+		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, application.ErrKerberosNeedsName), errors.Is(err, sshtunnel.ErrInvalidPolicy), errors.Is(err, cmdpolicy.ErrInvalidPolicy):
 		msg = err.Error()
 	default:
 		status, msg = http.StatusServiceUnavailable, "a dependency of the Vault is unavailable: nothing was changed, try again shortly"
@@ -240,7 +241,7 @@ func adminErrorStatus(err error) int {
 		return http.StatusConflict
 	case errors.Is(err, application.ErrBadSSHAuthentication), errors.Is(err, application.ErrErasureNotConfirmed), errors.Is(err, sshcert.ErrAccountID), errors.Is(err, application.ErrBadHostKey), errors.Is(err, application.ErrBadTLSPin), errors.Is(err, application.ErrBadTargetDomain), errors.Is(err, application.ErrUnsupportedProtocol), errors.Is(err, application.ErrBadRotationInterval),
 		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, domain.ErrInvalidShadowPolicy), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH),
-		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, sshtunnel.ErrInvalidPolicy):
+		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, sshtunnel.ErrInvalidPolicy), errors.Is(err, cmdpolicy.ErrInvalidPolicy):
 		return http.StatusBadRequest
 	case errors.Is(err, application.ErrAccessDenied):
 		return http.StatusForbidden
@@ -413,6 +414,8 @@ type accountResponse struct {
 	BrowserSFTPPolicy domain.BrowserSFTPPolicy `json:"browserSftpPolicy"`
 	// SSHTunnelPolicy: exact account-scoped TCP destinations allowed for local SSH forwarding (ADR-0204).
 	SSHTunnelPolicy sshtunnel.Policy `json:"sshTunnelPolicy"`
+	// CommandPolicy: which commands of an SSH session are permitted, signalled or refused (ADR-0228).
+	CommandPolicy cmdpolicy.Policy `json:"commandPolicy"`
 	// Kerberos: the realm and KDCs of an RDP account that authenticates with Kerberos alone
 	// (ADR-0100); absent: NTLMv2.
 	Kerberos *domain.KerberosSettings `json:"kerberos,omitempty"`
@@ -437,7 +440,7 @@ func (s *HTTPServer) toAccountResponse(a *domain.PrivilegedAccount) accountRespo
 		HostKey: a.HostKey, HostKeyFingerprint: application.HostKeyFingerprint(a.HostKey),
 		TLSCertificateSHA256: a.TLSCertificateSHA256, TargetDomain: a.TargetDomain,
 		RotationIntervalDays: a.RotationIntervalDays, NextRotationAt: a.RotationDueAt(), RotationFailures: a.RotationFailures, RotationOwedSince: a.RotationOwedSince,
-		ApprovalRequired: a.ApprovalRequired, ScreenProfile: a.ScreenProfile, BrowserSFTPPolicy: a.BrowserSFTPPolicy, SSHTunnelPolicy: a.SSHTunnelPolicy, Kerberos: a.Kerberos,
+		ApprovalRequired: a.ApprovalRequired, ScreenProfile: a.ScreenProfile, BrowserSFTPPolicy: a.BrowserSFTPPolicy, SSHTunnelPolicy: a.SSHTunnelPolicy, CommandPolicy: a.CommandPolicy, Kerberos: a.Kerberos,
 	}
 	if a.Protocol == "ssh" {
 		out.SSHAuthentication, out.SSHAuthorityLine = a.SSHAuthentication, s.svc.SSHAuthorityLine(a)
@@ -469,6 +472,10 @@ func (s *HTTPServer) handleAccountItem(w http.ResponseWriter, r *http.Request) {
 	}
 	if accountID, ok := strings.CutSuffix(id, "/ssh-tunnel-policy"); ok {
 		s.handleSetSSHTunnelPolicy(w, r, accountID)
+		return
+	}
+	if accountID, ok := strings.CutSuffix(id, "/command-policy"); ok {
+		s.handleSetCommandPolicy(w, r, accountID)
 		return
 	}
 	if accountID, ok := strings.CutSuffix(id, "/shadow-policy"); ok {
@@ -763,6 +770,34 @@ func (s *HTTPServer) handleSetSSHTunnelPolicy(w http.ResponseWriter, r *http.Req
 		return
 	}
 	writeJSON(w, map[string]sshtunnel.Policy{"sshTunnelPolicy": policy})
+}
+
+// -- PUT /vault/v1/accounts/{id}/command-policy (ADR-0228) --------------------------
+
+type setCommandPolicyRequest struct {
+	CommandPolicy *cmdpolicy.Policy `json:"commandPolicy"`
+	ActorRoles    []string          `json:"actorRoles"`
+	ActorID       string            `json:"actorId"`
+}
+
+func (s *HTTPServer) handleSetCommandPolicy(w http.ResponseWriter, r *http.Request, accountID string) {
+	if r.Method != http.MethodPut {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req setCommandPolicyRequest
+	dec := json.NewDecoder(io.LimitReader(r.Body, 64<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil || req.CommandPolicy == nil || req.CommandPolicy.Rules == nil || req.CommandPolicy.Otherwise == "" {
+		http.Error(w, "the body requires commandPolicy.rules and commandPolicy.otherwise (no rule and allow: every command is permitted)", http.StatusBadRequest)
+		return
+	}
+	policy, err := s.svc.SetCommandPolicy(r.Context(), req.ActorID, req.ActorRoles, accountID, *req.CommandPolicy)
+	if err != nil {
+		writeAdminError(w, "setting the command policy of account "+accountID, err)
+		return
+	}
+	writeJSON(w, map[string]cmdpolicy.Policy{"commandPolicy": policy})
 }
 
 // -- Shadow policy (ADR-0205): runtime read is a dedicated Broker-only route. ----------------

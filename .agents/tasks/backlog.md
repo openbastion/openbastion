@@ -28,6 +28,7 @@ Le backlog est organisé en trois axes. Les risques de sécurité sont distingu�
 
 | Sujet | État | Prochaine action |
 |---|---|---|
+| **ADR-0228 — politiques de commande SSH** | Incrément (a) livré : Vault, Broker, proxy, `allow`/`alert`/`deny`. | (b) Admin UI avec l'essai d'une ligne par le même code ; (c) `review`, contrats d'abord. |
 | **ADR-0221 — restauration vidéo** | Validateur livré (PR #583) ; exercé en laboratoire le 24 décembre 2026 (`make test-video-restore`, issue #595), preuves relues et acceptées. | Issue #646 : jouer l'exercice sur un vrai site de reprise (niveau P3), puis faire approuver ou refuser la réouverture. |
 | **ADR-0080 — recherche plein texte** | **Terminé côté Admin UI** le 22 novembre 2026 : Historique (`/sessions/search`) et Enregistrements (`/recordings/search`), filtres, pagination, troncature et ouverture du replay. Les tests UI couvrent maintenant ces parcours. | Aucun incrément fonctionnel ouvert. Garder les bornes ADR-0080 : 31 jours, 200 sessions par recherche de commandes, sous-chaîne et déchiffrement à la volée. |
 | ~~**ADR-0111 — marqueurs de relecture vidéo**~~ | **Clôturé** : émission après injection Vault VNC/RDP, API paginée et timeline Admin UI livrées ; tests d’intégration contrôlent le marqueur et l’absence de fuite du secret. | Aucune action restante sur le contrat initial. Toute nouvelle catégorie de marqueur demande un contrat et des tests dédiés. |

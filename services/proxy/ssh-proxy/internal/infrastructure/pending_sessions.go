@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 )
 
@@ -33,6 +34,8 @@ type PendingSession struct {
 	// TunnelAllowed is the session-scoped capability granted by Authorization (ADR-0204).
 	TunnelAllowed bool
 	TunnelPolicy  sshtunnel.Policy
+	// CommandPolicy is the command policy of the account when the session was connected (ADR-0228).
+	CommandPolicy cmdpolicy.Policy
 }
 
 // PendingSessions maps a single-use connection ticket to the session it
@@ -56,6 +59,7 @@ func (p *PendingSessions) Register(ps *PendingSession) (ticket string) {
 	ticket = randomTicket()
 	copySession := *ps
 	copySession.TunnelPolicy.Destinations = append([]sshtunnel.Destination(nil), ps.TunnelPolicy.Destinations...)
+	copySession.CommandPolicy = ps.CommandPolicy.Clone()
 	p.byTix[ticket] = &copySession
 	return ticket
 }

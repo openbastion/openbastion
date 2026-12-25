@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/refusalbudget"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
@@ -90,6 +91,9 @@ type AccountLookup interface {
 	GetBrowserSFTPPolicy(ctx context.Context, accountID string) (domain.BrowserSFTPPolicy, error)
 	// GetSSHTunnelPolicy returns the account allowlist for SSH local forwarding (ADR-0204).
 	GetSSHTunnelPolicy(ctx context.Context, accountID string) (sshtunnel.Policy, error)
+	// GetCommandPolicy returns the command policy of an SSH account (ADR-0228). A Vault that does
+	// not say is an error, never "no policy".
+	GetCommandPolicy(ctx context.Context, accountID string) (cmdpolicy.Policy, error)
 }
 
 // ProxyClient is the port to a single proxy's ProxyControl.EstablishSession
@@ -104,8 +108,10 @@ type BrowserSFTPProxyPolicySupport interface {
 	SupportsBrowserSFTPPolicy(sessionID string) bool
 }
 
+// SSHTunnelProxyClient establishes an SSH session with the policies its account carries: tunnels
+// (ADR-0204) and commands (ADR-0228). It fails when the proxy does not say it applies the latter.
 type SSHTunnelProxyClient interface {
-	EstablishSessionWithSSHTunnelPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy) (proxyEndpoint, connectionTicket string, err error)
+	EstablishSessionWithSSHTunnelPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy, commands cmdpolicy.Policy) (proxyEndpoint, connectionTicket string, err error)
 }
 
 type SSHTunnelProxyPolicySupport interface {
@@ -996,6 +1002,8 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 	}
 	var sshTunnelPolicy sshtunnel.Policy
 	var sshTunnelPolicyDigest string
+	var commandPolicy cmdpolicy.Policy
+	var commandPolicyDigest string
 	if sess.Protocol == "ssh" {
 		// Ordinary SSH sessions do not depend on the optional tunnel allowlist. Only fetch it
 		// when Authorization granted the separate session capability; a Vault outage must not
@@ -1013,6 +1021,14 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 		sshTunnelPolicyDigest, err = sshTunnelPolicy.Digest()
 		if err != nil {
 			return "", "", "", time.Time{}, fmt.Errorf("%w: cannot fingerprint the SSH tunnel policy", domain.ErrUnavailable)
+		}
+		// Every SSH session is under the command policy of its account, break-glass included
+		// (ADR-0228 § 7): one that cannot be read refuses the connection.
+		if commandPolicy, err = s.accounts.GetCommandPolicy(ctx, sess.PrivilegedAccountID); err != nil {
+			return "", "", "", time.Time{}, fmt.Errorf("%w: reading the account's command policy: %v", domain.ErrUnavailable, err)
+		}
+		if commandPolicyDigest, err = commandPolicy.Digest(); err != nil {
+			return "", "", "", time.Time{}, fmt.Errorf("%w: the account's command policy is invalid", domain.ErrUnavailable)
 		}
 	}
 
@@ -1056,7 +1072,7 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 	clipboard := domain.ClipboardRights{ToTarget: sess.ClipboardToTarget, FromTarget: sess.ClipboardFromTarget}
 	if sess.Protocol == "ssh" {
 		proxy := s.proxy.(SSHTunnelProxyClient)
-		proxyEndpoint, connectionTicket, err = proxy.EstablishSessionWithSSHTunnelPolicy(ctx, sess.ID, sess.Protocol, targetHost, targetUser, scopeToken, ttl, waiver, clipboard, screen, browserSFTPPolicy, sess.Holder(), sess.PrivilegedAccountID, sess.SSHTunnelAllowed, sshTunnelPolicy)
+		proxyEndpoint, connectionTicket, err = proxy.EstablishSessionWithSSHTunnelPolicy(ctx, sess.ID, sess.Protocol, targetHost, targetUser, scopeToken, ttl, waiver, clipboard, screen, browserSFTPPolicy, sess.Holder(), sess.PrivilegedAccountID, sess.SSHTunnelAllowed, sshTunnelPolicy, commandPolicy)
 	} else if browserSFTPPolicy.UploadEnabled || browserSFTPPolicy.DownloadEnabled {
 		proxy := s.proxy.(BrowserSFTPProxyClient)
 		proxyEndpoint, connectionTicket, err = proxy.EstablishSessionWithBrowserSFTPPolicy(ctx, sess.ID, sess.Protocol, targetHost, targetUser, scopeToken, ttl, waiver, clipboard, screen, browserSFTPPolicy)
@@ -1081,6 +1097,8 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 		details["ssh_tunnel_allowed"] = strconv.FormatBool(sess.SSHTunnelAllowed)
 		details["ssh_tunnel_destination_count"] = strconv.Itoa(len(sshTunnelPolicy.Destinations))
 		details["ssh_tunnel_policy_sha256"] = sshTunnelPolicyDigest
+		details["command_rule_count"] = strconv.Itoa(len(commandPolicy.Rules))
+		details["command_policy_sha256"] = commandPolicyDigest
 	}
 	if screen != (domain.ScreenChoice{}) {
 		details["screen_channel"], details["color_depth"] = screen.Channel, strconv.Itoa(screen.ColorDepth)

@@ -553,6 +553,65 @@ func TestSSHTunnelPolicy_OverHTTP(t *testing.T) {
 	}
 }
 
+// ADR-0228: the command policy of an account, over HTTP.
+func TestCommandPolicy_OverHTTP(t *testing.T) {
+	kms, _ := infrastructure.NewLocalKMS()
+	store := infrastructure.NewInMemoryStore()
+	svc := application.NewVaultService(store, store, store, kms, allowAll{}).WithRotation(noTarget{}, &okAudit{})
+	const hostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC4DoGHWLAW6lDc2nUPEk0OinOIhont/UMnJzJUQCiKK"
+	for id, in := range map[string]application.OnboardInput{"ssh-acc": {TargetHost: "10.0.0.1:22", Protocol: "ssh", HostKey: hostKey}, "rdp-acc": {TargetHost: "10.0.0.2:3389", Protocol: "rdp"}} {
+		in.ID, in.Name, in.Username, in.Policy, in.InitialSecret = id, id, "root", domain.RotationManual, []byte("pw")
+		if err := svc.OnboardPinned(context.Background(), []string{"vault-admin"}, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv := interfaces.NewHTTPServer(svc)
+	call := func(method, path, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		srv.Routes().ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
+		return rec
+	}
+	const none, some = `"commandPolicy":{"rules":[],"otherwise":"allow"}`, `"commandPolicy":{"rules":[{"command":"systemctl stop","outcome":"deny"}],"otherwise":"allow"}`
+	if rec := call(http.MethodGet, "/vault/v1/accounts/ssh-acc", ""); !strings.Contains(rec.Body.String(), none) {
+		t.Fatalf("a new account: %s", rec.Body.String())
+	}
+	body := `{"commandPolicy":{"rules":[{"command":"systemctl  stop","outcome":"deny"}],"otherwise":"allow"},"actorId":"operator","actorRoles":["vault-admin"]}`
+	if rec := call(http.MethodPut, "/vault/v1/accounts/ssh-acc/command-policy", body); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "{"+some+"}" {
+		t.Fatalf("PUT: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := call(http.MethodPut, "/vault/v1/accounts/rdp-acc/command-policy", body); rec.Code != http.StatusBadRequest {
+		t.Errorf("an RDP account: %d", rec.Code)
+	}
+	if rec := call(http.MethodPost, "/vault/v1/accounts/ssh-acc/command-policy", body); rec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST: %d", rec.Code)
+	}
+	for invalid, why := range map[string]string{
+		`{"commandPolicy":{"rules":[{"command":"/sbin/reboot","outcome":"deny"}],"otherwise":"allow"}}`: "is a path",
+		`{"commandPolicy":{"rules":[{"command":"reboot","outcome":"review"}],"otherwise":"allow"}}`:     "not available yet",
+		`{"commandPolicy":{"rules":[],"otherwise":"allow"},"targetHost":"x"}`:                           "requires",
+		`{"commandPolicy":{"otherwise":"allow"}}`:                                                       "requires",
+		`{"commandPolicy":{"rules":[]}}`:                                                                "requires",
+		`{}`:                                                                                            "requires",
+	} {
+		if rec := call(http.MethodPut, "/vault/v1/accounts/ssh-acc/command-policy", invalid); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), why) {
+			t.Errorf("%s: %d %s", invalid, rec.Code, rec.Body.String())
+		}
+	}
+	for _, path := range []string{"/vault/v1/accounts/ssh-acc", "/vault/v1/accounts"} {
+		if rec := call(http.MethodGet, path, ""); !strings.Contains(rec.Body.String(), some) {
+			t.Errorf("GET %s: %d %s", path, rec.Code, rec.Body.String())
+		}
+	}
+	// The longest policy fits in a request.
+	var rules []string
+	for i := range 64 {
+		rules = append(rules, fmt.Sprintf(`{"command":"c%d%s","outcome":"alert"}`, i, strings.Repeat("a", 190)))
+	}
+	if rec := call(http.MethodPut, "/vault/v1/accounts/ssh-acc/command-policy", `{"commandPolicy":{"rules":[`+strings.Join(rules, ",")+`],"otherwise":"deny"}}`); rec.Code != http.StatusOK {
+		t.Errorf("the longest policy: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 // ADR-0205: only the Broker's dedicated mTLS route reads the runtime policy;
 // administrators change it through the audited Gateway route.
 func TestShadowPolicy_OverHTTP(t *testing.T) {

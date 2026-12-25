@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/domain"
 )
@@ -49,6 +50,10 @@ func copyAccount(a *domain.PrivilegedAccount) *domain.PrivilegedAccount {
 		cp.SSHTunnelPolicy.Destinations = []sshtunnel.Destination{}
 	} else {
 		cp.SSHTunnelPolicy.Destinations = append([]sshtunnel.Destination{}, a.SSHTunnelPolicy.Destinations...)
+	}
+	cp.CommandPolicy = a.CommandPolicy.Clone()
+	if cp.CommandPolicy.Otherwise == "" {
+		cp.CommandPolicy.Otherwise = cmdpolicy.Allow // the default of the column
 	}
 	return &cp
 }
@@ -177,6 +182,18 @@ func (s *InMemoryStore) SetSSHTunnelPolicy(ctx context.Context, id string, polic
 		return domain.ErrNotFound
 	}
 	a.SSHTunnelPolicy = sshtunnel.Policy{Destinations: append([]sshtunnel.Destination(nil), policy.Destinations...)}
+	return nil
+}
+
+// SetCommandPolicy is domain.AccountRepository.SetCommandPolicy.
+func (s *InMemoryStore) SetCommandPolicy(ctx context.Context, id string, policy cmdpolicy.Policy) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, ok := s.accounts[id]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	a.CommandPolicy = policy.Clone()
 	return nil
 }
 
