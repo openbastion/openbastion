@@ -5,6 +5,7 @@ import { useSignedIn } from "../../shared/session";
 import { AdminPage } from "../../shared/ui/AdminPage";
 import { ScreenProfileDialog } from "./ScreenProfileDialog";
 import { BrowserSFTPPolicyDialog } from "./BrowserSFTPPolicyDialog";
+import { DatabaseModeDialog } from "./DatabaseModeDialog";
 import { SSHTunnelPolicyDialog } from "./SSHTunnelPolicyDialog";
 import { CommandPolicyDialog } from "./CommandPolicyDialog";
 import { KerberosDialog } from "./KerberosDialog";
@@ -115,6 +116,7 @@ export function Accounts({
   const [screenProfileFor, setScreenProfileFor] = useState<Account>();
   const [browserSFTPPolicyFor, setBrowserSFTPPolicyFor] = useState<Account>();
   const [sshTunnelPolicyFor, setSSHTunnelPolicyFor] = useState<Account>();
+  const [databaseModeFor, setDatabaseModeFor] = useState<Account>();
   const [commandPolicyFor, setCommandPolicyFor] = useState<Account>();
   const [kerberosFor, setKerberosFor] = useState<Account>();
   const [authorityLineFor, setAuthorityLineFor] = useState<Account>();
@@ -320,6 +322,11 @@ export function Accounts({
       setOk(undefined);
       setSSHTunnelPolicyFor(a);
     },
+    databaseMode(a) {
+      setError(undefined);
+      setOk(undefined);
+      setDatabaseModeFor(a);
+    },
     commandPolicy(a) {
       setError(undefined);
       setOk(undefined);
@@ -376,6 +383,7 @@ export function Accounts({
           <option value="ssh">SSH</option>
           <option value="rdp">RDP</option>
           <option value="vnc">VNC</option>
+          <option value="postgresql">PostgreSQL</option>
         </Select>
         <ChevronDown size={14} aria-hidden="true" />
       </Label>
@@ -429,7 +437,7 @@ export function Accounts({
       }
       hints={[t("accounts.hints.rotation"), t("accounts.hints.hostKey"), t("accounts.hints.tls")]}
     >
-      <Notice error={accountAction || screenProfileFor || browserSFTPPolicyFor || sshTunnelPolicyFor || commandPolicyFor || kerberosFor || convertFor || approvalDecision ? undefined : error} ok={accountAction || screenProfileFor || browserSFTPPolicyFor || sshTunnelPolicyFor || commandPolicyFor || kerberosFor || convertFor || approvalDecision ? undefined : ok} />
+      <Notice error={accountAction || screenProfileFor || browserSFTPPolicyFor || sshTunnelPolicyFor || databaseModeFor || commandPolicyFor || kerberosFor || convertFor || approvalDecision ? undefined : error} ok={accountAction || screenProfileFor || browserSFTPPolicyFor || sshTunnelPolicyFor || databaseModeFor || commandPolicyFor || kerberosFor || convertFor || approvalDecision ? undefined : ok} />
       {onboardOpen && can("accounts.onboard") ? (
         <div id="onboard-account">
           <OnboardAccount
@@ -583,7 +591,7 @@ export function Accounts({
                               onChange={(event) => updateFilterRule(index, { value: event.target.value })}
                             >
                               {rule.field === "protocol" ? <>
-                                <option value="ssh">SSH</option><option value="rdp">RDP</option><option value="vnc">VNC</option>
+                                <option value="ssh">SSH</option><option value="rdp">RDP</option><option value="vnc">VNC</option><option value="postgresql">PostgreSQL</option>
                               </> : null}
                               {rule.field === "approval" ? <>
                                 <option value="required">{t("accounts.filter.values.required")}</option><option value="not-required">{t("accounts.filter.values.notRequired")}</option>
@@ -750,6 +758,25 @@ export function Accounts({
             try {
               await api.request("PUT", `${accountPath(account.id)}/ssh-tunnel-policy`, { sshTunnelPolicy });
               setOk(t("accounts.notices.sshTunnelPolicySet", { id: account.id }));
+              setError(undefined);
+              load();
+              return true;
+            } catch (err) {
+              setError(err);
+              return false;
+            }
+          }}
+        />
+      ) : null}
+      {databaseModeFor ? (
+        <DatabaseModeDialog
+          account={databaseModeFor}
+          error={error instanceof ApiError ? `${error.status} — ${error.message}` : error ? String((error as Error)?.message ?? error) : undefined}
+          onCancel={() => setDatabaseModeFor(undefined)}
+          onSave={async (databaseMode) => {
+            try {
+              await api.request("PUT", `${accountPath(databaseModeFor.id)}/database-mode`, { databaseMode });
+              setOk(t(`accounts.notices.databaseMode.${databaseMode}`, { id: databaseModeFor.id }));
               setError(undefined);
               load();
               return true;

@@ -195,7 +195,7 @@ export function ActiveSessions({ onInspect }: { onInspect?: (sessionId: string, 
         <Label className={referenceSelectClass}>
           <Select aria-label={t("sessions.active.protocol")} value={protocol} onChange={(event) => setProtocol(event.target.value)}>
             <option value="">{t("sessions.active.allProtocols")}</option>
-            {(["ssh", "rdp", "vnc"] as const).map((value) => <option key={value} value={value}>{value.toUpperCase()}</option>)}
+            {(["ssh", "rdp", "vnc", "postgresql"] as const).map((value) => <option key={value} value={value}>{value === "postgresql" ? "PostgreSQL" : value.toUpperCase()}</option>)}
           </Select>
         </Label>
         <Label className={toolbarDateClass}>

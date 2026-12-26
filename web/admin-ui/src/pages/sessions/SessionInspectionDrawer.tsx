@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, RecordingPage, ScreenChoice, Session, sessionPath } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useCapabilities } from "../../shared/capabilities";
+import { RecordedEntry } from "../audit/RecordedEntry";
 import { useAppTranslation } from "../../shared/i18n";
 import { Notice } from "../../shared/Notice";
 import { Badge, Button, Sheet, SheetContent, SheetDescription, SheetTitle, Tabs, TabsContent, TabsList, TabsTrigger, hintClass } from "@openbastion/ui";
@@ -19,6 +20,7 @@ export function SessionInspectionDrawer({
   sessionId,
   onClose,
   onOpenScreen,
+  onOpenWorkbench,
   onTerminate,
   onConflict,
   onOpenRecording,
@@ -28,6 +30,7 @@ export function SessionInspectionDrawer({
   sessionId: string | null;
   onClose: () => void;
   onOpenScreen: (session: Session, choice?: ScreenChoice) => void;
+  onOpenWorkbench: (session: Session) => void;
   onTerminate: (session: Session) => void;
   onConflict: (sessionId: string, error: unknown) => Promise<Session | undefined>;
   onOpenRecording: (sessionId: string) => void;
@@ -207,7 +210,7 @@ export function SessionInspectionDrawer({
                       {activity.entries.map((entry, index) => (
                         <li key={`${entry.timestamp}-${index}`} className="grid gap-1 border-b border-edge pb-2">
                           <time className="text-xs text-fg-secondary" dateTime={entry.timestamp}>{new Date(entry.timestamp).toLocaleString(i18n.language)}</time>
-                          <code className="whitespace-pre-wrap break-all">{entry.command}</code>
+                          <RecordedEntry entry={entry} />
                         </li>
                       ))}
                     </ol>
@@ -226,6 +229,7 @@ export function SessionInspectionDrawer({
               <SessionDetail
                 session={session}
                 onOpenScreen={(_id, choice) => onOpenScreen(session, choice)}
+                onOpenWorkbench={() => onOpenWorkbench(session)}
                 onTerminate={onTerminate}
                 actionsClassName="sticky bottom-[-1.25rem] z-10 -mx-5 mt-4 border-t border-edge bg-surface px-5 py-4"
                 onConflict={async (err) => {

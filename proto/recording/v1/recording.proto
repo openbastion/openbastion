@@ -34,7 +34,18 @@ service VideoRecording {
 message CommandEntry {
   string session_id = 1;
   google.protobuf.Timestamp ts = 2;
-  string command = 3;
+  string command = 3;              // une ligne de shell, ou le texte exact d'une requête ; vide pour une issue
+  string kind = 4;                 // vide : un shell ; "statement" ou "outcome" : une session de base (ADR-0237), Database Proxy seulement
+  int64 statement = 5;             // numéro de la requête dans la session, à partir de 1
+  StatementOutcome outcome = 6;    // kind "outcome" seulement
+}
+
+// Issue d'une requête. Jamais le message du moteur : il peut citer des données.
+message StatementOutcome {
+  string state = 1;                // "ok" | "error" | "cancelled" | "refused" | "unknown"
+  int64 duration_ms = 2;
+  int64 rows = 3;
+  string code = 4;                 // code d'erreur du moteur
 }
 
 message VideoFrame {

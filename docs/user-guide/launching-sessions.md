@@ -16,6 +16,20 @@ Le portail (`/portal/`, rubrique « Sessions ») liste vos sessions, les plus r�
 - **Terminer** : le portail demande confirmation en nommant le compte. Si la réponse est « La session n'a pas été terminée : elle reste ouverte », réessayez dans un moment ; le portail ne réessaie pas tout seul.
 - **Ouvrir l'écran** (sessions RDP et VNC actives) : l'écran de la cible s'affiche dans la page. Cliquez dessus pour saisir ; Ctrl+Alt+Maj+Échap rend le clavier à la page. Tout ce qui s'y passe est enregistré, et le presse-papiers ne fonctionne que si le compte l'autorise. Quand l'écran se ferme, le portail dit pourquoi et ne le rouvre pas tout seul : « Rouvrir l'écran » le rouvre si la session est encore active. La saisie protégée d'un mot de passe dans l'écran n'est offerte que dans l'Admin UI.
 
+## Interroger une base de données (atelier SQL, ADR-0237)
+
+Pour une session PostgreSQL active, **« Ouvrir l'atelier »** affiche la base dans la page.
+
+- **À gauche**, l'explorateur : schémas, tables, colonnes, index et contraintes.
+- **Au centre**, l'éditeur. `Ctrl+Entrée` (`⌘+Entrée` sur Mac) exécute la requête où se trouve le curseur, ou la sélection. **Plan d'exécution** montre comment la base la traiterait ; **Arrêter** l'interrompt.
+- **Le mode est affiché en permanence.** En « Lecture seule », rien ne peut être modifié. En « Lecture et écriture », vous pouvez ouvrir une transaction, la valider ou l'annuler, et modifier une cellule : la requête vous est montrée avant d'être exécutée.
+- **Jusqu'à quatre connexions** par session, une par onglet de l'atelier.
+- **Quitter la page ferme les connexions** et annule ce qui n'est pas validé. Une transaction laissée 5 minutes sans requête est annulée aussi.
+- **Tout ce que vous exécutez est enregistré**, y compris un mot de passe écrit dans une requête : évitez-le. Les résultats ne le sont pas.
+- **Limites par défaut** : 1 000 lignes et 4 Mio par résultat, 64 Kio par valeur, 60 secondes par requête (jusqu'à 15 minutes si vous le choisissez). Pas d'export en fichier ni de `COPY` depuis ou vers votre poste.
+
+**« Issue inconnue »** : la connexion s'est perdue après l'envoi. La requête a pu s'exécuter ; vérifiez avant de la refaire.
+
 ## Fichiers depuis le navigateur (explorateur SFTP, ADR-0202)
 
 Pour une session SSH active, le bouton **« Fichiers »** apparaît dans le User Portal uniquement si l'organisation a activé l'explorateur et si le compte cible vous autorise la direction concernée. Vous pouvez parcourir les répertoires, envoyer un fichier ou recevoir un fichier en pièce jointe. Les commandes disponibles dépendent des autorisations upload et download ; elles sont indépendantes.

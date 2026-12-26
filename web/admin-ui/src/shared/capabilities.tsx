@@ -23,6 +23,7 @@ export const capabilityNames = [
   "accounts.sshTunnelPolicy",
   "accounts.commandPolicy",
   "accounts.kerberos",
+  "accounts.databaseMode",
   "accounts.sshAuthentication",
   "policies.create",
   "policies.read",

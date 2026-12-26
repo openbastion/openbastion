@@ -124,7 +124,7 @@ Les services d'une même machine se parlent par sockets Unix. Le mTLS, les ident
 | `INTERNAL_LISTEN` | Où un service interne écoute : une ou plusieurs adresses séparées par des virgules, `unix:///chemin` ou `tcp://hôte:port` (`tcp://:8081` pour toutes les interfaces). Par défaut, la socket du service. Avec `PORT` en même temps, le service refuse de démarrer. Sans effet sur la Gateway, dont l'écoute est publique. |
 | `GRPC_LISTEN` | La même chose pour l'écouteur gRPC du Video Recorder, avec `GRPC_PORT` à la place de `PORT`. |
 | `PORT`, `GRPC_PORT` | Un port TCP à la place de la socket. Le Video Recorder a deux écouteurs : donner les deux. Pour la Gateway, `PORT` est son port public. |
-| `VAULT_URL`, `AUDIT_URL`, `AUTHORIZATION_URL`, `AUTHENTICATION_URL`, `SESSION_BROKER_URL`, `WORKFLOW_SERVICE_URL`, `COMMAND_RECORDER_URL`, `RECORDER_URL`, `SSH_PROXY_URL(S)`, `RDP_VNC_PROXY_URL(S)`, `VIDEO_RECORDER_GRPC_URL` | L'adresse d'un pair : `unix:///chemin`, `tcp://hôte:port` ou `https://hôte:port` (les deux dernières sont équivalentes). `openbastion-cli` accepte les mêmes dans `-authn` et `-audit`. |
+| `VAULT_URL`, `AUDIT_URL`, `AUTHORIZATION_URL`, `AUTHENTICATION_URL`, `SESSION_BROKER_URL`, `WORKFLOW_SERVICE_URL`, `COMMAND_RECORDER_URL`, `RECORDER_URL`, `SSH_PROXY_URL(S)`, `RDP_VNC_PROXY_URL(S)`, `DATABASE_PROXY_URL(S)`, `VIDEO_RECORDER_GRPC_URL` | L'adresse d'un pair : `unix:///chemin`, `tcp://hôte:port` ou `https://hôte:port` (les deux dernières sont équivalentes). `openbastion-cli` accepte les mêmes dans `-authn` et `-audit`. |
 | `INTERNAL_SOCKET_DIR` | Le répertoire qui contient les sockets des services de la machine, `/run/openbastion` par défaut. Même valeur pour tous les services : les adresses par défaut en partent, et la Gateway refuse un proxy dont la socket est ailleurs. |
 | `RDP_VNC_PROXY_PUBLIC_ENDPOINT` | Où la Gateway joint ce proxy RDP/VNC : `hôte:port` ou `unix:///chemin`. Par défaut, la première adresse où il écoute. |
 
@@ -150,7 +150,7 @@ VAULT_URL=https://password-vault:8081    # ses appelants
 
 ## Adresses que les cibles peuvent avoir (ADR-0222)
 
-Le proxy SSH, le proxy RDP/VNC et le Password Vault ne se connectent pas à n'importe quelle adresse. L'adresse est jugée après la résolution DNS, au moment de se connecter.
+Le proxy SSH, le proxy RDP/VNC, le Database Proxy et le Password Vault ne se connectent pas à n'importe quelle adresse. L'adresse est jugée après la résolution DNS, au moment de se connecter.
 
 | Adresse de la cible | Par défaut | Peut être ouverte |
 |---|---|---|
@@ -163,12 +163,36 @@ Le proxy SSH, le proxy RDP/VNC et le Password Vault ne se connectent pas à n'im
 | `TARGET_ALLOWED_CIDRS` | Exceptions, séparées par des virgules : `100.64.0.0/10,127.0.0.0/8`. Les tunnels SSH n'en bénéficient pas. |
 | `TARGET_DENIED_CIDRS` | Plages à refuser en plus. Elle l'emporte sur l'autre, et vaut aussi pour les tunnels. |
 
-- **Donnez les mêmes valeurs aux trois services** : `ssh-proxy`, `rdp-vnc-proxy` et `password-vault`. Le `docker-compose.yml` livré le fait à partir de votre `.env`.
+- **Donnez les mêmes valeurs aux quatre services** : `ssh-proxy`, `rdp-vnc-proxy`, `database-proxy` et `password-vault`. Le `docker-compose.yml` livré le fait à partir de votre `.env`.
 - **Déclarez dans `TARGET_DENIED_CIDRS` les réseaux de la plateforme** (services OpenBastion, PostgreSQL, API Kubernetes) : ce sont des adresses privées, donc permises sinon. Ne le faites pas si une cible se trouve sur le même réseau.
 - 32 préfixes au plus dans chacune. Un préfixe illisible ou mal aligné (`10.0.0.1/8`), ou une exception qui ouvrirait une plage toujours refusée, **arrête le service** au démarrage.
 - Les valeurs en vigueur sont dans le journal de démarrage et à l'audit (`proxy.target_policy_loaded`, `vault.target_policy_loaded`).
 - Un refus écrit `session.target_refused` ou `vault.target_refused`, avec l'adresse résolue (`address`) et la raison (`category`). L'opérateur lit seulement que la cible est injoignable.
 - Les adresses des KDC Kerberos d'un compte RDP suivent la même règle.
+
+## Database Proxy (ADR-0237)
+
+Il sert l'atelier de bases de données de la console. Au Session Broker, `DATABASE_PROXY_URL` (ou `DATABASE_PROXY_URLS` pour plusieurs instances) donne son adresse ; sur la même machine, c'est par défaut sa socket. Avec `PORT`, son port habituel est 8092, à ne jamais publier.
+
+| Variable du Database Proxy | Rôle |
+|---|---|
+| `DATABASE_ENGINES` | Moteurs servis, séparés par des virgules. **Vide : aucun.** Valeur connue : `postgresql`. |
+| `TARGET_TLS_ROOTS_FILE` | Autorités (PEM) qui signent les certificats des bases. **Obligatoire** dès qu'un moteur est servi. |
+| `VAULT_URL`, `AUDIT_URL`, `COMMAND_RECORDER_URL` | Services appelés. Sans le Command Recorder ou l'Audit Service, aucune requête ne part. |
+| `DATABASE_PROXY_PUBLIC_ENDPOINT` | Où la Gateway joint cette instance : `hôte:port` ou `unix:///chemin`. Par défaut, la première adresse où elle écoute. |
+| `TARGET_ALLOWED_CIDRS`, `TARGET_DENIED_CIDRS` | Voir ci-dessus. |
+
+| Borne | Défaut | De – à |
+|---|---|---|
+| `DATABASE_CONNECT_TIMEOUT_SECONDS` | 10 | 1 – 15 |
+| `DATABASE_MAX_ROWS` | 1000 | 1 – 10000 |
+| `DATABASE_STATEMENT_TIMEOUT_SECONDS` | 60 | 1 – 900 |
+| `DATABASE_STATEMENT_TIMEOUT_MAX_SECONDS`, ce que l'opérateur peut choisir | 900 | 1 – 900 |
+| `DATABASE_IDLE_TRANSACTION_SECONDS` | 300 | 1 – 3600 |
+| `DATABASE_MAX_CONNECTIONS`, `DATABASE_MAX_CONNECTIONS_PER_TARGET`, `DATABASE_MAX_CONNECTIONS_PER_USER` | 256, 32, 8 | par instance |
+| `DATABASE_RESULT_MEMORY_MIB`, résultats en cours de lecture | 512 | 16 – 16384 |
+
+Une valeur hors bornes arrête le service. Les limites de connexions valent **par instance** : deux instances en acceptent deux fois plus.
 
 ## Réévaluation des sessions ouvertes (ADR-0223)
 

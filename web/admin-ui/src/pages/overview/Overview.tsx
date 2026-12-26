@@ -102,7 +102,7 @@ export function Overview({ onNavigate }: { onNavigate?: (tab: "accounts" | "sess
   ).length, [accountItems]);
   const unpinnedTargets = useMemo(() => accountItems.filter((account) =>
     account.protocol === "ssh" ? !account.hostKeyFingerprint :
-      (account.protocol === "rdp" || account.protocol === "vnc") ? !account.tlsCertificateSha256 : false,
+      (account.protocol === "rdp" || account.protocol === "vnc" || account.protocol === "postgresql") ? !account.tlsCertificateSha256 : false,
   ).length, [accountItems]);
 
   const locale = i18n.language;

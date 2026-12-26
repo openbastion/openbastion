@@ -59,13 +59,18 @@ type OnboardInput struct {
 	ApprovalRequired bool
 	// SSHAuthentication: domain.SSHPassword (also when empty) or domain.SSHCertificate (ADR-0226).
 	SSHAuthentication string
+	// DatabaseName: required for an account that opens a database, refused for any other (ADR-0237).
+	DatabaseName string
 }
 
 // OnboardPinned validates the protocol-specific onboarding identity. SSH requires a valid host key;
-// VNC/RDP are created without a pin and cannot receive a scope until SetTLSPin succeeds.
+// VNC/RDP and databases are created without a pin and cannot receive a scope until SetTLSPin succeeds.
 func (s *VaultService) OnboardPinned(ctx context.Context, actorRoles []string, in OnboardInput) error {
 	if err := s.checkSSHAuthentication(&in); err != nil {
 		return err
+	}
+	if !domain.IsDatabase(in.Protocol) && in.DatabaseName != "" {
+		return ErrNotDatabase
 	}
 	var key string
 	switch in.Protocol {
@@ -75,7 +80,12 @@ func (s *VaultService) OnboardPinned(ctx context.Context, actorRoles []string, i
 		if err != nil {
 			return err
 		}
-	case "vnc", "rdp":
+	case "vnc", "rdp", domain.ProtocolPostgreSQL:
+		if domain.IsDatabase(in.Protocol) {
+			if err := domain.CheckDatabaseName(in.DatabaseName); err != nil {
+				return err
+			}
+		}
 		if in.HostKey != "" {
 			return ErrBadHostKey
 		}
@@ -100,6 +110,7 @@ func (s *VaultService) OnboardPinned(ctx context.Context, actorRoles []string, i
 		ID: in.ID, Name: in.Name, Username: in.Username, TargetHost: in.TargetHost, Protocol: in.Protocol, RotationPolicy: in.Policy,
 		ReconciliationAccountID: in.ReconciliationAccountID, HostKey: key, RotationIntervalDays: in.RotationIntervalDays,
 		ApprovalRequired: in.ApprovalRequired, SSHAuthentication: in.SSHAuthentication,
+		DatabaseName: in.DatabaseName, DatabaseMode: domain.DatabaseReadOnly,
 	}, in.InitialSecret)
 }
 
@@ -147,6 +158,9 @@ type Delivered struct {
 	TargetUser           string
 	TLSCertificateSHA256 string
 	TargetDomain         string
+	// DatabaseName and DatabaseMode of an account that opens a database (ADR-0237).
+	DatabaseName string
+	DatabaseMode string
 	// Kerberos: the account's realm and KDCs, for a session that authenticates with Kerberos alone
 	// (ADR-0100); nil: NTLMv2.
 	Kerberos *domain.KerberosSettings

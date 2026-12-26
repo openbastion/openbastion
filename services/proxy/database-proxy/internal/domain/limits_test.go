@@ -38,7 +38,7 @@ func TestConnectionLimiterRejectsInvalidOrUnboundedConfiguration(t *testing.T) {
 		{MaxTotal: 0, MaxPerTarget: 1, MaxPerActor: 1, MaxPerSession: 1},
 		{MaxTotal: 10, MaxPerTarget: 11, MaxPerActor: 1, MaxPerSession: 1},
 		{MaxTotal: 10, MaxPerTarget: 1, MaxPerActor: 0, MaxPerSession: 1},
-		{MaxTotal: 10, MaxPerTarget: 1, MaxPerActor: 1, MaxPerSession: 2},
+		{MaxTotal: 10, MaxPerTarget: 1, MaxPerActor: 1, MaxPerSession: 5},
 		{MaxTotal: 1 << 20, MaxPerTarget: 1, MaxPerActor: 1, MaxPerSession: 1},
 	}
 	for i, limits := range cases {

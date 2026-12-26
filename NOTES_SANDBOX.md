@@ -8534,3 +8534,13 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Effet hors de Compose** : un service lancé sans `PORT` n'ouvre plus son port. `docs/deployment/upgrades.md` dit quoi faire avant la mise à jour ; Kubernetes et plusieurs machines doivent donner `PORT`.
 - **Choix renversables** : les adresses sont écrites dans le fichier Compose bien qu'elles soient les défauts, pour qu'on les voie ; le Video Recorder refuse deux écouteurs à la même adresse, et non plus deux numéros de port égaux.
 - **Limites** : non essayé avec SELinux, AppArmor, un hôte autre que Linux, ni Prometheus lisant une socket. Base44 garde ses ports.
+
+## 26 décembre 2026 — Une base PostgreSQL s'interroge depuis la console, première PR (ADR-0237)
+
+- **Livré**, incrément (a) : le Database Proxy a un binaire, un moteur PostgreSQL et un atelier SQL, dans le User Portal et l'Admin UI : explorateur, éditeur, résultats, plan, transactions, modification d'une cellule. Le compte porte sa base et son mode, lecture seule par défaut. Migration Vault 018 ; `pkg/workbench`, `web/packages/workbench`. Éteint par défaut : `DATABASE_ENGINES`, et le profil Compose `database`.
+- **Prouvé sur processus réels** (`TestDatabaseWorkbench_*`) : services sous mTLS, vrai PostgreSQL 16 en TLS, vrai Chrome. Recorder arrêté, la requête n'atteint pas la base ; certificat d'un autre serveur refusé avant tout secret ; mot de passe et données lues absents des sorties des services ; session coupée pendant une requête ; page quittée, connexion fermée ; aucun défaut trouvé par axe à 1400 et 400 px. Le proxy y écoute sur sa socket (ADR-0235).
+- **Mutations** : 18 sur l'écran, 17 tuées ; la dernière est un contrôle redondant du nombre de connexions, déjà tenu par le bouton et par le proxy. Côté Go, la seule survivante est un contrôle redondant aussi.
+- **Trouvé par le vrai navigateur** : l'éditeur n'avait qu'une ligne de haut, sa classe de hauteur ne produisant aucun style dans le thème. Corrigé, avec une assertion.
+- **Choix renversables** : pas de `pgx`, un client écrit ici ; 10 000 requêtes et 32 Mio par session ; les connexions se ferment quand on quitte la page ; les mots de l'atelier vivent dans le paquet partagé ; pas de recherche dans l'éditeur.
+- **Lors d'une mise à jour** : l'atelier demande les nouvelles versions du Vault, du Broker, du Command Recorder et de la Gateway. Un ancien Command Recorder refuse l'entrée typée : la requête ne part pas.
+- **Limites** : PostgreSQL seulement ; mot de passe en ASCII imprimable ; la démonstration Base44 et le profil Compose `database` n'ont pas été joués sous Docker, seulement validés par `docker compose config`.

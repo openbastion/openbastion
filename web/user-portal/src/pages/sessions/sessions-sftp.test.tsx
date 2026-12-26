@@ -17,7 +17,7 @@ function renderSessions(enabled: boolean, protocol = "ssh") {
   api.setToken("in-memory-test-token");
   const view = render(
     <ScreenWorkspaceProvider api={api}>
-      <Sessions api={api} requester={requester} accountNames={new Map([["account-1", "Target SSH"]])} onSignOut={vi.fn()} onOpenTerminal={vi.fn()} terminalEnabled={false} onOpenSFTP={openSFTP} sftpEnabled={enabled} onOpenDetail={vi.fn()} />
+      <Sessions api={api} requester={requester} accountNames={new Map([["account-1", "Target SSH"]])} onSignOut={vi.fn()} onOpenTerminal={vi.fn()} terminalEnabled={false} onOpenSFTP={openSFTP} sftpEnabled={enabled} onOpenWorkbench={vi.fn()} onOpenDetail={vi.fn()} />
     </ScreenWorkspaceProvider>,
   );
   return { ...view, openSFTP };

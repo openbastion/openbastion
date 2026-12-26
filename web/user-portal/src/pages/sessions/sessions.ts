@@ -182,6 +182,11 @@ export function validScreenAttachTicket(v: unknown, attach: Pick<ScreenAttach, "
   return expiry > now && expiry <= now + 30_000 ? a.ticket : null;
 }
 
+// The databases the console queries (ADR-0237). Kept here and not read from @openbastion/workbench,
+// whose editor is loaded only with the page that shows it.
+export const isWorkbenchProtocol = (protocol: string): boolean => protocol === "postgresql";
+export const workbenchPath = (sessionId: string): string => `/sessions/${encodeURIComponent(sessionId)}/workbench`;
+
 export const isScreenProtocol = (protocol: string): protocol is "rdp" | "vnc" => protocol === "rdp" || protocol === "vnc";
 
 

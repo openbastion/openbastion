@@ -234,6 +234,7 @@ export function SessionRequest({ onDone, onCancel, initialAccount }: { onDone: (
           <option value="ssh">SSH</option>
           <option value="vnc">VNC</option>
           <option value="rdp">RDP</option>
+          <option value="postgresql">PostgreSQL</option>
         </Select>
       </FormField>
       <FormField id="session-request-duration" label={t("sessions.request.duration")} description={t("sessions.request.durationHelp")} error={invalid.durationMinutes} required>

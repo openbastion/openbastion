@@ -37,6 +37,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
       ./services/access/workflow-service/cmd/workflow-service \
       ./services/proxy/ssh-proxy/cmd/ssh-proxy \
       ./services/proxy/rdp-vnc-proxy/cmd/rdp-vnc-proxy \
+      ./services/proxy/database-proxy/cmd/database-proxy \
       ./services/vault/password-vault/cmd/password-vault \
       ./services/recording-audit/audit-service/cmd/audit-service \
       ./services/recording-audit/command-recorder/cmd/command-recorder \
@@ -67,6 +68,7 @@ RUN npm run build
 COPY web/packages/design-tokens/ /packages/design-tokens/
 COPY web/packages/ui/ /packages/ui/
 COPY web/packages/screen/ /packages/screen/
+COPY web/packages/workbench/ /packages/workbench/
 COPY web/packages/auth-ui/ /packages/auth-ui/
 
 WORKDIR /ui

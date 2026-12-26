@@ -29,7 +29,7 @@ Le script ajoute uniquement PG_PASSWORD_API_GATEWAY au fichier .env existant, sa
 
 Les adresses privées habituelles (`10.…`, `172.16.…`, `192.168.…`) ne changent pas.
 
-Pour garder une de ces cibles, donnez la même valeur à `ssh-proxy`, `rdp-vnc-proxy` et `password-vault`. Avec Docker Compose, une ligne dans `.env` suffit :
+Pour garder une de ces cibles, donnez la même valeur à `ssh-proxy`, `rdp-vnc-proxy`, `database-proxy` et `password-vault`. Avec Docker Compose, une ligne dans `.env` suffit :
 
 ```sh
 TARGET_ALLOWED_CIDRS=100.64.0.0/10
@@ -172,7 +172,7 @@ La migration `021_session_metadata_unattested.sql` ajoute une table au Session B
 
 ## ADR-0235 — les services d'une même machine passent des ports aux sockets Unix
 
-**Avec Docker Compose** : terminez les sessions ouvertes, puis lancez le `up` habituel. Les dix services internes n'ouvrent plus de port ; 8080 et 2222 ne changent pas. Les commandes `openbastion-cli` prennent la nouvelle adresse :
+**Avec Docker Compose** : terminez les sessions ouvertes, puis lancez le `up` habituel. Les onze services internes n'ouvrent plus de port ; 8080 et 2222 ne changent pas. Les commandes `openbastion-cli` prennent la nouvelle adresse :
 
 ```sh
 -authn unix:///run/openbastion/authentication/internal.sock

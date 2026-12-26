@@ -2001,7 +2001,7 @@ paths:
       - $ref: "#/components/parameters/SessionId"
     post:
       tags: [sessions]
-      summary: Prépare une connexion SSH, VNC ou RDP
+      summary: Prépare une connexion SSH, VNC, RDP ou à une base de données
       description: >
         Ne retourne jamais de secret cible. SSH natif renvoie une adresse de proxy et un ticket à usage unique.
         Le navigateur SSH demande `transport: web_terminal` : la Gateway conserve le ticket proxy et renvoie
@@ -2014,6 +2014,13 @@ paths:
         l'écran, n'existe plus : un client qui n'envoie pas le ticket est fermé après cinq secondes.
         RDP est ouvert par défaut (depuis le 13 novembre 2026) ; une installation qui met `RDP_ENABLED=false` au Broker ou au proxy écran le ferme
         (ADR-0088) : sinon `409`, avant qu'aucun scope Vault ne soit émis.
+
+        **Base de données (ADR-0237).** Une session `postgresql` ne se connecte qu'avec
+        `transport: workbench` : la réponse est un chemin d'attachement et un `attachId`, comme pour un
+        écran, jamais l'adresse du proxy ni son ticket. Chaque onglet fait son propre POST /connect ;
+        quatre au plus par session. Sans ce transport, avec ce transport pour un autre protocole, ou si
+        le moteur n'est pas servi par l'installation (`DATABASE_ENGINES`) : `409`, avant qu'aucun
+        scope Vault ne soit émis pour les deux premiers cas.
 
         Une session dont l'enregistrement n'est pas possible n'est pas
         établie (ADR-0008) : si le Command Recorder n'est pas prêt, le SSH
@@ -2065,6 +2072,7 @@ paths:
                   - { $ref: "#/components/schemas/ScreenAttach" }
                   - { $ref: "#/components/schemas/TerminalAttach" }
                   - { $ref: "#/components/schemas/SFTPAttach" }
+                  - { $ref: "#/components/schemas/WorkbenchAttach" }
           headers:
             Set-Cookie:
               description: >
@@ -2345,7 +2353,7 @@ paths:
         l'utilisateur authentifié et le cookie ob_session_attach posé par POST /sessions/{sessionId}/connect.
         La Gateway vérifie que l'appelant Bearer correspond au propriétaire lié au cookie et que
         l'attachId désigne une connexion précédemment ouverte par ce même utilisateur et cette session.
-        La réponse nomme le protocole (`ssh`, `rdp`, `vnc`) et le canal (`terminal`, `screen`).
+        La réponse nomme le protocole (`ssh`, `rdp`, `vnc`, `postgresql`) et le canal (`terminal`, `screen`, `workbench`).
         Le ticket proxy sous-jacent reste soumis aux contrôles de révocation et d'admission du proxy au
         moment du dial. Le ticket de rattachement est lié à l'utilisateur, la session, le protocole, le canal et à l'attachId ; il
         expire au plus tard 30 secondes après émission et sa consommation est atomique. Un ticket ne peut
@@ -2488,6 +2496,33 @@ paths:
         "401": { description: Cookie d'attachement absent ou invalide }
         "403": { description: Origine WebSocket refusée avant l'Upgrade }
         "503": { description: Fonction désactivée ou SSH Proxy indisponible ; après Upgrade, un ticket invalide ou une limite atteinte ferme le WebSocket avec le code de politique }
+
+  /sessions/{sessionId}/workbench:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      tags: [sessions]
+      summary: Atelier d'une session de base de données (WebSocket)
+      description: >
+        Upgrade WebSocket même origine, sous-protocole `openbastion.workbench.v1` (ADR-0237). Le
+        handshake utilise le cookie HttpOnly ob_session_attach ; le premier message est
+        {"type":"attach","ticket":"…"}, reçu en cinq secondes, avec le ticket à usage unique de POST
+        /sessions/{sessionId}/attach-ticket. Ensuite chaque message est un objet JSON : le proxy envoie
+        `WorkbenchReady`, le navigateur des `WorkbenchRequest`, le proxy un `WorkbenchResult` par
+        demande et, en dernier, un `WorkbenchEnd`. Le navigateur n'envoie que du texte de requête :
+        il ne nomme ni cible, ni compte, ni base.
+
+        Une requête à la fois par connexion : la suivante reçoit `refused` / `busy`. Le texte est
+        enregistré mot pour mot avant d'être envoyé à la cible ; s'il ne peut pas l'être, il n'est pas
+        envoyé et la session se ferme (`recording_lost`). Un résultat est borné : 1 000 lignes par
+        défaut, 4 Mio, 64 Kio par valeur ; ce qui est coupé est dit. Un message inconnu, mal formé ou
+        portant un champ inconnu ferme la connexion (`malformed_message`).
+      security: []
+      responses:
+        "101": { description: "Connexion établie ; les messages sont ceux décrits ci-dessus" }
+        "401": { description: Cookie d'attachement absent ou invalide }
+        "403": { description: Origine WebSocket refusée }
+        "503": { description: "L'atelier n'est pas disponible sur cette installation" }
 
   /sessions/{sessionId}/takeover-step-up:
     parameters:
@@ -4268,7 +4303,7 @@ paths:
         "400":
           description: >
             hostKey SSH absente/illisible, protocole non pris en charge, rotation incompatible avec
-            VNC/RDP, ou sshAuthentication `certificate` avec un secret initial, une rotation, un compte
+            VNC/RDP ou postgresql, databaseName absent d'un compte postgresql ou donné à un autre, ou sshAuthentication `certificate` avec un secret initial, une rotation, un compte
             de réconciliation, un autre protocole que SSH ou un identifiant hors de `[A-Za-z0-9_-]{1,64}`
             (ADR-0226).
         "403":
@@ -4697,6 +4732,46 @@ paths:
         "404": { description: Compte inconnu ou désactivé. }
         "429": { description: Le budget de modification du compte est épuisé. }
         "503": { description: Audit ou Vault indisponible ; la politique n'est pas modifiée. }
+
+  /vault/accounts/{accountId}/database-mode:
+    parameters:
+      - name: accountId
+        in: path
+        required: true
+        schema: { type: string }
+    put:
+      tags: [vault]
+      summary: Dit si les sessions d'un compte de base de données peuvent écrire (ADR-0237)
+      description: >
+        `read_only`, le défaut, ou `read_write`. Les sessions connectées gardent leur mode ; le
+        nouveau vaut pour les prochaines connexions. Réservé à l'administrateur du compte
+        (`vault:account:database-mode`), audité avant persistance (`vault.database_mode_set`) ;
+        l'identité et les rôles viennent du jeton vérifié.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [databaseMode]
+              properties:
+                databaseMode: { type: string, enum: [read_only, read_write] }
+      responses:
+        "200":
+          description: Mode enregistré
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [databaseMode]
+                properties:
+                  databaseMode: { type: string, enum: [read_only, read_write] }
+        "400": { description: "Mode inconnu, ou compte qui n'ouvre pas de base de données." }
+        "403": { description: "L'appelant n'administre pas ce compte." }
+        "404": { description: "Compte inconnu ou désactivé." }
+        "429": { description: "Le budget de modification du compte est épuisé." }
+        "503": { description: "Audit ou Vault indisponible ; le mode n'est pas modifié." }
 
   /vault/accounts/{accountId}/command-policy/trial:
     parameters:
@@ -5841,6 +5916,7 @@ components:
             accounts.browserSFTPPolicy: false
             accounts.kerberos: false
             accounts.sshAuthentication: false
+            accounts.databaseMode: false
             policies.create: false
             policies.read: false
             policies.withdraw: false
@@ -5890,8 +5966,8 @@ components:
         targetAccountId: { type: string, format: uuid, description: "Réfère un PrivilegedAccount du Vault" }
         protocol:
           type: string
-          enum: [ssh, vnc, rdp]
-          description: Must match the stored account protocol. An RDP session is connectable unless the installation set RDP_ENABLED=false at the Broker or at the screen proxy (ADR-0088; on by default since 13 November 2026); then connect answers 409.
+          enum: [ssh, vnc, rdp, postgresql]
+          description: Must match the stored account protocol. A postgresql session opens in the database workbench only and never as break-glass, which answers 409 (ADR-0237). An RDP session is connectable unless the installation set RDP_ENABLED=false at the Broker or at the screen proxy (ADR-0088; on by default since 13 November 2026); then connect answers 409.
         justification: { type: string, minLength: 10 }
         durationMinutes:
           type: integer
@@ -6008,6 +6084,109 @@ components:
         attach: { type: string, example: "/sessions/session-id/terminal", description: "Chemin WebSocket même origine ; cookie HttpOnly au handshake puis ticket à usage unique dans le premier message applicatif" }
         attachId: { type: string, minLength: 32, maxLength: 64, description: "Identifiant opaque de cette connexion, généré par la Gateway." }
         expiresAt: { type: string, format: date-time, description: "Expiration de l'autorisation de connexion proxy ; le ticket de rattachement reste limité à 30 secondes." }
+
+    WorkbenchAttach:
+      type: object
+      additionalProperties: false
+      required: [protocol, channel, attach, attachId, expiresAt]
+      properties:
+        protocol: { type: string, const: postgresql }
+        channel: { type: string, const: workbench }
+        attach: { type: string, example: "/sessions/session-id/workbench" }
+        attachId: { type: string, minLength: 32, maxLength: 64, description: "Identifiant opaque de cette connexion, généré par la Gateway." }
+        expiresAt: { type: string, format: date-time }
+
+    WorkbenchReady:
+      type: object
+      description: "Premier message du proxy : la cible est ouverte."
+      required: [type, protocol, mode, version]
+      properties:
+        type: { type: string, const: ready }
+        protocol: { type: string, const: postgresql }
+        mode: { type: string, enum: [read_only, read_write], description: "Vaut pour toute la connexion." }
+        version: { type: string, description: "Version que le serveur annonce." }
+
+    WorkbenchRequest:
+      description: "Message du navigateur. `id` est le sien, rendu avec la réponse."
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [type, id, text]
+          properties:
+            type: { type: string, const: query }
+            id: { type: string, pattern: "^[A-Za-z0-9_-]{1,64}$" }
+            text: { type: string, minLength: 1, maxLength: 262144, description: "256 Kio au plus" }
+            timeoutSeconds: { type: integer, minimum: 0, maximum: 900, description: "0 ou absent : le défaut de l'installation (60) ; ramené à son maximum" }
+        - type: object
+          additionalProperties: false
+          required: [type, id, what]
+          properties:
+            type: { type: string, const: explore }
+            id: { type: string, pattern: "^[A-Za-z0-9_-]{1,64}$" }
+            what: { type: string, enum: [schemas, relations, columns, indexes, constraints] }
+            schema: { type: string, maxLength: 63, description: "Obligatoire sauf pour schemas" }
+            relation: { type: string, maxLength: 63, description: "Obligatoire pour columns, indexes et constraints" }
+        - type: object
+          additionalProperties: false
+          required: [type, id]
+          properties:
+            type: { type: string, const: cancel }
+            id: { type: string, pattern: "^[A-Za-z0-9_-]{1,64}$", description: "La demande à arrêter" }
+
+    WorkbenchResult:
+      type: object
+      description: >
+        Réponse à une demande. Une transaction restée ouverte cinq minutes sans requête est annulée par
+        le proxy, qui le dit par un résultat dont `id` est vide.
+      required: [type, id, state, durationMs, transaction, columns, rows, truncated, rowCount]
+      properties:
+        type: { type: string, const: result }
+        id: { type: string }
+        state: { type: string, enum: [ok, error, cancelled, refused, unknown], description: "refused : jamais envoyée à la cible ; unknown : la connexion s'est perdue après l'envoi, elle a pu s'exécuter" }
+        code: { type: string, description: "SQLSTATE, ou un mot du proxy : busy, proxy_busy, statement_too_long, invalid_statement, session_statement_limit, copy_refused, not_sent, connection_lost" }
+        durationMs: { type: integer }
+        transaction: { type: string, enum: [idle, open, failed] }
+        columns:
+          type: array
+          items:
+            type: object
+            required: [name, type]
+            properties:
+              name: { type: string }
+              type: { type: string }
+        rows:
+          type: array
+          items: { type: array, items: { type: [string, "null"] } }
+          description: "Chaque valeur est le texte qu'écrit la base, ou null : aucun nombre n'est arrondi en chemin."
+        cut: { type: array, items: { type: array, items: { type: integer }, minItems: 2, maxItems: 2 }, description: "Valeurs non entières, par ligne et colonne" }
+        truncated: { type: boolean, description: "La cible a rendu plus de lignes que celles-ci" }
+        rowCount: { type: integer }
+        tag: { type: string }
+        notices: { type: array, items: { type: string } }
+        failure:
+          type: object
+          description: Ce que la base dit d'une requête refusée ; montré à l'opérateur, jamais enregistré ni audité.
+          required: [message]
+          properties:
+            message: { type: string }
+            detail: { type: string }
+            hint: { type: string }
+            position: { type: integer }
+
+    WorkbenchEnd:
+      type: object
+      description: Dernier message d'une connexion.
+      required: [type, code]
+      properties:
+        type: { type: string, const: end }
+        code:
+          type: string
+          description: >
+            closed, revoked, expired, recording_lost, unavailable, target_lost,
+            malformed_message, too_many_connections, audit_unavailable, proxy_stopping ; à l'ouverture :
+            pin_missing, pin_mismatch, tls_required, target_auth_failed, target_auth_method,
+            target_unreachable, target_refused, account_too_powerful, target_error ; de la Gateway : unsupported, ticket_invalid, rate_limited,
+            proxy_unavailable. Un code inconnu se lit comme une fin.
 
     SFTPAttach:
       type: object
@@ -6126,8 +6305,8 @@ components:
       properties:
         ticket: { type: string, minLength: 43, maxLength: 128, description: "Ticket opaque, à usage unique, non journalisé et non réutilisable." }
         attachId: { type: string, minLength: 32, maxLength: 64 }
-        protocol: { type: string, enum: [ssh, vnc, rdp] }
-        channel: { type: string, enum: [screen, terminal, sftp] }
+        protocol: { type: string, enum: [ssh, vnc, rdp, postgresql] }
+        channel: { type: string, enum: [screen, terminal, sftp, workbench] }
         expiresAt: { type: string, format: date-time, description: "Au plus 30 secondes après l'émission." }
 
     TerminalAttachAck:
@@ -6172,7 +6351,18 @@ components:
             type: object
             properties:
               timestamp: { type: string, format: date-time }
-              command: { type: string }
+              command: { type: string, description: "La ligne d'un shell, ou le texte exact d'une requête (kind statement)" }
+              kind: { type: string, enum: [statement, outcome], description: "Session de base de données (ADR-0237) : la requête, puis son issue ; absent pour un shell" }
+              statement: { type: integer, minimum: 1, description: "Numéro de la requête dans la session ; l'issue porte le même" }
+              outcome:
+                type: object
+                description: Issue d'une requête ; jamais le message du moteur, qui peut citer des données
+                required: [state, durationMs, rows]
+                properties:
+                  state: { type: string, enum: [ok, error, cancelled, refused, unknown], description: "refused : le proxy ne l'a pas envoyée ; unknown : connexion perdue après l'envoi, elle a pu s'exécuter" }
+                  durationMs: { type: integer }
+                  rows: { type: integer }
+                  code: { type: string, description: "Code d'erreur du moteur, par exemple un SQLSTATE" }
 
     RecordingSearchResult:
       type: object
@@ -6254,12 +6444,13 @@ components:
         name: { type: string }
         username: { type: string, description: "Compte sur la cible — distinct de name, qui identifie l'enregistrement (docs/architecture/data-architecture.md §3)." }
         targetHost: { type: string }
-        protocol: { type: string, enum: [ssh, vnc, rdp] }
-        rotationPolicy: { type: string, enum: [manual, post_use, scheduled], default: post_use, description: "Rotation automatique disponible uniquement pour SSH : post_use après une session (ADR-0037) ou scheduled tous les rotationIntervalDays jours (ADR-0040). VNC/RDP exigent manual." }
+        protocol: { type: string, enum: [ssh, vnc, rdp, postgresql], description: "postgresql : la base d'un serveur PostgreSQL, atteinte par le Database Proxy (ADR-0237)" }
+        databaseName: { type: string, maxLength: 63, description: "Obligatoire pour postgresql, refusé pour les autres : la base que le compte ouvre, 63 octets au plus (ADR-0237)" }
+        rotationPolicy: { type: string, enum: [manual, post_use, scheduled], default: post_use, description: "Rotation automatique disponible uniquement pour SSH : post_use après une session (ADR-0037) ou scheduled tous les rotationIntervalDays jours (ADR-0040). VNC, RDP et postgresql exigent manual." }
         reconciliationAccountId: { type: string, description: "Compte du Vault, de la même cible, qui peut changer ce mot de passe (root ou sudo chpasswd) — ADR-0037 ; vide : pas de rotation ; obligatoire pour scheduled (409 sinon)" }
         rotationIntervalDays: { type: integer, minimum: 1, maximum: 365, description: "Obligatoire pour rotationPolicy scheduled, refusé pour les autres (400) — ADR-0040. Le Vault fait tourner le compte cet intervalle après sa dernière rotation (ou sa création)." }
         sshAuthentication: { type: string, enum: [password, certificate], default: password, description: "Compte SSH : comment le proxy ouvre la cible. `certificate` : un certificat signé pour chaque session, aucun secret stocké ; exige rotationPolicy manual, sans initialSecret ni compte de réconciliation (ADR-0226)." }
-        hostKey: { type: string, example: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA…", description: "Obligatoire pour SSH ; vide pour VNC/RDP, qui exigent ensuite PUT /vault/accounts/{accountId}/tls-pin (ADR-0071). Pour SSH : clé d'hôte publique relevée sur la cible ou ligne known_hosts (ADR-0039), ou autorité @cert-authority (ADR-0048), avec lignes @revoked possibles (ADR-0054)." }
+        hostKey: { type: string, example: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA…", description: "Obligatoire pour SSH ; vide pour VNC, RDP et postgresql, qui exigent ensuite PUT /vault/accounts/{accountId}/tls-pin (ADR-0071). Pour SSH : clé d'hôte publique relevée sur la cible ou ligne known_hosts (ADR-0039), ou autorité @cert-authority (ADR-0048), avec lignes @revoked possibles (ADR-0054)." }
 
     ConnectRequest:
       type: object
@@ -6267,9 +6458,9 @@ components:
       properties:
         transport:
           type: string
-          enum: [native, web_terminal, web_sftp]
+          enum: [native, web_terminal, web_sftp, workbench]
           default: native
-          description: "web_terminal et web_sftp sont réservés au SSH dans le navigateur ; web_sftp exige les opt-ins de déploiement et du compte cible. La Gateway ne retourne jamais le ticket proxy."
+          description: "web_terminal et web_sftp sont réservés au SSH dans le navigateur ; web_sftp exige les opt-ins de déploiement et du compte cible ; workbench ouvre une base de données, et elle seule (ADR-0237). La Gateway ne retourne jamais le ticket proxy."
         screen:
           type: object
           description: Choix d'écran de l'opérateur, RDP seulement ; un champ absent prend le défaut du compte.
@@ -6338,6 +6529,7 @@ components:
             commandPolicy:
               $ref: "#/components/schemas/CommandPolicy"
               description: Compte SSH seulement (ADR-0228) ; sans règle et `allow` par défaut.
+            databaseMode: { type: string, enum: [read_only, read_write], description: "Compte de base de données seulement (ADR-0237) : ce que ses sessions peuvent faire ; read_only à la création" }
             kerberos:
               $ref: "#/components/schemas/KerberosSettings"
               description: Compte RDP seulement (ADR-0100) ; absent, NTLMv2. Posé, Kerberos seul, sans repli vers NTLM.

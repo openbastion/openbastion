@@ -1,8 +1,9 @@
 import { useRef, useState } from "react";
+import { useNavigate } from "react-router";
 import { Alert, Button } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
-import { isScreenProtocol, validTicket, type MySession, type SshTicket } from "./sessions";
+import { isScreenProtocol, isWorkbenchProtocol, validTicket, workbenchPath, type MySession, type SshTicket } from "./sessions";
 import { TicketPanel } from "./TicketPanel";
 import { useScreenWorkspace } from "../../app/ScreenWorkspace";
 import { portalResumeActionClass } from "../../app/portal-classes";
@@ -12,6 +13,7 @@ export function ResumeSessionAction({ api, session, accountName }: { api: Api; s
   const [ticket, setTicket] = useState<SshTicket | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const acting = useRef(false);
+  const navigate = useNavigate();
   const { openScreen: openInWorkspace } = useScreenWorkspace();
 
   async function resume() {
@@ -28,6 +30,10 @@ export function ResumeSessionAction({ api, session, accountName }: { api: Api; s
     } catch (err) {
       setProblem(err instanceof ApiError && err.status === 401 ? text.catalogue.expired : text.sessions.errors.connectUnavailable);
     } finally { acting.current = false; setBusy(false); }
+  }
+
+  if (isWorkbenchProtocol(session.protocol)) {
+    return <div className={portalResumeActionClass}><Button type="button" variant="primary" aria-label={text.workbench.openLabel(accountName)} onClick={() => navigate(workbenchPath(session.id))}>{text.workbench.open}</Button></div>;
   }
 
   return (

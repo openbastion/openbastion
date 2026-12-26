@@ -1,6 +1,6 @@
 # ADR-0237 — Une base de données s'interroge depuis la console : le navigateur envoie une requête, et seul le Database Proxy parle à la cible
 
-**Statut** `Accepté` · proposé et accepté le 26 décembre 2026 par le propriétaire du projet (« Accepter ADR-0237 »), avec les cinq propositions de fin de document ; pas encore mis en œuvre. Demande d'origine : (« rédige l'ADR du Database Proxy avec : SQL workbench in the console, Redis Workbench in the console, Mongo workbench, etc. ») · catégorie : Proxy base de données
+**Statut** `Accepté` · proposé et accepté le 26 décembre 2026 par le propriétaire du projet (« Accepter ADR-0237 »), avec les cinq propositions de fin de document ; incrément (a) mis en œuvre le même jour. Demande d'origine : (« rédige l'ADR du Database Proxy avec : SQL workbench in the console, Redis Workbench in the console, Mongo workbench, etc. ») · catégorie : Proxy base de données
 
 **Contexte** — GAP-002 : aucune session ne peut s'ouvrir vers une base de données. ADR-0139 (accepté) cadre un proxy pour les clients PostgreSQL natifs, ADR-0140 (jamais accepté) ses contrats. Relevé dans le code le 26 décembre 2026 :
 
@@ -177,3 +177,13 @@ Dans chaque incrément : certificat d'une autre autorité refusé avant tout sec
 | Mettre `read_only` par défaut, et refuser une base sans TLS ? | oui |
 | Accepter cinq dépendances : `pgx` (MIT), `go-sql-driver/mysql` (MPL-2.0), le pilote MongoDB (Apache-2.0), `go-mssqldb` (BSD-3-Clause) dans le proxy, CodeMirror 6 (MIT) dans la console ? `go-redis` est déjà utilisé. | oui ; la MPL-2.0 demande la revue de licence prévue par nos règles avant (b) |
 | Tester contre un vrai MongoDB et un vrai SQL Server en CI, dans des images que nous ne distribuons pas ? Leurs licences (SSPL, propriétaire) demandaient son accord. | oui |
+
+**Précisions apportées par la mise en œuvre de l'incrément (a)** (26 décembre 2026)
+
+- **PostgreSQL n'utilise pas `pgx`** (point 17) : le dépôt avait déjà les messages du protocole et SCRAM, et un client écrit ici (`internal/pgclient`) ne peut ni se replier en clair ni lire l'environnement. Une dépendance de moins. Le mot de passe doit être en ASCII imprimable.
+- **Le proxy reçoit aussi `actor_id`** du Broker (point 18) : il sert à la limite par personne, à rien d'autre.
+- **Une session est bornée** (point 19) : 10 000 requêtes et 32 Mio de texte.
+- **En `read_only`, chaque requête a sa transaction** (point 14) : un `SET` ne dure pas d'une requête à l'autre, et les boutons de transaction n'existent pas. Le contrôle du compte regarde aussi le droit d'exécuter les fonctions qui lisent ou écrivent un fichier du serveur.
+- **Les connexions suivent la page** (point 3) : la quitter les ferme. Rouvrir l'atelier ouvre une connexion neuve.
+- **Un arrêt demandé avant l'envoi** donne l'issue `refused`, montrée « Non envoyée ». La base n'a rien reçu.
+- **Les deux consoles partagent les mots de l'atelier**, dans `web/packages/workbench`, au lieu de deux jeux de traductions.

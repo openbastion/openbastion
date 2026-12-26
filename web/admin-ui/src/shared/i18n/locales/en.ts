@@ -1035,6 +1035,14 @@ export default {
       unavailable: "The privileged-activity report needs the permission audit:activity-report:read.",
     },
   },
+  workbench: {
+    title: "Database workbench",
+    open: "Open the workbench",
+    close: "Close the workbench",
+    loading: "Opening the workbench…",
+    refused: "The connection was refused.",
+    requesterOnly: "Only the person the session is for can open its workbench.",
+  },
   recording: {
     title: "Recordings",
     hint: "Every page read back is an audit event in your name.",
@@ -1043,6 +1051,12 @@ export default {
     empty: "No command recorded for this session.",
     sessionCommands: "Session commands",
     commandCount: "{{count}} command(s)",
+    outcome: {
+      statement: "Statement {{number}}:",
+      of: "Outcome of statement {{number}}:",
+      state: { ok: "run", error: "refused by the database", cancelled: "stopped", refused: "not sent", unknown: "unknown, it may have run" },
+      rows: "{{shown}} row(s)",
+    },
     noun: "command(s)",
   },
   users: {
@@ -2078,6 +2092,8 @@ export default {
       disable: "Disable",
       screenProfile: "Screen profile",
       browserSFTPPolicy: "Browser SFTP transfers",
+      databaseReadWrite: "Allow writing",
+      databaseReadOnly: "Back to read only",
       sshTunnelPolicy: "SSH local tunnels",
       commandPolicy: "SSH commands",
       kerberos: "Kerberos",
@@ -2090,6 +2106,8 @@ export default {
       rotationFailedTitle: "Scheduled rotations failed in a row: the secret did not change. See the Vault's log.",
     },
     onboard: {
+      database: "Database",
+      databaseHint: "The account is created read only. The database must accept TLS and SCRAM-SHA-256, and the account must be neither a superuser nor a member of a role that reads, writes or runs programs on the server.",
       label: "Onboard an account",
       submit: "Onboard",
       id: "Identifier",
@@ -2157,6 +2175,15 @@ export default {
       download: "Download files from the target",
       hint: "Every transfer is audited (name, size and SHA-256). Contents are not retained. Transfers go exclusively through the SSH Proxy and remain subject to deployment limits.",
       save: "Save SFTP permissions",
+    },
+    databaseMode: {
+      name: { read_only: "read only", read_write: "read and write" },
+      title: { read_only: "Set {{id}} back to read only?", read_write: "Allow writing on {{id}}?" },
+      description: {
+        read_only: "The next connections will be read only. They are refused if the account has too many rights on the database. Connections already open keep their mode.",
+        read_write: "The next connections will be able to change the database. OpenBastion does not filter statements: the real limit is the account's rights on the database. Connections already open keep their mode.",
+      },
+      confirm: { read_only: "Back to read only", read_write: "Allow writing" },
     },
     sshTunnelPolicy: {
       title: "SSH local tunnels for {{id}}",
@@ -2246,6 +2273,7 @@ export default {
       screenProfileSet: "Screen profile of {{id}} saved",
       screenProfileRemoved: "{{id}}: screen profile removed, everything allowed",
       browserSFTPPolicySet: "{{id}}: browser SFTP permissions updated",
+      databaseMode: { read_only: "{{id}}: read only for the next connections", read_write: "{{id}}: read and write for the next connections" },
       sshTunnelPolicySet: "{{id}}: SSH tunnel destinations updated",
       commandPolicySet: "{{id}}: command policy saved",
       onboarded: "{{id}} onboarded",

@@ -10,6 +10,7 @@ La roadmap décrit les jalons de livraison ; elle ne signifie pas qu'une fonctio
 - **Tunnels locaux SSH (ADR-0204)** : ADR accepté ; implémentation en cours. Les limites d'inspection, de `ProxyJump` vers une destination explicitement autorisée et de durabilité de l'audit de fermeture sont documentées.
 - **Recherche plein texte (ADR-0080)** : les deux vues Admin UI sont livrées. `Sessions > Historique` recherche les métadonnées de session avec filtres et curseur ; `Sessions > Enregistrements` recherche les commandes SSH, annonce la troncature et ouvre le replay. La recherche reste bornée (31 jours, 200 sessions pour les commandes), sans index en clair ni OpenSearch.
 - **Sécurité de l'injection (ADR-0097/0115/0116/0133)** : ADR-0115 (durcissement des processus Linux), ADR-0116 (HMAC, tête Audit, contrôle de rollback, rotation et rôles séparés) et ADR-0133 (saisie opérateur VNC/RDP) ont leurs incréments livrés. La réconciliation `outcome_unknown` et l'archivage après redémarrage passent en CI. La révocation concurrente au milieu d'une frappe (SI-02) est clôturée par le test TigerVNC réel en CI (PR #279, run `45153071885`) ; les limites mémoire et focus restent explicites.
+- **Bases de données (ADR-0237)** : une base PostgreSQL s'interroge depuis la console, dans le User Portal et l'Admin UI (incrément (a), 26 décembre 2026). Suivent MySQL et MariaDB, Redis, MongoDB, SQL Server, puis les clients natifs.
 - **VNC** : parcours de bout en bout validé avec TigerVNC 1.13.1, incluant Gateway, Broker, Vault, proxy écran et Video Recorder. Le replay est disponible par API et dans l'Admin UI (lecteur d'écran enregistré, page « Enregistrements ») ; plusieurs fonctions de redirection restent à faire.
 - **Marqueurs de relecture vidéo (ADR-0111)** : contrat Protobuf, stockage append-only, RPC mTLS, raccordement à l’injection Vault VNC/RDP et affichage dans la timeline Admin UI sont livrés. Les parcours d’intégration vérifient les marqueurs `secret_injection_started` et l’absence de fuite du secret.
 - **File d’alertes de session (ADR-0117/0122)** : backend Audit Service, routes publiques Gateway, permissions ABAC dédiées, acquittement signé/transactionnel et intégration Admin UI livrés. `Sessions > Alertes` affiche les compteurs cohérents du résumé, une liste paginée filtrable par état/sévérité et l’état de durabilité ; l’acquittement est confirmé, utilise la révision affichée et rafraîchit la file. Les refus `403`, conflits `409` et indisponibilités `503` sont explicités. Le catalogue reste limité aux signaux vérifiés ; les détections comportementales, géographiques et horaires ne sont pas activées.
@@ -177,7 +178,7 @@ Ces écrans n'ont pas encore de maquette : elle est à produire dans le fichier 
 | Session Broker | ✅ | | |
 | SSH/SFTP/SCP Proxy | ✅ | | |
 | RDP/VNC Proxy | | ✅ VNC E2E ; RDP ouvert par défaut depuis le 13 novembre 2026 (`RDP_ENABLED`, ADR-0088) | RDP : glyphes, ordres, canaux virtuels, protocoles (ADR-0090) |
-| Database Proxy | | ✅ | |
+| Database Proxy | | 🟡 PostgreSQL livré par l'atelier de la console (ADR-0237 (a)) ; autres moteurs et clients natifs à venir | |
 | Kubernetes Proxy | | ✅ | |
 | Docker Proxy | | | ✅ |
 | Hypervisor Console Proxy | | | ✅ |

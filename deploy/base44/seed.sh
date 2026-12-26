@@ -54,6 +54,27 @@ seed_vnc() {
     "{\"tlsCertificateSha256\":\"$pin\",\"targetDomain\":\"vnc-target\"}"
 }
 
+# The database of the preview (ADR-0237), by the same rule. Its sessions read only: the
+# administrator opens them to writing from the account's page.
+seed_database() {
+  token=$1
+  pin=$(openssl x509 -in /database-trust/cert.pem -outform der | sha256sum | cut -d' ' -f1)
+  if curl -sS "$GATEWAY/vault/accounts/acc_demo_database" -H "Authorization: Bearer $token" |
+    grep -q "\"tlsCertificateSha256\":\"$pin\""; then
+    log "acc_demo_database already pins the target"
+    return 0
+  fi
+  log "onboarding the database demonstration account"
+  step 'database policy' POST /policies \
+    '{"name":"vault-admin-demo-database","role":"vault-admin","resourcePattern":"vault:account:acc_demo_database","actionPattern":"session:create","effect":"allow"}'
+  step 'database account' POST /vault/accounts \
+    "{\"id\":\"acc_demo_database\",\"name\":\"demo-shop\",\"username\":\"shop_app\",
+      \"targetHost\":\"database-target:5432\",\"protocol\":\"postgresql\",\"databaseName\":\"shop\",\"rotationPolicy\":\"manual\",
+      \"initialSecret\":\"$(printf '%s' "$DATABASE_TARGET_PASSWORD" | base64 | tr -d '\n')\"}"
+  step 'database pin' PUT /vault/accounts/acc_demo_database/tls-pin \
+    "{\"tlsCertificateSha256\":\"$pin\",\"targetDomain\":\"database-target\"}"
+}
+
 # The SSH target of the preview (demo-ssh-target), by the same rule: done means the account pins
 # this target's host key (ADR-0039). That key derives from SSH_TARGET_PASSWORD: its private half is
 # as public as this development password, which is all a target that executes nothing needs.
@@ -121,7 +142,8 @@ seed_vault_admin_policies() {
     vault:account:kerberos \
     vault:account:ssh-authentication \
     vault:account:browser-sftp-policy \
-    vault:account:ssh-tunnel-policy vault:account:command-policy; do
+    vault:account:ssh-tunnel-policy vault:account:command-policy \
+    vault:account:database-mode; do
     suffix=${action##*:}
     step "vault-admin ${suffix} policy" POST /policies \
       "{\"name\":\"vault-admin-${suffix}\",\"role\":\"vault-admin\",\"resourcePattern\":\"vault:account-admin:*\",\"actionPattern\":\"${action}\",\"effect\":\"allow\"}"
@@ -144,6 +166,7 @@ if [ -n "$TOKEN" ]; then
   seed_vault_admin_policies "$TOKEN"
   seed_ssh "$TOKEN"
   seed_vnc "$TOKEN"
+  seed_database "$TOKEN"
   seed_auditor "$TOKEN"
   exit 0
 fi
@@ -161,6 +184,7 @@ TOKEN=$(login)
 seed_vault_admin_policies "$TOKEN"
 seed_ssh "$TOKEN"
 seed_vnc "$TOKEN"
+seed_database "$TOKEN"
 seed_auditor "$TOKEN"
 
 log "done — log in as $USER_NAME, and as $AUDITOR_NAME to replay a recording"

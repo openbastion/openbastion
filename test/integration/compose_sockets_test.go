@@ -24,7 +24,7 @@ import (
 var (
 	socketMount   = regexp.MustCompile(`^- \{type: volume, source: sockets, target: (\S+?)(, read_only: true)?, volume: \{subpath: (\S+?)\}\}$`)
 	socketAddress = regexp.MustCompile(`unix://(/[^\s"]*)`)
-	portSetting   = regexp.MustCompile(`^(PORT|GRPC_PORT|INTERNAL_LISTEN|GRPC_LISTEN|INTERNAL_SOCKET_DIR|RDP_VNC_PROXY_PUBLIC_ENDPOINT):`)
+	portSetting   = regexp.MustCompile(`^(PORT|GRPC_PORT|INTERNAL_LISTEN|GRPC_LISTEN|INTERNAL_SOCKET_DIR|RDP_VNC_PROXY_PUBLIC_ENDPOINT|DATABASE_PROXY_PUBLIC_ENDPOINT):`)
 	hostAndPort   = regexp.MustCompile(`(?:tcp|https?)://([a-z0-9-]+):\d+`)
 )
 
@@ -126,7 +126,7 @@ func TestCompose_AServiceReachesOnlyTheSocketsOfThoseThatAdmitIt(t *testing.T) {
 			mounts[caller][service] = true
 		}
 	}
-	if len(internal) != 10 || len(mounts) < 10 {
+	if len(internal) != 11 || len(mounts) < 10 {
 		t.Fatalf("%d internal services and %d callers read: a callers.go was lost, or one is new", len(internal), len(mounts))
 	}
 

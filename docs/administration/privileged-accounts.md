@@ -223,6 +223,40 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 
 **Mise à jour.** Mettez à jour le Vault et tous les SSH Proxy avant ou avec le Session Broker : un nouveau Broker refuse toute connexion SSH tant que le Vault ne lui donne pas le champ `commandPolicy`, et toute connexion à un compte qui porte une politique si le proxy choisi ne sait pas l'appliquer.
 
+## Compte de base de données PostgreSQL (ADR-0237)
+
+Les sessions de ce compte s'ouvrent dans l'atelier SQL de la console : l'opérateur n'a ni logiciel à installer, ni mot de passe à connaître.
+
+1. **Sur la base, créez un compte de lecture dédié**, avec un mot de passe `SCRAM-SHA-256` fait de caractères ASCII imprimables. Ne prenez ni un superutilisateur, ni un membre des rôles `pg_read_server_files`, `pg_write_server_files` ou `pg_execute_server_program` : en lecture seule, la connexion serait refusée.
+2. **Activez TLS sur la base.** Il n'y a pas de repli en clair. L'autorité du certificat doit être dans `TARGET_TLS_ROOTS_FILE` du Database Proxy.
+3. **Enregistrez le compte** : onglet **Comptes** de l'Admin UI, ou par l'API. La base est obligatoire, et la rotation est `manual` : OpenBastion ne change pas ce mot de passe lui-même.
+
+```sh
+curl -X POST https://bastion.example.com/api/v1/vault/accounts \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d "{
+    \"name\": \"prod-shop-lecture\", \"username\": \"shop_ro\",
+    \"targetHost\": \"10.0.4.20:5432\", \"protocol\": \"postgresql\", \"databaseName\": \"shop\",
+    \"rotationPolicy\": \"manual\", \"initialSecret\": \"$(printf %s "$MOT_DE_PASSE" | base64 -w0)\"
+  }"
+```
+
+4. **Épinglez le certificat**, comme pour RDP et VNC : son empreinte SHA-256, relevée sur le serveur, et le nom qu'il porte.
+
+```sh
+openssl x509 -in server.crt -outform der | sha256sum        # sur le serveur de base de données
+curl -X PUT https://bastion.example.com/api/v1/vault/accounts/{accountId}/tls-pin \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"tlsCertificateSha256": "<empreinte>", "targetDomain": "db.example.com"}'
+```
+
+**Lecture seule ou écriture.** Un compte est créé en `read_only`. Le bouton **Permettre l'écriture**, ou `PUT /vault/accounts/{accountId}/database-mode` avec `{"databaseMode": "read_write"}`, demande le droit `vault:account:database-mode` sur `vault:account-admin:{accountId}`. Le changement est inscrit à l'audit (`vault.database_mode_set`) avant d'avoir effet, et vaut pour les connexions suivantes : celles qui sont ouvertes gardent leur mode.
+
+- **En `read_only`**, chaque requête s'exécute dans une transaction en lecture seule, puis est annulée. Un réglage fait par `SET` ne dure donc pas d'une requête à l'autre.
+- **En `read_write`, OpenBastion ne filtre rien.** La limite est celle des droits du compte sur la base : donnez-lui seulement ce qu'il faut.
+
+Une base est refusée au break-glass, comme un écran. Ce que ce mode ne couvre pas est dans les [limites connues](../security/known-limitations.md).
+
 ## rsync (ADR-0082)
 
 `rsync` passe par le proxy, dans les deux sens, avec le même ticket :

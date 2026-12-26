@@ -85,6 +85,11 @@ type PrivilegedAccount struct {
 	// The zero value is deliberately disabled; new accounts receive DefaultShadowPolicy.
 	ShadowPolicy ShadowPolicy
 
+	// DatabaseName and DatabaseMode of an account that opens a database (ADR-0237): the one it opens,
+	// and DatabaseReadOnly or DatabaseReadWrite. The name is empty for any other account.
+	DatabaseName string
+	DatabaseMode string
+
 	// Kerberos, set on an RDP account, makes its sessions authenticate with Kerberos alone, never
 	// NTLM (ADR-0100); nil: NTLMv2, as before.
 	Kerberos *KerberosSettings

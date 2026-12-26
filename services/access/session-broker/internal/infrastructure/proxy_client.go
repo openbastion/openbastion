@@ -180,6 +180,52 @@ func (c *ProxyClientHTTPClient) establishSessionWithPolicies(ctx context.Context
 	return out.ProxyEndpoint, out.ConnectionTicket, nil
 }
 
+type establishDatabaseSessionRequestBody struct {
+	SessionID       string `json:"session_id"`
+	ActorID         string `json:"actor_id"`
+	Protocol        string `json:"protocol"`
+	VaultScopeToken string `json:"vault_scope_token"`
+	TTLSeconds      int    `json:"ttl_seconds"`
+}
+
+// EstablishDatabaseSession asks a Database Proxy for a ticket. It is told nothing of the target
+// (ADR-0237 §18).
+func (c *ProxyClientHTTPClient) EstablishDatabaseSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration) (string, string, error) {
+	body, err := json.Marshal(establishDatabaseSessionRequestBody{sessionID, holderID, protocol, scopeToken, int(ttl.Seconds())})
+	if err != nil {
+		return "", "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/internal/v1/establish-session", bytes.NewReader(body))
+	if err != nil {
+		return "", "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Cache-Control", "no-store")
+	resp, err := orDefault(c.Client).Do(req)
+	if err != nil {
+		return "", "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		detail, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
+		switch {
+		case resp.StatusCode == http.StatusServiceUnavailable && strings.HasPrefix(string(detail), "recording unavailable"):
+			return "", "", fmt.Errorf("%w: establish-session refused by the proxy", domain.ErrRecordingUnavailable)
+		case resp.StatusCode == http.StatusConflict && strings.HasPrefix(string(detail), "database engine disabled"):
+			return "", "", domain.ErrDatabaseEngineDisabled
+		}
+		return "", "", fmt.Errorf("establish-session: status %d", resp.StatusCode)
+	}
+	var out establishSessionResponseBody
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&out); err != nil {
+		return "", "", err
+	}
+	if out.ProxyEndpoint == "" || out.ConnectionTicket == "" {
+		return "", "", fmt.Errorf("establish-session: incomplete answer")
+	}
+	return out.ProxyEndpoint, out.ConnectionTicket, nil
+}
+
 // PrepareTakeover creates a one-shot administrator ticket on the deterministic RDP/VNC owner.
 // The returned WebSocket endpoint is derived only from this configured proxy URL.
 func (c *ProxyClientHTTPClient) PrepareTakeover(ctx context.Context, protocol, sessionID, requestID, adminID, requesterID, mode, leaseID string, ticketTTL time.Duration, deadline time.Time) (string, string, time.Time, error) {

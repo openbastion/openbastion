@@ -234,3 +234,44 @@ func TestScreenAttachRegistryReplacesOlderPendingTicketForSameSession(t *testing
 		t.Fatalf("ticket=%q, want newest ticket", attach.Ticket)
 	}
 }
+
+// A workbench has several places (ADR-0237): a new connection takes one, and evicts none.
+func TestWorkbenchAttachRegistryCountsWhatWaitsAndWhatIsOpen(t *testing.T) {
+	r, now := infrastructure.NewWorkbenchAttachRegistry(), time.Now()
+	cookie, _, err := r.EnsureSessionCookie("s1", "alice", now.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	register := func() (string, error) {
+		return r.Register(infrastructure.ScreenAttach{SessionID: "s1", UserID: "alice", Protocol: "postgresql", Endpoint: "p:1", Ticket: "t", ExpiresAt: now.Add(time.Minute)})
+	}
+	var ids []string
+	for range 4 {
+		id, err := register()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	if _, err := register(); err == nil {
+		t.Fatal("a fifth connection waits")
+	}
+	for i, id := range ids { // the first is still there
+		ticket, _, err := r.IssueAttachTicket(cookie, "s1", "alice", id, now)
+		if err != nil {
+			t.Fatalf("connection %d: %v", i, err)
+		}
+		if i == 0 {
+			if _, err := r.Consume(cookie, ticket, "s1", now); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := register(); err == nil {
+		t.Fatal("one is open, three wait, and a fifth is taken")
+	}
+	r.ReleaseSession("s1")
+	if _, err := register(); err != nil {
+		t.Fatalf("a place was given back: %v", err)
+	}
+}

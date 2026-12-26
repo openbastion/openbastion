@@ -24,11 +24,13 @@ export function OnboardAccount({ onDone }: { onDone: (id: string, certificate: b
     hostKey: "",
     rotationIntervalDays: "30",
     sshAuthentication: "password",
+    databaseName: "",
   });
   const [approvalRequired, setApprovalRequired] = useState(false);
   const [error, setError] = useState<unknown>();
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const ssh = f.protocol === "ssh";
+  const database = f.protocol === "postgresql";
   const certificate = ssh && f.sshAuthentication === "certificate";
 
   async function submit(e: FormEvent) {
@@ -47,10 +49,10 @@ export function OnboardAccount({ onDone }: { onDone: (id: string, certificate: b
         return;
       }
       // Only a scheduled account takes an interval (ADR-0040): the Vault refuses one elsewhere.
-      const { rotationIntervalDays, sshAuthentication: _, ...rest } = f;
+      const { rotationIntervalDays, sshAuthentication: _, databaseName, ...rest } = f;
       const schedule = f.rotationPolicy === "scheduled" ? { rotationIntervalDays: Number(rotationIntervalDays) } : {};
       // A VNC or RDP account has no host key and no rotation; its TLS pin comes next, by its own route.
-      const shape = ssh ? { ...rest, ...schedule } : { ...rest, rotationPolicy: "manual", reconciliationAccountId: "", hostKey: "" };
+      const shape = ssh ? { ...rest, ...schedule } : { ...rest, rotationPolicy: "manual", reconciliationAccountId: "", hostKey: "", ...(database ? { databaseName } : {}) };
       await api.request("POST", "/vault/accounts", { ...shape, approvalRequired, initialSecret: btoa(bin) });
       setF({ ...f, id: "", name: "", initialSecret: "", hostKey: "" });
       onDone(f.id, false);
@@ -84,8 +86,17 @@ export function OnboardAccount({ onDone }: { onDone: (id: string, certificate: b
           <option value="ssh">SSH</option>
           <option value="vnc">VNC</option>
           <option value="rdp">RDP</option>
+          <option value="postgresql">PostgreSQL</option>
         </Select>
       </FormField>
+      {database ? (
+        <>
+          <FormField id="onboard-database" label={t("accounts.onboard.database")} required>
+            <Input value={f.databaseName} onChange={set("databaseName")} maxLength={63} autoComplete="off" spellCheck={false} />
+          </FormField>
+          <p data-slot="hint" className={`${hintClass} wide`}>{t("accounts.onboard.databaseHint")}</p>
+        </>
+      ) : null}
       {ssh ? (
         <FormField id="onboard-authentication" label={t("accounts.onboard.authentication")}>
           {/* A secret already typed goes away with its field: it would be kept, out of sight. */}

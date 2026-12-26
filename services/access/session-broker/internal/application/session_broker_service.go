@@ -128,6 +128,12 @@ type ScreenActorProxyClient interface {
 	EstablishScreenSession(ctx context.Context, sessionID, requesterID, accountID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (proxyEndpoint, connectionTicket string, err error)
 }
 
+// DatabaseProxyClient opens the sessions of databases. The proxy is told who the session is for, to
+// bound what one person holds, and nothing of the target: it learns that from the Vault (ADR-0237 §18).
+type DatabaseProxyClient interface {
+	EstablishDatabaseSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration) (proxyEndpoint, connectionTicket string, err error)
+}
+
 type ProxyClient interface {
 	// breakGlass is the Broker's authorisation for a recording waiver (ADR-0009).
 	// The proxy honours it only if it was itself configured to.
@@ -184,12 +190,16 @@ type WorkflowApprovalClient interface {
 // revocation for that session either way.
 type ProxySelector struct{}
 
+const databaseProxy = "database-proxy"
+
 func (ProxySelector) Select(protocol string) (proxyServiceID string, err error) {
 	switch protocol {
 	case "ssh":
 		return "ssh-proxy", nil
 	case "vnc", "rdp":
 		return "rdp-vnc-proxy", nil
+	case "postgresql":
+		return databaseProxy, nil
 	default:
 		return "", fmt.Errorf("no proxy available for protocol %q", protocol)
 	}
@@ -583,6 +593,12 @@ func (s *SessionBrokerService) createSession(ctx context.Context, requestedBy st
 		_ = s.audit.EmitEvent(ctx, requestedBy, "session.breakglass_requested", "session", sess.ID, false)
 		return nil, domain.ErrBreakGlassNotForScreens
 	}
+	if family, _ := s.proxies.Select(protocol); breakGlass && family == databaseProxy {
+		sess.Status = domain.StatusDenied
+		_ = s.sessions.Save(ctx, sess)
+		_ = s.audit.EmitEvent(ctx, requestedBy, "session.breakglass_requested", "session", sess.ID, false)
+		return nil, domain.ErrBreakGlassNotForDatabases
+	}
 	if breakGlass {
 		// A break-glass request keeps its own rules and its own approvers (ADR-0011). It
 		// waits when the platform says break-glass waits — and, whatever the platform
@@ -968,7 +984,7 @@ func (s *SessionBrokerService) connectDetailsWithProxyControl(ctx context.Contex
 			}
 		}
 	}
-	proxyEndpoint, connectionTicket, protocol, expiresAt, err = s.connectDetails(ctx, sessionID, callerID, choice, policy, checked)
+	proxyEndpoint, connectionTicket, protocol, expiresAt, err = s.connectDetails(ctx, sessionID, callerID, choice, policy, checked, false)
 	return
 }
 
@@ -981,12 +997,18 @@ func (s *SessionBrokerService) connectDetailsWithProxyControl(ctx context.Contex
 // carried to the proxy and written to the audit with the connection. Any other protocol takes no
 // choice.
 func (s *SessionBrokerService) ConnectDetails(ctx context.Context, sessionID, callerID string, choice domain.ScreenChoice) (proxyEndpoint, connectionTicket, protocol string, expiresAt time.Time, err error) {
-	return s.connectDetails(ctx, sessionID, callerID, choice, domain.BrowserSFTPPolicy{}, nil)
+	return s.connectDetails(ctx, sessionID, callerID, choice, domain.BrowserSFTPPolicy{}, nil, false)
+}
+
+// ConnectWorkbench opens one connection of a database session (ADR-0237). A session may have several:
+// each has its own Vault scope and its own ticket.
+func (s *SessionBrokerService) ConnectWorkbench(ctx context.Context, sessionID, callerID string) (proxyEndpoint, connectionTicket, protocol string, expiresAt time.Time, err error) {
+	return s.connectDetails(ctx, sessionID, callerID, domain.ScreenChoice{}, domain.BrowserSFTPPolicy{}, nil, true)
 }
 
 // connectDetails opens the session. right is what the caller has just asked for the holder's right; nil,
 // it is asked here.
-func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, callerID string, choice domain.ScreenChoice, browserSFTPPolicy domain.BrowserSFTPPolicy, right *ruling) (proxyEndpoint, connectionTicket, protocol string, expiresAt time.Time, err error) {
+func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, callerID string, choice domain.ScreenChoice, browserSFTPPolicy domain.BrowserSFTPPolicy, right *ruling, workbench bool) (proxyEndpoint, connectionTicket, protocol string, expiresAt time.Time, err error) {
 	sess, err := s.sessions.Get(ctx, sessionID)
 	if err != nil {
 		return "", "", "", time.Time{}, err
@@ -1006,6 +1028,13 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 	// refused here, before any Vault scope is issued.
 	if sess.Protocol == "rdp" && !s.rdpEnabled {
 		return "", "", "", time.Time{}, domain.ErrUnsupportedProtocol
+	}
+	proxyServiceID, err := s.proxies.Select(sess.Protocol)
+	if err != nil {
+		return "", "", "", time.Time{}, err
+	}
+	if workbench != (proxyServiceID == databaseProxy) {
+		return "", "", "", time.Time{}, domain.ErrConnectTransport
 	}
 	// The right that opened the session may be gone since (ADR-0223 §2).
 	if right == nil {
@@ -1027,14 +1056,11 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 		return "", "", "", time.Time{}, fmt.Errorf("%w: a screen choice is for RDP sessions only", domain.ErrInvalidScreenChoice)
 	}
 
-	proxyServiceID, err := s.proxies.Select(sess.Protocol)
-	if err != nil {
-		return "", "", "", time.Time{}, err
-	}
-
-	targetHost, targetUser, err := s.accounts.GetAccount(ctx, sess.PrivilegedAccountID)
-	if err != nil {
-		return "", "", "", time.Time{}, fmt.Errorf("resolving account: %w", err)
+	var targetHost, targetUser string
+	if !workbench {
+		if targetHost, targetUser, err = s.accounts.GetAccount(ctx, sess.PrivilegedAccountID); err != nil {
+			return "", "", "", time.Time{}, fmt.Errorf("resolving account: %w", err)
+		}
 	}
 	var sshTunnelPolicy sshtunnel.Policy
 	var sshTunnelPolicyDigest string
@@ -1106,7 +1132,13 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 	approved := !s.approvalRequired() || sess.DecidedBy != ""
 	waiver := sess.BreakGlass && s.breakGlassMaxMinutes > 0 && approved
 	clipboard := domain.ClipboardRights{ToTarget: sess.ClipboardToTarget, FromTarget: sess.ClipboardFromTarget}
-	if sess.Protocol == "ssh" {
+	if workbench {
+		proxy, ok := s.proxy.(DatabaseProxyClient)
+		if !ok {
+			return "", "", "", time.Time{}, fmt.Errorf("%w: no database proxy", domain.ErrUnavailable)
+		}
+		proxyEndpoint, connectionTicket, err = proxy.EstablishDatabaseSession(ctx, sess.ID, sess.Holder(), sess.Protocol, scopeToken, ttl)
+	} else if sess.Protocol == "ssh" {
 		proxy := s.proxy.(SSHTunnelProxyClient)
 		proxyEndpoint, connectionTicket, err = proxy.EstablishSessionWithSSHTunnelPolicy(ctx, sess.ID, sess.Protocol, targetHost, targetUser, scopeToken, ttl, waiver, clipboard, screen, browserSFTPPolicy, sess.Holder(), sess.PrivilegedAccountID, sess.SSHTunnelAllowed, sshTunnelPolicy, commandPolicy)
 	} else if browserSFTPPolicy.UploadEnabled || browserSFTPPolicy.DownloadEnabled {
