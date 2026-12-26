@@ -4571,6 +4571,55 @@ paths:
         "429": { description: Le budget de modification du compte est épuisé. }
         "503": { description: Audit ou Vault indisponible ; la politique n'est pas modifiée. }
 
+  /vault/accounts/{accountId}/command-policy/trial:
+    parameters:
+      - name: accountId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      tags: [vault]
+      summary: Dit ce que le SSH Proxy ferait de quelques lignes sous une politique (ADR-0228)
+      description: >
+        Juge des lignes comme si elles étaient tapées l'une après l'autre à l'invite
+        d'un shell, sous la politique donnée, enregistrée ou non, par le code du SSH
+        Proxy. Ne change rien, n'exécute rien ; les lignes ne sont ni conservées, ni
+        journalisées, ni répétées dans la réponse. L'essai ne couvre ni une invite
+        de mot de passe, ni les touches que le proxy ne suit pas. Même droit que la
+        modification (`vault:account:command-policy`). L'appel ne consomme pas le
+        budget de modification des comptes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [commandPolicy, lines]
+              properties:
+                commandPolicy: { $ref: "#/components/schemas/CommandPolicy" }
+                lines:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  items: { type: string, description: "Sans caractère de contrôle, tabulation comprise." }
+      responses:
+        "200":
+          description: Une réponse par ligne, dans l'ordre
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items: { $ref: "#/components/schemas/CommandTrial" }
+        "400": { description: Le compte n'est pas SSH, la politique ou une ligne est mal formée ; le message le dit. }
+        "403": { description: L'appelant n'administre pas ce compte. }
+        "404": { description: Compte inconnu ou désactivé. }
+        "503": { description: Vault ou Authorization indisponible. }
+
   /vault/accounts/{accountId}/screen-profile:
     parameters:
       - name: accountId
@@ -5894,6 +5943,17 @@ components:
               command: { type: string, minLength: 1, maxLength: 200, example: "systemctl stop", description: "Un programme, sans chemin, et ses premiers mots : 8 mots au plus. Ni option, ni guillemet, ni joker." }
               outcome: { type: string, enum: [allow, alert, deny] }
         otherwise: { type: string, enum: [allow, deny], description: "Issue d'une commande qu'aucune règle ne nomme ; `deny` fait de la politique la liste des commandes permises." }
+
+    CommandTrial:
+      type: object
+      additionalProperties: false
+      required: [effect, rule, otherwise, unreadable, open]
+      properties:
+        effect: { type: string, enum: [sent, alerted, refused], description: "Transmise ; signalée à l'audit puis transmise ; refusée." }
+        rule: { type: integer, minimum: 0, maximum: 64, description: "Rang de la règle qui a décidé ; 0 si aucune." }
+        otherwise: { type: boolean, description: "Refusée parce qu'aucune règle ne nomme une de ses commandes." }
+        unreadable: { type: string, description: "Pourquoi la ligne n'a pas pu être lue ; vide si elle l'a été. Avec `sent` ou `alerted`, la session serait marquée non vérifiée." }
+        open: { type: boolean, description: "Le shell attend la suite : la ligne suivante continue celle-ci." }
 
     BrowserSFTPPolicy:
       type: object

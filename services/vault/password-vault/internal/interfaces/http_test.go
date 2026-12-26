@@ -602,6 +602,43 @@ func TestCommandPolicy_OverHTTP(t *testing.T) {
 			t.Errorf("GET %s: %d %s", path, rec.Code, rec.Body.String())
 		}
 	}
+	// A trial answers for the policy it is given, and stores nothing.
+	const trial = "/vault/v1/accounts/ssh-acc/command-policy/trial"
+	try := func(path, policy, lines string) *httptest.ResponseRecorder {
+		return call(http.MethodPost, path, `{"commandPolicy":`+policy+`,"lines":`+lines+`,"actorRoles":["vault-admin"]}`)
+	}
+	const other = `{"rules":[{"command":"id","outcome":"alert"},{"command":"reboot","outcome":"deny"}],"otherwise":"allow"}`
+	if rec := try(trial, other, `["id","ls; reboot","systemctl stop x","if $X"]`); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"results":[`+
+		`{"effect":"alerted","rule":1,"otherwise":false,"unreadable":"","open":false},{"effect":"refused","rule":2,"otherwise":false,"unreadable":"","open":false},`+
+		`{"effect":"sent","rule":0,"otherwise":false,"unreadable":"","open":false},{"effect":"sent","rule":0,"otherwise":false,"unreadable":"","open":true}]}` {
+		t.Errorf("a trial: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := call(http.MethodGet, "/vault/v1/accounts/ssh-acc", ""); !strings.Contains(rec.Body.String(), some) {
+		t.Errorf("a trial changed the policy: %s", rec.Body.String())
+	}
+	long := `"` + strings.Repeat("a", 8192) + `"`
+	if rec := try(trial, other, `[`+strings.Repeat(long+`,`, 19)+long+`]`); rec.Code != http.StatusOK {
+		t.Errorf("the longest trial: %d %s", rec.Code, rec.Body.String())
+	}
+	for why, rec := range map[string]*httptest.ResponseRecorder{
+		"from 1 to 20 lines": try(trial, other, `[]`),
+		"control character":  try(trial, other, `["a\tb"]`),
+		"is a path":          try(trial, `{"rules":[{"command":"/bin/ls","outcome":"deny"}],"otherwise":"allow"}`, `["ls"]`),
+		"requires":           try(trial, `{"rules":[]}`, `["ls"]`),
+	} {
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), why) {
+			t.Errorf("%s: %d %s", why, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := try("/vault/v1/accounts/rdp-acc/command-policy/trial", other, `["ls"]`); rec.Code != http.StatusBadRequest {
+		t.Errorf("a trial on an RDP account: %d", rec.Code)
+	}
+	if rec := try("/vault/v1/accounts/none/command-policy/trial", other, `["ls"]`); rec.Code != http.StatusNotFound {
+		t.Errorf("a trial on an unknown account: %d", rec.Code)
+	}
+	if rec := call(http.MethodGet, trial, ""); rec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("GET a trial: %d", rec.Code)
+	}
 	// The longest policy fits in a request.
 	var rules []string
 	for i := range 64 {

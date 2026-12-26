@@ -1,6 +1,6 @@
 # ADR-0228 — Les politiques de commande SSH sont un garde-fou appliqué par le proxy ; une ligne qu'il ne sait pas lire est refusée
 
-**Statut** `Accepté` · proposé et accepté le 25 décembre 2026 par le propriétaire du projet (« Accepter ADR-0228 »), avec les quatre propositions de fin de document ; **incrément (a) mis en œuvre le même jour**, voir la fin du document · catégorie : Proxy SSH
+**Statut** `Accepté` · proposé et accepté le 25 décembre 2026 par le propriétaire du projet (« Accepter ADR-0228 »), avec les quatre propositions de fin de document ; **incréments (a) et (b) mis en œuvre le même jour**, voir la fin du document · catégorie : Proxy SSH
 
 **Contexte** — GAP-020 : OpenBastion enregistre les commandes SSH, mais n'en arrête aucune. Une erreur de frappe sur un compte `root` part vers la cible. Relevé dans le code et mesuré le 25 décembre 2026 :
 
@@ -122,3 +122,18 @@ flowchart TD
 - un Vault trop ancien pour donner le champ fait refuser toute connexion SSH, pas seulement celles des comptes à politique.
 
 **Prouvé** : voir `NOTES_SANDBOX.md`, 25 décembre 2026.
+
+## Incrément (b) mis en œuvre (25 décembre 2026)
+
+**Livré** : dans l'Admin UI, le bouton « Commandes SSH » d'un compte SSH édite sa politique et en essaie quelques lignes avant de l'enregistrer.
+
+**L'essai est rendu par le Vault**, avec le paquet `judge` que le proxy exécute : `POST /vault/accounts/{id}/command-policy/trial`. La décision « transmise, signalée ou refusée » est une seule fonction, `Verdict.Effect`, appelée par le proxy et par l'essai. L'écran ne juge rien.
+
+**Écarté** : analyser dans le navigateur (un second analyseur donnerait d'autres réponses) ; compiler `judge` en WebAssembly (même code, mais une taille et une chaîne de construction de plus, et une version qui peut différer de celle du proxy déployé).
+
+**Précisé, renversable** :
+
+- l'essai demande le droit de modifier la politique, et n'est pas audité : il ne change rien, et la ligne essayée ne doit s'écrire nulle part ;
+- 20 lignes au plus, sans caractère de contrôle : l'effet d'une tabulation dépend du shell ;
+- il ne consomme pas le budget de modification des comptes, seulement celui des requêtes par adresse ;
+- il ne couvre ni une invite de mot de passe, ni les touches non suivies.
