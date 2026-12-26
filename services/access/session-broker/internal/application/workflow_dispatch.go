@@ -216,8 +216,9 @@ func (s *SessionBrokerService) decideOrdinaryApproval(ctx context.Context, sess 
 	}
 	// The requester's right may have gone while the request waited (ADR-0223 §2). Asked for the
 	// assigned approver only: Workflow refuses anybody else, who learns nothing of the requester.
+	right := &ruling{}
 	if approve && actorID == request.ApproverUserID {
-		if err := s.requireRight(ctx, sess, actorID, ordinaryDecisionAction(approve)); err != nil {
+		if right, err = s.requireRight(ctx, sess, sess.Access, actorID, ordinaryDecisionAction(approve)); err != nil {
 			return nil, err
 		}
 	}
@@ -256,7 +257,7 @@ func (s *SessionBrokerService) decideOrdinaryApproval(ctx context.Context, sess 
 	decided.DecidedBy, decided.DecidedAt = actorID, &decidedAt
 	if approve {
 		decided.Status = domain.StatusActive
-		decided.ExpiresAt = decidedAt.Add(time.Duration(sess.DurationMinutes) * time.Minute)
+		decided.ExpiresAt = right.bound(decidedAt.Add(time.Duration(sess.DurationMinutes) * time.Minute))
 	} else {
 		decided.Status = domain.StatusDenied
 	}

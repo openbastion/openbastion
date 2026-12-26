@@ -42,13 +42,22 @@ type policyJSON struct {
 	ResourcePattern string    `json:"resourcePattern"`
 	ActionPattern   string    `json:"actionPattern"`
 	Effect          string    `json:"effect"`
+	Conditions      any       `json:"conditions,omitempty"` // ADR-0236
 	CreatedBy       string    `json:"createdBy"`
 	CreatedAt       time.Time `json:"createdAt"`
 }
 
 func policyOf(p *domain.Policy) policyJSON {
+	var conditions any
+	switch {
+	case p.Conditions == nil:
+	case p.Conditions.Check() != nil: // written by a later version: it grants nothing here
+		conditions = map[string]bool{"unreadable": true}
+	default:
+		conditions = p.Conditions
+	}
 	return policyJSON{ID: p.ID, Name: p.Name, Role: p.Role, ResourcePattern: p.ResourcePattern, ActionPattern: p.ActionPattern,
-		Effect: string(p.Effect), CreatedBy: p.CreatedBy, CreatedAt: p.CreatedAt.UTC()}
+		Effect: string(p.Effect), Conditions: conditions, CreatedBy: p.CreatedBy, CreatedAt: p.CreatedAt.UTC()}
 }
 
 func policiesOf(policies []*domain.Policy) []policyJSON {
@@ -75,22 +84,41 @@ func (s *HTTPServer) handleListPolicies(w http.ResponseWriter, r *http.Request) 
 	answerReading(w, err, policyPageJSON{Page: req.Page, PageSize: req.PageSize, TotalItems: page.Total, Items: policiesOf(page.Items)})
 }
 
+// contextJSON is the request a reading supposes (ADR-0236 §15); absent, now and from nowhere known.
+type contextJSON struct {
+	At            *time.Time `json:"at"`
+	SourceAddress string     `json:"sourceAddress"`
+	SecondFactor  bool       `json:"secondFactor"`
+}
+
+func (c contextJSON) assumed() application.Assumed {
+	a := application.Assumed{SourceAddress: c.SourceAddress, SecondFactor: c.SecondFactor}
+	if c.At != nil {
+		a.At = *c.At
+	}
+	return a
+}
+
 type explainRequest struct {
 	actorJSON
-	UserID   string   `json:"userId"`
-	Roles    []string `json:"roles"`
-	Resource string   `json:"resource"`
-	Action   string   `json:"action"`
+	UserID   string      `json:"userId"`
+	Roles    []string    `json:"roles"`
+	Resource string      `json:"resource"`
+	Action   string      `json:"action"`
+	Context  contextJSON `json:"context"`
 }
 
 type appliedPolicyJSON struct {
-	Policy policyJSON `json:"policy"`
-	Part   string     `json:"part"`
+	Policy policyJSON     `json:"policy"`
+	Part   string         `json:"part"`
+	Unmet  []domain.Unmet `json:"unmet,omitempty"`
 }
 
 type explanationJSON struct {
 	Allowed       bool                `json:"allowed"`
 	Outcome       string              `json:"outcome"`
+	Unmet         []domain.Unmet      `json:"unmet,omitempty"`
+	AllowedUntil  string              `json:"allowedUntil,omitempty"`
 	Roles         []string            `json:"roles"`
 	Policies      []appliedPolicyJSON `json:"policies"`
 	TotalPolicies int                 `json:"totalPolicies"`
@@ -101,21 +129,22 @@ func (s *HTTPServer) handleExplain(w http.ResponseWriter, r *http.Request) {
 	if !readReading(w, r, &req) {
 		return
 	}
-	e, err := s.svc.Explain(r.Context(), req.actor(), req.UserID, application.Question{Roles: req.Roles, Resource: req.Resource, Action: req.Action})
-	out := explanationJSON{Allowed: e.Outcome == domain.OutcomeAllowed, Outcome: string(e.Outcome), Roles: append([]string{}, e.Roles...),
+	e, err := s.svc.Explain(r.Context(), req.actor(), req.UserID, application.Question{Roles: req.Roles, Resource: req.Resource, Action: req.Action}, req.Context.assumed())
+	out := explanationJSON{Allowed: e.Outcome == domain.OutcomeAllowed, Outcome: string(e.Outcome), Unmet: e.Unmet, AllowedUntil: untilText(e.Until), Roles: append([]string{}, e.Roles...),
 		Policies: make([]appliedPolicyJSON, len(e.Applied)), TotalPolicies: e.Total}
 	for i, a := range e.Applied {
-		out.Policies[i] = appliedPolicyJSON{Policy: policyOf(a.Policy), Part: string(a.Part)}
+		out.Policies[i] = appliedPolicyJSON{Policy: policyOf(a.Policy), Part: string(a.Part), Unmet: a.Unmet}
 	}
 	answerReading(w, err, out)
 }
 
 type candidateJSON struct {
-	Name            string `json:"name"`
-	Role            string `json:"role"`
-	ResourcePattern string `json:"resourcePattern"`
-	ActionPattern   string `json:"actionPattern"`
-	Effect          string `json:"effect"`
+	Name            string          `json:"name"`
+	Role            string          `json:"role"`
+	ResourcePattern string          `json:"resourcePattern"`
+	ActionPattern   string          `json:"actionPattern"`
+	Effect          string          `json:"effect"`
+	Conditions      json.RawMessage `json:"conditions"`
 }
 
 type questionJSON struct {
@@ -129,6 +158,7 @@ type simulateRequest struct {
 	Policy    *candidateJSON `json:"policy"`   // the one to create,
 	Withdraw  *string        `json:"withdraw"` // or the identifier of the one to withdraw (ADR-0231)
 	Questions []questionJSON `json:"questions"`
+	Context   contextJSON    `json:"context"`
 }
 
 type overlapsJSON struct {
@@ -172,10 +202,10 @@ func (s *HTTPServer) handleSimulate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "either policy or withdraw is required, not both", http.StatusBadRequest)
 		return
 	case c == nil:
-		sim, err = s.svc.SimulateWithdrawal(r.Context(), req.actor(), *req.Withdraw, questions)
+		sim, err = s.svc.SimulateWithdrawal(r.Context(), req.actor(), *req.Withdraw, questions, req.Context.assumed())
 	default:
 		sim, err = s.svc.Simulate(r.Context(), req.actor(), domain.Policy{Name: c.Name, Role: c.Role, ResourcePattern: c.ResourcePattern,
-			ActionPattern: c.ActionPattern, Effect: domain.Effect(c.Effect)}, questions)
+			ActionPattern: c.ActionPattern, Effect: domain.Effect(c.Effect), Conditions: domain.ReadConditions(c.Conditions)}, questions, req.Context.assumed())
 	}
 	out := simulationJSON{Refusal: string(sim.Refusal), Questions: make([]trialJSON, len(sim.Trials))}
 	if sim.Redundant != nil {

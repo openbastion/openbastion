@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { Alert, Badge, Button, mutedTextClass } from "@openbastion/ui";
 import type { Api } from "../../shared/api";
+import { whyClosed } from "../../shared/conditions";
 import { text } from "../../shared/text";
 import { CatalogueProblem } from "./CatalogueProblem";
 import { useFavorites } from "./favorites";
@@ -77,6 +78,7 @@ export function ResourceDetail({ api, requester, catalogue, onSignOut, onBack }:
             </Button>
           </div>
           <h2>{t.conditions}</h2>
+          {account.unmet ? <Alert tone="warning">{text.conditions.now(whyClosed(account.unmet))}</Alert> : null}
           <p>{account.approvalRequired ? t.conditionsApproval : t.conditionsNone}</p>
           <p className={mutedTextClass}>{t.decidedByServer}</p>
           {read.phase === "loading" ? <p role="status">{text.sessions.loading}</p> : null}

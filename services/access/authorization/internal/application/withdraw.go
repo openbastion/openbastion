@@ -73,7 +73,7 @@ func (s *AuthorizationService) WithProofs(v ProofVerifier) *AuthorizationService
 // holds reports whether roles have every one of actions on the policies themselves.
 func holds(inForce []*domain.Policy, roles []string, actions ...string) bool {
 	mine := ofRoles(inForce, roles)
-	return !slices.ContainsFunc(actions, func(action string) bool { return !decide(mine, PolicyAdminResource, action).Allowed })
+	return !slices.ContainsFunc(actions, func(action string) bool { return !decide(mine, PolicyAdminResource, action, domain.Facts{}).Allowed })
 }
 
 // withdrawable is the policy id, if whoever holds roles may withdraw it from inForce, and what stays.

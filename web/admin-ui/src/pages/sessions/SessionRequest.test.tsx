@@ -104,6 +104,18 @@ describe("SessionRequest", () => {
     expect((screen.getByRole("button", { name: "Demander" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it("says which condition closes the access, in words, and that nothing is in doubt (ADR-0236)", async () => {
+    const held = heldApi();
+    const { form } = renderForm(held.api);
+    fill("acc_1", "maintenance window");
+    fireEvent.submit(form);
+    await waitFor(() => expect(held.posts).toHaveLength(1));
+    await act(async () => held.answer(new Response(JSON.stringify({ code: "access_conditions_not_met", message: "the conditions of this access are not met", unmet: ["time", "second_factor"] }), { status: 403 })));
+    const alert = (await screen.findByRole("alert")).textContent;
+    expect(alert).toContain("Accès refusé pour l'instant : il n'est pas ouvert à cette heure ; il demande un second facteur");
+    expect(alert).not.toContain("n'est pas confirmée");
+  });
+
   it("takes the justification in a text area, counts the ticket, and can be cancelled", () => {
     const { onCancel } = renderForm(heldApi().api);
     expect(screen.getByLabelText("Justification").tagName).toBe("TEXTAREA");
@@ -171,7 +183,7 @@ describe("SessionRequest", () => {
   describe("the caller's catalogue (ADR-0161)", () => {
     const catalogue = { accounts: [
       { id: "acc_db", name: "db", protocol: "ssh", approvalRequired: false },
-      { id: "acc_win", name: "windows", protocol: "rdp", approvalRequired: true },
+      { id: "acc_win", name: "windows", protocol: "rdp", approvalRequired: true, unmet: ["time"] },
     ], truncated: false };
 
     it("offers the accounts the caller may open a session on, and takes the protocol from the chosen one", async () => {
@@ -179,7 +191,7 @@ describe("SessionRequest", () => {
       const { form } = renderForm(held.api);
       const account = await screen.findByRole("combobox", { name: "Compte" }) as HTMLSelectElement;
       expect(Array.from(account.options).map((o) => o.value)).toEqual(["", "acc_db", "acc_win"]);
-      expect(screen.getByText(/windows \(acc_win\) — RDP — approbation requise/)).toBeTruthy();
+      expect(screen.getByText(/windows \(acc_win\) — RDP — approbation requise — pas ouvert maintenant \(horaire\)/)).toBeTruthy();
       fireEvent.change(account, { target: { value: "acc_win" } });
       const protocol = screen.getByLabelText("Protocole du compte") as HTMLSelectElement;
       expect(protocol.value).toBe("rdp");
@@ -200,6 +212,7 @@ describe("SessionRequest", () => {
     it.each([
       [{ accounts: [], truncated: false }, /Aucun compte ne vous est ouvert/],
       [undefined, /La liste de vos comptes est indisponible/],
+      [{ accounts: [{ id: "acc_db", name: "db", protocol: "ssh", approvalRequired: false, unmet: [] }], truncated: false }, /La liste de vos comptes est indisponible/],
       [{ accounts: [{ id: "acc_db", targetHost: 1 }], truncated: false }, /La liste de vos comptes est indisponible/],
     ])("falls back to typing the identifier, and says why: %j", async (given, why) => {
       const held = heldApi(given);

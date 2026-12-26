@@ -182,7 +182,8 @@ func (s *SessionBrokerService) reevaluateBatch(ctx context.Context, due []domain
 
 func (s *SessionBrokerService) reevaluate(ctx context.Context, q *questions, d domain.DueReevaluation) error {
 	r, sess := s.reevaluation, d.Session
-	cause, err := q.revocation(ctx, sess)
+	right, err := q.revocation(ctx, sess, sess.Access)
+	cause := right.cause
 	now := s.clock()
 	switch {
 	case cause != "":

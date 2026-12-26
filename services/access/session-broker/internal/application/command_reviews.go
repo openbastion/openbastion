@@ -136,7 +136,7 @@ func (s *SessionBrokerService) ClaimCommandReview(ctx context.Context, reviewID,
 		return ReviewPending, nil
 	}
 	// Approved. The holder's right is asked for again first (ADR-0223): it may have gone meanwhile.
-	if err := s.requireRight(ctx, sess, sess.Holder(), "session.command_review_granted"); err != nil {
+	if _, err := s.requireRight(ctx, sess, sess.Access, sess.Holder(), "session.command_review_granted"); err != nil {
 		if errors.Is(err, domain.ErrAccessRevoked) {
 			return ReviewCancelled, nil
 		}

@@ -76,8 +76,8 @@ func TestVerifyToken_ReturnsTheRolesAssignedAtLogin(t *testing.T) {
 		t.Fatalf("Login: %v", err)
 	}
 
-	userID, username, roles, err := svc.VerifyToken(ctx, token)
-	if err != nil {
+	userID, username, roles, secondFactor, err := svc.VerifyToken(ctx, token)
+	if err != nil || secondFactor {
 		t.Fatalf("VerifyToken: %v", err)
 	}
 	if username != "jdupont" || userID == "" {
@@ -90,7 +90,7 @@ func TestVerifyToken_ReturnsTheRolesAssignedAtLogin(t *testing.T) {
 
 func TestVerifyToken_RejectsGarbageToken(t *testing.T) {
 	svc := newTestService(t)
-	if _, _, _, err := svc.VerifyToken(context.Background(), "garbage"); err == nil {
+	if _, _, _, _, err := svc.VerifyToken(context.Background(), "garbage"); err == nil {
 		t.Fatal("expected VerifyToken to reject a garbage token")
 	}
 }

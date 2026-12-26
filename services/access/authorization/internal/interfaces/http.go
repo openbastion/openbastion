@@ -10,7 +10,9 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"time"
 
+	"github.com/openbastion/openbastion/pkg/accesscontext"
 	"github.com/openbastion/openbastion/services/access/authorization/internal/application"
 	"github.com/openbastion/openbastion/services/access/authorization/internal/domain"
 )
@@ -33,7 +35,8 @@ func NewHTTPServer(svc *application.AuthorizationService) *HTTPServer {
 func (s *HTTPServer) Routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/authz/v1/policies", s.handleCreatePolicy)
-	mux.HandleFunc("POST /authz/v1/policies/list", s.handleListPolicies) // ADR-0225
+	mux.HandleFunc("POST /authz/v1/policies/conditional", s.handleCreatePolicy) // ADR-0236
+	mux.HandleFunc("POST /authz/v1/policies/list", s.handleListPolicies)        // ADR-0225
 	mux.HandleFunc("POST /authz/v1/policies/explain", s.handleExplain)
 	mux.HandleFunc("POST /authz/v1/policies/simulate", s.handleSimulate)
 	mux.HandleFunc("POST /authz/v1/policies/{policy_id}/withdraw", s.handleWithdraw) // ADR-0231
@@ -66,6 +69,7 @@ type createPolicyRequest struct {
 	ResourcePattern string          `json:"resourcePattern"`
 	ActionPattern   json.RawMessage `json:"actionPattern"`
 	Effect          string          `json:"effect"`
+	Conditions      json.RawMessage `json:"conditions"` // of an allow (ADR-0236)
 	CreatedBy       string          `json:"createdBy"`
 	ActorID         string          `json:"actorId"`
 	ActorRoles      []string        `json:"actorRoles"`
@@ -76,6 +80,9 @@ type createPolicyResponse struct {
 	ID string `json:"id"`
 }
 
+// handleCreatePolicy serves both creations. The Gateway sends a policy with conditions to
+// /policies/conditional, which an earlier version of this service does not have: on /policies it would
+// ignore the field, and create the policy without them (ADR-0236).
 func (s *HTTPServer) handleCreatePolicy(w http.ResponseWriter, r *http.Request) {
 	var req createPolicyRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -89,7 +96,7 @@ func (s *HTTPServer) handleCreatePolicy(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, domain.ErrInvalidPolicyPattern.Error(), http.StatusBadRequest)
 		return
 	}
-	p, err := s.svc.CreatePolicy(r.Context(), req.ActorRoles, req.Name, req.Role, req.ResourcePattern, actionPattern, domain.Effect(req.Effect), req.CreatedBy, cmp.Or(req.ActorID, req.CreatedBy), given(req.Proof))
+	p, err := s.svc.CreatePolicyUnder(r.Context(), req.ActorRoles, req.Name, req.Role, req.ResourcePattern, actionPattern, domain.Effect(req.Effect), domain.ReadConditions(req.Conditions), req.CreatedBy, cmp.Or(req.ActorID, req.CreatedBy), given(req.Proof))
 	if err != nil {
 		// A refusal says why; a duplicate is a conflict; anything else is the store failing —
 		// a 503 whose cause stays in this log (ADR-0043): the Gateway relays this body.
@@ -105,6 +112,8 @@ func (s *HTTPServer) handleCreatePolicy(w http.ResponseWriter, r *http.Request) 
 			http.Error(w, domain.ErrInvalidPolicyPattern.Error(), http.StatusBadRequest)
 		case errors.Is(err, domain.ErrInvalidEffect):
 			http.Error(w, domain.ErrInvalidEffect.Error(), http.StatusBadRequest)
+		case errors.Is(err, domain.ErrInvalidConditions): // its words are this service's own
+			http.Error(w, err.Error(), http.StatusBadRequest)
 		case errors.Is(err, domain.ErrInvalidPolicyText):
 			http.Error(w, domain.ErrInvalidPolicyText.Error(), http.StatusBadRequest)
 		case errors.Is(err, application.ErrAuditUnavailable):
@@ -129,12 +138,36 @@ type checkAccessRequest struct {
 	ActorRoles []string `json:"actor_roles"`
 	Resource   string   `json:"resource"`
 	Action     string   `json:"action"`
+	// Context is what the Gateway knows of the request (ADR-0236 §13); absent, nothing is.
+	Context *accesscontext.JSON `json:"context"`
+}
+
+// known is the facts of a question, none if it has no context.
+func known(context *accesscontext.JSON) accesscontext.Facts {
+	if context == nil {
+		return accesscontext.Facts{}
+	}
+	return context.Facts()
 }
 
 type checkAccessResponse struct {
 	Allowed          bool   `json:"allowed"`
 	RequiresApproval bool   `json:"requires_approval"`
 	DecisionReason   string `json:"decision_reason"`
+	// ADR-0236, for a question asked with a context, even empty: another caller may be of a version, or of
+	// a mind, that refuses a field it does not know. Its answer is the one of before.
+	Outcome      string         `json:"outcome,omitempty"`
+	Unmet        []domain.Unmet `json:"unmet,omitempty"`
+	Conditional  bool           `json:"conditional,omitempty"`
+	AllowedUntil string         `json:"allowed_until,omitempty"`
+}
+
+// untilText is when a schedule ends, to the second: never after it.
+func untilText(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
 }
 
 func (s *HTTPServer) handleCheckAccess(w http.ResponseWriter, r *http.Request) {
@@ -143,16 +176,18 @@ func (s *HTTPServer) handleCheckAccess(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	decision, err := s.svc.CheckAccess(r.Context(), req.ActorRoles, req.Resource, req.Action)
+	decision, err := s.svc.CheckAccessIn(r.Context(), req.ActorRoles, req.Resource, req.Action, known(req.Context))
 	if err != nil {
 		log.Printf("authorization: check-access failed: %v", err)
 		http.Error(w, "the access decision could not be made", http.StatusServiceUnavailable)
 		return
 	}
+	out := checkAccessResponse{Allowed: decision.Allowed, RequiresApproval: decision.RequiresApproval, DecisionReason: decision.Reason}
+	if req.Context != nil {
+		out.Outcome, out.Unmet, out.Conditional, out.AllowedUntil = string(decision.Outcome), decision.Unmet, decision.Conditional, untilText(decision.Until)
+	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(checkAccessResponse{
-		Allowed: decision.Allowed, RequiresApproval: decision.RequiresApproval, DecisionReason: decision.Reason,
-	})
+	_ = json.NewEncoder(w).Encode(out)
 }
 
 // -- capabilities (ADR-0131) -----------------------------------------------------------------
@@ -170,10 +205,14 @@ type capabilityQueryJSON struct {
 type capabilitiesRequest struct {
 	ActorRoles []string              `json:"actor_roles"`
 	Queries    []capabilityQueryJSON `json:"queries"`
+	Context    *accesscontext.JSON   `json:"context"` // ADR-0236
 }
 
 type capabilitiesResponse struct {
 	Allowed []bool `json:"allowed"`
+	// Unmet, for each question, is what is missing when nothing else is; absent if no question has any,
+	// or if they were asked without a context.
+	Unmet [][]domain.Unmet `json:"unmet,omitempty"`
 }
 
 // handleCapabilities answers the Gateway's closed list of Admin UI questions for one caller's
@@ -195,7 +234,7 @@ func (s *HTTPServer) handleCapabilities(w http.ResponseWriter, r *http.Request) 
 	for i, q := range req.Queries {
 		queries[i] = application.CapabilityQuery{Resource: q.Resource, Action: q.Action, Prefix: q.Prefix}
 	}
-	allowed, err := s.svc.Capabilities(r.Context(), req.ActorRoles, queries)
+	answers, err := s.svc.Capabilities(r.Context(), req.ActorRoles, queries, known(req.Context))
 	if errors.Is(err, application.ErrInvalidCapabilityQuery) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -205,7 +244,17 @@ func (s *HTTPServer) handleCapabilities(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "the capabilities could not be evaluated", http.StatusServiceUnavailable)
 		return
 	}
+	out := capabilitiesResponse{Allowed: make([]bool, len(answers))}
+	for i, a := range answers {
+		out.Allowed[i] = a.Allowed
+		if req.Context != nil && len(a.Unmet) > 0 {
+			if out.Unmet == nil {
+				out.Unmet = make([][]domain.Unmet, len(answers))
+			}
+			out.Unmet[i] = a.Unmet
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(capabilitiesResponse{Allowed: allowed})
+	_ = json.NewEncoder(w).Encode(out)
 }

@@ -331,5 +331,5 @@ func (s *AuthenticationService) VerifyRecoveryCode(ctx context.Context, challeng
 	if err != nil {
 		return "", 0, err
 	}
-	return s.finishWith(ctx, c, ActionLoginRecoveryCode, map[string]string{"recovery_codes_remaining": fmt.Sprint(st.Remaining)})
+	return s.finishWith(ctx, c, ActionLoginRecoveryCode, false, map[string]string{"recovery_codes_remaining": fmt.Sprint(st.Remaining)})
 }

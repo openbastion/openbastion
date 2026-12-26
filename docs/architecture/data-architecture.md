@@ -217,7 +217,10 @@ CREATE TABLE sessions (
     metadata_revision         BIGINT NOT NULL DEFAULT 0,       -- ADR-0116 : 1 à la création, +1 à chaque changement (compare-and-swap)
     metadata_key_id           TEXT NOT NULL DEFAULT '',        -- ADR-0116 : la clé HMAC qui a signé la ligne
     metadata_mac              BYTEA,                           -- ADR-0116 : HMAC-SHA-256 de la forme canonique ; la clé n'est jamais dans la base
-    legacy_unverified         BOOLEAN NOT NULL DEFAULT FALSE   -- ADR-0116 §8 : ligne d'avant l'attestation, lecture seule
+    legacy_unverified         BOOLEAN NOT NULL DEFAULT FALSE,  -- ADR-0116 §8 : ligne d'avant l'attestation, lecture seule
+    access_context_taken      BOOLEAN NOT NULL DEFAULT FALSE,  -- ADR-0236 : les deux faits suivants ont été gardés ; sous le MAC, en fin facultative
+    source_address            TEXT NOT NULL DEFAULT '',        -- ADR-0236 : adresse du titulaire à sa dernière création ou connexion, '' si inconnue
+    second_factor             BOOLEAN NOT NULL DEFAULT FALSE   -- ADR-0236 : un second facteur a été donné à cette connexion
 );
 -- ADR-0011 : `decided_by`, `decided_at` et `expires_at` d'une demande décidée ne s'écrivent que par un
 -- `UPDATE ... WHERE status = 'pending_approval'` (comparaison-échange) : une seule décision par demande.
@@ -334,7 +337,23 @@ CREATE TABLE policies_withdrawn (
     created_at TIMESTAMPTZ NOT NULL,
     withdrawn_by TEXT NOT NULL,
     withdrawn_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    reason TEXT NOT NULL
+    reason TEXT NOT NULL,
+    conditions TEXT NOT NULL DEFAULT ''   -- ADR-0236, migration 007 : vide, elle n'en avait pas
+);
+
+-- Authorization — politiques à conditions (ADR-0236, migration 007). Une table à part : un réplica d'avant
+-- ne la lit pas, donc n'accorde rien par elles. `conditions` est leur forme canonique.
+CREATE TABLE policies_conditional (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    role TEXT NOT NULL,
+    resource_pattern TEXT NOT NULL,
+    action_pattern TEXT NOT NULL,
+    effect TEXT NOT NULL CHECK (effect = 'allow'),
+    conditions TEXT NOT NULL CHECK (conditions <> ''),
+    created_by TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (role, resource_pattern, action_pattern, conditions)
 );
 
 -- Authentication — relecture des annuaires (ADR-0229 §12, migration 020) : une ligne par annuaire.
@@ -927,6 +946,7 @@ Les tables déjà livrées sont conservées ici comme référence du schéma ré
 | `authorization_access_changes`, `authentication_access_changes`, `password_vault_access_changes` | Authorization, Authentication, Password Vault | Outbox des changements à signaler au Session Broker (ADR-0223 §4) |
 | `authentication_audit_owed` | Authentication | Événements d'audit dus pour une désactivation ou un retrait de rôles (ADR-0229 §10) |
 | `authorization_audit_owed` | Authorization | Événements d'audit dus pour un `deny` créé (ADR-0225 §9) ou un `allow` retiré (ADR-0231) |
+| `policies_conditional` | Authorization | Politiques `allow` avec des conditions d'horaire, de réseau ou de second facteur (ADR-0236 §17) |
 | `policies_withdrawn` | Authorization | Politiques retirées, avec l'auteur, la date et le motif ; aucune décision ne la lit (ADR-0231 §8) |
 | `directory_resyncs` | Authentication | Échéance de la relecture de chaque annuaire, et échec déjà signalé (ADR-0229 §12) |
 | `user_activation_codes` | Authentication | Empreinte du code d'activation d'un compte local, 24 h, une fois (ADR-0229 §8) |

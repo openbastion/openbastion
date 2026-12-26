@@ -44,17 +44,19 @@ func (s *AuthenticationService) challengeOfDisabled(ctx context.Context, c domai
 // The account is read each time (ADR-0229 §2): the roles are those of the token that are still the
 // account's. A role taken away stops at once; one gained waits for a new login, since it may require
 // a second factor this token did not prove.
-func (s *AuthenticationService) VerifyToken(ctx context.Context, token string) (userID, username string, roles []string, err error) {
-	userID, username, held, epoch, _, err := s.tokens.Verify(token)
+//
+// secondFactor: one was given at the login of this token (ADR-0236).
+func (s *AuthenticationService) VerifyToken(ctx context.Context, token string) (userID, username string, roles []string, secondFactor bool, err error) {
+	userID, username, held, epoch, secondFactor, _, err := s.tokens.Verify(token)
 	if err != nil {
-		return "", "", nil, err
+		return "", "", nil, false, err
 	}
 	u, err := s.activeUser(ctx, userID)
 	if err != nil {
-		return "", "", nil, fmt.Errorf("%w: %v", ErrTokenCheckUnavailable, err)
+		return "", "", nil, false, fmt.Errorf("%w: %v", ErrTokenCheckUnavailable, err)
 	}
 	if u == nil || u.TokenEpoch != epoch {
-		return "", "", nil, ErrTokenRevoked
+		return "", "", nil, false, ErrTokenRevoked
 	}
 	roles = []string{}
 	for _, r := range held {
@@ -62,5 +64,5 @@ func (s *AuthenticationService) VerifyToken(ctx context.Context, token string) (
 			roles = append(roles, r)
 		}
 	}
-	return userID, username, roles, nil
+	return userID, username, roles, secondFactor, nil
 }

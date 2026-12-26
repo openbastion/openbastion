@@ -106,7 +106,7 @@ func (s *AuthenticationService) tokenOrChallengeWithTrustedDevice(ctx context.Co
 			return "", 0, err
 		}
 		if trusted {
-			token, ttl, err := s.issueWith(ctx, u, roles, ActionLogin, map[string]string{"second_factor": "trusted_device", "device": trustedDeviceID(device.ID)})
+			token, ttl, err := s.issueWith(ctx, u, roles, ActionLogin, false, map[string]string{"second_factor": "trusted_device", "device": trustedDeviceID(device.ID)})
 			if err == nil {
 				s.clearFailures(ctx, source, loginName)
 			}
@@ -180,13 +180,16 @@ func (s *AuthenticationService) tokenOrChallengeWithTrustedDevice(ctx context.Co
 
 // issue writes the login to the audit, then issues the token: no audit, no token (ADR-0064).
 func (s *AuthenticationService) issue(ctx context.Context, u *domain.User, roles []string, action string) (string, time.Duration, error) {
-	return s.issueWith(ctx, u, roles, action, nil)
+	return s.issueWith(ctx, u, roles, action, false, nil)
 }
 
 // issueWith is issue, its audit event carrying extra details too. Every token is issued here: the
 // account is read again, so that one disabled at any step before gets none (ErrAccountDisabled), and
 // the token carries the epoch of that reading (ADR-0229).
-func (s *AuthenticationService) issueWith(ctx context.Context, u *domain.User, roles []string, action string, extra map[string]string) (string, time.Duration, error) {
+//
+// secondFactor goes in the token, as a condition of access (ADR-0236 §6): true if one was given at this
+// login. A trusted device excuses it, and a recovery code stands for one that is lost: neither is one.
+func (s *AuthenticationService) issueWith(ctx context.Context, u *domain.User, roles []string, action string, secondFactor bool, extra map[string]string) (string, time.Duration, error) {
 	current, err := s.activeUser(ctx, u.ID)
 	if err != nil {
 		return "", 0, err
@@ -204,7 +207,7 @@ func (s *AuthenticationService) issueWith(ctx context.Context, u *domain.User, r
 	if err := s.recordWith(ctx, u.ID, action, "account", u.Username, details); err != nil {
 		return "", 0, err
 	}
-	token, err := s.tokens.Issue(u.ID, u.Username, roles, current.TokenEpoch, s.clock().Add(s.ttl))
+	token, err := s.tokens.Issue(u.ID, u.Username, roles, current.TokenEpoch, secondFactor, s.clock().Add(s.ttl))
 	if err != nil {
 		return "", 0, err
 	}
@@ -302,13 +305,15 @@ func (s *AuthenticationService) VerifyMFA(ctx context.Context, challenge, code s
 	return s.finish(ctx, c, ActionLoginMFA)
 }
 
-// finish deletes the challenge and issues the token, with the roles of the password's check.
+// finish deletes the challenge a second factor answered and issues the token, with the roles of the
+// password's check.
 func (s *AuthenticationService) finish(ctx context.Context, c domain.MFAChallenge, action string) (string, time.Duration, error) {
-	return s.finishWith(ctx, c, action, nil)
+	return s.finishWith(ctx, c, action, true, nil)
 }
 
-// finishWith is finish, its audit event carrying extra details too.
-func (s *AuthenticationService) finishWith(ctx context.Context, c domain.MFAChallenge, action string, extra map[string]string) (string, time.Duration, error) {
+// finishWith is finish, for a challenge answered with a second factor or not, its audit event carrying
+// extra details too.
+func (s *AuthenticationService) finishWith(ctx context.Context, c domain.MFAChallenge, action string, secondFactor bool, extra map[string]string) (string, time.Duration, error) {
 	if err := s.mfa.DeleteChallenge(ctx, c.Hash); err != nil {
 		return "", 0, err
 	}
@@ -316,7 +321,7 @@ func (s *AuthenticationService) finishWith(ctx context.Context, c domain.MFAChal
 	if err != nil {
 		return "", 0, err
 	}
-	token, ttl, err := s.issueWith(ctx, u, c.Roles, action, extra)
+	token, ttl, err := s.issueWith(ctx, u, c.Roles, action, secondFactor, extra)
 	if errors.Is(err, ErrAccountDisabled) {
 		return "", 0, s.challengeOfDisabled(ctx, c)
 	}

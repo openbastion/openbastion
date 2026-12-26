@@ -10,6 +10,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/openbastion/openbastion/pkg/accesscontext"
 	"github.com/openbastion/openbastion/services/access/authorization/internal/application"
 	"github.com/openbastion/openbastion/services/access/authorization/internal/domain"
 	"github.com/openbastion/openbastion/services/access/authorization/internal/infrastructure"
@@ -91,18 +92,18 @@ func TestCapabilities_ABroadAllowShowsNoBreakGlass(t *testing.T) {
 		{Resource: "breakglass:account:acc_1", Action: "session:breakglass"},
 		{Resource: "vault:account:", Action: "session:create", Prefix: true},
 	}
-	got, err := storedPolicies(t, allow("broad", "ops", "*", "*")).Capabilities(ctx, []string{"ops"}, queries)
+	got, err := storedPolicies(t, allow("broad", "ops", "*", "*")).Capabilities(ctx, []string{"ops"}, queries, accesscontext.Facts{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got[0] || got[1] || !got[2] {
+	if got[0].Allowed || got[1].Allowed || !got[2].Allowed {
 		t.Fatalf("capabilities under an allow on *: %v, want [false false true]", got)
 	}
-	got, err = storedPolicies(t, allow("named", "ops", "breakglass:account:*", "session:breakglass")).Capabilities(ctx, []string{"ops"}, queries)
+	got, err = storedPolicies(t, allow("named", "ops", "breakglass:account:*", "session:breakglass")).Capabilities(ctx, []string{"ops"}, queries, accesscontext.Facts{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got[0] || !got[1] || got[2] {
+	if !got[0].Allowed || !got[1].Allowed || got[2].Allowed {
 		t.Fatalf("capabilities under a named break-glass allow: %v, want [true true false]", got)
 	}
 }

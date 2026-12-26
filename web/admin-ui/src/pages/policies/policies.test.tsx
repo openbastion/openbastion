@@ -5,7 +5,7 @@ import { SignedInContext } from "../../shared/session";
 import { CapabilitiesContext, capabilitiesFrom } from "../../shared/capabilities";
 import { fakeApi } from "../../test-helpers";
 import { Policies } from "./Policies";
-import { readRoleNames, validExplanation, validPolicyPage, validSimulation, withdrawalRefusals } from "./policyData";
+import { conditionsOf, noConditions, readRoleNames, validExplanation, validPolicyPage, validSimulation, withdrawalRefusals } from "./policyData";
 
 const open = { id: "policy_1", name: "dba-open", role: "dba", resourcePattern: "vault:account:*", actionPattern: "session:create", effect: "allow", createdBy: "admin", createdAt: "2026-12-24T10:00:00Z" };
 const freeze = { ...open, id: "policy_2", name: "freeze-42", effect: "deny" };
@@ -525,4 +525,117 @@ describe("what the screen takes from an answer", () => {
   });
 
   it("reads the roles typed, each once", () => expect(readRoleNames(" a, b ,,a")).toEqual(["a", "b"]));
+});
+
+describe("the conditions of a policy (ADR-0236)", () => {
+  const office = { time: { days: ["mon", "fri"], from: "08:00", to: "18:00", timeZone: "Europe/Paris" }, networks: ["10.0.0.0/8"], secondFactor: "required" };
+  const night = { time: { days: ["sun"], from: "22:00", to: "06:00", timeZone: "UTC" } };
+
+  it("says in the list what each authorization asks for, in full", async () => {
+    mount({ "GET /policies": { body: { ...page, totalItems: 3, items: [{ ...open, conditions: office }, { ...open, id: "p3", conditions: night }, { ...open, id: "p4", conditions: { unreadable: true } }] } } });
+    const rows = within(await screen.findByRole("table")).getAllByRole("row").map((row) => row.textContent);
+    expect(rows[1]).toContain("lun., ven. de 08:00 à 18:00 (Europe/Paris)");
+    expect(rows[1]).toContain("depuis 10.0.0.0/8");
+    expect(rows[1]).toContain("second facteur exigé");
+    expect(rows[2]).toContain("dim. de 22:00 à 06:00 le lendemain (UTC)");
+    expect(rows[3]).toContain("n'autorise rien ici");
+  });
+
+  it("shows no policy whose conditions it does not know", () => {
+    for (const conditions of [{}, null, { country: "FR" }, { unreadable: false }, { time: { ...office.time, days: ["lundi"] } }, { time: { ...office.time, days: [] } }, { networks: [] }, { secondFactor: "optional" }]) {
+      expect(validPolicyPage({ ...page, items: [{ ...open, conditions }] }, 1), JSON.stringify(conditions)).toBe(false);
+    }
+  });
+
+  it("creates them, and shows them where the second factor is asked", async () => {
+    const { calls, routes } = mount({ "POST /policies": { status: 428, body: { challenge: "ch-1", expiresIn: 120, factors: ["totp"] } } });
+    const form = await creation();
+    fill(form, "allow");
+    fireEvent.click(within(form).getByLabelText("Limiter à un horaire"));
+    fireEvent.click(within(form).getByLabelText("mer."));
+    type(form, "Fuseau horaire", " Europe/Paris ");
+    type(form, "À", "00:00");
+    type(form, "Réseaux autorisés", "10.0.0.0/8, 192.0.2.4");
+    fireEvent.click(within(form).getByLabelText("Exiger un second facteur"));
+    fireEvent.submit(form);
+    const dialog = await screen.findByRole("dialog", { name: "Créer cut" });
+    expect(within(dialog).getAllByRole("definition").at(-1)!.textContent).toBe("lun., mar., jeu., ven. de 08:00 à 24:00 (Europe/Paris)depuis 10.0.0.0/8, 192.0.2.4second facteur exigé");
+    routes["POST /policies"] = { status: 201, body: {} };
+    fireEvent.change(within(dialog).getByLabelText(/Code de vérification/), { target: { value: "123456" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Vérifier et continuer" }));
+    await screen.findByText(/cut.*créée/);
+    const asked = { ...candidate, effect: "allow", conditions: { time: { days: ["mon", "tue", "thu", "fri"], from: "08:00", to: "24:00", timeZone: "Europe/Paris" }, networks: ["10.0.0.0/8", "192.0.2.4"], secondFactor: "required" } };
+    expect(posts(calls).map((c) => c.body)).toEqual([asked, { ...asked, proof: { challenge: "ch-1", factor: "totp", code: "123456" } }]);
+    // The next policy starts without them.
+    expect((within(form).getByLabelText("Exiger un second facteur") as HTMLInputElement).checked).toBe(false);
+    expect(within(form).queryByLabelText("Fuseau horaire")).toBeNull();
+  });
+
+  it("never leaves out a condition that the policy cannot have", async () => {
+    const { calls } = mount();
+    const form = await creation();
+    fill(form);
+    fireEvent.click(within(form).getByLabelText("Exiger un second facteur"));
+    fireEvent.submit(form);
+    expect((await within(form).findByRole("alert")).textContent).toContain("Seule une autorisation");
+    type(form, "Effet", "allow");
+    type(form, "Motif d’action", "session:*");
+    click(form, "Essayer sans créer");
+    expect((await within(form).findByRole("alert")).textContent).toContain("Seule une autorisation");
+    type(form, "Motif d’action", "session:breakglass");
+    fireEvent.click(within(form).getByLabelText("Limiter à un horaire"));
+    for (const day of ["lun.", "mar.", "mer.", "jeu.", "ven."]) fireEvent.click(within(form).getByLabelText(day));
+    fireEvent.submit(form);
+    expect((await within(form).findByRole("alert")).textContent).toContain("au moins un jour");
+    expect(posts(calls)).toEqual([]);
+  });
+
+  it("asks what the policies answer to a supposed request, and says what is missing", async () => {
+    const { calls, routes } = mount({ "POST /policies/explain": { body: { allowed: false, outcome: "conditions_not_met", unmet: ["time", "network"], roles: ["dba"], policies: [{ policy: { ...open, conditions: office }, part: "unmet", unmet: ["time", "network"] }], totalPolicies: 1 } } });
+    const form = await why();
+    type(form, "Rôles", "dba");
+    type(form, "Ressource exacte", "vault:account:acc_1");
+    type(form, "Date et heure", "2026-12-28T20:00");
+    type(form, "Adresse d'origine", " 192.0.2.4 ");
+    fireEvent.click(within(form).getByLabelText("Second facteur présenté à la connexion"));
+    click(form, "Expliquer");
+    await within(form).findByText("Il manque : horaire, réseau.");
+    const row = within(within(form).getByRole("table")).getAllByRole("row")[1];
+    expect(row.textContent).toContain("conditions non remplieshoraire, réseau");
+    expect(posts(calls)[0].body).toEqual({ roles: ["dba"], resource: "vault:account:acc_1", action: "session:create", context: { at: new Date("2026-12-28T20:00").toISOString(), sourceAddress: "192.0.2.4", secondFactor: true } });
+    routes["POST /policies/explain"] = { body: { allowed: true, outcome: "allowed", allowedUntil: "2026-12-28T17:00:00Z", roles: ["dba"], policies: [], totalPolicies: 0 } };
+    type(form, "Date et heure", "");
+    expect(within(form).queryByRole("table")).toBeNull();
+    click(form, "Expliquer");
+    await within(form).findByText(/Cet accès est ouvert jusqu'au 28\/12\/2026/);
+  });
+
+  it("tries the policy with the supposed request", async () => {
+    const { calls } = mount({ "POST /policies/simulate": { body: { ...trial, refusal: "invalid_conditions", questions: [{ before: { allowed: false, outcome: "no_policy" }, after: { allowed: false, outcome: "conditions_not_met" } }] } } });
+    const form = await creation();
+    fill(form, "allow");
+    type(form, "Réseaux autorisés", "10.0.0.0/8");
+    type(form, "Adresse d'origine", "192.0.2.4");
+    click(form, "Essayer sans créer");
+    const result = await screen.findByRole("region", { name: "Résultat de l'essai" });
+    expect(result.textContent).toMatch(/après conditions non remplies/);
+    expect(within(result).getByRole("alert").textContent).toContain("une condition n'est pas valide");
+    expect(posts(calls)[0].body).toMatchObject({ policy: { conditions: { networks: ["10.0.0.0/8"] } }, context: { sourceAddress: "192.0.2.4" } });
+  });
+
+  it("believes no answer that contradicts itself about them", () => {
+    const answer = { allowed: false, outcome: "conditions_not_met", unmet: ["time"], roles: [], policies: [], totalPolicies: 0 };
+    expect(validExplanation(answer, false)).toBe(true);
+    // Written by a later version of the server: it closes the access, and must not hide the rest.
+    expect(validExplanation({ ...answer, unmet: ["unknown"], policies: [{ policy: { ...open, conditions: { unreadable: true } }, part: "unmet", unmet: ["unknown"] }], totalPolicies: 1 }, false)).toBe(true);
+    for (const change of [{ unmet: undefined }, { unmet: [] }, { unmet: ["country"] }, { allowed: true, outcome: "allowed" }, { allowedUntil: "2026-12-28T17:00:00Z" }, { policies: [{ policy: open, part: "unmet", unmet: ["x"] }], totalPolicies: 1 }]) {
+      expect(validExplanation({ ...answer, ...change }, false), JSON.stringify(change)).toBe(false);
+    }
+    expect(validExplanation({ ...answer, allowed: true, outcome: "allowed", unmet: undefined, allowedUntil: "soon" }, false)).toBe(false);
+  });
+
+  it("sends no condition that was not asked for", () => {
+    expect(conditionsOf(noConditions())).toBeUndefined();
+    expect(conditionsOf({ ...noConditions(), networks: " , " })).toBeUndefined();
+  });
 });

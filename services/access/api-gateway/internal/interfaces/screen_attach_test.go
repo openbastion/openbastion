@@ -47,7 +47,7 @@ func testScreenTicketHidden(t *testing.T, protocol string) {
 	g := NewGatewayServer(nil, nil, nil, "", "", "", "", "").WithScreenAttach(unusedScreenDialer{}, false)
 	r := httptest.NewRequest(http.MethodPost, "/sessions/session-1/connect", strings.NewReader("{}"))
 	w := httptest.NewRecorder()
-	g.handleConnectAction(w, r, broker.URL, "session-1", "operator-1")
+	g.handleConnectAction(w, r, broker.URL, "session-1", identity{UserID: "operator-1"})
 	if w.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}
@@ -127,7 +127,7 @@ func TestConnectVNC_FailsClosedWhenAttachRelayIsNotConfigured(t *testing.T) {
 	defer broker.Close()
 	g := NewGatewayServer(nil, nil, nil, "", "", "", "", "")
 	w := httptest.NewRecorder()
-	g.handleConnectAction(w, httptest.NewRequest(http.MethodPost, "/connect", strings.NewReader("{}")), broker.URL, "s", "u")
+	g.handleConnectAction(w, httptest.NewRequest(http.MethodPost, "/connect", strings.NewReader("{}")), broker.URL, "s", identity{UserID: "u"})
 	if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), "secret") {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}

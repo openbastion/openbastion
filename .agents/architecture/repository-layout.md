@@ -13,6 +13,7 @@ AGENTS.md                        point d'entrée des agents IA
 pkg/
   proxycore/                     pipeline proxy commun (listener, credential fetcher, tap, terminator) — ADR-0006
   rdp/                           transport X.224 + HYBRID/TLS épinglé, CredSSP NTLM v5/v6 avec authInfo scellé, MCS/GCC, licences, capacités, affichage, saisie et canaux d'une liste fermée — ADR-0071
+  accesscontext/                 faits d'une requête (adresse, second facteur), de la Gateway au Broker, au Vault et à Authorization — ADR-0236 ; stdlib seulement
   mtls/                          identité par certificat, Guard, rechargement, PKI de dev — ADR-0010
   migrate/                       migrations de schéma versionnées, sous verrou, une fois, checksum figé (sept magasins PostgreSQL) — ADR-0030 ; stdlib seulement
   refusalbudget/                 seau à jetons par identité des refus écrits dans l'audit (Broker, Recorder, proxy RDP/VNC) — ADR-0020, ADR-0024, ADR-0206 ; stdlib seulement

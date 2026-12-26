@@ -103,10 +103,11 @@ func TestFinishOIDC_TheRolesAreTheMapsNotTheProviders_AndTheAccountIsOIDCSub(t *
 	if err != nil || ttl != time.Hour {
 		t.Fatalf("FinishOIDC: %v", err)
 	}
-	userID, username, roles, _, _, err := tokens.Verify(token)
+	userID, username, roles, _, _, _, err := tokens.Verify(token)
 	if err != nil || username != "oidc:sub-42" || fmt.Sprint(roles) != "[dba]" {
 		t.Fatalf("token: %s %v %v — want oidc:sub-42 with [dba] only: a group named like a role gives nothing", username, roles, err)
 	}
+	saysSecondFactor(t, tokens, token, false)
 	u, _ := store.GetByID(context.Background(), userID)
 	if u.IdentitySource != domain.SourceOIDC || u.ExternalSubject != "sub-42" || u.DisplayName != "root-admin" || u.PasswordHash != "" {
 		t.Fatalf("account %+v", u)
@@ -155,13 +156,13 @@ func TestFinishOIDC_NoMappedRoleIsRefused_AndRolesFollowTheGroupsAtEachLogin(t *
 	}
 	p.next.Groups = []string{"bastion-admins"}
 	tok, _, _ := svc.FinishOIDC(context.Background(), "code", start(t, svc))
-	_, _, roles, _, _, _ := tokens.Verify(tok)
+	_, _, roles, _, _, _, _ := tokens.Verify(tok)
 	if fmt.Sprint(roles) != "[platform-admin vault-admin]" {
 		t.Fatalf("roles %v", roles)
 	}
 	p.next.Groups = []string{"dbas"} // left the admins at the provider
 	tok, _, _ = svc.FinishOIDC(context.Background(), "code", start(t, svc))
-	id, _, roles, _, _, _ := tokens.Verify(tok)
+	id, _, roles, _, _, _, _ := tokens.Verify(tok)
 	if fmt.Sprint(roles) != "[dba]" {
 		t.Fatalf("after leaving the group: %v, want [dba]", roles)
 	}

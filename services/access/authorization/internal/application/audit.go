@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"maps"
 	"time"
 
 	"github.com/openbastion/openbastion/services/access/authorization/internal/domain"
@@ -33,13 +34,15 @@ type AuditEmitter interface {
 var ErrAuditUnavailable = errors.New("the audit cannot be written now: nothing was done")
 
 func creationEvent(p *domain.Policy, actorID string) domain.AuditEvent {
-	return domain.AuditEvent{
+	e := domain.AuditEvent{
 		ActorID: actorID, Action: ActionPolicyCreated, ResourceType: "policy", ResourceID: p.ID,
 		Details: map[string]string{
 			"name": p.Name, "role": p.Role, "effect": string(p.Effect),
 			"resource_pattern": p.ResourcePattern, "action_pattern": p.ActionPattern,
 		},
 	}
+	maps.Copy(e.Details, p.Conditions.Details())
+	return e
 }
 
 // withdrawalEvent says who withdrew p, and why: p is in it whole, since it is no longer in force.

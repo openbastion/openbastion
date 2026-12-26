@@ -75,9 +75,10 @@ func TestLockThroughTrustedDevice_TheRightPasswordWithTheAccountsDevicePasses(t 
 	if err != nil || token == "" {
 		t.Fatalf("the holder with their trusted device: %v", err)
 	}
-	if _, username, _, _, _, err := w.tokens.Verify(token); err != nil || username != "root" {
+	if _, username, _, _, _, _, err := w.tokens.Verify(token); err != nil || username != "root" {
 		t.Fatalf("the token: %s %v", username, err)
 	}
+	saysSecondFactor(t, w.tokens, token, false)
 	if !strings.Contains(w.audit.actions(), application.ActionLogin+":") {
 		t.Fatalf("the login is not in the audit: %s", w.audit.actions())
 	}

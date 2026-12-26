@@ -653,6 +653,20 @@ Depuis ADR-0225, trois routes de plus, HTTP/JSON sous mTLS, pour le certificat `
 
 Depuis ADR-0231, `POST /authz/v1/policies/{policy_id}/withdraw`, `api-gateway` **seul** aussi : `{actorId, actorRoles, reason, proof}`. `200` avec la politique retirée ; `428` avec `{challenge, expiresIn, factors, webauthn}` pour un `deny` ; refus en un mot, que la Gateway relaie. `simulate` prend `policy` **ou** `withdraw`. **Authorization appelle alors Authentication** (`AUTHENTICATION_URL`, certificat `authorization`) : `POST /auth/v1/internal/policy-proof`, § 27. **Depuis ADR-0232**, la création d'un `allow` (`POST /authz/v1/policies`, champ `proof`) fait de même et répond `428`, `403` et `429` dans les mêmes termes ; un `403 second_factor_unavailable`, que seule Authentication peut dire, la laisse passer et s'écrit à l'audit (`second_factor` : `none`).
 
+**Depuis ADR-0236**, ces routes HTTP/JSON prennent les faits de la requête et rendent ce qui manque. **Sans `context` dans la question, la réponse est celle d'avant** : la Gateway et le Workflow Service refusent un champ qu'ils ne connaissent pas. Un `context` vide suffit pour recevoir les nouveaux champs :
+
+| Route | Question | Réponse, en plus |
+|---|---|---|
+| `check-access` | `context: {source_address, second_factor}` | `outcome` (`allowed`, `denied_by_policy`, `no_policy`, `conditions_not_met`), `unmet` (`time`, `network`, `second_factor`, `unknown`), `conditional` (une politique à conditions a compté), `allowed_until` (RFC 3339, fin de l'horaire) |
+| `capabilities` | le même `context` | `unmet`, une liste par question, absent si aucune n'en a |
+| `policies/explain`, `policies/simulate` | `context: {at, sourceAddress, secondFactor}`, supposé | voir `docs/api/rest/openapi.yaml` |
+
+- **L'heure est celle d'Authorization**, jamais celle de l'appelant. Un fait absent ou illisible ne remplit aucune condition, et `allowed` suffit à un appelant qui n'envoie rien.
+- **`POST /authz/v1/policies/conditional`**, `api-gateway` seul : le corps de `POST /authz/v1/policies` avec `conditions`. Une route à part, parce qu'une Authorization d'avant ignorerait le champ et créerait la politique sans ses conditions ; là, elle répond `404`.
+- **`capabilities` refuse un champ inconnu** : une Authorization d'avant répond `400` à un Vault à jour. L'ordre de mise à jour est dans `docs/deployment/upgrades.md`.
+- **L'en-tête `X-Openbastion-Access-Context`** porte ces faits, en JSON (`{"source_address":"…","second_factor":true}`, 256 octets au plus), de la Gateway au Session Broker (création et `connect` ; l'approbation et le balayage relisent les faits gardés avec la session) et au Vault (`usable-accounts`). La Gateway l'écrit elle-même et remplace celui d'un client ; Broker et Vault ne reçoivent que des appels mTLS de services nommés. `source_address` n'y est que si `TRUSTED_PROXY_CIDRS` est réglée.
+- **Refus du Broker** : `403` `{"code":"access_conditions_not_met","message":"…","unmet":[…]}`, relayé tel quel.
+
 ## 9. Flux MVP annoté au niveau RPC
 
 ```mermaid
@@ -848,6 +862,7 @@ Transport HTTP/JSON sous mTLS, sans message Protobuf. Route : `GET /vault/v1/usa
   - il demande à l'Authorization Service, par lots de 100 (`POST /authz/v1/capabilities`, § 8), la décision exacte `session:create` sur `vault:account:{id}` ;
   - il garde les comptes accordés, dans l'ordre des identifiants, 500 au plus.
 - **Réponse `200`** : `{"accounts":[{"id","name","protocol","approvalRequired"}],"truncated":bool}`, `Cache-Control: no-store`. Le type `domain.AccountSummary` ne porte rien d'autre : ni cible, ni identifiant de connexion, ni épinglage.
+- **Comptes fermés par leurs conditions (ADR-0236)** : gardés dans la liste, avec `unmet`. Le Vault lit les faits de la requête dans `X-Openbastion-Access-Context`.
 - **`422 too_many_accounts`** : plus de 5 000 comptes actifs.
 - **`503`** : l'Authorization Service a échoué ou n'a pas rendu une décision par question. Aucune liste partielle.
 - **Mesure** (PostgreSQL 16 local, Authorization Service réel, 4 992 comptes actifs) : un rôle qui n'a droit qu'à 10 comptes, pour qui chaque compte est demandé (50 lots), attend de 181 à 298 ms, et 1,42 s au premier appel. Un rôle qui a droit à tous s'arrête à 500 comptes, en moins de 125 ms.
@@ -936,7 +951,7 @@ HTTP/JSON sous mTLS, `POST`, certificat `admin-cli` seulement. Le compte est nom
 
 Refus communs : `400` motif, rôle ou corps invalide ; `404` compte inconnu ; `409` rôles venus d'un fournisseur, ou compte changé entre-temps ; `503` audit ou base muets, rien n'est fait. `disable`, et `roles` quand il ne fait que retirer, ne dépendent pas de l'audit. `POST /auth/v1/users` (création) répond aussi `503` sans audit.
 
-**`POST /auth/v1/verify`** (Gateway) relit le compte à chaque appel : `200` avec les rôles du jeton **encore** portés par le compte ; `401` jeton invalide, compte absent ou désactivé, jeton d'avant la dernière désactivation ; `503` si le compte ne peut pas être lu. La Gateway ne prend que `401` pour un refus du jeton ; toute autre réponse que `200` donne `503` à son client.
+**`POST /auth/v1/verify`** (Gateway) relit le compte à chaque appel : `200` avec les rôles du jeton **encore** portés par le compte ; `401` jeton invalide, compte absent ou désactivé, jeton d'avant la dernière désactivation ; `503` si le compte ne peut pas être lu. `secondFactor` (ADR-0236) dit si un second facteur a été donné à la connexion de ce jeton : faux pour un jeton d'avant, un appareil de confiance, un code de récupération et une connexion OIDC. La Gateway ne prend que `401` pour un refus du jeton ; toute autre réponse que `200` donne `503` à son client.
 
 ## 27. API Gateway → Authentication Service — administration des comptes par l'API publique (ADR-0229)
 
@@ -954,7 +969,7 @@ HTTP/JSON sous mTLS, certificat `api-gateway` seulement. La Gateway a vérifié 
 - **Compte** : `{id, username, display_name, identity_source, identity_provider, roles, state, disabled_at, revision}`, jamais une empreinte de mot de passe.
 - **`428`** : un second facteur est demandé ; corps `{challenge, expires_in, factors, webauthn}`. L'appelant renvoie le même corps avec `proof` : `{challenge, factor, code}` ou `{challenge, factor, webauthn}`.
 - **Refus** : un mot en texte brut, le même que celui de l'API publique (`docs/api/rest/openapi.yaml`). La Gateway ne relaie que les mots qu'elle connaît, sous leur statut ; toute autre réponse, un `401` d'abord, devient `503`.
-- **`POST /auth/v1/internal/policy-proof`** (ADR-0231, ADR-0232), certificat **`authorization` seulement** : `{actor_user_id, policy_id, reason, proof}`. `204` : prouvé, une fois, pour cet auteur, cette politique et ce motif. Pour une création : `{actor_user_id, creates: {name, role, resource_pattern, action_pattern, effect}, proof}`, les cinq champs remplis et liés à la preuve ; `policy_id` et `creates` ensemble : `400`. `428`, `403` (`second_factor_*`) et `429` comme ci-dessus. La Gateway est refusée : elle ne peut ni répondre à la place d'Authentication, ni se passer de la preuve.
+- **`POST /auth/v1/internal/policy-proof`** (ADR-0231, ADR-0232), certificat **`authorization` seulement** : `{actor_user_id, policy_id, reason, proof}`. `204` : prouvé, une fois, pour cet auteur, cette politique et ce motif. Pour une création : `{actor_user_id, creates: {name, role, resource_pattern, action_pattern, effect}, proof}`, les cinq champs remplis et liés à la preuve ; `policy_id` et `creates` ensemble : `400`. Pour une politique à conditions (ADR-0236), `creates_conditional` à la place de `creates` : les mêmes champs et `conditions`, leur forme canonique ; une version d'avant répond `400`, et rien n'est créé. `428`, `403` (`second_factor_*`) et `429` comme ci-dessus. La Gateway est refusée : elle ne peut ni répondre à la place d'Authentication, ni se passer de la preuve.
 - `POST /auth/v1/activate` `{username, code, password}` : relayée de `POST /auth/activate`, sans jeton. `204`, ou `400`, `401`, `429`, `503`.
 
 ## 28. SSH Proxy → Session Broker — `CommandReviews` (ADR-0228 (c))
