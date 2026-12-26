@@ -119,7 +119,7 @@ func TestEstablishSessionTakesNoTargetAndNoOtherEngine(t *testing.T) {
 		`{"session_id":"s1","actor_id":"alice","protocol":"postgresql","target_host":"db:5432","vault_scope_token":"scope","ttl_seconds":300}`: http.StatusBadRequest,
 		`{"session_id":"s1","actor_id":"alice","protocol":"postgresql","break_glass":true,"vault_scope_token":"scope","ttl_seconds":300}`:      http.StatusBadRequest,
 		`{"session_id":"s1","protocol":"postgresql","vault_scope_token":"scope","ttl_seconds":300}`:                                            http.StatusBadRequest,
-		`{"session_id":"s1","actor_id":"alice","protocol":"mysql","vault_scope_token":"scope","ttl_seconds":300}`:                              http.StatusConflict,
+		`{"session_id":"s1","actor_id":"alice","protocol":"redis","vault_scope_token":"scope","ttl_seconds":300}`:                              http.StatusConflict,
 	} {
 		rec := httptest.NewRecorder()
 		s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(body)))

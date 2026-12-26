@@ -103,14 +103,17 @@ func runService() {
 	}
 	log.Printf("database-proxy: target addresses: exceptions %s (TARGET_ALLOWED_CIDRS), also refused %s (TARGET_DENIED_CIDRS)", targetPolicy.Allowed(), targetPolicy.Denied())
 
-	postgresql := &engine.PostgreSQL{Dial: (&targetdial.Dialer{Policy: targetPolicy, Timeout: time.Minute}).DialContext,
-		Timeout: time.Duration(boundedInt("DATABASE_CONNECT_TIMEOUT_SECONDS", 10, 1, 15)) * time.Second}
-	engines, err := enginesFrom(os.Getenv("DATABASE_ENGINES"), map[string]engine.Engine{"postgresql": postgresql})
+	dial := (&targetdial.Dialer{Policy: targetPolicy, Timeout: time.Minute}).DialContext
+	connectTimeout := time.Duration(boundedInt("DATABASE_CONNECT_TIMEOUT_SECONDS", 10, 1, 15)) * time.Second
+	postgresql := &engine.PostgreSQL{Dial: dial, Timeout: connectTimeout}
+	mysql := &engine.MySQL{Dial: dial, Timeout: connectTimeout}
+	engines, err := enginesFrom(os.Getenv("DATABASE_ENGINES"), map[string]engine.Engine{"postgresql": postgresql, "mysql": mysql})
 	if err != nil {
 		log.Fatalf("database-proxy: %v", err)
 	}
 	if len(engines) > 0 {
-		postgresql.Roots = targetRoots()
+		roots := targetRoots()
+		postgresql.Roots, mysql.Roots = roots, roots
 	}
 
 	settings := application.DefaultSettings()

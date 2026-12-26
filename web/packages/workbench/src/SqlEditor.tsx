@@ -60,7 +60,7 @@ export function statementAt(state: EditorState): string {
 }
 
 const language = (dialect: Dialect, known: Known): Extension =>
-  sql({ dialect: dialect.editor, schema: known, defaultSchema: dialect.home, upperCaseKeywords: true });
+  sql({ dialect: dialect.editor, schema: known, defaultSchema: dialect.home ?? undefined, upperCaseKeywords: true });
 
 export function SqlEditor({ ref, dialect, known, label, onRun }: { ref: Ref<SqlEditorHandle>; dialect: Dialect; known: Known; label: string; onRun: () => void }) {
   const host = useRef<HTMLDivElement>(null);

@@ -23,12 +23,12 @@ func (p *databaseProxy) EstablishDatabaseSession(_ context.Context, sessionID, h
 	return "database-proxy:8092", "ticket", p.err
 }
 
-func databaseBroker(t *testing.T) (*application.SessionBrokerService, *databaseProxy, *fakeVaultAuthorizer, *domain.Session) {
+func databaseBroker(t *testing.T, protocol string) (*application.SessionBrokerService, *databaseProxy, *fakeVaultAuthorizer, *domain.Session) {
 	t.Helper()
 	proxy, vault := &databaseProxy{fakeProxyClient: &fakeProxyClient{}}, &fakeVaultAuthorizer{}
 	broker := application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), &fakeAuthz{allowed: true}, vault, &fakeAudit{},
-		&fakeAccountLookup{protocol: "postgresql"}, proxy, everyoneActive{})
-	sess, err := broker.CreateSession(context.Background(), "alice", []string{"dba"}, "acc1", "postgresql", "incident", "", 30)
+		&fakeAccountLookup{protocol: protocol}, proxy, everyoneActive{})
+	sess, err := broker.CreateSession(context.Background(), "alice", []string{"dba"}, "acc1", protocol, "incident", "", 30)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,14 +36,20 @@ func databaseBroker(t *testing.T) (*application.SessionBrokerService, *databaseP
 }
 
 func TestConnectWorkbench_TellsTheProxyNothingOfTheTarget(t *testing.T) {
-	broker, proxy, vault, sess := databaseBroker(t)
+	for _, protocol := range []string{"postgresql", "mysql"} {
+		t.Run(protocol, func(t *testing.T) { connectWorkbench(t, protocol) })
+	}
+}
+
+func connectWorkbench(t *testing.T, database string) {
+	broker, proxy, vault, sess := databaseBroker(t, database)
 	for range 2 { // a second tab
 		endpoint, ticket, protocol, _, err := broker.ConnectWorkbench(context.Background(), sess.ID, "alice")
-		if err != nil || endpoint != "database-proxy:8092" || ticket != "ticket" || protocol != "postgresql" {
+		if err != nil || endpoint != "database-proxy:8092" || ticket != "ticket" || protocol != database {
 			t.Fatalf("%q %q %q %v", endpoint, ticket, protocol, err)
 		}
 	}
-	if len(proxy.told) != 8 || proxy.told[0] != sess.ID || proxy.told[1] != "alice" || proxy.told[2] != "postgresql" || proxy.calls != 0 {
+	if len(proxy.told) != 8 || proxy.told[0] != sess.ID || proxy.told[1] != "alice" || proxy.told[2] != database || proxy.calls != 0 {
 		t.Fatalf("told %v, %d other calls", proxy.told, proxy.calls)
 	}
 	if vault.lastProxyID != "database-proxy" {
@@ -52,7 +58,7 @@ func TestConnectWorkbench_TellsTheProxyNothingOfTheTarget(t *testing.T) {
 }
 
 func TestConnectWorkbench_RefusesOthersAndOtherTransports(t *testing.T) {
-	broker, proxy, _, sess := databaseBroker(t)
+	broker, proxy, _, sess := databaseBroker(t, "postgresql")
 	if _, _, _, _, err := broker.ConnectWorkbench(context.Background(), sess.ID, "mallory"); !errors.Is(err, domain.ErrForbidden) {
 		t.Fatalf("somebody else: %v", err)
 	}

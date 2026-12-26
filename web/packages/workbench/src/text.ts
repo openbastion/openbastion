@@ -33,6 +33,7 @@ const fr = {
   refused: {
     busy: "Une autre requête est en cours sur cette connexion.", proxy_busy: "Trop de résultats sont en cours de lecture. Réessayez dans un instant.", statement_too_long: "Cette requête est trop longue pour être enregistrée.",
     invalid_statement: "Cette requête ne peut pas être envoyée telle quelle.", session_statement_limit: "Cette session a atteint son nombre maximal de requêtes. Demandez-en une autre.",
+    not_a_read: "Ce compte est en lecture seule : seule une requête qui rend des lignes est exécutée.",
     copy_refused: "COPY depuis ou vers le poste n'est pas permis.", not_sent: "La requête n'est pas partie.",
   } as Record<string, string>,
   end: {
@@ -79,6 +80,7 @@ const en: WorkbenchText = {
   refused: {
     busy: "Another statement is running on this connection.", proxy_busy: "Too many results are being read. Try again in a moment.", statement_too_long: "This statement is too long to be recorded.",
     invalid_statement: "This statement cannot be sent as it is.", session_statement_limit: "This session has reached its number of statements. Ask for another one.",
+    not_a_read: "This account is read only: only a statement that returns rows is run.",
     copy_refused: "COPY from or to this computer is not allowed.", not_sent: "The statement was not sent.",
   },
   end: {

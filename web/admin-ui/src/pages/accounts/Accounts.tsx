@@ -50,6 +50,7 @@ import {
   SavedAccountView,
   writeSavedAccountViews,
 } from "../../shared/savedAccountViews";
+import { protocols } from "../../shared/protocols";
 
 const pageSize = 20;
 const approvalPreview = 3;
@@ -380,10 +381,7 @@ export function Accounts({
       <Label className={referenceSelectClass}>
         <Select aria-label={t("accounts.reference.allTypes")} value={protocol} onChange={(event) => setProtocol(event.target.value)}>
           <option value="">{t("accounts.reference.allTypes")}</option>
-          <option value="ssh">SSH</option>
-          <option value="rdp">RDP</option>
-          <option value="vnc">VNC</option>
-          <option value="postgresql">PostgreSQL</option>
+          {protocols.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
         </Select>
         <ChevronDown size={14} aria-hidden="true" />
       </Label>
@@ -591,7 +589,7 @@ export function Accounts({
                               onChange={(event) => updateFilterRule(index, { value: event.target.value })}
                             >
                               {rule.field === "protocol" ? <>
-                                <option value="ssh">SSH</option><option value="rdp">RDP</option><option value="vnc">VNC</option><option value="postgresql">PostgreSQL</option>
+                                {protocols.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
                               </> : null}
                               {rule.field === "approval" ? <>
                                 <option value="required">{t("accounts.filter.values.required")}</option><option value="not-required">{t("accounts.filter.values.notRequired")}</option>

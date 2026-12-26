@@ -12,6 +12,7 @@ import { Badge, Button, Checkbox, Form, Input, Label, Select, cn, emptyStateClas
 import { toolbarDateClass } from "./sessions-classes";
 import { useDirectoryDisplayNames } from "./useDirectoryDisplayNames";
 import { referenceAddressClass, referenceCellNoteClass, referenceIdentifierClass, referencePagerClass, referencePanelClass, referencePanelHeadingClass, referencePillClass, referenceSearchClass, referenceSelectClass, referenceTableClass, referenceTableFooterClass, referenceTableRangeClass, referenceTableToolbarClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
+import { protocols } from "../../shared/protocols";
 
 const MAX_WINDOW_MS = 31 * 24 * 60 * 60 * 1000;
 
@@ -195,7 +196,7 @@ export function ActiveSessions({ onInspect }: { onInspect?: (sessionId: string, 
         <Label className={referenceSelectClass}>
           <Select aria-label={t("sessions.active.protocol")} value={protocol} onChange={(event) => setProtocol(event.target.value)}>
             <option value="">{t("sessions.active.allProtocols")}</option>
-            {(["ssh", "rdp", "vnc", "postgresql"] as const).map((value) => <option key={value} value={value}>{value === "postgresql" ? "PostgreSQL" : value.toUpperCase()}</option>)}
+            {protocols.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
           </Select>
         </Label>
         <Label className={toolbarDateClass}>

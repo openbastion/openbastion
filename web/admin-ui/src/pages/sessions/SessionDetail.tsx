@@ -10,6 +10,7 @@ import { GatedButton } from "../../shared/ui/GatedButton";
 import { screenChoiceClass } from "./sessions-classes";
 import { useDirectoryDisplayNames } from "./useDirectoryDisplayNames";
 import { useSignedIn } from "../../shared/session";
+import { isDatabase } from "../../shared/protocols";
 
 // The attached screen of the session being looked at: each connection is another attach, and the
 // key restarts the viewer on the new one.
@@ -150,7 +151,7 @@ export function SessionDetail({
                 </Button>
               </span>
             ) : null}
-            {session.protocol === "postgresql" ? (
+            {isDatabase(session.protocol) ? (
               <span title={mayOpen ? undefined : t("workbench.requesterOnly")}>
                 <Button variant="primary" disabled={!mayOpen} onClick={() => onOpenWorkbench(session.id)}>{t("workbench.open")}</Button>
               </span>

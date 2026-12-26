@@ -9,6 +9,7 @@ import { OnBehalfNote } from "./OnBehalf";
 import { toolbarDateClass } from "./sessions-classes";
 import { referenceAddressClass, referenceCellMutedClass, referenceCellNoteClass, referenceIdentifierClass, referenceMockTableBadgesClass, referenceMockTableClass, referencePagerClass, referencePanelClass, referencePanelHeadingClass, referencePillClass, referenceSearchClass, referenceSelectClass, referenceTableClass, referenceTableFooterClass, referenceTableRangeClass, referenceTableToolbarClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
 import { ChevronDown, Search } from "@openbastion/icons";
+import { protocols } from "../../shared/protocols";
 
 function datePart(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -147,7 +148,7 @@ export function SessionHistory() {
         <Label className={referenceSelectClass}>
           <Select aria-label={t("sessions.history.protocol")} value={protocol} onChange={(event) => setProtocol(event.target.value)}>
             <option value="">{t("sessions.history.allProtocols")}</option>
-            {(["ssh", "rdp", "vnc", "postgresql"] as const).map((value) => <option key={value} value={value}>{value === "postgresql" ? "PostgreSQL" : value.toUpperCase()}</option>)}
+            {protocols.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
           </Select>
           <ChevronDown size={14} aria-hidden="true" />
         </Label>

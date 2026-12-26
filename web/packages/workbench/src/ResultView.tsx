@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Alert, Badge, Button, Checkbox, Dialog, DialogContent, DialogDescription, DialogTitle, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow, Textarea, formActionsClass, mutedTextClass, visuallyHiddenClass, type BadgeTone } from "@openbastion/ui";
 import type { Result, State } from "./protocol";
-import { updateCell, type Dialect, type Relation } from "./sql";
+import { updateCell, type Dialect, type Relation, type Value } from "./sql";
 import type { WorkbenchText } from "./text";
 
 export const codeClass = "m-0 p-2 max-h-[30vh] overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] border border-edge rounded-md bg-surface-subtle";
@@ -99,13 +99,13 @@ function Grid({ result, text, dialect, editable, onRun }: { result: Result; text
 
 // The row's own key, or null when it does not tell the row: a column that is not there, a value that
 // is not whole.
-function keyOf(result: Result, row: number, key: readonly string[]): [string, string][] | null {
-  const pairs: [string, string][] = [];
+function keyOf(result: Result, row: number, key: readonly string[]): Value[] | null {
+  const pairs: Value[] = [];
   for (const name of key) {
     const at = result.columns.findIndex((c) => c.name === name);
     const value = at < 0 ? null : result.rows[row][at];
     if (value === null || result.cut.has(`${row},${at}`)) return null;
-    pairs.push([name, value]);
+    pairs.push({ name, type: result.columns[at].type, value });
   }
   return pairs.length > 0 ? pairs : null;
 }
@@ -116,7 +116,7 @@ function CellDialog({ result, at: [row, col], text, dialect, editable, onRun, on
   const cut = result.cut.has(`${row},${col}`);
   const key = editable && !cut ? keyOf(result, row, editable.key) : null;
   const [draft, setDraft] = useState<{ value: string; isNull: boolean } | null>(null);
-  const statement = draft && editable && key ? updateCell(dialect, editable.relation, result.columns[col].name, draft.isNull ? null : draft.value, key) : null;
+  const statement = draft && editable && key ? updateCell(dialect, editable.relation, { ...result.columns[col], value: draft.isNull ? null : draft.value }, key) : null;
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent>

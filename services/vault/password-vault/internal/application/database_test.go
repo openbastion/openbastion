@@ -40,6 +40,18 @@ func TestOnboardDatabase_NamesOneDatabase_AndStartsReadOnly(t *testing.T) {
 	refused("a database on RDP", application.ErrNotDatabase, func(in *application.OnboardInput) { in.Protocol = "rdp" })
 	refused("another engine", application.ErrNotDatabase, func(in *application.OnboardInput) { in.Protocol = "oracle" })
 
+	refused("65 characters on MySQL", domain.ErrInvalidDatabaseName, func(in *application.OnboardInput) {
+		in.Protocol, in.DatabaseName = domain.ProtocolMySQL, strings.Repeat("é", 65)
+	})
+	mysql := databaseInput()
+	mysql.ID, mysql.Name, mysql.Protocol, mysql.DatabaseName = "my", "my", domain.ProtocolMySQL, strings.Repeat("é", 64)
+	if err := svc.OnboardPinned(ctx, adminRoles, mysql); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := store.Get(ctx, "my"); a.DatabaseMode != domain.DatabaseReadOnly || a.DatabaseName != mysql.DatabaseName {
+		t.Fatalf("stored: %q %q", a.DatabaseName, a.DatabaseMode)
+	}
+
 	in := databaseInput()
 	in.DatabaseName = strings.Repeat("é", 31) + "x"
 	if err := svc.OnboardPinned(ctx, adminRoles, in); err != nil {
@@ -52,9 +64,17 @@ func TestOnboardDatabase_NamesOneDatabase_AndStartsReadOnly(t *testing.T) {
 
 // The secret of a database goes to the Database Proxy alone, and only for a pinned server.
 func TestDatabaseScope_OnlyForItsProxy_AndAPinnedServer(t *testing.T) {
+	for _, protocol := range []string{domain.ProtocolPostgreSQL, domain.ProtocolMySQL} {
+		t.Run(protocol, func(t *testing.T) { databaseScope(t, protocol) })
+	}
+}
+
+func databaseScope(t *testing.T, protocol string) {
 	svc, store, _, _ := pinnedService(t)
 	ctx := context.Background()
-	if err := svc.OnboardPinned(ctx, adminRoles, databaseInput()); err != nil {
+	in := databaseInput()
+	in.Protocol = protocol
+	if err := svc.OnboardPinned(ctx, adminRoles, in); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := svc.AuthorizeScope(ctx, "s1", "db", "database-proxy", time.Minute); !errors.Is(err, application.ErrNoTLSPin) {

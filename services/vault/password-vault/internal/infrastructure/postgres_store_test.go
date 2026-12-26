@@ -1085,7 +1085,21 @@ func TestPostgresStore_DatabaseAccount_RoundTripsAndIsConstrained(t *testing.T) 
 	if err := store.SetDatabaseMode(ctx, uniqueID("none"), domain.DatabaseReadOnly); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("an unknown account: %v", err)
 	}
+	mysql := account(func(a *domain.PrivilegedAccount) {
+		a.Protocol, a.DatabaseName = domain.ProtocolMySQL, strings.Repeat("é", 64)
+	})
+	if err := store.Create(ctx, mysql); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetTLSPin(ctx, mysql.ID, strings.Repeat("a", 64), "db.internal"); err != nil {
+		t.Fatalf("a MySQL server cannot be pinned: %v", err)
+	}
 	for name, change := range map[string]func(*domain.PrivilegedAccount){
+		"64 bytes on PostgreSQL": func(a *domain.PrivilegedAccount) { a.DatabaseName = strings.Repeat("é", 32) },
+		"65 characters on MySQL": func(a *domain.PrivilegedAccount) {
+			a.Protocol, a.DatabaseName = domain.ProtocolMySQL, strings.Repeat("é", 65)
+		},
+		"no database on MySQL":   func(a *domain.PrivilegedAccount) { a.Protocol, a.DatabaseName = domain.ProtocolMySQL, "" },
 		"no database":            func(a *domain.PrivilegedAccount) { a.DatabaseName = "" },
 		"a database on a screen": func(a *domain.PrivilegedAccount) { a.Protocol = "vnc" },
 		"writing on a screen": func(a *domain.PrivilegedAccount) {

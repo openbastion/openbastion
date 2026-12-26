@@ -20,6 +20,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/pkg/workbench"
+	"github.com/openbastion/openbastion/pkg/workbench/mytest"
 	"github.com/openbastion/openbastion/pkg/workbench/pgtest"
 )
 
@@ -130,7 +131,7 @@ func cell(answer map[string]any) string {
 	return fmt.Sprint(rows[0].([]any)[0])
 }
 
-// workbenchRig is an installation that opens one real PostgreSQL: its services as processes over
+// workbenchRig is an installation that opens one real PostgreSQL, and others if there are: its services as processes over
 // mutual TLS, on the ten ports from base, and three people.
 type workbenchRig struct {
 	db                                                   *sql.DB
@@ -144,7 +145,7 @@ type workbenchRig struct {
 	startRecorder                                        func() *mtlsProc
 }
 
-func startWorkbenchRig(t *testing.T, base int, adminUI, portal string) *workbenchRig {
+func startWorkbenchRig(t *testing.T, base int, adminUI, portal string, others ...*mytest.Server) *workbenchRig {
 	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
@@ -173,8 +174,11 @@ func startWorkbenchRig(t *testing.T, base int, adminUI, portal string) *workbenc
 	const secret = "canary-password-of-the-target"
 	target.Psql(t, `CREATE ROLE app LOGIN PASSWORD '`+secret+`'; CREATE TABLE public.customers (id int, name text);
 		INSERT INTO public.customers VALUES (1, 'canary-of-the-data'); GRANT SELECT, INSERT ON public.customers TO app;`)
-	authority := filepath.Join(t.TempDir(), "targets.pem")
-	if err := os.WriteFile(authority, target.Authority, 0o600); err != nil {
+	authority, authorities := filepath.Join(t.TempDir(), "targets.pem"), target.Authority
+	for _, other := range others {
+		authorities = append(authorities, other.Authority...)
+	}
+	if err := os.WriteFile(authority, authorities, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -196,7 +200,7 @@ func startWorkbenchRig(t *testing.T, base int, adminUI, portal string) *workbenc
 	}
 	recorder := startRecorder()
 	proxy := host.start(t, bin("./services/proxy/database-proxy/cmd/database-proxy", "database-proxy"), mtls.DatabaseProxy,
-		"VAULT_URL="+at(4), "AUDIT_URL="+at(1), "COMMAND_RECORDER_URL="+at(5), "DATABASE_ENGINES=postgresql",
+		"VAULT_URL="+at(4), "AUDIT_URL="+at(1), "COMMAND_RECORDER_URL="+at(5), "DATABASE_ENGINES=postgresql,mysql",
 		"TARGET_TLS_ROOTS_FILE="+authority, "TARGET_ALLOWED_CIDRS=127.0.0.0/8")
 	broker := startMTLSService(t, root, bin("./services/access/session-broker/cmd/session-broker", "session-broker"), port(8), p, mtls.SessionBroker,
 		"AUTHORIZATION_URL="+at(2), "AUTHENTICATION_URL="+at(3), "VAULT_URL="+at(4), "AUDIT_URL="+at(1),

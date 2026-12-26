@@ -8,6 +8,7 @@ import { FormCard } from "../../shared/ui/FormCard";
 import { useCapabilities } from "../../shared/capabilities";
 import type { Account } from "../../shared/api";
 import { BeneficiaryPicker } from "./BeneficiaryPicker";
+import { protocols } from "../../shared/protocols";
 
 const TICKET_MAX = 128;
 
@@ -231,10 +232,7 @@ export function SessionRequest({ onDone, onCancel, initialAccount }: { onDone: (
       {!initialAccount && offered ? <Button type="button" variant="ghost" onClick={() => setTyping(true)}>{t("sessions.request.typeId")}</Button> : null}
       <FormField id="session-request-protocol" label={t("sessions.request.protocol")} description={t("sessions.request.protocolHelp")}>
         <Select value={f.protocol} onChange={set("protocol")} disabled={!!chosen || !!initialAccount}>
-          <option value="ssh">SSH</option>
-          <option value="vnc">VNC</option>
-          <option value="rdp">RDP</option>
-          <option value="postgresql">PostgreSQL</option>
+          {protocols.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
         </Select>
       </FormField>
       <FormField id="session-request-duration" label={t("sessions.request.duration")} description={t("sessions.request.durationHelp")} error={invalid.durationMinutes} required>

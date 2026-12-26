@@ -1,6 +1,6 @@
 # ADR-0237 — Une base de données s'interroge depuis la console : le navigateur envoie une requête, et seul le Database Proxy parle à la cible
 
-**Statut** `Accepté` · proposé et accepté le 26 décembre 2026 par le propriétaire du projet (« Accepter ADR-0237 »), avec les cinq propositions de fin de document ; incrément (a) mis en œuvre le même jour. Demande d'origine : (« rédige l'ADR du Database Proxy avec : SQL workbench in the console, Redis Workbench in the console, Mongo workbench, etc. ») · catégorie : Proxy base de données
+**Statut** `Accepté` · proposé et accepté le 26 décembre 2026 par le propriétaire du projet (« Accepter ADR-0237 »), avec les cinq propositions de fin de document ; incréments (a) et (b) mis en œuvre le même jour. Demande d'origine : (« rédige l'ADR du Database Proxy avec : SQL workbench in the console, Redis Workbench in the console, Mongo workbench, etc. ») · catégorie : Proxy base de données
 
 **Contexte** — GAP-002 : aucune session ne peut s'ouvrir vers une base de données. ADR-0139 (accepté) cadre un proxy pour les clients PostgreSQL natifs, ADR-0140 (jamais accepté) ses contrats. Relevé dans le code le 26 décembre 2026 :
 
@@ -187,3 +187,22 @@ Dans chaque incrément : certificat d'une autre autorité refusé avant tout sec
 - **Les connexions suivent la page** (point 3) : la quitter les ferme. Rouvrir l'atelier ouvre une connexion neuve.
 - **Un arrêt demandé avant l'envoi** donne l'issue `refused`, montrée « Non envoyée ». La base n'a rien reçu.
 - **Les deux consoles partagent les mots de l'atelier**, dans `web/packages/workbench`, au lieu de deux jeux de traductions.
+
+**Précisions apportées par la mise en œuvre de l'incrément (b)** (26 décembre 2026)
+
+Mesuré sur MySQL 8.0.46 et MariaDB 10.11.14 :
+
+| Question | Constat |
+|---|---|
+| Dans une transaction en lecture seule, que refusent-ils ? | `DELETE`, `CREATE TABLE`, `TRUNCATE`, `SET PASSWORD` et `ALTER USER` (erreur 1792). Le relevé du début de ce document disait que `CREATE TABLE` passait sur MariaDB : nous ne l'avons pas retrouvé dans une transaction ouverte par `START TRANSACTION READ ONLY` |
+| Que laissent-ils passer, si le compte en a le droit ? | `SELECT … INTO OUTFILE`, `LOAD_FILE` et `SET GLOBAL` |
+| Un compte qui n'a que `SELECT` peut-il en sortir ? | **Oui sur MariaDB**, qui accepte un bloc d'instructions comme une seule : `BEGIN NOT ATOMIC COMMIT; … SET PASSWORD …; END` change le mot de passe du compte |
+
+- **Un seul protocole, `mysql`, pour les deux** : mêmes messages, même client. L'écran les nomme « MySQL / MariaDB ».
+- **Pas de `go-sql-driver/mysql`** (point 17). Sa licence conviendrait : la MPL-2.0 sans l'exclusion des licences secondaires se combine avec l'AGPL-3.0. Mais il assemble une ligne entière en mémoire avant de la rendre, sans borne, et ne dit pas si une transaction est ouverte. Le client est écrit ici (`internal/mysqlclient`). Aucune dépendance n'est ajoutée.
+- **Droits admis en `read_only`** (point 14) : `USAGE`, `SELECT`, `SHOW VIEW` et `SHOW DATABASES`, lus par `SHOW GRANTS`. Une ligne que le proxy ne comprend pas, un rôle, ou plus de 1 000 lignes font refuser le compte.
+- **Une cible qui accepte des blocs doit dire que la requête rend des lignes.** Le proxy lui demande de la préparer (`PREPARE`) ; si elle n'annonce aucune colonne, la requête n'est pas exécutée (`not_a_read`). La question « acceptes-tu un bloc ? » est posée à la cible à l'ouverture, pas déduite de son nom. MySQL, qui n'en accepte pas, n'est pas soumis à cette règle : il annonce zéro colonne pour `EXPLAIN` ou `SHOW GRANTS`.
+- **Authentification** : `caching_sha2_password` et `mysql_native_password`. Quand le serveur n'a pas l'empreinte en mémoire, la première envoie le mot de passe lui-même. Il ne part alors que dans le TLS déjà épinglé, une seule fois. Le point 17 (« jamais le mot de passe en clair ») s'entend ainsi : jamais hors de TLS, et jamais par la méthode `mysql_clear_password`.
+- **Deux connexions par onglet** (point 20) : MySQL n'arrête une requête que depuis une autre connexion authentifiée. Elle est ouverte en même temps que la première, vers la même adresse, pour ne pas garder le secret.
+- **Le jeu de caractères est refixé avant chaque requête.** Un `SET NAMES` de l'opérateur ferait sinon lire à la cible un autre texte que celui qui est enregistré.
+- **Les valeurs binaires sont montrées en `0x…`**, et l'écran les réécrit sous cette forme quand elles servent de clé.

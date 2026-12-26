@@ -12,7 +12,7 @@ import type { Api } from "../../shared/api";
 import { ResumeSessionAction } from "../sessions/ResumeSessionAction";
 import { portalCardTitleButtonClass, portalCountClass, portalFavoriteFilterClass, portalPageClass, portalProtocolFilterClass, portalResourceCardClass, portalResourceCardFootClass, portalResourceCardHeadClass, portalResourceControlsClass, portalResourceGridClass, portalSearchClass, portalSectionHeadClass, portalSegmentButtonClass, portalSegmentedClass, portalStarButtonClass, portalTableActionsClass, portalTableCardClass, portalTableContainerClass } from "../../app/portal-classes";
 
-const protocols = ["ssh", "rdp", "vnc", "postgresql"] as const;
+const protocols = ["ssh", "rdp", "vnc", "postgresql", "mysql"] as const;
 type View = "cards" | "table";
 
 export function Resources({ api, requester, catalogue, onReload, onSignOut }: { api: Api; requester: string; catalogue: Catalogue; onReload: () => void; onSignOut: () => void }) {

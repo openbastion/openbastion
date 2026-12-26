@@ -8,6 +8,7 @@ import { useAppTranslation } from "../../shared/i18n";
 import type { TFunction } from "i18next";
 import { securityFindingClass, securityFindingIdClass, securityFindingTargetClass, securityFindingsClass, securityFindingTitleClass, securityLimitationsClass, securityReasonsClass } from "./security-classes";
 import { emptyStateClass, hintClass, noteClass, panelClass, sectionHeadingClass, statCardClass, statDetailClass, statGridClass, statLabelClass, statTotalClass, statValueClass, surfaceClass } from "@openbastion/ui";
+import { isTlsPinned } from "../../shared/protocols";
 
 // `rotation` marks the reasons that concern a rotation: the "rotations in anomaly" counter reads
 // that flag instead of searching a translated sentence, which a translation would break.
@@ -21,7 +22,7 @@ function findingsFor(accounts: Account[], now: number, t: TFunction): Finding[] 
     if (protocol === "ssh" && !account.hostKeyFingerprint) {
       reasons.push({ text: t("security.reasons.hostKey"), rotation: false });
     }
-    if ((protocol === "vnc" || protocol === "rdp" || protocol === "postgresql") && (!account.tlsCertificateSha256 || !account.targetDomain)) {
+    if (isTlsPinned(protocol) && (!account.tlsCertificateSha256 || !account.targetDomain)) {
       reasons.push({ text: t("security.reasons.tls"), rotation: false });
     }
     if (account.rotationOwedSince) {

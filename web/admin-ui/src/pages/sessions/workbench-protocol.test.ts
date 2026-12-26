@@ -130,8 +130,21 @@ describe("the statements the workbench writes", () => {
   it("quotes names and values, whatever they hold", () => {
     const relation = { schema: "public", name: 'a"; DROP TABLE b; --' };
     expect(selectRows(pg, relation)).toBe('SELECT * FROM "public"."a""; DROP TABLE b; --" LIMIT 100');
-    expect(updateCell(pg, { schema: "s", name: "t" }, "c", "O'Neil\\'; --", [["id", "1"], ["k", "x'"]])).toBe(`UPDATE "s"."t" SET "c" = E'O''Neil\\\\''; --' WHERE "id" = '1' AND "k" = 'x'''`);
-    expect(updateCell(pg, { schema: "s", name: "t" }, "c", null, [["id", "1"]])).toBe(`UPDATE "s"."t" SET "c" = NULL WHERE "id" = '1'`);
+    expect(updateCell(pg, { schema: "s", name: "t" }, { name: "c", type: "text", value: "O'Neil\\'; --" }, [{ name: "id", type: "integer", value: "1" }, { name: "k", type: "text", value: "x'" }])).toBe(`UPDATE "s"."t" SET "c" = E'O''Neil\\\\''; --' WHERE "id" = '1' AND "k" = 'x'''`);
+    expect(updateCell(pg, { schema: "s", name: "t" }, { name: "c", type: "text", value: null }, [{ name: "id", type: "integer", value: "1" }])).toBe(`UPDATE "s"."t" SET "c" = NULL WHERE "id" = '1'`);
+  });
+
+  it("writes MySQL its own way, whatever the target is set to", () => {
+    const my = dialectOf("mysql");
+    expect(selectRows(my, { schema: "db", name: "a`; DROP TABLE b; --" })).toBe("SELECT * FROM `db`.`a``; DROP TABLE b; --` LIMIT 100");
+    const update = (value: string | null, type: string, key = { name: "id", type: "int", value: "1" }) => updateCell(my, { schema: "s", name: "t" }, { name: "c", type, value }, [key]);
+    expect(update("O'Neil", "varchar")).toBe("UPDATE `s`.`t` SET `c` = 'O''Neil' WHERE `id` = '1'");
+    expect(update("é\\'; --", "varchar")).toBe("UPDATE `s`.`t` SET `c` = CONVERT(0xc3a95c273b202d2d USING utf8mb4) WHERE `id` = '1'");
+    expect(update(null, "blob", { name: "id", type: "binary", value: "0x00ff" })).toBe("UPDATE `s`.`t` SET `c` = NULL WHERE `id` = 0x00ff");
+    expect(update("0x01; DROP TABLE t", "blob")).toBe("UPDATE `s`.`t` SET `c` = '0x01; DROP TABLE t' WHERE `id` = '1'");
+    expect(update("0x01", "varchar")).toBe("UPDATE `s`.`t` SET `c` = '0x01' WHERE `id` = '1'");
+    expect(primaryKey(["UNIQUE (`x`)", "PRIMARY KEY (`id`, `Le ``nom``, x`)"])).toEqual(["id", "Le `nom`, x"]);
+    expect(isDrastic("UPDATE `where` SET a = 1")).toBe(true);
   });
 
   it("reads a primary key as the catalogue writes it", () => {
