@@ -53,7 +53,9 @@ func TestLineFindsTheCommandWhereverItStands(t *testing.T) {
 		"find . -name x -exec reboot {} ';'", "find . -exec ls {} + -execdir reboot ';'",
 		"sh -c reboot", "bash -c 'ls; reboot'", `bash -c "reboot"`, "bash -lc reboot", "bash -eo pipefail -c reboot", "bash --norc -c reboot",
 		"bash --rcfile x -c reboot", "bash -c -- reboot", "eval reboot", "eval 'ls;' reboot", "sudo bash -c 'sudo reboot'",
-		`bash -c "bash -c 'bash -c reboot'"`,
+		`bash -c "bash -c 'bash -c reboot'"`, "bash -c + reboot", "bash -c - reboot",
+		"trap reboot EXIT", "trap 'ls; reboot' INT TERM", "trap -- reboot EXIT", "command trap reboot EXIT",
+		"ls | xargs -I{} sudo reboot {}", "ls | xargs -I % sh -c reboot %", "find . -exec sudo reboot {} +",
 		// the words of a rule
 		"systemctl stop", "systemctl stop nginx", "systemctl --now stop nginx", "systemctl -H host stop nginx", "systemctl --host=h stop nginx",
 		"sudo systemctl 'stop' nginx", "echo stop | xargs systemctl stop",
@@ -71,6 +73,8 @@ func TestLineLeavesTheRestAlone(t *testing.T) {
 		"systemctl", "systemctl status", "systemctl status stop", "systemctl restart stop", "sudo -u reboot ls", "ls; ls",
 		"[ a != b ]", "! ls", `echo "hi!"`, "echo $!", "awk '!seen[$0]++' f", "echo $X", "ls *.c", "ls $(ls)", "find . -name '*.go'",
 		"xargs", "ls | xargs", "bash", "bash script", "bash $X", "bash script reboot", "time ls", "export A=b", "a=(1 2)", "echo {1..3}", "echo '{a,b}'",
+		"trap", "trap - EXIT", "trap -p", "trap -l", "trap '' INT", "trap INT", "fc -l", "fc -ln -5", "coproc ls", "su root --",
+		"ls | xargs -I{} cp {} /tmp", "ls | xargs -I% ls {}", "find . -exec grep x {} +", "find . -exec grep x {} ';' -print",
 		"> file", "env", "sudo -i", "nice", "git commit -m 'reboot'", "~/bin/x", "su - bob",
 	} {
 		if v := judge.New(policy(t, denyBoth)).Line(line); v != (judge.Verdict{Outcome: cmdpolicy.Allow}) {
@@ -89,6 +93,13 @@ func TestLineSaysWhatItCannotRead(t *testing.T) {
 		"ls | xargs systemctl": judge.UnreadableArgument, "systemctl -H h $X": judge.UnreadableArgument,
 		"eval $X": judge.UnreadableText, `eval "ls $X"`: judge.UnreadableText, "bash -c $X": judge.UnreadableText, `bash -c "ls $X"`: judge.UnreadableText,
 		"bash $X -c ls": judge.UnreadableText, "bash -c 'ls )'": judge.UnreadableText, `bash -c "echo 'a"`: judge.UnreadableText, "watch $X": judge.UnreadableLauncher, "watch ls $X": judge.UnreadableText,
+		`trap "$X" EXIT`: judge.UnreadableText, "trap $X": judge.UnreadableText, "trap 'ls (' EXIT": judge.UnreadableText,
+		"fc": judge.UnreadableHistory, "fc -s reb": judge.UnreadableHistory, "fc -e true reb": judge.UnreadableHistory, "command fc -s": judge.UnreadableHistory, "fc $X": judge.UnreadableHistory, "fc -l$X": judge.UnreadableHistory,
+		"ls | xargs -I{} {} x": judge.UnreadableLauncher, "ls | xargs -I % % x": judge.UnreadableLauncher, "ls | xargs -0I% sudo %": judge.UnreadableLauncher, "ls | xargs -i {} x": judge.UnreadableLauncher,
+		"ls | xargs -i% % x": judge.UnreadableLauncher, "ls | xargs --replace {}": judge.UnreadableLauncher, "ls | xargs --replace=% s%": judge.UnreadableLauncher, "ls | xargs -I% sh -c %": judge.UnreadableText,
+		"ls | xargs -I% systemctl % nginx": judge.UnreadableArgument, `ls | xargs -I"$X" ls`: judge.UnreadableLauncher, `ls | xargs -I "$X" ls`: judge.UnreadableLauncher, `ls | xargs -I "a$X" ls`: judge.UnreadableLauncher,
+		"find . -exec {} ';'": judge.UnreadableName, "find . -exec sudo {} ';'": judge.UnreadableLauncher, "find . -exec sh -c 'ls {}' ';'": judge.UnreadableText, "find . -exec systemctl {} ';'": judge.UnreadableArgument,
+		"coproc 2>&1 reboot": judge.UnreadableSyntax, "su root -- -c reboot": judge.UnreadableLauncher,
 		"ls )": judge.UnreadableSyntax, `print("a")`: judge.UnreadableSyntax, "done": judge.UnreadableSyntax, "}": judge.UnreadableSyntax,
 		"!!": judge.UnreadableHistory, "!reboot": judge.UnreadableHistory, "ls; !-2": judge.UnreadableHistory, "sudo !!": judge.UnreadableHistory,
 		`echo "!reboot"`: judge.UnreadableHistory, "^ls^reboot": judge.UnreadableHistory, ":!reboot": judge.UnreadableHistory,
@@ -133,8 +144,8 @@ func TestTheMostSevereOutcomeWins(t *testing.T) {
 // Under a list of what is permitted, the launcher, what it launches and the shell's own commands
 // must all be on it, and a doubt is not a permission.
 func TestAListOfWhatIsPermitted(t *testing.T) {
-	const text = "allow ls; allow sudo; allow systemctl status; allow xargs; otherwise deny"
-	for _, line := range []string{"ls", "ls -l | xargs ls", "sudo ls", "sudo -u bob ls", "systemctl status", "sudo systemctl status nginx",
+	const text = "allow ls; allow sudo; allow systemctl status; allow xargs; allow trap; otherwise deny"
+	for _, line := range []string{"trap - INT", "trap INT", "trap -p", "trap ls EXIT", "ls", "ls -l | xargs ls", "sudo ls", "sudo -u bob ls", "systemctl status", "sudo systemctl status nginx",
 		"systemctl -q --no-pager=x status", "for i in 1 2; do ls $i; done", "x=1 ls", "if ls; then ls; fi", "ls > f"} {
 		if v := judge.New(policy(t, text)).Line(line); v.Outcome != cmdpolicy.Allow || v.Unreadable != "" {
 			t.Errorf("%q: %v", line, v)

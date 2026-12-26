@@ -122,7 +122,7 @@ Tous ces proxies partagent un **pipeline commun** (ADR-0006 ; l'invariant qu'il 
 | Service | Responsabilité |
 |---|---|
 | **Session Recorder** | Orchestration du cycle de vie d'un enregistrement (démarrage, métadonnées, chiffrement, indexation) ; agrège les flux clipboard/transfert de fichiers/impression capturés par les proxies. |
-| **Video Recorder** | Segments PNG ordonnés, chiffrés avant stockage S3-compatible, métadonnées PostgreSQL et replay audité. Le proxy RDP producteur et le lecteur Admin UI ne sont pas encore implémentés (ADR-0069/0070). |
+| **Video Recorder** | Segments PNG ordonnés, chiffrés avant stockage S3-compatible, métadonnées PostgreSQL et replay audité. Le proxy RDP/VNC lui envoie les images, et l'Admin UI les rejoue (ADR-0070, ADR-0071). |
 | **Command Recorder** | Capture texte (SSH/Telnet/DB/K8s exec) → log structuré recherchable commande par commande. |
 | **Audit Service** | Journal immuable et signé de toute action système (connexion, déconnexion, commande, upload/download, escalade, rotation, config, workflow, appel API). |
 | **Search Engine** | Recherche plein texte des commandes (par le Command Recorder, qui déchiffre à la volée les sessions d'une fenêtre de 31 jours au plus) et des sessions (par le Session Broker, sur leurs métadonnées) : ADR-0080. Aucun index ni OpenSearch : les commandes ne sortent jamais de leur enveloppe. |

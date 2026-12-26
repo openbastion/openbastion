@@ -8436,3 +8436,11 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Prouvé** : `TestGuard_DoesWhatATrialSays` tape 20 lignes sous trois politiques dans le garde-fou du proxy et compare avec l'essai. `command_policy_flow_test.go` essaie, puis tape les mêmes commandes dans un vrai bash sur processus réels. Admin UI : 711 tests. 38 mutations, 37 tuées, dont une après un test ajouté ; la dernière est sans effet possible (politique normalisée ou non, même lecture). Écran vu dans Chromium à 1 200 et 390 px, avec des réponses simulées.
 - **Choix renversables** : l'essai demande le droit de modifier la politique, n'est pas audité et ne consomme pas le budget de modification des comptes.
 - **Limites** : l'essai ne couvre ni une invite de mot de passe, ni une ligne complétée ou rappelée. `review` (c) n'existe pas.
+
+## 25 décembre 2026 — Politiques de commande SSH : cinq formes que le juge ne voyait pas (ADR-0228)
+
+- **Trouvé** en jouant sur ce juge les tests d'une seconde mise en œuvre d'ADR-0228 (PR 678, fermée au profit de la 677). Une commande interdite passait sans être vue, ou sans être dite illisible, dans : `trap 'reboot' EXIT`, `fc -s reb`, `xargs -I{} {}`, `find . -exec {} \;`, `coproc 2>&1 reboot`. Deux autres du même ordre : `bash -c + 'reboot'` et `su root -- -c reboot`.
+- **Corrigé** : le texte de `trap` est jugé ; les autres sont lues, ou illisibles, donc refusées sous une politique qui refuse et signalées sous `alert`. Un mot où `xargs -I` ou `find` insère un nom n'est plus tenu pour connu.
+- **Effet visible** : `find . -exec sh -c '… {}' \;` est refusé sous une politique qui refuse, car le nom du fichier devient du code du shell. `coproc` suivi d'une redirection l'est aussi, à cause de l'analyseur.
+- **Prouvé** : trente cas ajoutés à `judge_test.go`, tous rouges avant la correction ; formes vérifiées dans un vrai bash. 22 mutations, 21 tuées ; la dernière retire une copie défensive sans effet sur le verdict.
+- **Vu une fois, non reproduit** : après un refus dans une construction puis Ctrl-C, bash a perdu la première lettre d'une commande permise (`echo` lu `cho`) malgré l'espace ajouté devant. Aucune commande interdite n'est partie en 1 200 essais de la même suite.

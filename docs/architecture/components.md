@@ -38,7 +38,7 @@ C4Component
 
     Container_Boundary(proxy, "Couche Proxy") {
         Component(ssh, "SSH/SFTP/SCP Proxy", "Go")
-        Component(rdp, "RDP/VNC Proxy", "Go", "Client VNC RFB 3.8 en fondation ; service proxy à venir (ADR-0071)")
+        Component(rdp, "RDP/VNC Proxy", "Go", "Sessions VNC et RDP ; RDP ouvert par défaut (ADR-0071, ADR-0088)")
         Component(tel, "Telnet/Serial-IPMI Proxy", "Go")
         Component(winrm, "WinRM Proxy", "Go")
         Component(db, "Database Proxy", "Go")
