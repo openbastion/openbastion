@@ -1,13 +1,14 @@
-import { PostgreSQL, type SQLDialect } from "@codemirror/lang-sql";
+import { MySQL, PostgreSQL, type SQLDialect } from "@codemirror/lang-sql";
 
 // What each engine of the SQL workbench writes its own way. The statements built here are shown to
 // the person before they run, and recorded like any other.
 export interface Dialect {
   editor: SQLDialect;
-  /** The schema shown first. */
-  home: string;
+  /** The schema shown first; null for the first the explorer lists. */
+  home: string | null;
   identifier: (name: string) => string;
-  literal: (value: string) => string;
+  /** A value as the grid shows it, for a column of this type. */
+  literal: (value: string, type: string) => string;
   explain: (statement: string) => string;
   begin: string;
   commit: string;
@@ -26,7 +27,28 @@ const postgresql: Dialect = {
   rollback: "ROLLBACK",
 };
 
-const dialects: Record<string, Dialect> = { postgresql };
+const hex = (text: string) => Array.from(new TextEncoder().encode(text), (b) => b.toString(16).padStart(2, "0")).join("");
+
+// The types whose values the proxy writes 0x…: as a text, they would be other bytes.
+const mysqlBytes = new Set(["binary", "varbinary", "blob", "bit", "geometry"]);
+
+// MySQL and MariaDB.
+const mysql: Dialect = {
+  editor: MySQL,
+  home: null,
+  identifier: (name) => `\`${name.replaceAll("`", "``")}\``,
+  // A backslash is read in two ways, as the target is set: a text with one is written in hexadecimal.
+  literal: (value, type) => {
+    if (mysqlBytes.has(type) && /^0x([0-9a-f]{2})+$/i.test(value)) return value;
+    return value.includes("\\") ? `CONVERT(0x${hex(value)} USING utf8mb4)` : `'${value.replaceAll("'", "''")}'`;
+  },
+  explain: (statement) => `EXPLAIN ${statement}`,
+  begin: "START TRANSACTION",
+  commit: "COMMIT",
+  rollback: "ROLLBACK",
+};
+
+const dialects: Record<string, Dialect> = { postgresql, mysql };
 
 export const isWorkbenchProtocol = (protocol: string): boolean => Object.hasOwn(dialects, protocol);
 export const dialectOf = (protocol: string): Dialect => (isWorkbenchProtocol(protocol) ? dialects[protocol] : postgresql);
@@ -37,23 +59,26 @@ const qualified = (d: Dialect, r: Relation) => `${d.identifier(r.schema)}.${d.id
 
 export const selectRows = (d: Dialect, r: Relation): string => `SELECT * FROM ${qualified(d, r)} LIMIT 100`;
 
+/** A column, and a value of it. */
+export interface Value<T = string> { name: string; type: string; value: T }
+
 /** One cell, in the row its primary key names. */
-export function updateCell(d: Dialect, r: Relation, column: string, value: string | null, key: readonly (readonly [string, string])[]): string {
-  const where = key.map(([name, v]) => `${d.identifier(name)} = ${d.literal(v)}`).join(" AND ");
-  return `UPDATE ${qualified(d, r)} SET ${d.identifier(column)} = ${value === null ? "NULL" : d.literal(value)} WHERE ${where}`;
+export function updateCell(d: Dialect, r: Relation, cell: Value<string | null>, key: readonly Value[]): string {
+  const where = key.map((k) => `${d.identifier(k.name)} = ${d.literal(k.value, k.type)}`).join(" AND ");
+  return `UPDATE ${qualified(d, r)} SET ${d.identifier(cell.name)} = ${cell.value === null ? "NULL" : d.literal(cell.value, cell.type)} WHERE ${where}`;
 }
 
-/** The columns of "PRIMARY KEY (id, "Other")", as pg_get_constraintdef writes them. */
+/** The columns of "PRIMARY KEY (id, "Other")", as the explorer reads them: the quotes are the engine's. */
 export function primaryKey(definitions: readonly (string | null)[]): string[] {
   for (const definition of definitions) {
     const list = /^PRIMARY KEY \((.*?)\)(?: INCLUDE .*)?(?: DEFERRABLE.*)?$/.exec(definition ?? "")?.[1];
-    if (list !== undefined) return (list.match(/"(?:[^"]|"")*"|[^",\s]+/g) ?? []).map((n) => (n.startsWith('"') ? n.slice(1, -1).replaceAll('""', '"') : n));
+    if (list !== undefined) return (list.match(/"(?:[^"]|"")*"|`(?:[^`]|``)*`|[^"`,\s]+/g) ?? []).map((n) => (/^["`]/.test(n) ? n.slice(1, -1).replaceAll(n[0] + n[0], n[0]) : n));
   }
   return [];
 }
 
 // Comments and quoted text left out, so that a word inside them says nothing.
-const bare = (statement: string) => statement.replace(/--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|"(?:[^"]|"")*"|\$(\w*)\$[\s\S]*?\$\1\$/g, " ");
+const bare = (statement: string) => statement.replace(/--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\$(\w*)\$[\s\S]*?\$\1\$/g, " ");
 
 /**
  * Whether to ask before running it: it removes a whole object, or writes every row of a table. A

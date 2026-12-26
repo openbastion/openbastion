@@ -43,7 +43,7 @@ func TestEstablishDatabaseSession_SendsFiveFieldsAndReadsTheRefusals(t *testing.
 		t.Fatalf("sent %v", sent)
 	}
 	sent = nil
-	for _, protocol := range []string{"ssh", "vnc", "rdp", "mysql"} {
+	for _, protocol := range []string{"ssh", "vnc", "rdp", "redis"} {
 		if _, _, err := establish(protocol); err == nil || sent != nil {
 			t.Errorf("%s reached a database proxy: %v", protocol, err)
 		}

@@ -16,6 +16,7 @@ import {
   postureTagClass, protocolClass, tableClass, tableStateClass, tableWrapClass, textLinkClass, unavailableStateClass,
   welcomeClass, welcomeCopyClass,
 } from "./overview-classes";
+import { isTlsPinned } from "../../shared/protocols";
 
 type Widget<T> = { data?: Page<T>; error?: unknown; loading: boolean };
 
@@ -102,7 +103,7 @@ export function Overview({ onNavigate }: { onNavigate?: (tab: "accounts" | "sess
   ).length, [accountItems]);
   const unpinnedTargets = useMemo(() => accountItems.filter((account) =>
     account.protocol === "ssh" ? !account.hostKeyFingerprint :
-      (account.protocol === "rdp" || account.protocol === "vnc" || account.protocol === "postgresql") ? !account.tlsCertificateSha256 : false,
+      isTlsPinned(account.protocol) ? !account.tlsCertificateSha256 : false,
   ).length, [accountItems]);
 
   const locale = i18n.language;

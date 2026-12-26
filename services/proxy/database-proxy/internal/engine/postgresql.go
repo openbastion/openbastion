@@ -38,6 +38,7 @@ const (
 	codeCopyRefused     = "copy_refused"
 	codeStatementNotOK  = "invalid_statement"
 	codeNotSent         = "not_sent" // stopped before it left
+	codeNotARead        = "not_a_read"
 	housekeepingTimeout = 5 * time.Second
 )
 

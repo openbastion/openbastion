@@ -3,6 +3,7 @@ import { Checkbox, FormField, Input, Label, Select, Textarea, hintClass } from "
 import { useSignedIn } from "../../shared/session";
 import { FormCard } from "../../shared/ui/FormCard";
 import { useAppTranslation } from "../../shared/i18n";
+import { isDatabase, protocols } from "../../shared/protocols";
 
 // Onboarding one privileged account: the target, how its secret rotates, the identity its target
 // must present, and the secret — typed once, sent once, never shown again (the API never returns
@@ -30,7 +31,7 @@ export function OnboardAccount({ onDone }: { onDone: (id: string, certificate: b
   const [error, setError] = useState<unknown>();
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const ssh = f.protocol === "ssh";
-  const database = f.protocol === "postgresql";
+  const database = isDatabase(f.protocol);
   const certificate = ssh && f.sshAuthentication === "certificate";
 
   async function submit(e: FormEvent) {
@@ -83,16 +84,13 @@ export function OnboardAccount({ onDone }: { onDone: (id: string, certificate: b
       </FormField>
       <FormField id="onboard-protocol" label={t("accounts.onboard.protocol")}>
         <Select value={f.protocol} onChange={set("protocol")}>
-          <option value="ssh">SSH</option>
-          <option value="vnc">VNC</option>
-          <option value="rdp">RDP</option>
-          <option value="postgresql">PostgreSQL</option>
+          {protocols.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
         </Select>
       </FormField>
       {database ? (
         <>
           <FormField id="onboard-database" label={t("accounts.onboard.database")} required>
-            <Input value={f.databaseName} onChange={set("databaseName")} maxLength={63} autoComplete="off" spellCheck={false} />
+            <Input value={f.databaseName} onChange={set("databaseName")} maxLength={f.protocol === "mysql" ? 64 : 63} autoComplete="off" spellCheck={false} />
           </FormField>
           <p data-slot="hint" className={`${hintClass} wide`}>{t("accounts.onboard.databaseHint")}</p>
         </>

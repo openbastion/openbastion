@@ -1,6 +1,7 @@
 package integration_test
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -40,7 +41,8 @@ func TestDatabaseWorkbench_InAHeadlessBrowser_AcrossRealProcesses(t *testing.T) 
 			t.Skip("Chrome or a built application is missing: ", dir)
 		}
 	}
-	rig := startWorkbenchRig(t, 20680, admin, portal)
+	servers := startMySQLTargets(t)
+	rig := startWorkbenchRig(t, 20680, admin, portal, servers...)
 	const hostile = `<img src=x onerror="window.hacked=1">`
 	rig.target.Psql(t, `CREATE TABLE public.notes (id int PRIMARY KEY, body text); INSERT INTO public.notes VALUES (7, '`+hostile+`'); GRANT ALL ON public.notes TO app;`)
 	connections := func() string {
@@ -160,6 +162,34 @@ func TestDatabaseWorkbench_InAHeadlessBrowser_AcrossRealProcesses(t *testing.T) 
 			t.Errorf("%s connection(s) after the end", n)
 		}
 	})
+
+	for _, target := range servers {
+		t.Run("a cell changed on "+target.Flavour, func(t *testing.T) {
+			target.Admin(t, "CREATE TABLE shop.notes (`the id` varbinary(4) PRIMARY KEY, body text); INSERT INTO shop.notes VALUES (0x00ff, '"+hostile+"'); GRANT ALL ON shop.* TO app")
+			account, session := rig.mysqlAccount(t, target, target.Flavour, target.Fingerprint)
+			rig.gateway.must(rig.admin, http.MethodPut, "/vault/accounts/"+account+"/database-mode", map[string]any{"databaseMode": "read_write"}, http.StatusOK)
+			page.call("Page.navigate", map[string]any{"url": rig.gateway.url + "/ui/"})
+			page.signIn("alice"+rig.run, "a-long-password")
+			page.showSession(session)
+			page.waitTrue("the session", `[...document.querySelectorAll("button")].some((b) => b.innerText.trim() === "Ouvrir l'atelier" && !b.disabled)`, 15*time.Second)
+			page.clickButton("Ouvrir l'atelier")
+			page.waitTrue("the tables of the account's database, opened first", listed, 30*time.Second)
+			page.eval(`[...document.querySelectorAll('nav[aria-label="Explorateur"] button')].find((b) => b.innerText.startsWith("notes")).click(), true`)
+			page.waitTrue("the structure", shows("PRIMARY KEY (`the id`)"), 15*time.Second)
+			page.clickButton("Voir les lignes")
+			page.waitTrue("the row", shows(hostile)+" && "+shows("0x00ff"), 15*time.Second)
+			page.screenshot(page.dump, "workbench-"+target.Flavour+".png")
+			page.eval(`[...document.querySelectorAll('[role="tabpanel"] table button')].find((b) => b.innerText.includes("<img")).click(), true`)
+			page.waitTrue("the value", `!!document.querySelector('[role="dialog"]')`, 5*time.Second)
+			page.clickButton("Modifier")
+			page.waitTrue("the new value's field", `!!document.querySelector('[role="dialog"] textarea')`, 5*time.Second)
+			page.fill(`[role="dialog"] textarea`, `l'atelier \ é`)
+			page.clickButton("Exécuter cette requête")
+			waitUntil(t, 10*time.Second, "the change", func() bool {
+				return target.Admin(t, "SELECT HEX(body) FROM shop.notes") == strings.ToUpper(hex.EncodeToString([]byte(`l'atelier \ é`)))
+			})
+		})
+	}
 
 	if recording := rig.gateway.must(rig.auditor, http.MethodGet, "/sessions/"+id+"/recording?pageSize=100", nil, http.StatusOK); !strings.Contains(recording, "SELECT id, body FROM notes") || !strings.Contains(recording, "pg_sleep(600)") {
 		t.Error("the record does not hold what was typed")

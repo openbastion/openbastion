@@ -11,12 +11,17 @@ import (
 
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/pkg/targetdial"
+	"github.com/openbastion/openbastion/pkg/workbench/mytest"
 	"github.com/openbastion/openbastion/pkg/workbench/pgtest"
 )
 
 var server *pgtest.Server
 
-func TestMain(m *testing.M) { os.Exit(pgtest.Main(m, &server)) }
+type withPostgreSQL struct{ m *testing.M }
+
+func (w withPostgreSQL) Run() int { return pgtest.Main(w.m, &server) }
+
+func TestMain(m *testing.M) { os.Exit(mytest.Main(withPostgreSQL{m}, &mysqlServers)) }
 
 var limits = Limits{Rows: 100, Bytes: 1 << 20, CellBytes: 1 << 10}
 

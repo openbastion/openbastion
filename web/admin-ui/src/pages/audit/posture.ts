@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
 import { Account } from "../../shared/api";
+import { isTlsPinned } from "../../shared/protocols";
 
 // `rotation` marks the reasons that concern a rotation: the "rotations in anomaly" counter reads
 // that flag instead of searching a translated sentence, which a translation would break.
@@ -15,7 +16,7 @@ export function findingsFor(accounts: Account[], now: number, t: TFunction): Fin
     if (protocol === "ssh" && !account.hostKeyFingerprint) {
       reasons.push({ text: t("security.reasons.hostKey"), rotation: false });
     }
-    if ((protocol === "vnc" || protocol === "rdp" || protocol === "postgresql") && (!account.tlsCertificateSha256 || !account.targetDomain)) {
+    if (isTlsPinned(protocol) && (!account.tlsCertificateSha256 || !account.targetDomain)) {
       reasons.push({ text: t("security.reasons.tls"), rotation: false });
     }
     if (account.rotationOwedSince) {

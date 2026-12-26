@@ -1,4 +1,5 @@
 import type { Account } from "./api";
+import { protocols } from "./protocols";
 
 export type AccountFilterField = "protocol" | "approval" | "identity" | "rotation";
 export type AccountFilterComparison = "is" | "is-not";
@@ -24,7 +25,7 @@ export interface SavedAccountView {
 export const savedAccountViewsKey = "openbastion.admin-ui.account-views.v1";
 
 const allowedValues: Record<AccountFilterField, readonly string[]> = {
-  protocol: ["ssh", "rdp", "vnc", "postgresql"],
+  protocol: protocols.map((p) => p.value),
   approval: ["required", "not-required"],
   identity: ["pinned", "missing"],
   rotation: ["due", "failed", "none"],

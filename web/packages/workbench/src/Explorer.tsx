@@ -21,7 +21,7 @@ const listClass = "grid gap-0 m-0 p-0 list-none";
 /** The schemas and what they hold (ADR-0237 §6): every read is a recorded statement of the proxy. */
 export function Explorer({ connection, home, chosen, text, onRelations, onChoose }: {
   connection: WorkbenchConnection;
-  home: string;
+  home: string | null;
   chosen: Relation | null;
   text: WorkbenchText;
   onRelations: (schema: string, names: string[]) => void;
@@ -53,7 +53,8 @@ export function Explorer({ connection, home, chosen, text, onRelations, onChoose
       if (r.state !== "ok") return setSchemas({ phase: "failed" });
       const names = column(r, "schema").filter((n): n is string => n !== null);
       setSchemas({ phase: "ready", value: names });
-      if (names.includes(home)) void openSchema(home);
+      const first = home ?? names[0];
+      if (names.includes(first)) void openSchema(first);
     } catch { setSchemas({ phase: "failed" }); }
   }, [connection, home, openSchema]);
 

@@ -47,11 +47,12 @@ type Server struct {
 
 // Certificate makes an authority and a certificate it signed, for ServerName.
 func Certificate() (certPEM, keyPEM []byte, roots *x509.CertPool, fingerprint string, err error) {
-	certPEM, keyPEM, _, roots, fingerprint, err = issue()
+	certPEM, keyPEM, _, roots, fingerprint, err = Issue()
 	return certPEM, keyPEM, roots, fingerprint, err
 }
 
-func issue() (certPEM, keyPEM, authority []byte, roots *x509.CertPool, fingerprint string, err error) {
+// Issue is Certificate, with the authority in PEM.
+func Issue() (certPEM, keyPEM, authority []byte, roots *x509.CertPool, fingerprint string, err error) {
 	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, nil, nil, nil, "", err
@@ -153,7 +154,7 @@ func start() (*Server, error) {
 			return nil, err
 		}
 	}
-	cert, key, authority, roots, fingerprint, err := issue()
+	cert, key, authority, roots, fingerprint, err := Issue()
 	if err != nil {
 		return nil, err
 	}

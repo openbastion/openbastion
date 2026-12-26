@@ -218,7 +218,7 @@ func (c *AccountLookupHTTPClient) CheckAccount(ctx context.Context, accountID st
 		if out.HostKeyFingerprint == "" {
 			return false, "", domain.ErrAccountNotPinned
 		}
-	case "vnc", "rdp", "postgresql":
+	case "vnc", "rdp", "postgresql", "mysql":
 		if out.TLSCertificateSHA256 == "" || out.TargetDomain == "" {
 			return false, "", domain.ErrAccountTLSNotPinned
 		}
