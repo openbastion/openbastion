@@ -142,6 +142,8 @@ type SubmittedLine struct {
 	Secret     bool   // the target's output looked like a prompt for a secret
 	Unfollowed bool   // keys the tap does not follow may have changed the line
 	Truncated  bool   // the line is longer than Text
+	Recorded   string // what the recording has of it; empty when it has nothing
+	Sequence   int64  // its rank in the recording; 0 when the recorder did not say
 }
 
 // Keystroke is Write for one byte, and says which line it submits, if it does. The line is recorded
@@ -163,6 +165,14 @@ func (t *RecordingTap) Pending() int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return len(t.line)
+}
+
+// AtSecretPrompt says whether the target's output looks like a prompt for a secret, so that what is
+// typed now goes to a program and not to a shell.
+func (t *RecordingTap) AtSecretPrompt() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.secretNext
 }
 
 // LastWord is the number of characters that Ctrl-W removes from the line being typed.
@@ -225,13 +235,25 @@ func (t *RecordingTap) Write(p []byte) (int, error) {
 		for _, command := range completed {
 			entries = append(entries, CommandEntry{SessionID: t.sessionID, Timestamp: now, Command: command})
 		}
-		if err := t.strict.RecordBatch(context.Background(), entries); err != nil {
+		var last map[string]int64
+		var err error
+		if sequenced, ok := t.strict.(SequencedRecorder); ok {
+			last, err = sequenced.RecordSequencedBatch(context.Background(), entries)
+		} else {
+			err = t.strict.RecordBatch(context.Background(), entries)
+		}
+		if err != nil {
 			err = fmt.Errorf("%w: %v", ErrRecordingUnavailable, err)
 			t.mu.Lock()
 			t.failed = err
 			t.mu.Unlock()
 			return 0, err
 		}
+		t.mu.Lock()
+		if t.capture != nil && len(completed) == 1 {
+			t.capture.Recorded, t.capture.Sequence = completed[0], last[t.sessionID]
+		}
+		t.mu.Unlock()
 		return len(p), nil
 	}
 

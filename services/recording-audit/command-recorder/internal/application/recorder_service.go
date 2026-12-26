@@ -49,6 +49,15 @@ type CheckpointAuditReadiness interface {
 // read what was typed in it.
 const AuditActionRead = "recording.read"
 
+// The review of a command (ADR-0228 (c)): the right to read the lines under review and nothing else
+// of the recording, and the event of that read.
+const (
+	ReviewResourcePrefix = "command-review:account:"
+	ActionReview         = "command:review"
+	AuditActionReviewed  = "recording.command_reviewed"
+	MaxReviewedLines     = 64
+)
+
 const (
 	// ActionRead is the RBAC action required to read a session's recording.
 	ActionRead = "recording:session:read"
@@ -145,7 +154,8 @@ func (s *RecorderService) Ready(ctx context.Context) error {
 }
 
 // Record validates and stores a batch of captured commands, returning how
-// many were stored. The batch is all-or-nothing: one invalid entry refuses
+// many were stored, and for each session the rank of its last command: what a request to
+// review a command names (ADR-0228 (c)). The batch is all-or-nothing: one invalid entry refuses
 // the whole batch (domain.ErrInvalidEntry) so the caller learns about it,
 // rather than part of a session being recorded silently.
 //
@@ -162,25 +172,25 @@ func (s *RecorderService) Ready(ctx context.Context) error {
 // truncated to microseconds, the precision PostgreSQL stores and the
 // precision a command's ciphertext is bound to: the value sealed must be the
 // value read back.
-func (s *RecorderService) Record(ctx context.Context, entries []domain.CommandEntry) (int, error) {
+func (s *RecorderService) Record(ctx context.Context, entries []domain.CommandEntry) (int, map[string]int64, error) {
 	if len(entries) == 0 {
-		return 0, fmt.Errorf("%w: empty batch", domain.ErrInvalidEntry)
+		return 0, nil, fmt.Errorf("%w: empty batch", domain.ErrInvalidEntry)
 	}
 	if len(entries) > MaxBatchSize {
-		return 0, fmt.Errorf("%w: batch of %d entries exceeds the maximum of %d", domain.ErrInvalidEntry, len(entries), MaxBatchSize)
+		return 0, nil, fmt.Errorf("%w: batch of %d entries exceeds the maximum of %d", domain.ErrInvalidEntry, len(entries), MaxBatchSize)
 	}
 
 	clean := make([]domain.CommandEntry, 0, len(entries))
 	for i, e := range entries {
 		if e.SessionID == "" || len(e.SessionID) > maxSessionIDBytes {
-			return 0, fmt.Errorf("%w: entry %d has no usable session id", domain.ErrInvalidEntry, i)
+			return 0, nil, fmt.Errorf("%w: entry %d has no usable session id", domain.ErrInvalidEntry, i)
 		}
 		if e.Timestamp.IsZero() {
-			return 0, fmt.Errorf("%w: entry %d has no timestamp", domain.ErrInvalidEntry, i)
+			return 0, nil, fmt.Errorf("%w: entry %d has no timestamp", domain.ErrInvalidEntry, i)
 		}
 		command := normalizeCommand(e.Command)
 		if command == "" {
-			return 0, fmt.Errorf("%w: entry %d has an empty command", domain.ErrInvalidEntry, i)
+			return 0, nil, fmt.Errorf("%w: entry %d has an empty command", domain.ErrInvalidEntry, i)
 		}
 		clean = append(clean, domain.CommandEntry{
 			SessionID: e.SessionID,
@@ -192,13 +202,15 @@ func (s *RecorderService) Record(ctx context.Context, entries []domain.CommandEn
 	if checkpointRepo, ok := s.repo.(domain.CheckpointRepository); ok {
 		checkpointAudit, ok := s.audit.(CheckpointAuditEmitter)
 		if !ok {
-			return 0, fmt.Errorf("%w: durable recording checkpoint emitter is unavailable", domain.ErrUnavailable)
+			return 0, nil, fmt.Errorf("%w: durable recording checkpoint emitter is unavailable", domain.ErrUnavailable)
 		}
 		checkpoints, err := checkpointRepo.AppendBatchWithCheckpoints(ctx, clean)
 		if err != nil {
-			return 0, err
+			return 0, nil, err
 		}
+		sequences := make(map[string]int64, len(checkpoints))
 		for _, checkpoint := range checkpoints {
+			sequences[checkpoint.SessionID] = checkpoint.LastSequence
 			auditCtx, auditCancel := context.WithTimeout(ctx, 10*time.Second)
 			eventID, err := checkpointAudit.RecordCheckpoint(auditCtx, checkpoint)
 			auditCancel()
@@ -206,18 +218,29 @@ func (s *RecorderService) Record(ctx context.Context, entries []domain.CommandEn
 				if retryErr := retryCheckpointWithTimeout(checkpointRepo, checkpoint.OperationID, err); retryErr != nil {
 					log.Printf("command-recorder: checkpoint retry scheduling failed for operation %s: %v", checkpoint.OperationID, retryErr)
 				}
-				return 0, fmt.Errorf("%w: external recording checkpoint was not confirmed", domain.ErrUnavailable)
+				return 0, nil, fmt.Errorf("%w: external recording checkpoint was not confirmed", domain.ErrUnavailable)
 			}
 			if err := checkpointRepo.MarkCheckpointDelivered(ctx, checkpoint.OperationID, eventID); err != nil {
-				return 0, fmt.Errorf("%w: recording checkpoint acknowledgement could not be committed", domain.ErrUnavailable)
+				return 0, nil, fmt.Errorf("%w: recording checkpoint acknowledgement could not be committed", domain.ErrUnavailable)
 			}
 		}
-		return len(clean), nil
+		return len(clean), sequences, nil
 	}
 	if err := s.repo.AppendBatch(ctx, clean); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
-	return len(clean), nil
+	sequences := map[string]int64{}
+	for _, e := range clean {
+		if sequences[e.SessionID] != 0 {
+			continue
+		}
+		_, total, err := s.repo.ListBySession(ctx, e.SessionID, 1, 1)
+		if err != nil {
+			return 0, nil, err
+		}
+		sequences[e.SessionID] = int64(total)
+	}
+	return len(clean), sequences, nil
 }
 
 func retryCheckpointWithTimeout(repo domain.CheckpointRepository, operationID string, cause error) error {
@@ -316,16 +339,28 @@ func (s *RecorderService) GetRecording(ctx context.Context, callerID string, act
 	if !allowed {
 		// The refusal is on the record (ADR-0024), within the caller's budget, and it is the
 		// same refusal whatever the budget or the audit says.
-		s.auditRefusedRead(ctx, callerID, sessionID)
+		s.auditRefusedRead(ctx, callerID, AuditActionRead, sessionID)
 		return nil, 0, fmt.Errorf("%w: %s", domain.ErrForbidden, reason)
 	}
 
 	page, pageSize = ClampPage(page, pageSize)
-	var entries []domain.CommandEntry
-	var total int
+	entries, total, err := s.verifiedPage(ctx, sessionID, page, pageSize)
+	if err != nil {
+		return nil, 0, err
+	}
+	// The store is read first so that an event is only written for a page that is about to
+	// be served; the page is held here, not handed over, until the event is written.
+	if err := s.audit.EmitEvent(ctx, callerID, AuditActionRead, "session", sessionID, true); err != nil {
+		return nil, 0, fmt.Errorf("%w (recording the read: %v)", domain.ErrUnavailable, err)
+	}
+	return entries, total, nil
+}
+
+// verifiedPage reads one page of a recording whose integrity is proven, here and in the Audit
+// Service, or none of it.
+func (s *RecorderService) verifiedPage(ctx context.Context, sessionID string, page, pageSize int) ([]domain.CommandEntry, int, error) {
 	if integrityRepo, ok := s.repo.(domain.IntegrityAwareRepository); ok {
-		var checkpoint domain.IntegrityCheckpoint
-		entries, total, checkpoint, err = integrityRepo.ListBySessionWithIntegrity(ctx, sessionID, page, pageSize)
+		entries, total, checkpoint, err := integrityRepo.ListBySessionWithIntegrity(ctx, sessionID, page, pageSize)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -343,18 +378,44 @@ func (s *RecorderService) GetRecording(ctx context.Context, callerID string, act
 			}
 			return nil, 0, fmt.Errorf("%w: external recording checkpoint could not be verified", domain.ErrUnavailable)
 		}
-	} else {
-		entries, total, err = s.repo.ListBySession(ctx, sessionID, page, pageSize)
-		if err != nil {
-			return nil, 0, err
-		}
+		return entries, total, nil
 	}
-	// The store is read first so that an event is only written for a page that is about to
-	// be served; the page is held here, not handed over, until the event is written.
-	if err := s.audit.EmitEvent(ctx, callerID, AuditActionRead, "session", sessionID, true); err != nil {
-		return nil, 0, fmt.Errorf("%w (recording the read: %v)", domain.ErrUnavailable, err)
+	return s.repo.ListBySession(ctx, sessionID, page, pageSize)
+}
+
+// GetReviewedLines returns the lines first to last of a session, ranks from 1, to somebody who may
+// review the commands of its account (ADR-0228 (c)). It opens nothing else of the recording: that
+// takes the right to read recordings. The session, the account and the ranks are those of a pending
+// review, which the Gateway got from the Session Broker, never from the reader.
+func (s *RecorderService) GetReviewedLines(ctx context.Context, callerID string, actorRoles []string, sessionID, accountID string, first, last int) ([]domain.CommandEntry, error) {
+	if !usableSessionID(sessionID) || !usableSessionID(accountID) {
+		return nil, domain.ErrNotASessionID
 	}
-	return entries, total, nil
+	if first < 1 || last < first || last-first >= MaxReviewedLines {
+		return nil, fmt.Errorf("%w: lines %d to %d", domain.ErrInvalidEntry, first, last)
+	}
+	if callerID == "" {
+		return nil, fmt.Errorf("%w: reading a command needs an authenticated user", domain.ErrForbidden)
+	}
+	allowed, reason, err := s.authz.CheckAccess(ctx, actorRoles, ReviewResourcePrefix+accountID, ActionReview)
+	if err != nil {
+		return nil, fmt.Errorf("%w (asking the Authorization Service: %v)", domain.ErrUnavailable, err)
+	}
+	if !allowed {
+		s.auditRefusedRead(ctx, callerID, AuditActionReviewed, sessionID)
+		return nil, fmt.Errorf("%w: %s", domain.ErrForbidden, reason)
+	}
+	entries, _, err := s.verifiedPage(ctx, sessionID, 1, last)
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) != last {
+		return nil, domain.ErrNoSuchLines
+	}
+	if err := s.audit.EmitEvent(ctx, callerID, AuditActionReviewed, "session", sessionID, true); err != nil {
+		return nil, fmt.Errorf("%w (recording the read: %v)", domain.ErrUnavailable, err)
+	}
+	return entries[first-1:], nil
 }
 
 // usableSessionID is what a read may name (ADR-0024, ADR-0025): 1 to 256 bytes of UTF-8
@@ -377,7 +438,7 @@ func usableSessionID(id string) bool {
 // (ADR-0024, the rule of ADR-0020). It is best effort: there is nothing for an audit that is
 // down to prevent, the read is refused anyway; the failure is in this log, which the caller
 // is not told.
-func (s *RecorderService) auditRefusedRead(ctx context.Context, callerID, sessionID string) {
+func (s *RecorderService) auditRefusedRead(ctx context.Context, callerID, action, sessionID string) {
 	write, firstUnwritten := s.readRefusals.Take(callerID)
 	if !write {
 		if firstUnwritten {
@@ -385,7 +446,7 @@ func (s *RecorderService) auditRefusedRead(ctx context.Context, callerID, sessio
 		}
 		return
 	}
-	if err := s.audit.EmitEvent(ctx, callerID, AuditActionRead, "session", sessionID, false); err != nil {
+	if err := s.audit.EmitEvent(ctx, callerID, action, "session", sessionID, false); err != nil {
 		log.Printf("command-recorder: the refusal of a read of the recording of %s by user %s could not be audited: %v", sessionID, callerID, err)
 	}
 }

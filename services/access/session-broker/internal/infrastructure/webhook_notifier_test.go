@@ -494,3 +494,20 @@ func TestWebhook_ASessionOnBehalfNamesBoth(t *testing.T) {
 		t.Errorf("an ordinary request: %s", d.raw)
 	}
 }
+
+func TestWebhook_ACommandReviewNamesTheProgramOfTheRule(t *testing.T) {
+	srv, got := receiver(t)
+	n, _ := infrastructure.NewWebhookNotifier(srv.URL + "/hook")
+	n.Notify(context.Background(), domain.ApprovalNotification{Event: domain.NotifyCommandReviewRequested, SessionID: "session_ab12", AccountID: "acc-prod-db",
+		RequestedBy: "user-oncall", Program: "<reboot>", ExpiresAt: time.Date(2026, 12, 25, 10, 5, 0, 0, time.UTC)})
+	d := wait(t, got)
+	text, _ := d.body["text"].(string)
+	if d.body["event"] != "command_review.requested" || d.body["program"] != "<reboot>" || strings.Contains(text, "<") {
+		t.Errorf("%s", d.raw)
+	}
+	for _, w := range []string{"session_ab12", "user-oncall waits for another person to approve", "reboot", "acc-prod-db", "10:05 UTC"} {
+		if !strings.Contains(text, w) {
+			t.Errorf("the text %q does not say %q", text, w)
+		}
+	}
+}

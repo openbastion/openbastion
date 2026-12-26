@@ -511,6 +511,7 @@ message VideoFrame {
 
 message StreamAck {
   int64 entries_received = 1;
+  map<string, int64> last_sequences = 2; // dernier rang écrit, par session du lot (ADR-0228 (c))
 }
 
 // Lecture de l'enregistrement texte d'une session, par un auditeur — le
@@ -705,6 +706,7 @@ sequenceDiagram
 | Service gRPC | Appelant(s) | Appelé | Transporte un secret ? |
 |---|---|---|---|
 | `SessionOrchestration` | API Gateway | Session Broker | Non |
+| `CommandReviews` | SSH Proxy | Session Broker | Non, et jamais la ligne de commande (§28) |
 | `ProxyControl` | Session Broker | Proxy protocolaire | Non (scope token uniquement) |
 | `VaultAuthorization` | Session Broker | Vault | Non (scope token uniquement) |
 | `VaultCredentialIssuance` | Proxy protocolaire | Vault | **Oui — seul RPC concerné** |
@@ -821,6 +823,9 @@ Contrat Protobuf : `proto/workflow/v1/approval_workflow.proto`. **Le transport r
 | `POST /internal/v1/approval-requests/{request_id}/approve` | `session-broker` | `ApproveRequest` | Approver snapshot + Authorization + audit préalable |
 | `POST /internal/v1/approval-requests/{request_id}/reject` | `session-broker` | `RejectRequest` | Même séparation des tâches et autorité que l'approbation |
 | `POST /internal/v1/approval-requests/{request_id}/cancel` | `session-broker` | `CancelRequest` | Compensation/annulation explicitement attribuée au Broker |
+| `POST /internal/v1/approval-requests/{request_id}/consume` | `session-broker` | `ConsumeRequest` | Utilise l'approbation d'une ligne de commande, une seule fois, avant son échéance ; `409` ensuite (ADR-0228 (c)) |
+
+**Revue d'une ligne de commande (ADR-0228 (c)).** Une demande `resource_type: "command"` porte `session_id`, `rule`, `program`, `first_sequence` et `last_sequence`, sans ticket ni approbateur désigné : la décide toute personne active qui tient `command:review` sur `command-review:account:{id}`, sauf le titulaire et qui a ouvert la session pour lui. La liste la rend avec `resource_type=command` (défaut : `session`), et `GET …/{request_id}?actor_user_id=` seulement à qui peut la décider. Six minutes au plus, une seule en attente par session.
 
 Les champs internes sont `snake_case`. `RequestContext` est reconstruit par le service récepteur depuis l'identité mTLS et les informations d'acteur authentifiées ; le `calling_service_id` n'est jamais cru depuis le JSON. La hiérarchie ne référence pas directement la base Authentication : le Workflow Service valide les utilisateurs actifs par son interface mTLS. Le Session Broker persiste la session et `session_workflow_outbox` dans une seule transaction, après l'audit préalable et le plafond partagé ADR-0013/0067 ; le worker livre l'outbox au moins une fois. Les décisions sont des CAS sur `status=pending` et `revision`; une répétition identique du même acteur est idempotente, une décision opposée est un conflit. L'approbateur est résolu une seule fois à la création et accompagné de `hierarchy_revision` ; il n'est jamais recalculé pour une demande existante.
 
@@ -951,3 +956,15 @@ HTTP/JSON sous mTLS, certificat `api-gateway` seulement. La Gateway a vérifié 
 - **Refus** : un mot en texte brut, le même que celui de l'API publique (`docs/api/rest/openapi.yaml`). La Gateway ne relaie que les mots qu'elle connaît, sous leur statut ; toute autre réponse, un `401` d'abord, devient `503`.
 - **`POST /auth/v1/internal/policy-proof`** (ADR-0231, ADR-0232), certificat **`authorization` seulement** : `{actor_user_id, policy_id, reason, proof}`. `204` : prouvé, une fois, pour cet auteur, cette politique et ce motif. Pour une création : `{actor_user_id, creates: {name, role, resource_pattern, action_pattern, effect}, proof}`, les cinq champs remplis et liés à la preuve ; `policy_id` et `creates` ensemble : `400`. `428`, `403` (`second_factor_*`) et `429` comme ci-dessus. La Gateway est refusée : elle ne peut ni répondre à la place d'Authentication, ni se passer de la preuve.
 - `POST /auth/v1/activate` `{username, code, password}` : relayée de `POST /auth/activate`, sans jeton. `204`, ou `400`, `401`, `429`, `503`.
+
+## 28. SSH Proxy → Session Broker — `CommandReviews` (ADR-0228 (c))
+
+Contrat Protobuf : `proto/access/v1/session_orchestration.proto`. Transport HTTP/JSON sous mTLS (ADR-0050), `ssh-proxy` seul. Aucun message ne porte la ligne de commande, ni rien à exécuter.
+
+| Route HTTP/JSON | Méthode | Réponse |
+|---|---|---|
+| `POST /internal/v1/command-reviews` | `RequestCommandReview` | `202` `{status, decision_expires_at}` ; `409` si une ligne attend déjà ou si la session n'est pas une session SSH active |
+| `POST /internal/v1/command-reviews/{review_id}/claim` | `ClaimCommandReview` | `200` `{status}` ; `granted` une seule fois |
+| `POST /internal/v1/command-reviews/{review_id}/cancel` | `CancelCommandReview` | `204` |
+
+Les décisions passent par `/command-reviews` (`api-gateway` seul). Règles et pannes : `docs/architecture/command-review-contracts.md`. **État** : le SSH Proxy et la Gateway les appellent depuis (c2).

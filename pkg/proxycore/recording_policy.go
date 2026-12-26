@@ -75,6 +75,13 @@ type BatchRecorder interface {
 	RecordBatch(ctx context.Context, entries []CommandEntry) error
 }
 
+// SequencedRecorder is a BatchRecorder that also says the last rank it wrote for each session of the
+// batch (ADR-0218): how somebody else finds a line in the recording (ADR-0228 (c)). The ranks may be
+// missing, from an older recorder: the entries are recorded all the same.
+type SequencedRecorder interface {
+	RecordSequencedBatch(ctx context.Context, entries []CommandEntry) (lastSequences map[string]int64, err error)
+}
+
 // RecordingGate answers "could a session recorded right now be recorded?".
 // It is a pre-flight: a cheap early refusal with a clear reason. It is NOT
 // what guarantees recording — the acknowledgement of each command is — so a

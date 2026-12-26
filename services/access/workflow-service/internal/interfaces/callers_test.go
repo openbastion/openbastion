@@ -21,6 +21,9 @@ func TestCallerRules(t *testing.T) {
 		mtlstest.Allow("session-broker", "POST", "/internal/v1/approval-requests/session_123/approve"),
 		mtlstest.Allow("session-broker", "POST", "/internal/v1/approval-requests/session_123/reject"),
 		mtlstest.Allow("session-broker", "POST", "/internal/v1/approval-requests/session_123/cancel"),
+		mtlstest.Allow("session-broker", "POST", "/internal/v1/approval-requests/review_1/consume"),
+		mtlstest.Deny("ssh-proxy", "POST", "/internal/v1/approval-requests/review_1/consume"),
+		mtlstest.Deny("ssh-proxy", "POST", "/internal/v1/approval-requests"),
 		mtlstest.Deny("api-gateway", "POST", "/internal/v1/approval-requests"),
 		mtlstest.Deny("api-gateway", "POST", "/internal/v1/approval-requests/session_123/approve"),
 		mtlstest.Deny("session-broker", "PUT", "/internal/v1/approval-hierarchy/users/user_123/manager"),
@@ -47,6 +50,7 @@ func TestEveryRegisteredRouteHasACaller(t *testing.T) {
 		{Method: "POST", Path: "/internal/v1/approval-requests/session_123/approve"},
 		{Method: "POST", Path: "/internal/v1/approval-requests/session_123/reject"},
 		{Method: "POST", Path: "/internal/v1/approval-requests/session_123/cancel"},
+		{Method: "POST", Path: "/internal/v1/approval-requests/review_1/consume"},
 		{Method: "GET", Path: "/metrics"},
 		{Method: "GET", Path: "/healthz"},
 	})

@@ -226,3 +226,40 @@ message ReportShadowEndedResponse {
   uint32 consumed_seconds = 2; // calculé par le Broker depuis active_since et son horloge serveur
   uint32 overrun_seconds = 3; // non nul si le proxy a dépassé le créneau réservé
 }
+
+// CommandReviews : revue d'une ligne de commande SSH (ADR-0228 (c)). SSH Proxy uniquement, en HTTP/JSON
+// sous mTLS (ADR-0050). Aucun message ne porte la ligne, ni rien à exécuter.
+service CommandReviews {
+  rpc RequestCommandReview(RequestCommandReviewRequest) returns (CommandReviewStatus);
+  // ClaimCommandReview est la seule lecture : il consomme une approbation, une fois.
+  rpc ClaimCommandReview(ClaimCommandReviewRequest) returns (CommandReviewStatus);
+  rpc CancelCommandReview(CancelCommandReviewRequest) returns (CancelCommandReviewResponse);
+}
+
+message RequestCommandReviewRequest {
+  string review_id = 1;      // 128 bits tirés par le proxy, en hexadécimal
+  string session_id = 2;     // le Broker y lit le titulaire et le compte
+  int32 rule = 3;            // rang de la règle, à partir de 1
+  string program = 4;        // programme que la règle nomme
+  string policy_sha256 = 5;
+  int64 first_sequence = 6;  // rangs de la ligne dans l'enregistrement
+  int64 last_sequence = 7;
+}
+
+message CommandReviewStatus {
+  string status = 1;         // pending, granted, rejected, expired, cancelled
+  google.protobuf.Timestamp decision_expires_at = 2; // à la demande seulement
+}
+
+message ClaimCommandReviewRequest {
+  string review_id = 1;
+  string session_id = 2;
+}
+
+message CancelCommandReviewRequest {
+  string review_id = 1;
+  string session_id = 2;
+  string reason_code = 3;    // operator_abandoned, session_ended
+}
+
+message CancelCommandReviewResponse {}

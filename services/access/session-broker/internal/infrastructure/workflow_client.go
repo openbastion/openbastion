@@ -40,6 +40,12 @@ type workflowCreateRequest struct {
 	TicketReference   string          `json:"ticket_reference"`
 	DecisionExpiresAt time.Time       `json:"decision_expires_at"`
 	IdempotencyKey    string          `json:"idempotency_key"`
+	// The review of a command line (ADR-0228 (c)); absent for a session.
+	SessionID     string `json:"session_id,omitempty"`
+	Rule          int    `json:"rule,omitempty"`
+	Program       string `json:"program,omitempty"`
+	FirstSequence int64  `json:"first_sequence,omitempty"`
+	LastSequence  int64  `json:"last_sequence,omitempty"`
 }
 
 type workflowDecisionRequest struct {
@@ -71,6 +77,12 @@ type workflowRequestResponse struct {
 	DecidedBy         string     `json:"decided_by"`
 	DecisionReason    string     `json:"decision_reason"`
 	Revision          uint64     `json:"revision"`
+	ConsumedAt        *time.Time `json:"consumed_at"`
+	SessionID         string     `json:"session_id,omitempty"`
+	Rule              int        `json:"rule,omitempty"`
+	Program           string     `json:"program,omitempty"`
+	FirstSequence     int64      `json:"first_sequence,omitempty"`
+	LastSequence      int64      `json:"last_sequence,omitempty"`
 }
 
 type workflowManagerResponse struct {
@@ -89,11 +101,15 @@ type workflowPageResponse struct {
 }
 
 func (c *WorkflowHTTPClient) CreateApprovalRequest(ctx context.Context, input domain.WorkflowApprovalInput) (*domain.WorkflowApprovalRequest, error) {
-	body, err := json.Marshal(workflowCreateRequest{
+	create := workflowCreateRequest{
 		Context: workflowContext{}, RequestID: input.RequestID, ResourceType: input.ResourceType,
 		ResourceID: input.ResourceID, RequesterUserID: input.RequesterUserID, InitiatorUserID: input.InitiatorUserID, AccountID: input.AccountID,
 		TicketReference: input.TicketReference, DecisionExpiresAt: input.DecisionExpiresAt, IdempotencyKey: input.IdempotencyKey,
-	})
+	}
+	if c := input.Command; c != nil {
+		create.SessionID, create.Rule, create.Program, create.FirstSequence, create.LastSequence = c.SessionID, c.Rule, c.Program, c.FirstSequence, c.LastSequence
+	}
+	body, err := json.Marshal(create)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +129,20 @@ func (c *WorkflowHTTPClient) CreateApprovalRequest(ctx context.Context, input do
 }
 
 func (c *WorkflowHTTPClient) GetApprovalRequest(ctx context.Context, requestID string) (*domain.WorkflowApprovalRequest, error) {
-	resp, err := c.do(ctx, http.MethodGet, "/internal/v1/approval-requests/"+url.PathEscape(requestID), nil)
+	return c.one(ctx, http.MethodGet, requestID, "")
+}
+
+func (c *WorkflowHTTPClient) DecidableCommandReview(ctx context.Context, reviewID, actorID string) (*domain.WorkflowApprovalRequest, error) {
+	return c.one(ctx, http.MethodGet, reviewID, "?"+url.Values{"actor_user_id": {actorID}}.Encode())
+}
+
+func (c *WorkflowHTTPClient) ConsumeCommandReview(ctx context.Context, reviewID string) (*domain.WorkflowApprovalRequest, error) {
+	return c.one(ctx, http.MethodPost, reviewID, "/consume")
+}
+
+// one asks, without a body, for one request.
+func (c *WorkflowHTTPClient) one(ctx context.Context, method, requestID, suffix string) (*domain.WorkflowApprovalRequest, error) {
+	resp, err := c.do(ctx, method, "/internal/v1/approval-requests/"+url.PathEscape(requestID)+suffix, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -134,6 +163,14 @@ func (c *WorkflowHTTPClient) ListPendingApprovals(ctx context.Context, actorID s
 	for _, role := range roles {
 		query.Add("actor_roles", role)
 	}
+	return c.list(ctx, query, page, pageSize)
+}
+
+func (c *WorkflowHTTPClient) ListPendingCommandReviews(ctx context.Context, actorID string, page, pageSize int) (domain.WorkflowApprovalPage, error) {
+	return c.list(ctx, url.Values{"actor_user_id": {actorID}, "resource_type": {domain.WorkflowCommand}}, page, pageSize)
+}
+
+func (c *WorkflowHTTPClient) list(ctx context.Context, query url.Values, page, pageSize int) (domain.WorkflowApprovalPage, error) {
 	query.Set("page", strconv.Itoa(page))
 	query.Set("page_size", strconv.Itoa(pageSize))
 	resp, err := c.do(ctx, http.MethodGet, "/internal/v1/approval-requests?"+query.Encode(), nil)
@@ -294,13 +331,17 @@ func mapWorkflowRequest(in workflowRequestResponse) (*domain.WorkflowApprovalReq
 	default:
 		return nil, fmt.Errorf("%w: unknown Workflow approval status", domain.ErrUnavailable)
 	}
-	return &domain.WorkflowApprovalRequest{
+	out := &domain.WorkflowApprovalRequest{
 		RequestID: in.RequestID, ResourceType: in.ResourceType, ResourceID: in.ResourceID,
 		RequesterUserID: in.RequesterUserID, InitiatorUserID: in.InitiatorUserID, AccountID: in.AccountID, TicketReference: in.TicketReference,
 		ApproverUserID: in.ApproverUserID, HierarchyRevision: in.HierarchyRevision, Status: status,
 		DecisionExpiresAt: in.DecisionExpiresAt, CreatedAt: in.CreatedAt, DecidedAt: in.DecidedAt,
-		DecidedBy: in.DecidedBy, DecisionReason: in.DecisionReason, Revision: in.Revision,
-	}, nil
+		DecidedBy: in.DecidedBy, DecisionReason: in.DecisionReason, Revision: in.Revision, ConsumedAt: in.ConsumedAt,
+	}
+	if in.ResourceType == domain.WorkflowCommand {
+		out.Command = &domain.CommandReview{SessionID: in.SessionID, Rule: in.Rule, Program: in.Program, FirstSequence: in.FirstSequence, LastSequence: in.LastSequence}
+	}
+	return out, nil
 }
 
 var _ application.WorkflowApprovalClient = (*WorkflowHTTPClient)(nil)

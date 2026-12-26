@@ -249,12 +249,20 @@ func TestEstablishSession_CommandPolicyIsFrozenAcknowledgedOrRefused(t *testing.
 		"nobody":           {"ssh", policy},
 		"no account":       {"ssh", `,"actor_id":"operator"` + policy},
 		"no protocol":      {"", policy},
-		"a later outcome":  {"ssh", who + strings.Replace(policy, "deny", "review", 1)},
+		"a later outcome":  {"ssh", who + strings.Replace(policy, "deny", "later", 1)},
 		"a later fallback": {"ssh", who + strings.Replace(policy, `"allow"`, `"later"`, 1)},
 	} {
 		if rec := establish(srv, tc.protocol, tc.extra); rec.Code != http.StatusBadRequest {
 			t.Errorf("%s: %d %s", name, rec.Code, rec.Body.String())
 		}
+	}
+	review := who + strings.Replace(policy, "deny", "review", 1)
+	if rec := establish(srv, "ssh", review); rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("a review without the Session Broker: %d", rec.Code)
+	}
+	srv.SSH.CommandReviews = &infrastructure.CommandReviewHTTPClient{}
+	if rec := establish(srv, "ssh", review); rec.Code != http.StatusOK {
+		t.Errorf("a review: %d %s", rec.Code, rec.Body.String())
 	}
 	srv.SSH.CommandAudit = nil
 	if rec := establish(srv, "ssh", who+policy); rec.Code != http.StatusServiceUnavailable {
