@@ -217,12 +217,15 @@ func (s *Server) Stop() {
 }
 
 func (s *Server) run(script string) (string, error) {
-	cmd := s.command(filepath.Join(s.root, "usr/bin", s.Flavour), "--no-defaults", "--user=root", "--socket="+s.socket(), "--batch", "--skip-column-names", "--default-character-set=utf8mb4")
+	cmd := s.command(filepath.Join(s.root, "usr/bin", s.Flavour), "--no-defaults", "--user=root", "--socket="+s.socket(), "--batch", "--skip-column-names", "--default-character-set=utf8mb4",
+		"--character-sets-dir="+filepath.Join(s.root, "usr/share/mysql/charsets")) // not those of a server this machine has
 	cmd.SysProcAttr = nil
 	cmd.Stdin = strings.NewReader(script)
-	out, err := cmd.CombinedOutput()
+	var said bytes.Buffer // what it warns of is not part of an answer
+	cmd.Stderr = &said
+	out, err := cmd.Output()
 	if err != nil {
-		return "", errors.Join(err, errors.New(string(out)))
+		return "", errors.Join(err, errors.New(said.String()))
 	}
 	return strings.TrimSpace(string(out)), nil
 }

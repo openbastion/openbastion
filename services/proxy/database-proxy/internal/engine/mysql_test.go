@@ -203,9 +203,8 @@ func TestMySQL_ReadOnlyRefusesAnAccountThatCanDoMore(t *testing.T) {
 // The rights are read whole, or the account is not opened: the one that writes may be the last.
 func TestMySQL_ReadOnlyRefusesMoreRightsThanItReads(t *testing.T) {
 	var script strings.Builder
-	script.WriteString("DROP DATABASE IF EXISTS many; CREATE DATABASE many;")
 	for i := range maxGrants {
-		fmt.Fprintf(&script, "CREATE VIEW many.v%d AS SELECT 1; GRANT SELECT ON many.v%d TO app;", i, i)
+		fmt.Fprintf(&script, "GRANT SELECT ON many%d.* TO app;", i)
 	}
 	eachMySQL(t, func(t *testing.T, s *mytest.Server) {
 		s.Admin(t, script.String())
