@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/openbastion/openbastion/pkg/cmdpolicy"
+	"github.com/openbastion/openbastion/pkg/cmdpolicy/judge"
 	"github.com/openbastion/openbastion/pkg/proxycore"
 )
 
@@ -265,6 +266,14 @@ func TestReview_WhatGivesTheLineUp(t *testing.T) {
 			if !slices.Equal(desk.cancelled, []string{tc.reason}) || desk.unbounded {
 				t.Errorf("cancelled %q, without a bound: %v", desk.cancelled, desk.unbounded)
 			}
+			// The recording holds the line as if it had run: it must say that it did not.
+			var marks int
+			b.read(func() {
+				marks = strings.Count(strings.Join(b.journal, "\n"), "recorded [the line above was refused and not run: ")
+			})
+			if marks != 1 {
+				t.Errorf("the recording says %d times that the line was not run", marks)
+			}
 			if got := b.events(); len(got) != 1 || got[0] != "session.command_refused false 1 reboot"+tc.audits {
 				t.Errorf("events %q", got)
 			}
@@ -385,14 +394,16 @@ func TestReview_ASecretIsNotTypedWhileALineWaits(t *testing.T) {
 func TestReview_WhatCannotBeShownIsRefusedAtOnce(t *testing.T) {
 	long := strings.Repeat("ls\r", maxReviewedLines-1)
 	for name, tc := range map[string]struct {
-		prompt string
-		keys   []string
-		skip   int64
-		reason string
+		prompt     string
+		keys       []string
+		skip       int64
+		reason     string
+		unreadable string
 	}{
 		"at a prompt for a secret": {prompt: "Password: ", keys: []string{"reboot\r"}, reason: "review_at_secret_prompt"},
-		"hidden characters":        {keys: []string{"reboot \u202e#\r"}, reason: "review_not_shown"},
-		"a no-break space":         {keys: []string{"reboot; echo \u00a0\r"}, reason: "review_not_shown"},
+		"hidden characters":        {keys: []string{"reboot \u202e#\r"}, unreadable: judge.UnreadableLetter},
+		"a no-break space":         {keys: []string{"reboot; echo \u00a0\r"}, unreadable: judge.UnreadableLetter},
+		"a computed name":          {keys: []string{"reboot; $X\r"}, unreadable: judge.UnreadableName},
 		"an escaped blank":         {keys: []string{"reboot \\ \r"}, reason: "review_not_shown"},
 		"a blank line":             {keys: []string{"if true; then\r", "\r", "reboot; fi\r"}, reason: "review_not_shown"},
 		"an indentation":           {keys: []string{"if true; then\r", "  reboot; fi\r"}, reason: "review_not_shown"},
@@ -407,7 +418,11 @@ func TestReview_WhatCannotBeShownIsRefusedAtOnce(t *testing.T) {
 			t.Errorf("%s: a review was asked for", name)
 			continue
 		}
-		if got := b.events(); len(got) != 1 || got[0] != "session.command_refused false 1 reboot"+tc.reason {
+		want := "session.command_refused false 1 reboot" + tc.reason
+		if tc.unreadable != "" { // refused before anybody could be asked
+			want = "session.command_refused false unreadable " + tc.unreadable
+		}
+		if got := b.events(); len(got) != 1 || got[0] != want {
 			t.Errorf("%s: events %q", name, got)
 		}
 		if strings.Contains(b.sent(), "reboot") {

@@ -28,6 +28,8 @@ type CommandLines interface {
 	Keystroke(b byte) (line proxycore.SubmittedLine, submitted bool, err error)
 	Pending() int
 	LastWord() int
+	AtSecretPrompt() bool
+	RecordEvent(ctx context.Context, event string) error
 }
 
 // CommandPolicy is the command policy of a session (ADR-0228), frozen when it was connected.
@@ -61,7 +63,7 @@ var eraseLine = []byte{ctrlU, 0x05, ctrlU}
 
 // commandGuardNotice is what the operator reads when a session opens under a blocking policy.
 const commandGuardNotice = "\r\nopenbastion: a command policy applies to this account. " +
-	"Completion, history, cursor keys and full-screen programs are off; a line the proxy cannot read is refused.\r\n"
+	"Completion, history, cursor keys, letters outside ASCII and full-screen programs are off; a line the proxy cannot read is refused.\r\n"
 
 // commandGuard stands between the operator and the target of a session under a command policy. It
 // is the only writer of the operator's keys, and is used under serializedSSHInput's lock.
@@ -79,6 +81,7 @@ type commandGuard struct {
 
 	keys       keyFilter
 	tooLong    bool      // more was typed than the proxy keeps of a line: it is not sent, and not run
+	unsent     bool      // a letter outside ASCII was typed: it is not sent, and the line not run
 	dropping   bool      // a line was refused: what comes with it is not sent
 	lastInput  time.Time // while dropping
 	unverified bool      // session.command_unverified is written
@@ -182,6 +185,9 @@ func (g *commandGuard) write(p []byte, target io.Writer) error {
 			case b >= 0x20 && g.lines.Pending() >= proxycore.MaxLineBytes:
 				g.tooLong = true
 				continue
+			case b >= 0x80 && !g.lines.AtSecretPrompt(): // a secret is read by a program, not by readline
+				g.unsent, ring = true, true
+				continue
 			}
 		}
 		line, submitted, err := g.lines.Keystroke(b)
@@ -194,7 +200,7 @@ func (g *commandGuard) write(p []byte, target io.Writer) error {
 			g.interruptedLine = true
 		}
 		if b == ctrlC || b == ctrlU {
-			g.tooLong = false
+			g.tooLong, g.unsent = false, false
 		}
 		if submitted {
 			afterInterrupt := g.interruptedLine
@@ -393,6 +399,9 @@ func (g *commandGuard) submitted(line proxycore.SubmittedLine, afterInterrupt, i
 			}
 		}
 	}
+	if g.unsent {
+		v.Unreadable, g.unsent = judge.UnreadableLetter, false
+	}
 	if g.tooLong || line.Truncated && !line.Secret {
 		v.Unreadable = judge.UnreadableLength
 	}
@@ -443,7 +452,7 @@ func (g *commandGuard) auditRefusal(details map[string]string) {
 }
 
 func (g *commandGuard) emit(action string, details map[string]string, success bool) error {
-	// A session that is cut still says what it did not run.
+	// A session that is being cut still says what it did not run.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(g.ctx), commandAuditTimeout)
 	defer cancel()
 	details["account_id"], details["policy_sha256"] = g.accountID, g.digest
@@ -476,13 +485,25 @@ func (g *commandGuard) refuse(why string, inConstruct, begun bool, target io.Wri
 	if err != nil {
 		return err
 	}
+	// The line is recorded already, as if it had run: whoever reads the recording must know it did not.
+	if err := g.lines.RecordEvent(context.WithoutCancel(g.ctx), notRunMark(why)); err != nil {
+		return err
+	}
 	_, _ = io.WriteString(g.operator, "\r\nopenbastion: refused, nothing was run: "+why+". Press Enter for a prompt.\r\n")
 	return nil
 }
 
+// notRunMark is what the recording says after a line that did not run.
+func notRunMark(why string) string { return "[the line above was refused and not run: " + why + "]" }
+
 // pendingLine says whether a line is at the target, or on its way, that did not run: one the
 // operator did not submit, or one that waits for its review. A secret typed after it would run it.
 func (g *commandGuard) pendingLine() bool { return g.held != nil || g.lines.Pending() > 0 }
+
+// openConstruct says whether the shell waits for the rest of a construct: a secret typed there would
+// be a part of a command, or of a text that it writes. A program that asks for one is not that shell,
+// whatever was typed to another program before.
+func (g *commandGuard) openConstruct() bool { return g.judge.Open() && !g.lines.AtSecretPrompt() }
 
 // end erases, when the operator's input ends, a line they did not submit: a shell may run what is
 // left at the end of its input.

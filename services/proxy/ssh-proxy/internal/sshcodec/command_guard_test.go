@@ -26,10 +26,14 @@ type guardBench struct {
 	clock    time.Time
 	noAudit  bool
 	noRecord bool
+	noMark   bool // the recorder refuses what the guard says of a line, and nothing else
 }
 
-func (b *guardBench) RecordBatch(_ context.Context, entries []proxycore.CommandEntry) error {
-	if b.noRecord {
+func (b *guardBench) RecordBatch(ctx context.Context, entries []proxycore.CommandEntry) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if b.noRecord || b.noMark && strings.HasPrefix(entries[0].Command, "[") {
 		return errors.New("recorder down")
 	}
 	for _, e := range entries {
@@ -41,6 +45,9 @@ func (b *guardBench) RecordBatch(_ context.Context, entries []proxycore.CommandE
 func (b *guardBench) EmitEventWithDetails(ctx context.Context, actorID, action, resourceType, resourceID string, details map[string]string, success bool) error {
 	if _, bounded := ctx.Deadline(); !bounded {
 		return errors.New("an audit without a deadline")
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
 	if b.noAudit {
 		return errors.New("audit down")
@@ -128,7 +135,8 @@ const (
 func TestGuard_ARefusedLineIsRecordedThenAuditedAndNeverSubmitted(t *testing.T) {
 	b := newGuardBench(t, rules("allow", "deny systemctl stop"))
 	b.press(t, "sudo systemctl", " stop nginx", "\r")
-	want := []string{`sent "sudo systemctl"`, `sent " stop nginx"`, "recorded sudo systemctl stop nginx", "session.command_refused false 1 systemctl", fmt.Sprintf("sent %q", discarded)}
+	want := []string{`sent "sudo systemctl"`, `sent " stop nginx"`, "recorded sudo systemctl stop nginx", "session.command_refused false 1 systemctl", fmt.Sprintf("sent %q", discarded),
+		`recorded [the line above was refused and not run: rule 1 of the account's command policy refuses "systemctl stop"]`}
 	if !slices.Equal(b.journal, want) {
 		t.Fatalf("got  %q\nwant %q", b.journal, want)
 	}
@@ -178,7 +186,7 @@ func TestGuard_OnlyTheKeysTheProxyFollowsPassUnderABlockingPolicy(t *testing.T) 
 		in, sent string
 		bell     bool
 	}{
-		"typing":              {"ls é\r", "ls é\r", false},
+		"typing":              {"ls e\r", "ls e\r", false},
 		"tab":                 {"l\ts\r", "ls\r", true},
 		"arrow":               {"l\x1b[As\r", "ls\r", true},
 		"arrow, keypad":       {"l\x1bOAs\r", "ls\r", true},
@@ -192,7 +200,7 @@ func TestGuard_OnlyTheKeysTheProxyFollowsPassUnderABlockingPolicy(t *testing.T) 
 		"paste marks":         {"\x1b[200~ls\x1b[201~\r", "ls\r", false},
 		"terminal reports":    {"\x1b[I\x1b[12;3Rls\r", "ls\r", false},
 		"backspace":           {"lx\x7fy\x08s\r", "lx\x7fy\x7fs\r", false},
-		"Ctrl-W":              {"ls é b  \x17\x17-l\r", "ls é b  " + strings.Repeat("\x7f", 5) + "-l\r", false},
+		"Ctrl-W":              {"ls e b  \x17\x17-l\r", "ls e b  " + strings.Repeat("\x7f", 5) + "-l\r", false},
 		"Ctrl-U":              {"rm\x15ls\r", "rm\x15ls\r", false},
 		"Ctrl-C":              {"rm\x03ls\r", "rm\x03" + erased + " ls\r", false},
 		"Ctrl-D alone":        {"\x04", "\x04", false},
@@ -378,6 +386,83 @@ func TestGuard_ASecretIsNotTypedAfterAnUnjudgedLine(t *testing.T) {
 	if err := in.TypeSecret(context.Background(), []byte("pw")); err != nil || !strings.HasSuffix(b.sent(), "pw\r") {
 		t.Fatalf("%v, sent %q", err, b.sent())
 	}
+	for _, opening := range []string{"echo '", "cat <<E", "if true; then", `ls \`} {
+		b := newGuardBench(t, rules("allow", "deny reboot"))
+		in := &serializedSSHInput{writer: b, guard: b.guard}
+		b.press(t, opening+"\r")
+		if err := in.TypeSecret(context.Background(), []byte("pw")); !errors.Is(err, proxycore.ErrSecretInjectionInvalid) || b.sent() != opening+"\r" {
+			t.Errorf("after %q: %v, sent %q", opening, err, b.sent())
+		}
+		// A program that asks for it is not the shell that waits.
+		_, _ = b.tap.Output().Write([]byte("[sudo] password for bob: "))
+		if err := in.TypeSecret(context.Background(), []byte("pw")); err != nil || !strings.HasSuffix(b.sent(), "pw\r") {
+			t.Errorf("after %q, at a prompt: %v, sent %q", opening, err, b.sent())
+		}
+	}
+}
+
+// Sent without its letter, the line would be another one: "rm -rf /data/é" would lose all of /data.
+func TestGuard_ALetterTheTargetMayTakeForAKeyIsNeitherSentNorLeftOut(t *testing.T) {
+	const letters = "it holds a letter outside ASCII"
+	for _, line := range []string{"rm -rf /data/é", "ü", "\xc6\xbc", "ls \xff -l", "echo “a”", "é\x7f"} {
+		for _, keys := range [][]string{{line, "\r"}, {line + "\r"}, append(strings.Split(line, ""), "\r")} {
+			b := newGuardBench(t, rules("allow", "deny reboot"))
+			b.press(t, keys...)
+			if got := b.sent(); strings.Contains(got, "\r") || strings.ContainsFunc(got, func(r rune) bool { return r >= 0x80 }) {
+				t.Errorf("%q: sent %q", keys, got)
+			}
+			if said := b.operator.String(); !strings.Contains(said, letters) || !strings.HasPrefix(said, "\x07") && len(keys) > 1 {
+				t.Errorf("%q: the operator reads %q", keys, said)
+			}
+			if got := b.events(); len(got) != 1 || !strings.HasPrefix(got[0], "session.command_refused") {
+				t.Errorf("%q: audited %q", keys, got)
+			}
+			b.press(t, "ls\r")
+			if !strings.HasSuffix(b.sent(), "ls\r") {
+				t.Errorf("%q: the next line is refused too: %q", keys, b.sent())
+			}
+		}
+	}
+	for _, key := range []string{"\x15", "\x03"} {
+		b := newGuardBench(t, rules("allow", "deny reboot"))
+		b.press(t, "é", key, "ls\r")
+		if got := b.sent(); !strings.HasSuffix(got, "ls\r") || len(b.events()) != 0 {
+			t.Errorf("after %q: sent %q, audited %q", key, got, b.events())
+		}
+	}
+	// A program reads a password, not the shell; a policy that only signals changes nothing of what is typed.
+	b := newGuardBench(t, rules("allow", "deny reboot"))
+	_, _ = b.tap.Output().Write([]byte("Password: "))
+	b.press(t, "x étéx", "\x17", "é\r")
+	if got := b.sent(); got != "x étéx\x7f\x7f\x7f\x7fé\r" || b.operator.String() != "" {
+		t.Errorf("a password: sent %q, said %q", got, b.operator.String())
+	}
+	b = newGuardBench(t, rules("allow", "alert reboot"))
+	b.press(t, "echo é\r")
+	if got := b.sent(); got != "echo é\r" {
+		t.Errorf("under a policy that signals: sent %q", got)
+	}
+}
+
+// The line is recorded before it is judged: without the mark, the recording says that it ran.
+func TestGuard_ARefusalThatCannotBeRecordedEndsTheSession(t *testing.T) {
+	b := newGuardBench(t, rules("allow", "deny reboot"))
+	b.noMark = true
+	err := b.guard.write([]byte("reboot\r"), b)
+	if !errors.Is(err, proxycore.ErrRecordingUnavailable) || strings.Contains(b.sent(), "\r") || len(b.events()) != 1 {
+		t.Fatalf("%v, journal %q", err, b.journal)
+	}
+}
+
+func TestGuard_ASessionThatIsCutStillSaysWhatItRefused(t *testing.T) {
+	b := newGuardBench(t, rules("allow", "deny reboot"))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	b.guard.ctx = ctx
+	b.press(t, "reboot\r")
+	if got := b.journal; len(b.events()) != 1 || !strings.HasPrefix(got[len(got)-1], "recorded [the line above was refused") {
+		t.Fatalf("journal %q", got)
+	}
 }
 
 func TestGuard_APolicyThatCannotBeAppliedStopsTheSession(t *testing.T) {
@@ -504,11 +589,11 @@ func TestGuard_ACorrectedLineIsTypedAgainWhenTheTargetMayKeepMore(t *testing.T) 
 		{"erased whole", []string{"reboot", "\x15", "\r"}, "\x15" + again("")},
 		{"erased, then another", []string{"reboot ", "\x15", "ls", "\r"}, "ls" + again("ls")},
 		{"erased one by one", []string{"true; reboot", strings.Repeat("\x7f", 8), " a", "\r"}, " a" + again("true a")},
-		{"a word", []string{"reboot; ls", "\x15", "ls é", "\r"}, "ls é" + again("ls é")},
+		{"a word", []string{"reboot; ls", "\x15", "ls e", "\r"}, "ls e" + again("ls e")},
 		{"what is signalled", []string{"passwd ", "\x17", "id", "\r"}, "id" + again("id")},
 		{"what cannot be read", []string{"echo )", "\x7f", "a", "\r"}, "a" + again("echo a")},
 		{"what stays open", []string{"echo '", "\x7f", "a", "\r"}, "a" + again("echo a")},
-		{"nothing of it", []string{"lss", "\x7f", " é", "\x7f", "\r"}, "\x7f\r"},
+		{"nothing of it", []string{"lss", "\x7f", " e", "\x7f", "\r"}, "\x7f\r"},
 		{"within one chunk", []string{"reboot \x15ls\r"}, "reboot \x15ls\r"},
 		{"within one chunk, after a line", []string{"ls", "\r", "reboot \x15ls\r"}, "reboot \x15ls\r"},
 		{"within one chunk, after a Ctrl-C", []string{"ab", "\x03", "reboot \x15ls\r"}, "reboot \x15 ls\r"},
@@ -543,36 +628,38 @@ func TestGuard_ACorrectedLineIsTypedAgainWhenTheTargetMayKeepMore(t *testing.T) 
 
 // The trial of a policy (ADR-0228, increment (b)) says what the guard does, line after line.
 func TestGuard_DoesWhatATrialSays(t *testing.T) {
-	lines := []string{
+	trials := [][]string{{
 		"ls", "reboot", "sudo passwd bob", "ls | xargs reboot", "bash -c 'reboot'", "$X", "echo )", "", "id",
 		"if true; then", "passwd bob", "fi", "for i in 1 2; do", "reboot", "ls", "cat <<E", "reboot", "E", "true && \\", "ls",
-	}
+	}, {"ls é", "reboot ü", "if true; then", "ls é", "fi", "eval -- reboot", "if true; then reboot", "ls"}}
 	for _, p := range []cmdpolicy.Policy{
 		rules("allow", "deny reboot", "alert passwd"), rules("allow", "alert reboot", "alert passwd"), rules("deny", "allow ls", "alert id", "allow true"),
 	} {
-		tried, err := judge.Try(p, lines)
-		if err != nil {
-			t.Fatal(err)
-		}
-		b := newGuardBench(t, p)
-		for i, line := range lines {
-			before, events := len(b.sent()), len(b.events())
-			b.press(t, line, "\r")
-			got, last := judge.Refused, ""
-			if strings.HasSuffix(b.sent()[before:], "\r") {
-				got = judge.Sent
+		for _, lines := range trials {
+			tried, err := judge.Try(p, lines)
+			if err != nil {
+				t.Fatal(err)
 			}
-			for _, e := range b.events()[events:] {
-				if strings.HasPrefix(e, "session.command_alerted") {
-					got = judge.Alerted
+			b := newGuardBench(t, p)
+			for i, line := range lines {
+				before, events := len(b.sent()), len(b.events())
+				b.press(t, line, "\r")
+				got, last := judge.Refused, ""
+				if strings.HasSuffix(b.sent()[before:], "\r") {
+					got = judge.Sent
 				}
-				if !strings.HasPrefix(e, "session.command_unverified") {
-					last = e
+				for _, e := range b.events()[events:] {
+					if strings.HasPrefix(e, "session.command_alerted") {
+						got = judge.Alerted
+					}
+					if !strings.HasPrefix(e, "session.command_unverified") {
+						last = e
+					}
 				}
-			}
-			want := tried[i]
-			if got != want.Effect || want.Rule > 0 && last != "" && !strings.Contains(last, fmt.Sprintf(" %d ", want.Rule)) {
-				t.Errorf("under %v, line %d %q: the guard %s (%s), the trial says %+v", p, i+1, line, got, last, want)
+				want := tried[i]
+				if got != want.Effect || want.Rule > 0 && last != "" && !strings.Contains(last, fmt.Sprintf(" %d ", want.Rule)) {
+					t.Errorf("under %v, line %d %q: the guard %s (%s), the trial says %+v", p, i+1, line, got, last, want)
+				}
 			}
 		}
 	}

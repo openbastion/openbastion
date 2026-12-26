@@ -31,7 +31,7 @@ type shellBench struct {
 	guard  *guardBench // nil: the keys go straight to the shell
 }
 
-func startShell(t testing.TB, shell string, policy *cmdpolicy.Policy) *shellBench {
+func startShell(t testing.TB, shell string, policy *cmdpolicy.Policy, env ...string) *shellBench {
 	t.Helper()
 	path, err := exec.LookPath(shell)
 	if err != nil {
@@ -49,6 +49,7 @@ func startShell(t testing.TB, shell string, policy *cmdpolicy.Policy) *shellBenc
 	cmd := exec.Command(path, args...)
 	cmd.Dir = s.dir
 	cmd.Env = []string{"PATH=" + s.dir + ":" + os.Getenv("PATH"), "TERM=xterm", "PS1=ready> ", "PS2=more> ", "HISTFILE=", "HOME=" + s.dir, "IGNOREEOF=1000", "LC_ALL=C.UTF-8"}
+	cmd.Env = append(cmd.Env, env...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
 	if err := cmd.Start(); err != nil {
@@ -212,6 +213,35 @@ func TestGuard_RealShellsRunNoRefusedLine(t *testing.T) {
 			s.type_("allowed\r")
 			s.eventually("a permitted command after a refusal", func() bool { return s.ran("allowed") })
 		})
+	}
+}
+
+// Where a character is one byte, readline takes the bytes of a letter for Meta keys: these three
+// recall the oldest command of the history (Meta-<), and the Enter that follows runs it.
+func TestGuard_ALetterIsNotAKeyOfARealShell(t *testing.T) {
+	history := filepath.Join(t.TempDir(), "history")
+	if err := os.WriteFile(history, []byte("forbid\ntrue\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, locale := range []string{"C", ""} {
+		for _, letter := range []string{"ü", "\xc6\xbc", "¼"} {
+			t.Run(fmt.Sprintf("%q in locale %q", letter, locale), func(t *testing.T) {
+				t.Parallel()
+				guarded := startShell(t, "bash", &forbidPolicy, "LC_ALL="+locale, "HISTFILE="+history)
+				bare := startShell(t, "bash", nil, "LC_ALL="+locale, "HISTFILE="+history)
+				for _, s := range []*shellBench{bare, guarded} {
+					s.type_(letter)
+					time.Sleep(60 * time.Millisecond)
+					s.type_("\r")
+				}
+				bare.eventually("the history to run without a guard", func() bool { return bare.ran("forbid") })
+				time.Sleep(300 * time.Millisecond) // what settles the shell also interrupts what it just started
+				guarded.settle()
+				if guarded.ran("forbid") {
+					t.Fatalf("the refused command ran; the shell was sent %q", guarded.guard.sent())
+				}
+			})
+		}
 	}
 }
 

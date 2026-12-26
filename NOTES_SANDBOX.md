@@ -8453,6 +8453,7 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Suite d'intégration complète** (26 min, PostgreSQL réel) : 186 réussis, 52 sautés, 9 échecs. Huit demandent Docker, absent ici. Le neuvième (`TestScreenFlow_VNCInAHeadlessBrowser`) venait d'un `web/user-portal/dist` local périmé : il passe après reconstruction. À faire avant cette suite : `make ui-build`.
 - **Non prouvé avec un vrai bash** : l'arrêt d'Authentication, d'Authorization et de l'Audit Service pendant une revue. Pour Authentication et l'Audit Service, `TestCommandReviewFlow` montre que le Broker répond `503`, et le proxy traite tout `503` de la même façon.
 - **Choix renversables** : une question par seconde, 5 min 10 s au plus ; 250 ms de silence après la décision ; ligne refusée sans demande si l'enregistrement ne la montre pas exactement ; annulation `answer_lost` ; mêmes touches retirées qu'avec `deny`.
+- **Après l'intégration de la PR 694** : une ligne avec une lettre hors ASCII est refusée avant toute demande de revue ; l'essai ne nomme pas une règle `review` comme cause du refus d'une ligne illisible ; une ligne qui attendait à la fin de la session est marquée « refusée, non exécutée » dans l'enregistrement, comme les autres.
 - **Limites** : pas d'écran de revue (c3), l'API seulement. Une construction tapée ligne à ligne peut demander deux approbations. L'approbateur lit la ligne, pas le script qu'elle appelle.
 
 ## 26 décembre 2026 — La revue d'une commande SSH, les écrans, incrément (c3) (ADR-0228)
@@ -8461,7 +8462,7 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Règle tenue** : rien ne s'approuve sans avoir été lu ici, à la révision lue. Une ligne illisible ou qui contient un caractère invisible ne peut qu'être rejetée. Une décision dont la réponse se perd n'est jamais renvoyée.
 - **Prouvé** : `TestCommandReviewFlow_ARealBashWaitsForAnotherPerson/on_the_screens`, neuf services en mTLS, un vrai bash et un vrai Chromium. La ligne approuvée dans le portail s'exécute, celle rejetée dans l'Admin UI non, et la ligne n'est pas dans la page avant d'être demandée. À 390 px, elle tient dans la largeur. Admin UI : 758 tests. User Portal : 402 tests. 34 mutations du composant : 31 tuées d'emblée, une après un test resserré ; une retirait un code sans effet, supprimé depuis ; la dernière est sans effet possible.
 - **Choix renversables** : liste relue toutes les dix secondes, sauf page cachée ; confirmation pour approuver, pas pour rejeter ; la liste entière est refusée si une seule entrée sort du contrat.
-- **Limites** : le parcours dans un navigateur se saute sans Chrome ou sans `make ui-build`. Le badge dit qu'une ligne contient des caractères non ASCII, pas lesquels. L'approbateur voit l'identifiant du titulaire, pas son nom.
+- **Limites** : le parcours dans un navigateur se saute sans Chrome ou sans `make ui-build`. Le badge « caractères non ASCII » ne sert plus que de garde : depuis la PR 694, le proxy refuse ces lignes avant toute revue. L'approbateur voit l'identifiant du titulaire, pas son nom.
 
 ## 25 décembre 2026 — Politiques de commande SSH : cinq formes que le juge ne voyait pas (ADR-0228)
 
@@ -8470,3 +8471,13 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Effet visible** : `find . -exec sh -c '… {}' \;` est refusé sous une politique qui refuse, car le nom du fichier devient du code du shell. `coproc` suivi d'une redirection l'est aussi, à cause de l'analyseur.
 - **Prouvé** : trente cas ajoutés à `judge_test.go`, tous rouges avant la correction ; formes vérifiées dans un vrai bash. 22 mutations, 21 tuées ; la dernière retire une copie défensive sans effet sur le verdict.
 - **Vu une fois, non reproduit** : après un refus dans une construction puis Ctrl-C, bash a perdu la première lettre d'une commande permise (`echo` lu `cho`) malgré l'espace ajouté devant. Aucune commande interdite n'est partie en 1 200 essais de la même suite.
+
+## 26 décembre 2026 — Politiques de commande SSH : ce que la PR 678 vérifiait et pas `main` (ADR-0228)
+
+- **Trouvé** en passant sur `main` les tests de la PR 678, fermée au profit de la 677. Son tirage au hasard fait exécuter à un vrai bash des lignes que le juge laisse passer : sur 40 tirages (166 080 lignes exécutées), 15 lignes interdites passaient sans être vues. Et dans une locale `C`, `POSIX` ou absente, taper `ü`, `¼` ou `Ƽ` puis Entrée sous une politique qui refuse exécutait la plus ancienne commande de l'historique, sans qu'elle soit jugée.
+- **Corrigé dans la lecture** : `eval --`, `time --`, `coproc A=b …`, le premier mot de `coproc x … | y`, un accent grave mal fermé, et les textes que l'analyseur croit inachevés alors que bash les exécute (`> log if ls`).
+- **Corrigé dans le terminal** : lettres hors ASCII non transmises et ligne refusée ; secret non injecté dans une construction ouverte ; refus écrit dans l'enregistrement ; refus audité même si la session est en train d'être coupée.
+- **Corrigé dans l'essai de l'écran (b)** : il connaît les lettres hors ASCII, et ne nomme plus une règle `allow` ou `alert` comme cause du refus d'une ligne illisible.
+- **Prouvé** : `TestLine_BashRunsNothingTheJudgeDidNotSee` reprend le tirage (10 000 textes en CI, `JUDGE_SEED` pour d'autres) ; 301 tirages de suite (1 031 697 lignes exécutées par bash), aucune ligne interdite passée. `TestGuard_ALetterIsNotAKeyOfARealShell` montre que la commande part sans garde-fou et pas avec. 30 mutations, toutes tuées, dont deux après un cas ajouté.
+- **Effet visible** : `if $X` ou `if true; then reboot` est refusé tout de suite, sans attendre la fin. Une ligne accentuée permise est refusée aussi, quelle que soit la locale de la cible.
+- **Non repris de la 678** : bloquer Ctrl-D dans une construction ouverte (on ne pourrait plus finir un `cat` après une apostrophe) ; tenir pour illisible toute option inconnue d'un lanceur (`main` la lit des deux façons).
