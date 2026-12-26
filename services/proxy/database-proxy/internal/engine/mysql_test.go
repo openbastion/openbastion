@@ -220,19 +220,18 @@ func TestMySQL_StoppedByTheTargetIsAnError(t *testing.T) {
 	eachMySQL(t, func(t *testing.T, s *mytest.Server) {
 		c := connectMySQL(t, s, nil)
 		s.Admin(t, "INSERT INTO db.t VALUES (3), (4), (5), (6), (7), (8), (9), (10)")
-		const endless = "SELECT COUNT(*) FROM t a, t b, t c, t d, t e, t f, t g, t h, t i, t j, t k"
+		const endless = "SELECT COUNT(*) FROM t a, t b, t c, t d, t e, t f, t g, t h, t i WHERE a.a + b.a + c.a + d.a + e.a + f.a + g.a + h.a + i.a = -1"
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		go func() {
-			for ctx.Err() == nil {
-				if id := s.Admin(t, "SELECT id FROM information_schema.processlist WHERE info = '"+endless+"'"); id != "" {
-					s.Admin(t, "KILL QUERY "+id)
-					return
-				}
-				time.Sleep(50 * time.Millisecond)
-			}
-		}()
-		if a := c.Execute(ctx, endless, limits); a.State != StateError || a.Code != "1317" {
+		ended := make(chan Answer, 1)
+		go func() { ended <- c.Execute(ctx, endless, limits) }()
+		id := ""
+		for id == "" && ctx.Err() == nil {
+			time.Sleep(50 * time.Millisecond)
+			id = s.Admin(t, "SELECT id FROM information_schema.processlist WHERE info = '"+endless+"'")
+		}
+		s.Admin(t, "KILL QUERY "+id)
+		if a := <-ended; a.State != StateError || a.Code != "1317" {
 			t.Fatalf("%+v", a)
 		}
 	})
