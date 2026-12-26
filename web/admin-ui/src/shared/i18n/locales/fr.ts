@@ -2117,6 +2117,7 @@ export default {
         history: "rappel de l'historique",
         length: "ligne trop longue",
         nesting: "trop de constructions ouvertes ou imbriquées",
+        letter: "lettre hors ASCII, qu'un shell peut prendre pour une touche",
       },
       save: "Enregistrer la politique",
       problems: {

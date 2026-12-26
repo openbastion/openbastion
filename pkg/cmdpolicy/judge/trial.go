@@ -3,6 +3,7 @@ package judge
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 
@@ -73,10 +74,26 @@ func Try(policy cmdpolicy.Policy, lines []string) ([]Tried, error) {
 				return nil, fmt.Errorf("%w: line %d holds a control character, such as a tab", ErrInvalidTrial, i+1)
 			}
 		}
+		ascii := strings.Map(func(r rune) rune {
+			if r >= utf8.RuneSelf {
+				return -1
+			}
+			return r
+		}, line)
+		unsent := blocking && ascii != line
+		if unsent {
+			line = ascii // what the proxy keeps of it
+		}
 		v := j.Line(line)
+		if unsent {
+			v.Unreadable = UnreadableLetter
+		}
 		t := Tried{Effect: v.Effect(blocking), Rule: v.Rule, Unreadable: v.Unreadable}
 		if t.Effect == Refused {
 			t.Otherwise = v.Outcome == cmdpolicy.Deny && v.Rule == Otherwise
+			if v.Outcome.Severity() <= cmdpolicy.Review.Severity() {
+				t.Rule = 0 // a rule that would let the line run, approved or not, is not what refuses it
+			}
 			j.Reset() // the proxy interrupts what the line was a part of
 		}
 		t.Open = j.Open()

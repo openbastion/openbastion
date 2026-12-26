@@ -185,6 +185,7 @@ curl -X PUT https://bastion.example.com/api/v1/vault/accounts/acc_prod_db/comman
 |---|---|---|
 | Tab, flèches, historique, déplacement du curseur | non transmis, avec un signal sonore | transmis |
 | `vi`, `less`, `mysql`, `python` interactifs | inutilisables | normaux |
+| Lettre accentuée ou tout caractère hors ASCII, sauf à une invite de mot de passe | non transmis, avec un signal sonore ; la ligne est refusée | transmis |
 | Ligne que le proxy ne sait pas lire (syntaxe invalide, `$X` à la place d'un programme, plus de 8 Kio) | refusée | transmise ; `session.command_unverified` une fois |
 | Audit Service muet | une ligne refusée le reste ; une ligne en `alert` n'est pas transmise | une ligne en `alert` n'est pas transmise |
 
@@ -210,12 +211,15 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 **À savoir sous une politique avec `deny` ou `review` :**
 
 - Après un Ctrl-C, le proxy attend 100 ms et met une espace devant la ligne suivante. Sans elle, bash 5.2 peut perdre le premier caractère de cette ligne : `xreboot`, permis, s'exécuterait comme `reboot`. Un mot de passe tapé juste après un Ctrl-C à une invite qui y a survécu reçoit donc cette espace, et sera refusé par la cible.
+- Une ligne qui contient une lettre hors ASCII (`é`, `ü`, `“`) est refusée, même si la commande est permise : `Ctrl-U` ou `Ctrl-C` efface la ligne et permet d'en taper une autre. Là où un caractère tient sur un octet (locale `C` ou `POSIX`, celle d'un serveur où rien n'est réglé), bash prend ces octets pour des touches : `ü` rappelle la plus ancienne commande de l'historique, et l'Entrée l'exécute. Le proxy ne connaît pas la locale de la cible. Pour un nom de fichier accentué, employez un motif (`rm rapport-?t*.txt`) après l'avoir vérifié avec `ls`.
+- Une ligne inachevée dont un morceau est déjà refusé ou illisible l'est tout de suite (`if true; then reboot`), sans attendre sa fin.
+- Dans une construction ouverte (`cat <<FIN`, une apostrophe non fermée), l'injection d'un secret est refusée, sauf si la cible affiche une invite de mot de passe.
 - Une ligne refusée, ou corrigée quand la première frappe était interdite, est jetée chez la cible par Ctrl-Z. À l'invite d'un shell, rien ne se voit. Si un programme tourne encore, il est **suspendu**, pas arrêté : `fg` le reprend.
 - Une saisie destinée à un programme déjà lancé est jugée comme une commande : des refus à tort sont possibles.
 - À une invite de mot de passe, les règles s'appliquent, mais ni `otherwise` ni le refus d'une ligne illisible : le refus ne cite que la règle.
 - L'analyse suit bash. `fish`, `csh` ou la ligne de commande d'un équipement réseau seront mal lus : préférez `alert`, ou pas de politique.
 
-**Audit.** `vault.command_policy_set` à la modification ; `session.command_alerted`, `session.command_refused` et `session.command_unverified` en session, avec le rang de la règle et le programme qu'elle nomme, jamais la ligne. La ligne elle-même est dans l'enregistrement, avec ses propres droits de lecture. Les deux premiers créent une alerte de session (sévérité haute et moyenne).
+**Audit.** `vault.command_policy_set` à la modification ; `session.command_alerted`, `session.command_refused` et `session.command_unverified` en session, avec le rang de la règle et le programme qu'elle nomme, jamais la ligne. La ligne elle-même est dans l'enregistrement, avec ses propres droits de lecture ; une ligne refusée y est suivie de `[the line above was refused and not run: …]`, sans ses lettres hors ASCII. Les deux premiers créent une alerte de session (sévérité haute et moyenne).
 
 **Mise à jour.** Mettez à jour le Vault et tous les SSH Proxy avant ou avec le Session Broker : un nouveau Broker refuse toute connexion SSH tant que le Vault ne lui donne pas le champ `commandPolicy`, et toute connexion à un compte qui porte une politique si le proxy choisi ne sait pas l'appliquer.
 

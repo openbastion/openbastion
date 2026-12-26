@@ -177,6 +177,11 @@ func (g *commandGuard) stop() {
 		g.held, h.ended = nil, reviewSessionEnded
 		close(h.over)
 		g.auditRefusal(g.reviewDetails(h, "review_session_ended"))
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(g.ctx), commandAuditTimeout)
+		defer cancel()
+		if err := g.lines.RecordEvent(ctx, notRunMark("the session ended before it was approved")); err != nil {
+			log.Printf("ssh-proxy: session %s: the recording does not say that a command under review was not run: %v", g.sessionID, err)
+		}
 	}
 }
 
@@ -285,7 +290,7 @@ func (g *commandGuard) settle(h *heldLine, reason, why string, target io.Writer)
 	}
 	g.held = nil
 	if err := g.notRun(h, reason, why, target); err != nil {
-		log.Printf("ssh-proxy: session %s: a refused command could not be erased at the target: %v", g.sessionID, err)
+		log.Printf("ssh-proxy: session %s: a refused command could not be erased at the target, or marked in the recording: %v", g.sessionID, err)
 	}
 }
 

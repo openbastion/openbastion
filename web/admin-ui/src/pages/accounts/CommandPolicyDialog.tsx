@@ -19,6 +19,7 @@ const unreadableKeys: Record<string, string> = {
   "the line recalls the history of the shell": "history",
   "the line is too long": "length",
   "too many constructs are open or nested": "nesting",
+  "it holds a letter outside ASCII, which a shell may take for a key": "letter",
 };
 
 type Draft = { key: number; command: string; outcome: CommandOutcome };

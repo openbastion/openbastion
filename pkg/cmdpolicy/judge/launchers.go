@@ -73,6 +73,9 @@ func (r *reading) launched(program string, args []word, depth int) {
 	}
 	switch {
 	case program == "eval":
+		if len(args) > 0 && args[0].known && args[0].text == "--" {
+			args = args[1:]
+		}
 		if len(args) > 0 {
 			r.text(join(args), depth)
 		}

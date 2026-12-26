@@ -176,6 +176,10 @@ func TestCommandPolicyFlow_ARealBashRunsWhatThePolicyLets_AcrossRealProcesses(t 
 			t.Errorf("%q is not in the recording:\n%s", line, recorded)
 		}
 	}
+	// Whoever reads the recording must know what did not run: five lines, and one not signalled.
+	if n := strings.Count(recorded, "[the line above was refused and not run: "); n != 6 {
+		t.Errorf("%d refusals in the recording, want 6:\n%s", n, recorded)
+	}
 }
 
 // startBashTargetSSHServer is a target that opens a real interactive bash in a pseudo-terminal,
