@@ -347,6 +347,9 @@ func (r *reading) file(f *syntax.File, depth int) {
 			r.command([]word{{text: "time", known: true}}, depth)
 		case *syntax.CoprocClause:
 			r.command([]word{{text: "coproc", known: true}}, depth)
+			if n.Stmt != nil && len(n.Stmt.Redirs) > 0 {
+				r.unreadable(UnreadableSyntax) // the parser takes the 2 of "coproc 2>&1 reboot" for the command
+			}
 		}
 		return true
 	})

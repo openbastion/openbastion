@@ -1,6 +1,7 @@
 package judge
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 )
@@ -22,6 +23,7 @@ type launcher struct {
 	skip    int  // words before the command: a duration, a directory
 	joined  bool // the command is the text of the remaining words, given to a shell
 	appends bool // words read elsewhere are added to the command
+	inserts bool // -I, -i and --replace name a text that words read elsewhere replace in the command
 	only    bool // only the options give a command: the other words are no command
 }
 
@@ -42,7 +44,7 @@ var launchers = map[string]launcher{
 		longFlags: []string{"foreground", "preserve-status", "verbose"}, longValues: []string{"kill-after", "signal"}},
 	"stdbuf": {values: "ioe", longValues: []string{"input", "output", "error"}},
 	"time":   {flags: "apqvV", values: "fo", longFlags: []string{"append", "portability", "quiet", "verbose"}, longValues: []string{"format", "output"}},
-	"xargs": {flags: "0rtpxo", values: "adEILnPs", stuck: "eil", appends: true,
+	"xargs": {flags: "0rtpxo", values: "adEILnPs", stuck: "eil", appends: true, inserts: true,
 		longFlags:  []string{"null", "no-run-if-empty", "verbose", "interactive", "exit", "open-tty", "eof", "replace", "max-lines"},
 		longValues: []string{"arg-file", "delimiter", "max-args", "max-procs", "max-chars", "process-slot-var"}},
 	"watch": {flags: "bCcegprtwx", values: "nq", stuck: "d", joined: true,
@@ -77,8 +79,14 @@ func (r *reading) launched(program string, args []word, depth int) {
 	case program == "find":
 		for i, a := range args {
 			if a.known && slices.Contains([]string{"-exec", "-execdir", "-ok", "-okdir"}, a.text) && i+1 < len(args) {
-				r.command(args[i+1:], depth+1)
+				r.command(insertInto(args[i+1:], "{}"), depth+1)
 			}
+		}
+	case program == "trap":
+		r.trap(args, depth)
+	case program == "fc": // it runs a command of the history again, unless it only lists them
+		if len(args) == 0 || !args[0].known || !strings.HasPrefix(args[0].text, "-l") {
+			r.unreadable(UnreadableHistory)
 		}
 	case slices.Contains(shells, program):
 		r.shell(args, depth)
@@ -109,7 +117,7 @@ func (r *reading) shell(args []word, depth int) {
 			}
 			return
 		case strings.HasPrefix(t, "--"):
-		case len(t) > 1 && (t[0] == '-' || t[0] == '+'):
+		case t != "" && (t[0] == '-' || t[0] == '+'):
 			command = command || t[0] == '-' && strings.Contains(t, "c")
 			if strings.ContainsAny(t, "oO") {
 				i++
@@ -121,6 +129,34 @@ func (r *reading) shell(args []word, depth int) {
 			return
 		}
 	}
+}
+
+// trap reads the text that the shell keeps for a signal, or for its end.
+func (r *reading) trap(args []word, depth int) {
+	if len(args) > 0 && args[0].known {
+		switch args[0].text {
+		case "--":
+			args = args[1:]
+		case "-", "-l", "-p":
+			return
+		}
+	}
+	// A single known word is a signal to reset; a computed one may be several.
+	if len(args) > 1 || len(args) == 1 && !args[0].known {
+		r.text(args[0], depth)
+	}
+}
+
+// insertInto returns the words, those that hold mark not known: something read elsewhere takes its
+// place.
+func insertInto(words []word, mark string) []word {
+	out := slices.Clone(words)
+	for i := range out {
+		if strings.Contains(out[i].text, mark) {
+			out[i].known = false
+		}
+	}
+	return out
 }
 
 func (r *reading) launch(l launcher, args []word, depth int) {
@@ -140,11 +176,18 @@ func (r *reading) launch(l launcher, args []word, depth int) {
 		t := a.text
 		switch {
 		case options && t == "--":
+			if l.only && i+1 < len(args) { // su gives what follows to the shell it starts
+				r.unreadable(UnreadableLauncher)
+				return
+			}
 			options, perhapsValue = false, false
 			continue
 		case options && strings.HasPrefix(t, "--"):
 			name, value, attached := strings.Cut(t[2:], "=")
 			perhapsValue = false
+			if l.inserts && name == "replace" {
+				args = insertInto(args, cmp.Or(value, "{}"))
+			}
 			switch {
 			case slices.Contains(l.longSplit, name):
 				r.unreadable(UnreadableLauncher)
@@ -172,6 +215,23 @@ func (r *reading) launch(l launcher, args []word, depth int) {
 				if strings.Contains(l.split, c) {
 					r.unreadable(UnreadableLauncher)
 					return
+				}
+				if l.inserts && (c == "I" || c == "i") {
+					mark := word{text: rest, known: true}
+					if c == "i" {
+						mark.text = cmp.Or(rest, "{}")
+					} else if rest == "" {
+						if i++; i >= len(args) {
+							return
+						}
+						mark = args[i]
+					}
+					if !mark.known {
+						r.unreadable(UnreadableLauncher)
+						return
+					}
+					args = insertInto(args, mark.text)
+					break
 				}
 				if strings.Contains(l.stuck, c) {
 					break
