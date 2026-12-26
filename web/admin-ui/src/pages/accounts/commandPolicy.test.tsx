@@ -64,6 +64,18 @@ describe("ADR-0228 command policy of an SSH account", () => {
     expect(form.getByText(/Cette politique peut refuser/)).toBeTruthy();
   });
 
+  it("shows a line to approve as such, and saves it unchanged", async () => {
+    const { calls, form } = await openDialog({ [put]: { body: {} }, [trial]: { body: { results: [answer({ effect: "reviewed", rule: 1 })] } } },
+      { ...ssh, commandPolicy: { rules: [{ command: "reboot", outcome: "review" }], otherwise: "allow" } });
+    expect((form.getByLabelText("Règle 1 : issue") as HTMLSelectElement).selectedOptions[0].textContent).toBe("Faire approuver");
+    expect(form.getByText(/Cette politique peut refuser ou faire attendre/)).toBeTruthy();
+    type(form.getByLabelText("Lignes à essayer, une par ligne"), "reboot");
+    fireEvent.click(form.getByRole("button", { name: "Essayer" }));
+    expect((await form.findByRole("listitem")).textContent).toBe("À approuverrebootrègle 1, reboot");
+    fireEvent.click(form.getByRole("button", { name: "Enregistrer la politique" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ commandPolicy: { rules: [{ command: "reboot", outcome: "review" }], otherwise: "allow" } }));
+  });
+
   it("keeps the field that is being typed in", async () => {
     const { form } = await openDialog({}, withRules);
     const field = form.getByLabelText("Règle 1 : commande");

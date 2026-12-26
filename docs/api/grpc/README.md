@@ -967,4 +967,4 @@ Contrat Protobuf : `proto/access/v1/session_orchestration.proto`. Transport HTTP
 | `POST /internal/v1/command-reviews/{review_id}/claim` | `ClaimCommandReview` | `200` `{status}` ; `granted` une seule fois |
 | `POST /internal/v1/command-reviews/{review_id}/cancel` | `CancelCommandReview` | `204` |
 
-Les décisions passent par `/command-reviews` (`api-gateway` seul). Règles et pannes : `docs/architecture/command-review-contracts.md`. **État** : routes livrées ; le SSH Proxy et la Gateway ne les appellent pas encore.
+Les décisions passent par `/command-reviews` (`api-gateway` seul). Règles et pannes : `docs/architecture/command-review-contracts.md`. **État** : le SSH Proxy et la Gateway les appellent depuis (c2).

@@ -7,7 +7,7 @@ import { useAppTranslation } from "../../shared/i18n";
 
 const maxRules = 64;
 const maxLines = 20;
-const tones: Record<CommandTrial["effect"], BadgeTone> = { sent: "success", alerted: "warning", refused: "danger" };
+const tones: Record<CommandTrial["effect"], BadgeTone> = { sent: "success", alerted: "warning", reviewed: "warning", refused: "danger" };
 
 // The words of the judge (pkg/cmdpolicy/judge); one that is not here is shown as it comes.
 const unreadableKeys: Record<string, string> = {
@@ -50,7 +50,7 @@ export function CommandPolicyDialog({
   const [tried, setTried] = useState<Tried[]>();
   const [working, setWorking] = useState(false);
   const [problem, setProblem] = useState<string>();
-  const blocking = otherwise === "deny" || rules.some((r) => r.outcome === "deny");
+  const blocking = otherwise === "deny" || rules.some((r) => r.outcome === "deny" || r.outcome === "review");
 
   // An answer holds for the policy and the lines it was given for.
   function changed() {
@@ -140,7 +140,7 @@ export function CommandPolicyDialog({
                 aria-label={t("accounts.commandPolicy.outcome", { rank: i + 1 })}
                 onChange={(event) => update(rule.key, { outcome: event.target.value as CommandOutcome })}
               >
-                {(["allow", "alert", "deny"] as const).map((o) => <option key={o} value={o}>{t(`accounts.commandPolicy.outcomes.${o}`)}</option>)}
+                {(["allow", "alert", "review", "deny"] as const).map((o) => <option key={o} value={o}>{t(`accounts.commandPolicy.outcomes.${o}`)}</option>)}
               </Select>
               <Button
                 type="button"

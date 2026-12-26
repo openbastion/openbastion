@@ -20,7 +20,7 @@ const (
 	maxCommandReviewWindow  = 6 * time.Minute
 	maxCommandReviewLines   = 64
 	maxCommandReviewRules   = 64
-	maxCommandReviewProgram = 128
+	maxCommandReviewProgram = 200 // the bound of a rule
 	// maxCommandReviewsListed bounds what one listing looks at. They live five minutes, and a
 	// session has one at a time.
 	maxCommandReviewsListed = 500

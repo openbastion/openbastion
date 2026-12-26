@@ -31,6 +31,7 @@ const (
 const (
 	ReviewAbandoned    = "operator_abandoned"
 	ReviewSessionEnded = "session_ended"
+	ReviewAnswerLost   = "answer_lost" // the proxy does not know whether the review was opened
 )
 
 // ErrInvalidCommandReview is a request that the SSH proxy does not make.
@@ -97,6 +98,8 @@ func (s *SessionBrokerService) RequestCommandReview(ctx context.Context, in Comm
 		}
 		return time.Time{}, reviewError("creating a command review", err)
 	}
+	s.notify(ctx, domain.ApprovalNotification{Event: domain.NotifyCommandReviewRequested, SessionID: sess.ID, AccountID: sess.PrivilegedAccountID,
+		RequestedBy: sess.Holder(), Program: in.Program, ExpiresAt: deadline, At: now})
 	return deadline, nil
 }
 
@@ -161,7 +164,7 @@ func (s *SessionBrokerService) ClaimCommandReview(ctx context.Context, reviewID,
 
 // CancelCommandReview gives a review up. One that is over already is left as it is.
 func (s *SessionBrokerService) CancelCommandReview(ctx context.Context, reviewID, sessionID, reason string) error {
-	if reason != ReviewAbandoned && reason != ReviewSessionEnded {
+	if reason != ReviewAbandoned && reason != ReviewSessionEnded && reason != ReviewAnswerLost {
 		return ErrInvalidCommandReview
 	}
 	sess, request, err := s.reviewOf(ctx, reviewID, sessionID)
