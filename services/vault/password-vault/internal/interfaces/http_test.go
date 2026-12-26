@@ -608,9 +608,10 @@ func TestCommandPolicy_OverHTTP(t *testing.T) {
 		return call(http.MethodPost, path, `{"commandPolicy":`+policy+`,"lines":`+lines+`,"actorRoles":["vault-admin"]}`)
 	}
 	const other = `{"rules":[{"command":"id","outcome":"alert"},{"command":"reboot","outcome":"deny"}],"otherwise":"allow"}`
-	if rec := try(trial, other, `["id","ls; reboot","systemctl stop x","if $X"]`); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"results":[`+
+	if rec := try(trial, other, `["id","ls; reboot","systemctl stop x","if $X","if true; then"]`); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"results":[`+
 		`{"effect":"alerted","rule":1,"otherwise":false,"unreadable":"","open":false},{"effect":"refused","rule":2,"otherwise":false,"unreadable":"","open":false},`+
-		`{"effect":"sent","rule":0,"otherwise":false,"unreadable":"","open":false},{"effect":"sent","rule":0,"otherwise":false,"unreadable":"","open":true}]}` {
+		`{"effect":"sent","rule":0,"otherwise":false,"unreadable":"","open":false},{"effect":"refused","rule":0,"otherwise":false,"unreadable":"the name of a command is computed","open":false},`+
+		`{"effect":"sent","rule":0,"otherwise":false,"unreadable":"","open":true}]}` {
 		t.Errorf("a trial: %d %s", rec.Code, rec.Body.String())
 	}
 	if rec := call(http.MethodGet, "/vault/v1/accounts/ssh-acc", ""); !strings.Contains(rec.Body.String(), some) {

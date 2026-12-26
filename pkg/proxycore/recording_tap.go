@@ -165,6 +165,14 @@ func (t *RecordingTap) Pending() int {
 	return len(t.line)
 }
 
+// AtSecretPrompt says whether the target's output looks like a prompt for a secret, so that what is
+// typed now goes to a program and not to a shell.
+func (t *RecordingTap) AtSecretPrompt() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.secretNext
+}
+
 // LastWord is the number of characters that Ctrl-W removes from the line being typed.
 func (t *RecordingTap) LastWord() int {
 	t.mu.Lock()
