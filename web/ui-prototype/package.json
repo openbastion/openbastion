@@ -1,0 +1,24 @@
+{
+  "name": "openbastion-ui-prototype",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "description": "Maquette interactive de l'Admin UI OpenBastion (ADR-0195: jamais livrée en production). Données simulées ; l'onglet « API réelle » du tiroir d'inspection lit l'API publique sur demande.",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit -p . && vite build",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.0"
+  }
+}
