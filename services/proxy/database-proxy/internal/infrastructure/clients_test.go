@@ -5,7 +5,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,15 +17,25 @@ import (
 // peer answers each request with the next of its answers, and keeps what it was sent.
 type peer struct {
 	*httptest.Server
+	mu  sync.Mutex
 	got []string
+}
+
+// sent is what the peer received so far. A connection cut without an answer leaves its handler running.
+func (p *peer) sent() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.got)
 }
 
 func answers(t *testing.T, statuses []int, body string) *peer {
 	p := &peer{}
 	p.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		data, _ := io.ReadAll(r.Body)
+		p.mu.Lock()
 		p.got = append(p.got, r.Method+" "+r.URL.Path+" "+string(data))
 		status := statuses[min(len(p.got), len(statuses))-1]
+		p.mu.Unlock()
 		if status == 0 { // answers nothing: the caller cannot know
 			panic(http.ErrAbortHandler)
 		}
@@ -50,8 +62,8 @@ func TestRecorder_SendsAgainOnlyWhatWasNotStored(t *testing.T) {
 	} {
 		p := answers(t, tc.statuses, "")
 		err := (&RecorderClient{BaseURL: p.URL, Client: &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}}).Record(context.Background(), entry)
-		if (err == nil) != tc.ok || len(p.got) != tc.calls {
-			t.Errorf("%s: %v after %d call(s)", name, err, len(p.got))
+		if (err == nil) != tc.ok || len(p.sent()) != tc.calls {
+			t.Errorf("%s: %v after %d call(s)", name, err, len(p.sent()))
 		}
 	}
 	gone := answers(t, []int{202}, "")
@@ -69,8 +81,8 @@ func TestRecorder_SendsAgainOnlyWhatWasNotStored(t *testing.T) {
 		`POST /recorder/v1/command-entries {"entries":[{"session_id":"s1","ts":"1970-01-01T00:00:01Z","command":"SELECT 1","kind":"statement","statement":3}]}`,
 		`POST /recorder/v1/command-entries {"entries":[{"session_id":"s1","ts":"1970-01-01T00:00:01Z","command":"","kind":"outcome","statement":3,"outcome":{"state":"error","duration_ms":1500,"rows":2,"code":"42601"}}]}`,
 	}
-	if strings.Join(p.got, "\n") != strings.Join(want, "\n") {
-		t.Errorf("sent\n%s", strings.Join(p.got, "\n"))
+	if strings.Join(p.sent(), "\n") != strings.Join(want, "\n") {
+		t.Errorf("sent\n%s", strings.Join(p.sent(), "\n"))
 	}
 	if c.RecordBatch(context.Background(), nil) == nil {
 		t.Error("a line of a shell was taken")
@@ -80,8 +92,8 @@ func TestRecorder_SendsAgainOnlyWhatWasNotStored(t *testing.T) {
 func TestRecorder_ReadyOnlyWhenItSaysSo(t *testing.T) {
 	for status, ready := range map[int]bool{200: true, 503: false, 202: false} {
 		p := answers(t, []int{status}, "")
-		if err := (&RecorderClient{BaseURL: p.URL}).Ready(context.Background()); (err == nil) != ready || p.got[0] != "GET /readyz " {
-			t.Errorf("%d: %v, %v", status, err, p.got)
+		if err := (&RecorderClient{BaseURL: p.URL}).Ready(context.Background()); (err == nil) != ready || p.sent()[0] != "GET /readyz " {
+			t.Errorf("%d: %v, %v", status, err, p.sent())
 		}
 	}
 }
@@ -94,8 +106,8 @@ func TestVault_TakesAWholeCredentialOrNone(t *testing.T) {
 		got.TargetDomain != "db" || got.TargetDatabase != "crm" || got.DatabaseMode != "read_only" {
 		t.Fatalf("%+v, %v", got, err)
 	}
-	if p.got[0] != `POST /vault/v1/fetch-credential {"scope_token":"scope","calling_proxy_id":"database-proxy"}` {
-		t.Errorf("sent %s", p.got[0])
+	if p.sent()[0] != `POST /vault/v1/fetch-credential {"scope_token":"scope","calling_proxy_id":"database-proxy"}` {
+		t.Errorf("sent %s", p.sent()[0])
 	}
 	for name, tc := range map[string]struct {
 		status int
@@ -132,8 +144,8 @@ func TestAudit_AnEventThatIsNotStoredIsAnError(t *testing.T) {
 		`{"actor_id":"","action":"proxy.target_policy_loaded","resource_type":"service","resource_id":"database-proxy","success":true}`,
 	}
 	for i, body := range want {
-		if p.got[i] != "POST /audit/v1/emit-event "+body {
-			t.Errorf("sent %s", p.got[i])
+		if p.sent()[i] != "POST /audit/v1/emit-event "+body {
+			t.Errorf("sent %s", p.sent()[i])
 		}
 	}
 	for _, status := range []int{503, 202, 403} {
