@@ -23,6 +23,8 @@ type claims struct {
 	// Epoch is the account's domain.User.TokenEpoch (ADR-0229). A token of before it has none: 0, the
 	// epoch of an account never disabled.
 	Epoch int64 `json:"epoch,omitempty"`
+	// SecondFactor: one was given at this login (ADR-0236). A token of before it does not say so.
+	SecondFactor bool `json:"second_factor,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -99,12 +101,13 @@ func SigningKeyFromHex(hexKey string) ([]byte, error) {
 // is the JWT encoding itself rather than a datastore underneath it, so
 // it has to be handled one step earlier, in this function rather than
 // in the caller.
-func (t *TokenIssuer) Issue(userID, username string, roles []string, epoch int64, expiresAt time.Time) (string, error) {
+func (t *TokenIssuer) Issue(userID, username string, roles []string, epoch int64, secondFactor bool, expiresAt time.Time) (string, error) {
 	now := time.Now().UTC()
 	c := claims{
-		Username: username,
-		Roles:    roles,
-		Epoch:    epoch,
+		Username:     username,
+		Roles:        roles,
+		Epoch:        epoch,
+		SecondFactor: secondFactor,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   userID,
 			IssuedAt:  jwt.NewNumericDate(now),
@@ -132,7 +135,7 @@ var (
 // than treating a missing expiry as "never expires" — this service
 // never issues such a token, so one arriving here can only be forged or
 // mis-issued, and either way must not be trusted indefinitely.
-func (t *TokenIssuer) Verify(tokenString string) (userID, username string, roles []string, epoch int64, expiresAt time.Time, err error) {
+func (t *TokenIssuer) Verify(tokenString string) (userID, username string, roles []string, epoch int64, secondFactor bool, expiresAt time.Time, err error) {
 	var c claims
 	_, parseErr := jwt.ParseWithClaims(tokenString, &c, func(tok *jwt.Token) (interface{}, error) {
 		if _, ok := tok.Method.(*jwt.SigningMethodHMAC); !ok {
@@ -143,12 +146,12 @@ func (t *TokenIssuer) Verify(tokenString string) (userID, username string, roles
 
 	switch {
 	case parseErr == nil:
-		return c.Subject, c.Username, c.Roles, c.Epoch, c.ExpiresAt.Time, nil
+		return c.Subject, c.Username, c.Roles, c.Epoch, c.SecondFactor, c.ExpiresAt.Time, nil
 	case errors.Is(parseErr, jwt.ErrTokenExpired):
-		return "", "", nil, 0, time.Time{}, ErrTokenExpired
+		return "", "", nil, 0, false, time.Time{}, ErrTokenExpired
 	case errors.Is(parseErr, jwt.ErrTokenSignatureInvalid), errors.Is(parseErr, jwt.ErrTokenUnverifiable):
-		return "", "", nil, 0, time.Time{}, ErrInvalidSignature
+		return "", "", nil, 0, false, time.Time{}, ErrInvalidSignature
 	default:
-		return "", "", nil, 0, time.Time{}, ErrMalformedToken
+		return "", "", nil, 0, false, time.Time{}, ErrMalformedToken
 	}
 }

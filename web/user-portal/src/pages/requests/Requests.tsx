@@ -2,6 +2,7 @@ import { FormEvent, useCallback, useEffect, useId, useRef, useState } from "reac
 import { useNavigate, useSearchParams } from "react-router";
 import { Alert, Badge, Button, Input, Select, Textarea, mutedTextClass } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
+import { conditionsProblem, whyClosed } from "../../shared/conditions";
 import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
 import type { Catalogue, UsableAccount } from "../resources/catalogue";
@@ -28,6 +29,8 @@ type Field = "account" | "justification" | "duration" | "ticket";
 function submitProblem(err: unknown): Outcome {
   const t = text.requests.errors;
   if (!(err instanceof ApiError)) return { tone: "warning", message: t.ambiguous };
+  const closed = conditionsProblem(err);
+  if (closed) return { tone: "warning", message: closed };
   switch (err.status) {
     case 400: return { tone: "danger", message: t.ticketFormat };
     case 401: return { tone: "warning", message: text.catalogue.expired };
@@ -214,8 +217,9 @@ function RequestForm({ api, requester, accounts, truncated, onRecorded, onSessio
         <label htmlFor={ids.account}>{text.requests.account}</label>
         <Select id={ids.account} value={f.account} onChange={set("account")} aria-invalid={!!invalid.account} aria-describedby={describedBy("account")}>
           <option value="">{text.requests.chooseAccount}</option>
-          {accounts.map((a) => <option key={a.id} value={a.id}>{`${a.name || a.id} — ${a.protocol}${a.approvalRequired ? ` — ${text.requests.withApproval}` : ""}`}</option>)}
+          {accounts.map((a) => <option key={a.id} value={a.id}>{`${a.name || a.id} — ${a.protocol}${a.approvalRequired ? ` — ${text.requests.withApproval}` : ""}${a.unmet ? ` — ${text.conditions.closed}` : ""}`}</option>)}
         </Select>
+        {account?.unmet ? <p className={mutedTextClass}>{text.conditions.now(whyClosed(account.unmet))}</p> : null}
         {fieldError("account")}
       </div>
       <div className={portalFieldClass}>

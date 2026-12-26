@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/accesscontext"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/application"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/infrastructure"
@@ -282,4 +283,9 @@ func TestPostgresConsent_NothingStartsBeforeTheJournalHoldsTheApproval(t *testin
 			}
 		})
 	}
+}
+
+func (a everythingAllowed) CheckAccessUnder(ctx context.Context, _ accesscontext.Facts, roles []string, resource, action string) (application.AccessDecision, error) {
+	allowed, reason, err := a.CheckAccess(ctx, roles, resource, action)
+	return application.AccessDecision{Allowed: allowed, Reason: reason}, err
 }

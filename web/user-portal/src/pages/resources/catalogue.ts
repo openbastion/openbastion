@@ -1,12 +1,14 @@
 import { localeCode } from "../../shared/i18n/language";
 
+import { validKinds, type ConditionKind } from "../../shared/conditions";
 import { ApiError, type Api } from "../../shared/api";
 
 // The caller's catalogue (ADR-0161, GET /me/accounts): the active accounts on which the
 // Authorization Service grants session:create to the token's roles. The portal shows it and
-// decides nothing: a catalogue account can still be refused when a session is created.
+// decides nothing: a catalogue account can still be refused when a session is created. unmet: what
+// closes the account to this very request (ADR-0236); it may be open in an hour, or from elsewhere.
 
-export interface UsableAccount { id: string; name: string; protocol: string; approvalRequired: boolean }
+export interface UsableAccount { id: string; name: string; protocol: string; approvalRequired: boolean; unmet?: ConditionKind[] }
 
 export type Catalogue =
   | { status: "loading" }
@@ -34,12 +36,13 @@ export function validCatalogue(v: unknown): { accounts: UsableAccount[]; truncat
   const seen = new Set<string>();
   const accounts: UsableAccount[] = [];
   for (const a of c.accounts) {
-    if (!a || typeof a !== "object" || Array.isArray(a) || !exactKeys(a, accountKeys)) return null;
+    if (!a || typeof a !== "object" || Array.isArray(a) || !exactKeys(a, "unmet" in a ? [...accountKeys, "unmet"].sort() : accountKeys)) return null;
     const x = a as Record<string, unknown>;
+    if ("unmet" in x && !validKinds(x.unmet)) return null;
     if (typeof x.id !== "string" || x.id === "" || typeof x.name !== "string" || typeof x.protocol !== "string" || typeof x.approvalRequired !== "boolean") return null;
     if (seen.has(x.id)) return null;
     seen.add(x.id);
-    accounts.push({ id: x.id, name: x.name, protocol: x.protocol, approvalRequired: x.approvalRequired });
+    accounts.push({ id: x.id, name: x.name, protocol: x.protocol, approvalRequired: x.approvalRequired, ...(validKinds(x.unmet) ? { unmet: x.unmet } : {}) });
   }
   return { accounts, truncated: c.truncated };
 }

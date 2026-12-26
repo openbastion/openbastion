@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/accesscontext"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/application"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/infrastructure"
@@ -193,4 +194,14 @@ func TestListOverHTTP_SaysWhenTheListWasCut(t *testing.T) {
 	if code != http.StatusOK || !out.Truncated || out.TotalItems != application.MaxPendingScanned || !strings.Contains(raw, `"truncated":true`) {
 		t.Fatalf("%d %s: a list that was cut must say so", code, raw)
 	}
+}
+
+func (a onlyAsking) CheckAccessUnder(ctx context.Context, _ accesscontext.Facts, roles []string, resource, action string) (application.AccessDecision, error) {
+	allowed, reason, err := a.CheckAccess(ctx, roles, resource, action)
+	return application.AccessDecision{Allowed: allowed, Reason: reason}, err
+}
+
+func (a *rolesSeen) CheckAccessUnder(ctx context.Context, _ accesscontext.Facts, roles []string, resource, action string) (application.AccessDecision, error) {
+	allowed, reason, err := a.CheckAccess(ctx, roles, resource, action)
+	return application.AccessDecision{Allowed: allowed, Reason: reason}, err
 }

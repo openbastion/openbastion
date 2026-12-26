@@ -9,6 +9,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/openbastion/openbastion/pkg/accesscontext"
 	"github.com/openbastion/openbastion/services/access/authorization/internal/application"
 	"github.com/openbastion/openbastion/services/access/authorization/internal/domain"
 )
@@ -60,12 +61,12 @@ func TestCreatePolicy_RefusesAnAllowThatWouldCoverTheReviewWithoutNamingIt(t *te
 func TestCapabilities_ABroadAllowShowsNoReview(t *testing.T) {
 	ctx := context.Background()
 	queries := []application.CapabilityQuery{{Resource: "breakglass-review:account:", Action: "session:review", Prefix: true}}
-	got, err := storedPolicies(t, allow("broad", "ops", "*", "*")).Capabilities(ctx, []string{"ops"}, queries)
-	if err != nil || got[0] {
+	got, err := storedPolicies(t, allow("broad", "ops", "*", "*")).Capabilities(ctx, []string{"ops"}, queries, accesscontext.Facts{})
+	if err != nil || got[0].Allowed {
 		t.Fatalf("review capability under an allow on *: %v %v, want false", got, err)
 	}
-	got, err = storedPolicies(t, allow("named", "ops", "breakglass-review:account:*", "session:review")).Capabilities(ctx, []string{"ops"}, queries)
-	if err != nil || !got[0] {
+	got, err = storedPolicies(t, allow("named", "ops", "breakglass-review:account:*", "session:review")).Capabilities(ctx, []string{"ops"}, queries, accesscontext.Facts{})
+	if err != nil || !got[0].Allowed {
 		t.Fatalf("review capability under a named allow: %v %v, want true", got, err)
 	}
 }

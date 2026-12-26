@@ -20,6 +20,7 @@ L'accès est accordé immédiatement si vous en avez le droit et que le compte n
 
 - Chaque compte est présenté par son nom, son identifiant, son protocole, et la mention « approbation requise » s'il le faut. Choisir un compte fixe le protocole.
 - La liste ne montre ni l'adresse de la cible ni l'identifiant de connexion.
+- Un compte que des conditions ferment en ce moment reste dans la liste, avec la raison : l'horaire, le réseau d'où vous venez, ou l'absence de second facteur à votre connexion.
 - Figurer dans la liste ne garantit pas l'accès. La demande peut encore être refusée : cible non épinglée, quota, approbation.
 - Vous pouvez toujours saisir un identifiant (« Saisir un identifiant »). C'est le seul moyen quand la liste est vide, tronquée à 500 comptes ou indisponible.
 
@@ -31,7 +32,7 @@ Si une de vos sessions ne peut pas être vérifiée, la page indique que vos ses
 
 ## Dans le User Portal
 
-La rubrique **Demandes** du portail (`/portal/`) propose le même catalogue.
+La rubrique **Demandes** du portail (`/portal/`) propose le même catalogue. Un compte fermé en ce moment y est marqué, avec la raison.
 
 - **Choix du compte** : choisissez un compte, dites pourquoi (10 caractères au moins), indiquez une durée de 1 à 480 minutes.
 - **Référence d'approbation** : si le compte exige une approbation, le portail demande sa référence (numéro de ticket ou de changement). N'y mettez jamais de secret.

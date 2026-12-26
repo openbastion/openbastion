@@ -62,7 +62,7 @@ func (s *AuthenticationService) throughLock(ctx context.Context, u *domain.User,
 	if !ok {
 		return "", 0, locked
 	}
-	token, ttl, err := s.issueWith(ctx, u, roles, ActionLogin, map[string]string{
+	token, ttl, err := s.issueWith(ctx, u, roles, ActionLogin, false, map[string]string{
 		"second_factor": "trusted_device", "device": trustedDeviceID(device.ID), "identifier_locked": "true"})
 	if errors.Is(err, ErrAccountDisabled) { // disabled since its cookie was looked up (ADR-0229 §1)
 		s.refused(ctx, username, becauseDisabled(s.loginDetails(u.IdentitySource, u.IdentityProvider)))

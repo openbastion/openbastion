@@ -30,6 +30,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/coder/websocket"
+	"github.com/openbastion/openbastion/pkg/accesscontext"
 	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/screenstream"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
@@ -553,6 +554,9 @@ type identity struct {
 	UserID   string
 	Username string
 	Roles    []string
+	// Access is what the conditions of access are judged on (ADR-0236 §4): the address this Gateway is
+	// sure of, and what the token says of the second factor.
+	Access accesscontext.Facts
 }
 
 func (g *GatewayServer) requireAuth(next func(w http.ResponseWriter, r *http.Request, id identity)) http.HandlerFunc {
@@ -570,7 +574,7 @@ func (g *GatewayServer) requireAuth(next func(w http.ResponseWriter, r *http.Req
 			return
 		}
 
-		userID, username, roles, err := g.authClient.VerifyToken(r.Context(), token)
+		userID, username, roles, secondFactor, err := g.authClient.VerifyToken(r.Context(), token)
 		if errors.Is(err, application.ErrVerifierUnavailable) {
 			log.Printf("api-gateway: a request is refused: %v", err)
 			http.Error(w, "the token cannot be checked now", http.StatusServiceUnavailable)
@@ -581,7 +585,8 @@ func (g *GatewayServer) requireAuth(next func(w http.ResponseWriter, r *http.Req
 			return
 		}
 
-		next(w, r, identity{UserID: userID, Username: username, Roles: roles})
+		next(w, r, identity{UserID: userID, Username: username, Roles: roles, Access: accesscontext.Facts{
+			SourceAddress: g.proxyTrust.ClientAddress(r.RemoteAddr, r.Header.Values("X-Forwarded-For")), SecondFactor: secondFactor}})
 	}
 }
 
@@ -773,7 +778,19 @@ func (g *GatewayServer) handleSessionsCollection(w http.ResponseWriter, r *http.
 		}
 	}
 
-	g.forwardJSON(w, r.Context(), http.MethodPost, g.sessionBrokerURL+"/sessions", body)
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, g.sessionBrokerURL+"/sessions", bytes.NewReader(encoded))
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	id.Access.Write(req.Header)
+	g.doAndRelay(w, req)
 }
 
 // forwardRead reads one session for the user the token proves (ADR-0019). The Broker's
@@ -1090,7 +1107,7 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 		// Only the requester may connect (ADR-0011, rule 7). The Gateway parses only
 		// transport/screen choices; callerId and roles are always injected from the
 		// verified token and are never accepted from the client's body.
-		g.handleConnectAction(w, r, brokerPath+"/connect", sessionID, id.UserID)
+		g.handleConnectAction(w, r, brokerPath+"/connect", sessionID, id)
 
 	case "secret-injection-step-up":
 		w.Header().Set("Cache-Control", "no-store")
@@ -1910,7 +1927,8 @@ func readConnectBody(w http.ResponseWriter, r *http.Request) (connectBody, error
 	return body, nil
 }
 
-func (g *GatewayServer) handleConnectAction(w http.ResponseWriter, r *http.Request, url, sessionID, callerID string) {
+func (g *GatewayServer) handleConnectAction(w http.ResponseWriter, r *http.Request, url, sessionID string, id identity) {
+	callerID := id.UserID
 	choice, err := readConnectBody(w, r)
 	if err != nil {
 		http.Error(w, "invalid connect request", http.StatusBadRequest)
@@ -1940,6 +1958,7 @@ func (g *GatewayServer) handleConnectAction(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
+	id.Access.Write(req.Header)
 	resp, err := g.httpClient.Do(req)
 	if err != nil {
 		http.Error(w, "upstream unavailable", http.StatusServiceUnavailable)
@@ -2717,5 +2736,21 @@ func (g *GatewayServer) handlePoliciesCollection(w http.ResponseWriter, r *http.
 	ctx, cancel := policyChange(r)
 	defer cancel()
 	w.Header().Set("Cache-Control", "no-store")
-	g.forwardJSON(w, ctx, http.MethodPost, g.authorizationURL+"/authz/v1/policies", body)
+	// An Authorization Service of before ADR-0236 ignores a field it does not know, and would write the
+	// policy without its conditions. It has no such route: it refuses.
+	route := "/authz/v1/policies"
+	given := 0
+	for name, value := range body {
+		if sameField(name, "conditions") {
+			given++
+			if value != nil {
+				route = "/authz/v1/policies/conditional"
+			}
+		}
+	}
+	if given > 1 { // which one is meant is nobody's guess to make
+		http.Error(w, "conditions is given more than once", http.StatusBadRequest)
+		return
+	}
+	g.forwardJSON(w, ctx, http.MethodPost, g.authorizationURL+route, body)
 }

@@ -184,7 +184,9 @@ type policyProofRequest struct {
 	PolicyID    string         `json:"policy_id"`
 	Reason      string         `json:"reason"`
 	Creates     *createdPolicy `json:"creates"`
-	Proof       *accountProof  `json:"proof"`
+	// CreatesConditional is Creates for a policy with conditions (ADR-0236 §16).
+	CreatesConditional *createdPolicy `json:"creates_conditional"`
+	Proof              *accountProof  `json:"proof"`
 }
 
 // createdPolicy is all a policy says, and what its proof is bound to (ADR-0232).
@@ -194,6 +196,7 @@ type createdPolicy struct {
 	ResourcePattern string `json:"resource_pattern"`
 	ActionPattern   string `json:"action_pattern"`
 	Effect          string `json:"effect"`
+	Conditions      string `json:"conditions"`
 }
 
 // POST /auth/v1/internal/policy-proof (ADR-0231, ADR-0232), for the Authorization Service alone: 204
@@ -205,14 +208,21 @@ func (s *HTTPServer) handlePolicyProof(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var err error
-	switch c := req.Creates; {
+	c := req.Creates
+	if c == nil {
+		c = req.CreatesConditional
+	}
+	switch {
+	case req.Creates != nil && req.CreatesConditional != nil, c != nil && (c.Conditions != "") != (req.CreatesConditional != nil):
+		http.Error(w, "a policy is either creates, or creates_conditional with its conditions", http.StatusBadRequest)
+		return
 	case req.ActorUserID != "" && c == nil && req.PolicyID != "" && req.Reason != "":
 		err = s.svc.ProvePolicyWithdrawal(r.Context(), req.ActorUserID, req.PolicyID, req.Reason, req.Proof.proof())
 	case req.ActorUserID != "" && c != nil && req.PolicyID == "" && req.Reason == "" &&
 		c.Name != "" && c.Role != "" && c.ResourcePattern != "" && c.ActionPattern != "" && c.Effect != "":
 		err = s.svc.ProvePolicyCreation(r.Context(), req.ActorUserID, application.CreatedPolicy(*c), req.Proof.proof())
 	default:
-		http.Error(w, "actor_user_id, and either policy_id and reason, or creates and all its fields, are required", http.StatusBadRequest)
+		http.Error(w, "actor_user_id, and either policy_id and reason, or creates or creates_conditional and all its fields, are required", http.StatusBadRequest)
 		return
 	}
 	if err != nil {

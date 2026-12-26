@@ -10,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/openbastion/openbastion/pkg/accesscontext"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 )
 
@@ -136,7 +137,7 @@ func (s *SessionBrokerService) CreateOnBehalf(ctx context.Context, in OnBehalfIn
 	if !allowed {
 		return refuse(reasonNotAllowed, ErrOnBehalfForbidden)
 	}
-	roles, reasonCode, err := s.beneficiary(ctx, in.OnBehalfOf, in.AccountID)
+	roles, right, reasonCode, err := s.beneficiary(ctx, in.OnBehalfOf, in.AccountID)
 	if err != nil {
 		return nil, fmt.Errorf("%w: asking for the beneficiary's right: %v", domain.ErrUnavailable, err)
 	}
@@ -181,31 +182,34 @@ func (s *SessionBrokerService) CreateOnBehalf(ctx context.Context, in OnBehalfIn
 	if approval {
 		return s.requestApproval(ctx, sess, ApprovalTicketInput{Value: in.Ticket, IsString: true}, now)
 	}
+	sess.ExpiresAt = right.bound(sess.ExpiresAt)
 	return s.grant(ctx, sess)
 }
 
 // beneficiary asks Authentication who userID is now and Authorization whether they may open a session
 // on the account. reasonCode is empty when they may. Both are always asked: whoever is waiting for
 // the answer must not learn from an outage, nor from how long it takes, that a person does not exist.
-func (s *SessionBrokerService) beneficiary(ctx context.Context, userID, accountID string) (roles []string, reasonCode string, err error) {
+// The conditions of access are not asked of somebody who is not there: their connect meets them, or not
+// (ADR-0236 §11).
+func (s *SessionBrokerService) beneficiary(ctx context.Context, userID, accountID string) (roles []string, d AccessDecision, reasonCode string, err error) {
 	q := s.newQuestions()
 	user := q.user(ctx, userID)
 	if user.err != nil {
-		return nil, "", user.err
+		return nil, d, "", user.err
 	}
 	roles = slices.Clone(user.user.Roles)
-	right := q.access(ctx, roles, "vault:account:"+accountID, "session:create")
+	right := q.access(ctx, accesscontext.Facts{}, roles, "vault:account:"+accountID, "session:create")
 	switch {
 	case right.err != nil:
-		return nil, "", right.err
+		return nil, d, "", right.err
 	case !user.user.Exists:
-		return nil, reasonBeneficiaryUnknown, nil
+		return nil, d, reasonBeneficiaryUnknown, nil
 	case !user.user.Active:
-		return nil, reasonBeneficiaryInactive, nil
-	case !right.yes:
-		return nil, reasonBeneficiaryNoRight, nil
+		return nil, d, reasonBeneficiaryInactive, nil
+	case !right.yes && len(right.decision.Unmet) == 0:
+		return nil, d, reasonBeneficiaryNoRight, nil
 	}
-	return roles, "", nil
+	return roles, right.decision, "", nil
 }
 
 // initiatorRevocation asks again, before an approval, what let the administrator ask for sess
@@ -218,7 +222,7 @@ func (q *questions) initiatorRevocation(ctx context.Context, sess *domain.Sessio
 	if !user.user.Exists || !user.user.Active {
 		return domain.CauseInitiatorInactive, nil
 	}
-	right := q.access(ctx, slices.Clone(user.user.Roles), SessionOnBehalfResourcePrefix+sess.PrivilegedAccountID, ActionCreateOnBehalf)
+	right := q.access(ctx, accesscontext.Facts{}, slices.Clone(user.user.Roles), SessionOnBehalfResourcePrefix+sess.PrivilegedAccountID, ActionCreateOnBehalf)
 	if right.err == nil && !right.yes {
 		return domain.CauseInitiatorPolicy, nil
 	}

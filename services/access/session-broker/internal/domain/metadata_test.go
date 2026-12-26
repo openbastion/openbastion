@@ -183,3 +183,26 @@ func TestMetadata_TheBeneficiaryIsATailOfItsOwn(t *testing.T) {
 		t.Fatalf("encoded as %x, want %x", got, want)
 	}
 }
+
+// What the conditions of access are judged on is signed (ADR-0236): with another address, a second factor
+// nobody gave, or nothing at all, the row does not verify. A row without it encodes as before (the digests
+// of TestMetadata_AnOrdinarySessionEncodesAsBeforeADR0207).
+func TestMetadata_TheAccessContextIsCovered(t *testing.T) {
+	signed := sampleSession()
+	signed.Access = domain.AccessContext{Taken: true, SourceAddress: "10.0.0.7"}
+	mac := domain.SignMetadata(testKey, signed, 1)
+	verify := func(c domain.AccessContext) error {
+		s := sampleSession()
+		s.Access = c
+		return domain.VerifyMetadata([]domain.MetadataKey{testKey}, "k1", mac, s, 1)
+	}
+	if err := verify(signed.Access); err != nil {
+		t.Fatalf("as signed: %v", err)
+	}
+	for _, c := range []domain.AccessContext{{}, {Taken: true}, {SourceAddress: "10.0.0.7"},
+		{Taken: true, SourceAddress: "10.0.0.8"}, {Taken: true, SourceAddress: "10.0.0.7", SecondFactor: true}} {
+		if err := verify(c); !errors.Is(err, domain.ErrMetadataIntegrity) {
+			t.Errorf("%+v: %v, want ErrMetadataIntegrity", c, err)
+		}
+	}
+}

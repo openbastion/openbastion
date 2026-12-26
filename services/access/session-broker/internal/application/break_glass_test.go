@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/openbastion/openbastion/pkg/accesscontext"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/application"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/infrastructure"
@@ -27,6 +28,9 @@ type resourceAuthz struct {
 	askedRoles [][]string
 	failOn     string // a resource whose check errors out
 	allowAny   bool   // every resource is allowed: for tests about what is NOT the policy's doing
+
+	// under answers for a resource whose policies have conditions (ADR-0236).
+	under map[string]func(accesscontext.Facts) application.AccessDecision
 }
 
 func (a *resourceAuthz) CheckAccess(ctx context.Context, roles []string, resource, action string) (bool, string, error) {
@@ -395,4 +399,12 @@ func TestBreakGlass_SwitchingItOffStopsTheWaiverForSessionsAlreadyGranted(t *tes
 	if f.proxy.lastBreakGlass {
 		t.Fatal("the waiver was still passed to the proxy after break-glass was switched off")
 	}
+}
+
+func (a *resourceAuthz) CheckAccessUnder(ctx context.Context, known accesscontext.Facts, roles []string, resource, action string) (application.AccessDecision, error) {
+	if rule := a.under[resource]; rule != nil {
+		return rule(known), nil
+	}
+	allowed, reason, err := a.CheckAccess(ctx, roles, resource, action)
+	return application.AccessDecision{Allowed: allowed, Reason: reason}, err
 }

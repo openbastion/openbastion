@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/accesscontext"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/application"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/infrastructure"
@@ -26,6 +27,8 @@ type roleAuthz struct {
 	allow  map[string]bool // "role action resource"
 	failOn string          // an action nobody answers about
 	asked  []string
+
+	under func(accesscontext.Facts) application.AccessDecision // the answer about session:create, if set (ADR-0236)
 }
 
 func (a *roleAuthz) CheckAccess(_ context.Context, roles []string, resource, action string) (bool, string, error) {
@@ -516,4 +519,12 @@ type partiesDown struct{ domain.SessionRepository }
 
 func (partiesDown) SessionParties(context.Context, string) (string, string, error) {
 	return "", "", errors.New("connection refused")
+}
+
+func (a *roleAuthz) CheckAccessUnder(ctx context.Context, known accesscontext.Facts, roles []string, resource, action string) (application.AccessDecision, error) {
+	if a.under != nil && action == "session:create" {
+		return a.under(known), nil
+	}
+	allowed, reason, err := a.CheckAccess(ctx, roles, resource, action)
+	return application.AccessDecision{Allowed: allowed, Reason: reason}, err
 }

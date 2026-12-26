@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/openbastion/openbastion/pkg/accesscontext"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/application"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/infrastructure"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/interfaces"
@@ -209,4 +210,9 @@ func TestConnectOverHTTP_OnlyTheRequesterMayConnect(t *testing.T) {
 	if rec := send(svc, http.MethodPost, "/sessions/"+id+"/connect", `{"callerId":"alice"}`); rec.Code != http.StatusOK {
 		t.Fatalf("the requester: %d %s", rec.Code, rec.Body.String())
 	}
+}
+
+func (a downAuthz) CheckAccessUnder(ctx context.Context, _ accesscontext.Facts, roles []string, resource, action string) (application.AccessDecision, error) {
+	allowed, reason, err := a.CheckAccess(ctx, roles, resource, action)
+	return application.AccessDecision{Allowed: allowed, Reason: reason}, err
 }

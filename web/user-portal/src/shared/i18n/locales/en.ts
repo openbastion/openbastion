@@ -612,6 +612,11 @@ export const en: Record<string, string> = {
   "Le serveur refuse cette décision.": "The server refuses this decision.",
   "La décision n'a pas été prise : un service ne répond pas. Réessayez avant l'échéance.": "The decision was not taken: a service does not answer. Try again before the deadline.",
   "La réponse du serveur ne dit pas si la décision a été prise. La liste a été relue : vérifiez-la.": "The server's answer does not say whether the decision was taken. The list was read again: check it.",
+  "pas ouvert maintenant": "not open now",
+  "il n'est pas ouvert à cette heure": "it is not open at this time",
+  "il n'est pas ouvert depuis ce réseau": "it is not open from this network",
+  "ses conditions ne peuvent pas être lues ; signalez-le à votre administrateur": "its conditions cannot be read; tell your administrator",
+  "il demande un second facteur présenté à la connexion, et un appareil de confiance ne suffit pas": "it needs a second factor given at sign-in, and a trusted device is not enough",
 };
 
 
@@ -748,4 +753,6 @@ export const dynamic: Partial<Record<string, (args: unknown[], french: unknown) 
   "screenWorkspace.takeover.restore": () => "Return control now",
   "screenWorkspace.takeover.terminal": ([status]) => status === "rejected" ? "Request declined." : "The takeover has ended; control has been returned to you.",
   "screenWorkspace.takeover.keepVisible": () => "This banner must remain visible during takeover. Return control before closing the screen.",
+  "conditions.now": ([why]) => `This access is not open now: ${String(why)}.`,
+  "conditions.refused": ([why]) => `Access refused for now: ${String(why)}.`,
 };

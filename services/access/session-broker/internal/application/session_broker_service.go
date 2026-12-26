@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/openbastion/openbastion/pkg/accesscontext"
 	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/refusalbudget"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
@@ -29,6 +30,8 @@ import (
 // (proto/authz/v1/authorization.proto, docs/api/grpc/README.md §8).
 type AuthorizationClient interface {
 	CheckAccess(ctx context.Context, actorRoles []string, resource, action string) (allowed bool, reason string, err error)
+	// CheckAccessUnder is asked for the two actions whose policies may have conditions (ADR-0236).
+	CheckAccessUnder(ctx context.Context, known accesscontext.Facts, actorRoles []string, resource, action string) (AccessDecision, error)
 }
 
 // VaultAuthorizer is the port to VaultAuthorization ONLY
@@ -474,31 +477,35 @@ func (s *SessionBrokerService) CreateBreakGlassSession(ctx context.Context, requ
 
 // authorizeBreakGlass says why a break-glass request is refused, or nil. The
 // cheap, local conditions come first; the Authorization Service is asked last.
-func (s *SessionBrokerService) authorizeBreakGlass(ctx context.Context, actorRoles []string, accountID, justification string, durationMinutes int) error {
+func (s *SessionBrokerService) authorizeBreakGlass(ctx context.Context, actorRoles []string, accountID, justification string, durationMinutes int) (AccessDecision, error) {
+	refused := AccessDecision{}
 	if s.breakGlassMaxMinutes <= 0 {
-		return fmt.Errorf("break-glass is not enabled on this platform")
+		return refused, fmt.Errorf("break-glass is not enabled on this platform")
 	}
 	// The account identifier is the requester's own input, and it ends up in what
 	// approvers read — in the list, and in a chat channel (ADR-0012). A real
 	// identifier is a plain word; anything else is not a request for a real account.
 	if !wellFormedAccountID(accountID) {
-		return fmt.Errorf("the account identifier is not well-formed")
+		return refused, fmt.Errorf("the account identifier is not well-formed")
 	}
 	if utf8.RuneCountInString(strings.TrimSpace(justification)) < MinBreakGlassJustification {
-		return fmt.Errorf("a justification of at least %d characters is required", MinBreakGlassJustification)
+		return refused, fmt.Errorf("a justification of at least %d characters is required", MinBreakGlassJustification)
 	}
 	if durationMinutes < 1 || durationMinutes > s.breakGlassMaxMinutes {
-		return fmt.Errorf("break-glass sessions last between 1 and %d minutes", s.breakGlassMaxMinutes)
+		return refused, fmt.Errorf("break-glass sessions last between 1 and %d minutes", s.breakGlassMaxMinutes)
 	}
-	allowed, reason, err := s.authz.CheckAccess(ctx, actorRoles, BreakGlassResourcePrefix+accountID, "session:breakglass")
+	d, err := s.authz.CheckAccessUnder(ctx, accesscontext.Of(ctx), actorRoles, BreakGlassResourcePrefix+accountID, "session:breakglass")
 	if err != nil {
 		// Fail closed: a waiver nobody could authorise is not granted.
-		return fmt.Errorf("%w: the Authorization Service could not be asked: %w", domain.ErrUnavailable, err)
+		return refused, fmt.Errorf("%w: the Authorization Service could not be asked: %w", domain.ErrUnavailable, err)
 	}
-	if !allowed {
-		return fmt.Errorf("no break-glass policy allows this: %s", reason)
+	if err := d.unmetError(); err != nil {
+		return d, err
 	}
-	return nil
+	if !d.Allowed {
+		return d, fmt.Errorf("no break-glass policy allows this: %s", d.Reason)
+	}
+	return d, nil
 }
 
 func (s *SessionBrokerService) createSession(ctx context.Context, requestedBy string, actorRoles []string, privilegedAccountID, protocol, justification string, ticket ApprovalTicketInput, durationMinutes int, breakGlass bool) (*domain.Session, error) {
@@ -506,7 +513,7 @@ func (s *SessionBrokerService) createSession(ctx context.Context, requestedBy st
 		return nil, fmt.Errorf("%w: %s", domain.ErrUnsupportedProtocol, protocol)
 	}
 	resource := "vault:account:" + privilegedAccountID
-	allowed, reason, err := s.authz.CheckAccess(ctx, actorRoles, resource, "session:create")
+	right, err := s.authz.CheckAccessUnder(ctx, accesscontext.Of(ctx), actorRoles, resource, "session:create")
 	if err != nil {
 		return nil, fmt.Errorf("%w: checking access: %w", domain.ErrUnavailable, err)
 	}
@@ -519,11 +526,23 @@ func (s *SessionBrokerService) createSession(ctx context.Context, requestedBy st
 		ExpiresAt: now.Add(time.Duration(durationMinutes) * time.Minute),
 	}
 
-	if !allowed {
+	if right.Conditional {
+		sess.Access = domain.TakeAccessContext(accesscontext.Of(ctx))
+	}
+	// An emergency does not wait for the hours nor the network of the ordinary access (ADR-0236 §10): what
+	// session:breakglass asks for is asked below, on its own. No policy at all, or a deny, refuses it.
+	var waived []string
+	if breakGlass {
+		waived = right.Unmet
+	}
+	if !right.Allowed && len(waived) == 0 {
 		sess.Status = domain.StatusDenied
 		_ = s.sessions.Save(ctx, sess) // a denied attempt is still recorded — Full Auditability, docs/architecture/principles.md
-		_ = s.emitAudit(ctx, requestedBy, "session.create", "session", sess.ID, protocolDetail(protocol), false)
-		return nil, fmt.Errorf("access denied: %s", reason)
+		_ = s.emitAudit(ctx, requestedBy, "session.create", "session", sess.ID, right.explain(sess, protocolDetail(protocol)), false)
+		if err := right.unmetError(); err != nil {
+			return nil, err
+		}
+		return nil, fmt.Errorf("access denied: %s", right.Reason)
 	}
 
 	// A session on an account that does not exist, or whose target's host key is not pinned,
@@ -573,20 +592,28 @@ func (s *SessionBrokerService) createSession(ctx context.Context, requestedBy st
 		// A refused waiver is a denied session, and an audited one. It is recorded
 		// under its own action so a reviewer can list every break-glass attempt,
 		// granted or not, without sifting ordinary session.create events.
-		refusal := s.authorizeBreakGlass(ctx, actorRoles, privilegedAccountID, justification, durationMinutes)
+		emergency, refusal := s.authorizeBreakGlass(ctx, actorRoles, privilegedAccountID, justification, durationMinutes)
 		if refusal == nil {
 			refusal = s.checkPendingQuota(ctx, requestedBy, now, waits)
+		}
+		right = emergency // whose end is the session's, not that of the ordinary access
+		if right.Conditional {
+			sess.Access = domain.TakeAccessContext(accesscontext.Of(ctx))
+		}
+		details := right.explain(sess, nil)
+		if len(waived) > 0 {
+			details["conditions_waived"] = strings.Join(waived, ",")
 		}
 		if err := refusal; err != nil {
 			sess.Status = domain.StatusDenied
 			_ = s.sessions.Save(ctx, sess)
-			_ = s.audit.EmitEvent(ctx, requestedBy, "session.breakglass_requested", "session", sess.ID, false)
+			_ = s.emitAudit(ctx, requestedBy, "session.breakglass_requested", "session", sess.ID, details, false)
 			return nil, fmt.Errorf("break-glass refused: %w", err)
 		}
 		s.grantCapabilities(ctx, sess, actorRoles)
 		// Fail-closed like the grant itself: an emergency access that cannot be
 		// audited is not granted.
-		if err := s.audit.EmitEvent(ctx, requestedBy, "session.breakglass_requested", "session", sess.ID, true); err != nil {
+		if err := s.emitAudit(ctx, requestedBy, "session.breakglass_requested", "session", sess.ID, details, true); err != nil {
 			sess.Status = domain.StatusDenied
 			_ = s.sessions.Save(ctx, sess)
 			return nil, fmt.Errorf("%w: cannot grant break-glass: audit emission failed (fail-closed, docs/deployment/high-availability.md §1): %w", domain.ErrUnavailable, err)
@@ -595,7 +622,7 @@ func (s *SessionBrokerService) createSession(ctx context.Context, requestedBy st
 			// Not granted: waiting for a second person (ADR-0011). Nothing is
 			// audited as session.create, because nothing has been created that
 			// anyone could connect to; the approval is what grants.
-			sess, err := s.savePending(ctx, sess, now, "session.breakglass_requested", domain.NotifyBreakGlassRequested, nil)
+			sess, err := s.savePending(ctx, sess, now, "session.breakglass_requested", domain.NotifyBreakGlassRequested, details)
 			if err != nil {
 				return nil, fmt.Errorf("break-glass refused: %w", err)
 			}
@@ -608,6 +635,7 @@ func (s *SessionBrokerService) createSession(ctx context.Context, requestedBy st
 	if !breakGlass {
 		s.grantCapabilities(ctx, sess, actorRoles)
 	}
+	sess.ExpiresAt = right.bound(sess.ExpiresAt)
 	return s.grant(ctx, sess)
 }
 
@@ -643,7 +671,7 @@ func (s *SessionBrokerService) grant(ctx context.Context, sess *domain.Session) 
 	// A break-glass granted without a second person owes its review all the more (ADR-0193 §1):
 	// the debt is written by the very write that grants.
 	sess.ReviewOwed = sess.BreakGlass
-	details := protocolDetail(sess.Protocol)
+	details := accessDetails(sess.Access, protocolDetail(sess.Protocol))
 	if sess.Protocol == "ssh" {
 		details["account_id"] = sess.PrivilegedAccountID
 		details["ssh_tunnel_allowed"] = strconv.FormatBool(sess.SSHTunnelAllowed)
@@ -893,6 +921,7 @@ func (s *SessionBrokerService) ConnectDetailsWithBrowserSFTP(ctx context.Context
 }
 
 func (s *SessionBrokerService) connectDetailsWithProxyControl(ctx context.Context, sessionID, callerID string, choice domain.ScreenChoice, browserSFTP bool) (proxyEndpoint, connectionTicket, protocol string, expiresAt time.Time, proxyControlEndpoint string, policy domain.BrowserSFTPPolicy, err error) {
+	var checked *ruling
 	// Resolve and validate the session before reading account policy: an unauthorised caller
 	// must not learn whether a target has browser transfers enabled.
 	if browserSFTP {
@@ -913,7 +942,7 @@ func (s *SessionBrokerService) connectDetailsWithProxyControl(ctx context.Contex
 			err = fmt.Errorf("%w: cannot connect a session in status %q", domain.ErrConflict, status)
 			return
 		}
-		if err = s.requireRight(ctx, sess, callerID, "session.connect"); err != nil {
+		if checked, err = s.requireRightToConnect(ctx, sess); err != nil {
 			return
 		}
 		policy, err = s.accounts.GetBrowserSFTPPolicy(ctx, sess.PrivilegedAccountID)
@@ -939,7 +968,7 @@ func (s *SessionBrokerService) connectDetailsWithProxyControl(ctx context.Contex
 			}
 		}
 	}
-	proxyEndpoint, connectionTicket, protocol, expiresAt, err = s.connectDetails(ctx, sessionID, callerID, choice, policy, browserSFTP)
+	proxyEndpoint, connectionTicket, protocol, expiresAt, err = s.connectDetails(ctx, sessionID, callerID, choice, policy, checked)
 	return
 }
 
@@ -952,11 +981,12 @@ func (s *SessionBrokerService) connectDetailsWithProxyControl(ctx context.Contex
 // carried to the proxy and written to the audit with the connection. Any other protocol takes no
 // choice.
 func (s *SessionBrokerService) ConnectDetails(ctx context.Context, sessionID, callerID string, choice domain.ScreenChoice) (proxyEndpoint, connectionTicket, protocol string, expiresAt time.Time, err error) {
-	return s.connectDetails(ctx, sessionID, callerID, choice, domain.BrowserSFTPPolicy{}, false)
+	return s.connectDetails(ctx, sessionID, callerID, choice, domain.BrowserSFTPPolicy{}, nil)
 }
 
-// connectDetails opens the session. rightChecked: the caller has just asked for the requester's right.
-func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, callerID string, choice domain.ScreenChoice, browserSFTPPolicy domain.BrowserSFTPPolicy, rightChecked bool) (proxyEndpoint, connectionTicket, protocol string, expiresAt time.Time, err error) {
+// connectDetails opens the session. right is what the caller has just asked for the holder's right; nil,
+// it is asked here.
+func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, callerID string, choice domain.ScreenChoice, browserSFTPPolicy domain.BrowserSFTPPolicy, right *ruling) (proxyEndpoint, connectionTicket, protocol string, expiresAt time.Time, err error) {
 	sess, err := s.sessions.Get(ctx, sessionID)
 	if err != nil {
 		return "", "", "", time.Time{}, err
@@ -978,8 +1008,8 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 		return "", "", "", time.Time{}, domain.ErrUnsupportedProtocol
 	}
 	// The right that opened the session may be gone since (ADR-0223 §2).
-	if !rightChecked {
-		if err := s.requireRight(ctx, sess, callerID, "session.connect"); err != nil {
+	if right == nil {
+		if right, err = s.requireRightToConnect(ctx, sess); err != nil {
 			return "", "", "", time.Time{}, err
 		}
 	}
@@ -1097,7 +1127,7 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 
 	expiresAt = s.clock().Add(ttl)
 	// The screen the session was opened with is on the record (ADR-0132).
-	details := protocolDetail(sess.Protocol)
+	details := right.explain(sess, protocolDetail(sess.Protocol))
 	if sess.Protocol == "ssh" {
 		details["account_id"] = sess.PrivilegedAccountID
 		details["ssh_tunnel_allowed"] = strconv.FormatBool(sess.SSHTunnelAllowed)
@@ -1220,10 +1250,12 @@ func (s *SessionBrokerService) decide(ctx context.Context, sessionID, decidedBy 
 	}
 
 	// The requester's right may have gone while the request waited (ADR-0223 §2).
+	var right *ruling
 	if approve {
-		if err := s.requireRight(ctx, sess, decidedBy, action); err != nil {
+		if right, err = s.requireRight(ctx, sess, sess.Access, decidedBy, action); err != nil {
 			return nil, err
 		}
+		details = right.explainWaiver(details)
 	}
 
 	// The decision is audited BEFORE it takes effect, and the audit is fail-closed:
@@ -1237,7 +1269,7 @@ func (s *SessionBrokerService) decide(ctx context.Context, sessionID, decidedBy 
 	decided.DecidedAt = &now
 	if approve {
 		decided.Status = domain.StatusActive
-		decided.ExpiresAt = now.Add(time.Duration(sess.DurationMinutes) * time.Minute)
+		decided.ExpiresAt = right.bound(now.Add(time.Duration(sess.DurationMinutes) * time.Minute))
 		// The grant and the debt of its review are one write (ADR-0193 §1).
 		decided.ReviewOwed = sess.BreakGlass
 	} else {

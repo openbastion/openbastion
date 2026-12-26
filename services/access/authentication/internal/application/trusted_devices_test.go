@@ -26,6 +26,7 @@ func TestTrustedDevice_GrantedAfterTOTP_UsedAfterPassword_ExpiresWithoutSliding_
 	if err != nil || token == "" || len(cookie) != 43 {
 		t.Fatalf("trusted TOTP login: token=%t cookie length=%d err=%v", token != "", len(cookie), err)
 	}
+	saysSecondFactor(t, w.tokens, token, true)
 	id := userID(t, w, "root")
 	devices, err := w.svc.MyDevices(ctx, id)
 	if err != nil || len(devices.Devices) != 1 || devices.Devices[0].Kind != "trusted-device" ||
@@ -41,6 +42,7 @@ func TestTrustedDevice_GrantedAfterTOTP_UsedAfterPassword_ExpiresWithoutSliding_
 	if token == "" || err != nil {
 		t.Fatalf("trusted login: token=%t err=%v", token != "", err)
 	}
+	saysSecondFactor(t, w.tokens, token, false)
 	// Use does not extend the fixed expiry.
 	*w.now = w.now.Add(14*24*time.Hour + time.Second)
 	if _, _, err := w.svc.LoginWithTrustedDevice(ctx, "root", "root-pass", cookie); err == nil {

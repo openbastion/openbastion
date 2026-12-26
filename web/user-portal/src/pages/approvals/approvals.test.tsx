@@ -177,12 +177,13 @@ describe("User Portal — UP-06, approvals", () => {
 
   it.each([
     [403, {}, /refuse cette décision/, 1],
+    [403, {}, /il n'est pas ouvert à cette heure/, 1, { code: "access_conditions_not_met", message: "u_carol", unmet: ["time"] }],
     [429, { "Retry-After": "9" }, /réessayez dans 9 s/, 1],
     [503, {}, /La décision n'a pas été prise/, 1],
     [409, {}, /n'attend plus de décision/, 2],
     [404, {}, /n'existe plus/, 2],
-  ])("says a refused decision (%i) in its own words, and never sends it again", async (status, headers, why, listReads) => {
-    const { calls } = await openApprovals({ "GET /sessions": [page([request("s1")]), page([])], "POST /sessions/s1/approve": { status, headers, body: "approver u_carol lacks policy" } });
+  ])("says a refused decision (%i) in its own words, and never sends it again", async (status, headers, why, listReads, body: unknown = "approver u_carol lacks policy") => {
+    const { calls } = await openApprovals({ "GET /sessions": [page([request("s1")]), page([])], "POST /sessions/s1/approve": { status, headers, body } });
     await waitFor(() => expect(items()).toHaveLength(1));
     fireEvent.click(screen.getByRole("button", { name: "Approuver la demande s1" }));
     fireEvent.click(screen.getByRole("button", { name: "Approuver la demande" }));
