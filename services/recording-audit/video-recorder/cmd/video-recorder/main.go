@@ -37,9 +37,6 @@ func runService() {
 
 	httpPort := boundedIntEnv("PORT", 8088, 1, 65535)
 	grpcPort := boundedIntEnv("GRPC_PORT", 8089, 1, 65535)
-	if httpPort == grpcPort && os.Getenv("INTERNAL_LISTEN") == "" && os.Getenv("GRPC_LISTEN") == "" {
-		log.Fatal("video-recorder: PORT and GRPC_PORT must be different")
-	}
 	listen, err := runtime.ListenFromEnv(strconv.Itoa(httpPort))
 	if err != nil {
 		log.Fatalf("%v", err)
@@ -47,6 +44,9 @@ func runService() {
 	grpcListen, err := runtime.GRPCListenFromEnv(strconv.Itoa(grpcPort))
 	if err != nil {
 		log.Fatalf("%v", err)
+	}
+	if listen.String() == grpcListen.String() {
+		log.Fatalf("video-recorder: HTTP and gRPC would both listen on %s: PORT and GRPC_PORT, or INTERNAL_LISTEN and GRPC_LISTEN, must be different", listen)
 	}
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
@@ -99,8 +99,8 @@ func runService() {
 	}
 
 	keys := recordingKeyWrapper(ctx)
-	authzURL := envOr("AUTHORIZATION_URL", runtime.DefaultURL("127.0.0.1:8083"))
-	auditURL := envOr("AUDIT_URL", runtime.DefaultURL("127.0.0.1:8082"))
+	authzURL := envOr("AUTHORIZATION_URL", runtime.DefaultAddress(mtls.Authorization, "127.0.0.1:8083"))
+	auditURL := envOr("AUDIT_URL", runtime.DefaultAddress(mtls.AuditService, "127.0.0.1:8082"))
 	authorization, err := serviceUpstream(runtime, mtls.Authorization, authzURL)
 	if err != nil {
 		log.Fatalf("video-recorder: authorization client: %v", err)

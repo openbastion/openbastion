@@ -62,10 +62,10 @@ func runService() {
 	if err != nil {
 		log.Fatalf("%v", err)
 	}
-	authzURL := mustEnv("AUTHORIZATION_URL", rt.DefaultURL("127.0.0.1:8083"))
+	authzURL := mustEnv("AUTHORIZATION_URL", rt.DefaultAddress(mtls.Authorization, "127.0.0.1:8083"))
 	// Every read of a recording is written here before it is served, and is not served
 	// without it (ADR-0022): there is no setting that turns this off.
-	auditURL := mustEnv("AUDIT_URL", rt.DefaultURL("127.0.0.1:8082"))
+	auditURL := mustEnv("AUDIT_URL", rt.DefaultAddress(mtls.AuditService, "127.0.0.1:8082"))
 
 	var poolDB *sql.DB
 	var poolConfig dbpool.Config

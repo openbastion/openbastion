@@ -1,6 +1,6 @@
 # OpenBastion with docker-compose (ADR-0033)
 
-One host, internal services under mutual TLS, one PostgreSQL database per service, an ephemeral
+One host, internal services on Unix sockets under mutual TLS (ADR-0235), one PostgreSQL database per service, an ephemeral
 TLS-only Redis attach registry, and two ports published on `127.0.0.1`: the public API of the
 Gateway and the SSH port of the proxy. The
 Video Recorder and SeaweedFS are added by the optional `recording` profile.
@@ -31,8 +31,8 @@ identity, with the password on standard input:
 ```sh
 C="docker compose -f deploy/docker-compose/docker-compose.yml"
 read -rs PW; echo "$PW" | $C run --rm -T cli user create \
-  -authn https://authentication:8086 -username alice -roles platform-admin,vault-admin
-$C run --rm -T cli audit verify-chain -audit https://audit-service:8082
+  -authn unix:///run/openbastion/authentication/internal.sock -username alice -roles platform-admin,vault-admin
+$C run --rm -T cli audit verify-chain -audit unix:///run/openbastion/audit-service/internal.sock
 ```
 
 The Authorization Service gives the role `platform-admin` (`BOOTSTRAP_ADMIN_ROLE`) the right
@@ -75,9 +75,17 @@ The Session Broker routes a session based on its stored protocol. The Gateway re
 
 `--env-file deploy/docker-compose/.env.recording` is for installations upgraded with `init-recording.sh`: on a new installation that file does not exist and the credentials are in `.env`, so drop the option. The bundle named by `SCREEN_TARGET_CA_FILE` is mounted with the mode of the file and read by an unprivileged user: make it world-readable (`0644`), it holds only public certificates.
 
-`up --wait` vouches for the recording: `video-recorder` is healthy only when its `/readyz` answers (PostgreSQL, the object store and the key wrapper ready), and `rdp-vnc-proxy` starts after it and is healthy when its `/healthz` answers. The images have no shell: each binary probes itself under its own identity (`video-recorder probe --port 8088 --path /readyz`). A recorder that refuses its Transit configuration now makes `up --wait` fail; `logs video-recorder` says why.
+`up --wait` vouches for the recording: `video-recorder` is healthy only when its `/readyz` answers (PostgreSQL, the object store and the key wrapper ready), and `rdp-vnc-proxy` starts after it and is healthy when its `/healthz` answers. The images have no shell: each binary probes itself under its own identity (`video-recorder probe --path /readyz`). A recorder that refuses its Transit configuration now makes `up --wait` fail; `logs video-recorder` says why.
 
 Every internal service is probed the same way (ADR-0190): `command-recorder` is healthy when its `/readyz` answers (it could record a session now), and `ssh-proxy`, which requires recording, starts after it; `api-gateway` starts once `session-broker` answers. No port is opened without mutual TLS for a probe; on Kubernetes, use the same command as an `exec` probe.
+
+## Internal addresses
+
+The ten internal services open no port. Each listens on `/run/openbastion/<service>/internal.sock` (the Video Recorder's gRPC on `grpc.sock`), under the same mutual TLS as before, and a container sees only the sockets of the services whose `callers.go` admits it.
+
+What still listens on a port: the Gateway (8080) and the SSH proxy (2222), published on `127.0.0.1`; and, on the internal network only and under TLS, PostgreSQL, Redis and, with `--profile recording`, SeaweedFS. PostgreSQL and Redis speak no TLS on a Unix socket.
+
+To put a service back on a port, set `PORT` on it **and** `https://<service>:<port>` on each of its callers, in an override file. One without the other leaves it unreachable.
 
 ## What lives where
 
@@ -86,6 +94,7 @@ Every internal service is probed the same way (ADR-0190): `command-recorder` is 
 | `postgres` | the eight core service databases (plus the optional Video Recorder database) | `postgres` |
 | `pki-ca` | the internal authority **and its key** | the `pki` job only |
 | `pki` | each service's certificate and key, one directory each | each service: **its own directory only**, read-only |
+| `sockets` | the Unix socket of each internal service, one directory each (ADR-0235) | each service: its own directory; its callers: that directory, read-only |
 | `anchors` | the anchors of the audit chain (ADR-0028) | `audit-service` |
 | `archives` | the audit archives (ADR-0032), when retention is on | `audit-service` |
 | `seaweedfs-data` | encrypted Video Recorder objects (with `--profile recording`) | `seaweedfs` |

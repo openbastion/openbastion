@@ -39,8 +39,8 @@ Le verrou est **actif par défaut**. Une valeur hors de ses bornes ou illisible 
 ## Lever un verrou
 
 ```sh
-openbastion-cli auth unlock -authn https://authentication:8086 -username alice
-openbastion-cli auth unlock -authn https://authentication:8086 -directory alice -directory-id corp-ad
+openbastion-cli auth unlock -authn unix:///run/openbastion/authentication/internal.sock -username alice
+openbastion-cli auth unlock -authn unix:///run/openbastion/authentication/internal.sock -directory alice -directory-id corp-ad
 #   the local identifier "alice" is unlocked; its failures are forgotten
 ```
 

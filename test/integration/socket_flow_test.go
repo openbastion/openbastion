@@ -44,14 +44,14 @@ func (h *socketHost) path(service string) string {
 }
 func (h *socketHost) address(service string) string { return "unix://" + h.path(service) }
 
-// start runs service where INTERNAL_LISTEN says, on its socket when extraEnv does not say, and
-// returns once its own healthcheck, given no port, says it is up.
+// start runs service, told where the sockets of its machine are and not where to listen, and returns
+// once its own healthcheck, told nothing more, says it is up.
 func (h *socketHost) start(t *testing.T, bin, service string, extraEnv ...string) *mtlsProc {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(h.path(service)), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	env := append(append(buildEnv(h.root), "INTERNAL_LISTEN="+h.address(service), "INTERNAL_SOCKET_DIR="+h.dir), h.p.env(service, extraEnv...)...)
+	env := append(append(buildEnv(h.root), "INTERNAL_SOCKET_DIR="+h.dir), h.p.env(service, extraEnv...)...)
 	cmd := exec.Command(bin)
 	cmd.Env = env
 	out := &syncBuffer{}
@@ -128,24 +128,29 @@ func TestSockets_ASessionAcrossRealProcessesWithoutTheirPorts(t *testing.T) {
 		gatewayURL = "http://127.0.0.1:20621"
 		sshPort    = "20623"
 	)
-	audit, authz, authn := "AUDIT_URL="+h.address(mtls.AuditService), "AUTHORIZATION_URL="+h.address(mtls.Authorization), "AUTHENTICATION_URL="+h.address(mtls.Authentication)
-	vault, workflow, broker := "VAULT_URL="+h.address(mtls.PasswordVault), "WORKFLOW_SERVICE_URL="+h.address(mtls.WorkflowService), "SESSION_BROKER_URL="+h.address(mtls.SessionBroker)
-
 	before := tcpPorts(t)
-	services := map[string]*mtlsProc{
-		mtls.AuditService:    h.start(t, auditBin, mtls.AuditService),
-		mtls.Authorization:   h.start(t, build("services/access/authorization/cmd/authorization"), mtls.Authorization, audit, authn),
-		mtls.PasswordVault:   h.start(t, build("services/vault/password-vault/cmd/password-vault"), mtls.PasswordVault, "SKIP_DEMO_SEED=1", authz, audit),
-		mtls.Authentication:  h.start(t, build("services/access/authentication/cmd/authentication"), mtls.Authentication, "SKIP_DEMO_SEED=1", audit),
-		mtls.WorkflowService: h.start(t, build("services/access/workflow-service/cmd/workflow-service"), mtls.WorkflowService, authn, authz, audit),
-		mtls.CommandRecorder: h.start(t, build("services/recording-audit/command-recorder/cmd/command-recorder"), mtls.CommandRecorder, authz, audit),
-		mtls.SessionBroker: h.start(t, build("services/access/session-broker/cmd/session-broker"), mtls.SessionBroker,
-			authz, vault, audit, workflow, authn, "SSH_PROXY_URL="+h.address(mtls.SSHProxy)),
+	services := map[string]*mtlsProc{}
+	for _, service := range []struct {
+		name, pkg string
+		env       []string
+	}{ // none is told where another is: they meet on their sockets by default
+		{mtls.AuditService, "services/recording-audit/audit-service", nil},
+		{mtls.Authorization, "services/access/authorization", nil},
+		{mtls.PasswordVault, "services/vault/password-vault", []string{"SKIP_DEMO_SEED=1"}},
+		{mtls.Authentication, "services/access/authentication", []string{"SKIP_DEMO_SEED=1"}},
+		{mtls.WorkflowService, "services/access/workflow-service", nil},
+		{mtls.CommandRecorder, "services/recording-audit/command-recorder", nil},
+		{mtls.SessionBroker, "services/access/session-broker", nil},
+		{mtls.SSHProxy, "services/proxy/ssh-proxy", []string{"RECORDING_POLICY=required", "SSH_PORT=" + sshPort, "RECORDER_URL=" + h.address(mtls.CommandRecorder)}},
+	} {
+		bin := auditBin
+		if service.name != mtls.AuditService {
+			bin = build(service.pkg + "/cmd/" + filepath.Base(service.pkg))
+		}
+		services[service.name] = h.start(t, bin, service.name, service.env...)
 	}
-	proxy := h.start(t, build("services/proxy/ssh-proxy/cmd/ssh-proxy"), mtls.SSHProxy, vault, audit, "RECORDER_URL="+h.address(mtls.CommandRecorder),
-		"RECORDING_POLICY=required", "SSH_PORT="+sshPort)
-	startService(t, h.root, gatewayBin, "20621", h.p.env(mtls.APIGateway, authn, broker, vault, authz, audit, workflow,
-		"COMMAND_RECORDER_URL="+h.address(mtls.CommandRecorder), "INTERNAL_SOCKET_DIR="+h.dir,
+	proxy := services[mtls.SSHProxy]
+	startService(t, h.root, gatewayBin, "20621", h.p.env(mtls.APIGateway, "INTERNAL_SOCKET_DIR="+h.dir,
 		"WEB_SSH_TERMINAL_ENABLED=true", "WEB_SSH_TERMINAL_STORE=memory", "OPENBASTION_ENV=test")...)
 	if ports := opened(before, tcpPorts(t)); !slices.Equal(ports, []string{"20621", sshPort}) {
 		t.Errorf("only the Gateway and the SSH Proxy have a port, for people, and these are open: %v", ports)
@@ -271,24 +276,19 @@ func TestScreenFlow_VNCAcrossRealProcessesWithoutTheirPorts(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := newFakeObjectStore(t)
-	audit, authz, authn := "AUDIT_URL="+h.address(mtls.AuditService), "AUTHORIZATION_URL="+h.address(mtls.Authorization), "AUTHENTICATION_URL="+h.address(mtls.Authentication)
-	vault, broker := "VAULT_URL="+h.address(mtls.PasswordVault), "SESSION_BROKER_URL="+h.address(mtls.SessionBroker)
-	grpcSocket := "unix://" + filepath.Join(h.dir, mtls.VideoRecorder, "grpc.sock")
-	video := "VIDEO_RECORDER_GRPC_URL=" + grpcSocket
-
 	before := tcpPorts(t)
 	services := map[string]*mtlsProc{
 		mtls.AuditService:   h.start(t, build("recording-audit/audit-service"), mtls.AuditService),
-		mtls.Authorization:  h.start(t, build("access/authorization"), mtls.Authorization, audit, authn),
-		mtls.PasswordVault:  h.start(t, build("vault/password-vault"), mtls.PasswordVault, "SKIP_DEMO_SEED=1", authz, audit),
-		mtls.Authentication: h.start(t, build("access/authentication"), mtls.Authentication, "SKIP_DEMO_SEED=1", audit),
-		mtls.VideoRecorder: h.start(t, build("recording-audit/video-recorder"), mtls.VideoRecorder, authz, audit, "GRPC_LISTEN="+grpcSocket,
+		mtls.Authorization:  h.start(t, build("access/authorization"), mtls.Authorization),
+		mtls.PasswordVault:  h.start(t, build("vault/password-vault"), mtls.PasswordVault, "SKIP_DEMO_SEED=1"),
+		mtls.Authentication: h.start(t, build("access/authentication"), mtls.Authentication, "SKIP_DEMO_SEED=1"),
+		mtls.VideoRecorder: h.start(t, build("recording-audit/video-recorder"), mtls.VideoRecorder,
 			"DATABASE_URL="+dsn, "VIDEO_RECORDER_KMS_KEY_HEX="+strings.Repeat("ab", 32), "S3_ENDPOINT="+store.URL, "S3_BUCKET=screens",
 			"S3_ACCESS_KEY=test", "S3_SECRET_KEY=test-secret", "S3_ALLOW_HTTP=true", "S3_CREATE_BUCKET=true"),
-		mtls.RDPVNCProxy:   h.start(t, build("proxy/rdp-vnc-proxy"), mtls.RDPVNCProxy, vault, audit, broker, video, "TARGET_TLS_ROOTS_FILE="+rootsFile),
-		mtls.SessionBroker: h.start(t, build("access/session-broker"), mtls.SessionBroker, authz, vault, audit, authn, "RDP_VNC_PROXY_URL="+h.address(mtls.RDPVNCProxy)),
+		mtls.RDPVNCProxy:   h.start(t, build("proxy/rdp-vnc-proxy"), mtls.RDPVNCProxy, "TARGET_TLS_ROOTS_FILE="+rootsFile),
+		mtls.SessionBroker: h.start(t, build("access/session-broker"), mtls.SessionBroker),
 	}
-	gateway := startService(t, h.root, build("access/api-gateway"), "20626", h.p.env(mtls.APIGateway, authn, broker, vault, authz, audit, video, "INTERNAL_SOCKET_DIR="+h.dir)...)
+	gateway := startService(t, h.root, build("access/api-gateway"), "20626", h.p.env(mtls.APIGateway, "INTERNAL_SOCKET_DIR="+h.dir)...)
 	t.Cleanup(func() {
 		if t.Failed() {
 			t.Logf("proxy:\n%s\nrecorder:\n%s\ngateway:\n%s", services[mtls.RDPVNCProxy].out, services[mtls.VideoRecorder].out, gateway.out)

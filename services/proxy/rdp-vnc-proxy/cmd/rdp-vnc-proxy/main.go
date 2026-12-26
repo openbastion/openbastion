@@ -46,10 +46,10 @@ func runService() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	vaultURL := env("VAULT_URL", rt.DefaultURL("127.0.0.1:8081"))
-	auditURL := env("AUDIT_URL", rt.DefaultURL("127.0.0.1:8082"))
-	sessionBrokerURL := env("SESSION_BROKER_URL", rt.DefaultURL("127.0.0.1:8084"))
-	recorderURL := env("VIDEO_RECORDER_GRPC_URL", rt.DefaultURL("127.0.0.1:8089"))
+	vaultURL := env("VAULT_URL", rt.DefaultAddress(mtls.PasswordVault, "127.0.0.1:8081"))
+	auditURL := env("AUDIT_URL", rt.DefaultAddress(mtls.AuditService, "127.0.0.1:8082"))
+	sessionBrokerURL := env("SESSION_BROKER_URL", rt.DefaultAddress(mtls.SessionBroker, "127.0.0.1:8084"))
+	recorderURL := env("VIDEO_RECORDER_GRPC_URL", rt.DefaultGRPCAddress(mtls.VideoRecorder, "127.0.0.1:8089"))
 	// Where the Gateway attaches a screen: on the same machine, where this proxy listens.
 	endpoint := env("RDP_VNC_PROXY_PUBLIC_ENDPOINT", listen.Endpoint())
 	if _, err := mtls.EndpointAddress(endpoint); err != nil {

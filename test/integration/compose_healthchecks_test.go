@@ -78,7 +78,7 @@ func TestCompose_EveryInternalServiceIsProbedUnderItsOwnIdentity(t *testing.T) {
 			continue
 		}
 		entrypoint := `entrypoint: ["/usr/local/bin/` + name + `"]`
-		probe := `test: ["CMD", "/usr/local/bin/` + name + `", "probe", "--port", `
+		probe := `test: ["CMD", "/usr/local/bin/` + name + `", "probe", "--path", `
 		var hasEntrypoint, hasProbe bool
 		for _, l := range lines {
 			hasEntrypoint = hasEntrypoint || l == entrypoint

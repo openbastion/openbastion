@@ -91,12 +91,13 @@ func TestClient_OneSocketPerServiceAndClient(t *testing.T) {
 	}
 }
 
-// Where a service listens: INTERNAL_LISTEN or PORT, never both, and never a port by accident.
+// Where a service listens: INTERNAL_LISTEN or PORT, never both, its socket with neither, and never a
+// port by accident.
 func TestListenFromEnv(t *testing.T) {
 	required, disabled := runtimes(t, mtls.PasswordVault)
 	socket := "unix://" + vaultSocket
 	for _, c := range []struct{ listen, port, required, disabled string }{ // "" is refused
-		{"", "", "tcp://:8081", "tcp://:8081"},
+		{"", "", socket, "tcp://:8081"}, // a port only when asked, or without mutual TLS
 		{"", "9000", "tcp://:9000", "tcp://:9000"},
 		{socket, "", socket, ""},
 		{socket + ", tcp://127.0.0.1:8081", "", socket + ", tcp://127.0.0.1:8081", ""},

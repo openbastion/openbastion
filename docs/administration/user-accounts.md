@@ -14,7 +14,7 @@ Pour l'administrateur qui crée un compte, traite un départ ou change des rôle
 ## Un départ, ou un compte compromis
 
 ```sh
-openbastion-cli user disable -authn https://authentication:8086 -username alice -reason "a quitté l'entreprise"
+openbastion-cli user disable -authn unix:///run/openbastion/authentication/internal.sock -username alice -reason "a quitté l'entreprise"
 ```
 
 - **À la requête suivante** : ses jetons sont refusés (`401`) et aucune connexion n'aboutit, quel que soit le fournisseur ou l'étape. La réponse est celle d'un mauvais mot de passe ; l'audit reçoit `auth.login_refused` avec `reason=account_disabled`.
@@ -28,7 +28,7 @@ Un compte fédéré ou d'annuaire se nomme comme à l'audit : `ldap:<id>`, `oidc
 ## Le réactiver
 
 ```sh
-openbastion-cli user enable -authn https://authentication:8086 -username alice -reason "retour de congé, ticket 4812"
+openbastion-cli user enable -authn unix:///run/openbastion/authentication/internal.sock -username alice -reason "retour de congé, ticket 4812"
 ```
 
 Les jetons d'avant restent refusés, il faut se reconnecter. Les rôles sont ceux d'avant : relisez-les.
@@ -36,7 +36,7 @@ Les jetons d'avant restent refusés, il faut se reconnecter. Les rôles sont ceu
 ## Changer les rôles d'un compte local
 
 ```sh
-openbastion-cli user set-roles -authn https://authentication:8086 -username alice -roles dba,ops -reason "rejoint l'exploitation"
+openbastion-cli user set-roles -authn unix:///run/openbastion/authentication/internal.sock -username alice -roles dba,ops -reason "rejoint l'exploitation"
 ```
 
 - `-roles` est la liste **complète** : ce qui n'y est pas est retiré. `-roles ""` retire tout.
@@ -48,7 +48,7 @@ openbastion-cli user set-roles -authn https://authentication:8086 -username alic
 L'administrateur ne connaît jamais le mot de passe. Il donne un code, valable **24 heures et une seule fois** :
 
 ```sh
-openbastion-cli user activation-code -authn https://authentication:8086 -username alice -reason "mot de passe oublié, ticket 4911"
+openbastion-cli user activation-code -authn unix:///run/openbastion/authentication/internal.sock -username alice -reason "mot de passe oublié, ticket 4911"
 ```
 
 Sur la page de connexion de l'Admin UI ou du portail, le titulaire ouvre `J'ai un code d'activation`, choisit son mot de passe (12 caractères au moins), puis se connecte. Sans navigateur :

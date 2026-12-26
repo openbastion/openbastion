@@ -21,7 +21,7 @@ project:
     internal_messages: docs/api/grpc/README.md
     state_and_limits: NOTES_SANDBOX.md
 
-services:                    # identité mTLS = nom ; ports par défaut (architecture/service-pattern.md)
+services:                    # identité mTLS = nom ; ports habituels, la socket étant le défaut sous mTLS (ADR-0235, architecture/service-pattern.md)
   api-gateway:      {path: services/access/api-gateway,              port: 8080, public: true}
   password-vault:   {path: services/vault/password-vault,            port: 8081}
   audit-service:    {path: services/recording-audit/audit-service,   port: 8082}

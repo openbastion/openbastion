@@ -35,7 +35,7 @@ deploy/docker-compose/init-redis.sh
 deploy/docker-compose/init-api-gateway.sh
 docker compose -f deploy/docker-compose/docker-compose.yml up -d --build --wait
 echo "$MOT_DE_PASSE" | docker compose -f deploy/docker-compose/docker-compose.yml run --rm -T cli \
-  user create -authn https://authentication:8086 -username alice -roles platform-admin,vault-admin
+  user create -authn unix:///run/openbastion/authentication/internal.sock -username alice -roles platform-admin,vault-admin
 ```
 
 **L'Admin UI** est servie par la Gateway sous `http://127.0.0.1:8080/ui/` (ADR-0036) : connexion locale ou fédérée, comptes privilégiés, création de politiques, demandes d'urgence à décider, sessions, relecture des enregistrements. Le jeton reste en mémoire : recharger la page déconnecte. Pour la connexion fédérée, déclarer chez le fournisseur l'URL de retour `https://<gateway>/ui/oidc/callback` (`OIDC_REDIRECT_URL`) ; pour l'offrir aussi dans le User Portal, déclarer en plus `https://<gateway>/portal/oidc/callback` et la renseigner dans `OIDC_PORTAL_REDIRECT_URL` (ADR-0169).

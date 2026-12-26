@@ -1,6 +1,10 @@
 # OpenBastion on one host (ADR-0033): internal services and the ephemeral Redis registry under mutual TLS,
 # two ports published on 127.0.0.1. See deploy/docker-compose/README.md.
 #
+# The internal services listen on Unix sockets, not on ports (ADR-0235): each has its directory of the
+# volume "sockets", and mounts, read-only, those of the services whose callers.go admits it. A test
+# (compose_sockets_test.go) holds the two together.
+#
 #   deploy/docker-compose/init.sh                       # once: draws the secrets into .env
 #   docker compose -f deploy/docker-compose/docker-compose.yml up -d --build
 name: openbastion
@@ -38,6 +42,7 @@ services:
     volumes:
       - pki-ca:/ca
       - pki:/pki
+      - sockets:/sockets
       - ./pki.sh:/deploy/pki.sh:ro
     network_mode: none
 
@@ -195,9 +200,8 @@ services:
     entrypoint: ["/usr/local/bin/authentication"]
     environment:
       <<: *tls
-      PORT: "8086"
       SKIP_DEMO_SEED: "1"
-      SESSION_BROKER_URL: https://session-broker:8084 # told of what may take a right away (ADR-0223)
+      SESSION_BROKER_URL: unix:///run/openbastion/session-broker/internal.sock # told of what may take a right away (ADR-0223)
       DATABASE_URL: postgres://authentication:${PG_PASSWORD_AUTHENTICATION}@postgres:5432/authentication?sslmode=verify-full&sslrootcert=/pki/ca.pem
       DB_POOL_MAX_OPEN_CONNS: ${AUTHENTICATION_DB_POOL_MAX_OPEN_CONNS-10}
       DB_POOL_MAX_IDLE_CONNS: ${AUTHENTICATION_DB_POOL_MAX_IDLE_CONNS-10}
@@ -212,11 +216,14 @@ services:
       MFA_TRUST_DEVICE_DAYS: ${MFA_TRUST_DEVICE_DAYS:-0} # ADR-0178; disabled by default
       MFA_PUSH_APPROVAL: ${MFA_PUSH_APPROVAL:-off} # ADR-0179; disabled by default
       # Every login is written to the audit before its token is issued (ADR-0064).
-      AUDIT_URL: https://audit-service:8082
+      AUDIT_URL: unix:///run/openbastion/audit-service/internal.sock
     volumes:
       - {type: volume, source: pki, target: /pki, read_only: true, volume: {subpath: authentication}}
+      - {type: volume, source: sockets, target: /run/openbastion/authentication, volume: {subpath: authentication}}
+      - {type: volume, source: sockets, target: /run/openbastion/session-broker, read_only: true, volume: {subpath: session-broker}}
+      - {type: volume, source: sockets, target: /run/openbastion/audit-service, read_only: true, volume: {subpath: audit-service}}
     healthcheck:
-      test: ["CMD", "/usr/local/bin/authentication", "probe", "--port", "8086", "--path", "/healthz"]
+      test: ["CMD", "/usr/local/bin/authentication", "probe", "--path", "/healthz"]
       interval: 5s
       timeout: 5s
       retries: 24
@@ -227,18 +234,21 @@ services:
     entrypoint: ["/usr/local/bin/authorization"]
     environment:
       <<: *tls
-      PORT: "8083"
-      SESSION_BROKER_URL: https://session-broker:8084 # told of what may take a right away (ADR-0223)
-      AUDIT_URL: https://audit-service:8082 # the creation of a policy is written there (ADR-0225)
-      AUTHENTICATION_URL: https://authentication:8086 # asked for the second factor of a creation or a withdrawal (ADR-0231, ADR-0232)
+      SESSION_BROKER_URL: unix:///run/openbastion/session-broker/internal.sock # told of what may take a right away (ADR-0223)
+      AUDIT_URL: unix:///run/openbastion/audit-service/internal.sock # the creation of a policy is written there (ADR-0225)
+      AUTHENTICATION_URL: unix:///run/openbastion/authentication/internal.sock # asked for the second factor of a creation or a withdrawal (ADR-0231, ADR-0232)
       DATABASE_URL: postgres://authorization:${PG_PASSWORD_AUTHORIZATION}@postgres:5432/authorization?sslmode=verify-full&sslrootcert=/pki/ca.pem
       DB_POOL_MAX_OPEN_CONNS: ${AUTHORIZATION_DB_POOL_MAX_OPEN_CONNS-10}
       DB_POOL_MAX_IDLE_CONNS: ${AUTHORIZATION_DB_POOL_MAX_IDLE_CONNS-10}
       BOOTSTRAP_ADMIN_ROLE: ${BOOTSTRAP_ADMIN_ROLE:-platform-admin}
     volumes:
       - {type: volume, source: pki, target: /pki, read_only: true, volume: {subpath: authorization}}
+      - {type: volume, source: sockets, target: /run/openbastion/authorization, volume: {subpath: authorization}}
+      - {type: volume, source: sockets, target: /run/openbastion/authentication, read_only: true, volume: {subpath: authentication}}
+      - {type: volume, source: sockets, target: /run/openbastion/session-broker, read_only: true, volume: {subpath: session-broker}}
+      - {type: volume, source: sockets, target: /run/openbastion/audit-service, read_only: true, volume: {subpath: audit-service}}
     healthcheck:
-      test: ["CMD", "/usr/local/bin/authorization", "probe", "--port", "8083", "--path", "/healthz"]
+      test: ["CMD", "/usr/local/bin/authorization", "probe", "--path", "/healthz"]
       interval: 5s
       timeout: 5s
       retries: 24
@@ -249,12 +259,11 @@ services:
     entrypoint: ["/usr/local/bin/password-vault"]
     environment:
       <<: *tls
-      PORT: "8081"
       SKIP_DEMO_SEED: "1"
-      AUTHORIZATION_URL: https://authorization:8083
+      AUTHORIZATION_URL: unix:///run/openbastion/authorization/internal.sock
       # Rotations are written to the audit before the target is touched (ADR-0037).
-      AUDIT_URL: https://audit-service:8082
-      SESSION_BROKER_URL: https://session-broker:8084 # told of what may take a right away (ADR-0223)
+      AUDIT_URL: unix:///run/openbastion/audit-service/internal.sock
+      SESSION_BROKER_URL: unix:///run/openbastion/session-broker/internal.sock # told of what may take a right away (ADR-0223)
       DATABASE_URL: postgres://password_vault:${PG_PASSWORD_PASSWORD_VAULT}@postgres:5432/password_vault?sslmode=verify-full&sslrootcert=/pki/ca.pem
       DB_POOL_MAX_OPEN_CONNS: ${PASSWORD_VAULT_DB_POOL_MAX_OPEN_CONNS-10}
       DB_POOL_MAX_IDLE_CONNS: ${PASSWORD_VAULT_DB_POOL_MAX_IDLE_CONNS-10}
@@ -264,8 +273,12 @@ services:
       TARGET_DENIED_CIDRS: ${TARGET_DENIED_CIDRS:-}
     volumes:
       - {type: volume, source: pki, target: /pki, read_only: true, volume: {subpath: password-vault}}
+      - {type: volume, source: sockets, target: /run/openbastion/password-vault, volume: {subpath: password-vault}}
+      - {type: volume, source: sockets, target: /run/openbastion/authorization, read_only: true, volume: {subpath: authorization}}
+      - {type: volume, source: sockets, target: /run/openbastion/session-broker, read_only: true, volume: {subpath: session-broker}}
+      - {type: volume, source: sockets, target: /run/openbastion/audit-service, read_only: true, volume: {subpath: audit-service}}
     healthcheck:
-      test: ["CMD", "/usr/local/bin/password-vault", "probe", "--port", "8081", "--path", "/healthz"]
+      test: ["CMD", "/usr/local/bin/password-vault", "probe", "--path", "/healthz"]
       interval: 5s
       timeout: 5s
       retries: 24
@@ -276,7 +289,6 @@ services:
     entrypoint: ["/usr/local/bin/audit-service"]
     environment:
       <<: *tls
-      PORT: "8082"
       DATABASE_URL: postgres://audit_service:${PG_PASSWORD_AUDIT_SERVICE}@postgres:5432/audit_service?sslmode=verify-full&sslrootcert=/pki/ca.pem
       DB_POOL_MAX_OPEN_CONNS: ${AUDIT_SERVICE_DB_POOL_MAX_OPEN_CONNS-10}
       DB_POOL_MAX_IDLE_CONNS: ${AUDIT_SERVICE_DB_POOL_MAX_IDLE_CONNS-10}
@@ -287,12 +299,13 @@ services:
       AUDIT_RETENTION_MONTHS: ${AUDIT_RETENTION_MONTHS:-}
     volumes:
       - {type: volume, source: pki, target: /pki, read_only: true, volume: {subpath: audit-service}}
+      - {type: volume, source: sockets, target: /run/openbastion/audit-service, volume: {subpath: audit-service}}
       - anchors:/var/lib/openbastion/anchors
       - archives:/var/lib/openbastion/archives
     # The Gateway waits for it (service_healthy, ADR-0113): without a healthcheck, the stack never
     # came up. The image has no shell: the binary asks itself (ADR-0072); /healthz takes any caller.
     healthcheck:
-      test: ["CMD", "/usr/local/bin/audit-service", "probe", "--port", "8082", "--path", "/healthz"]
+      test: ["CMD", "/usr/local/bin/audit-service", "probe", "--path", "/healthz"]
       interval: 5s
       timeout: 5s
       retries: 24
@@ -303,9 +316,8 @@ services:
     entrypoint: ["/usr/local/bin/command-recorder"]
     environment:
       <<: *tls
-      PORT: "8087"
-      AUTHORIZATION_URL: https://authorization:8083
-      AUDIT_URL: https://audit-service:8082
+      AUTHORIZATION_URL: unix:///run/openbastion/authorization/internal.sock
+      AUDIT_URL: unix:///run/openbastion/audit-service/internal.sock
       DATABASE_URL: postgres://command_recorder:${PG_PASSWORD_COMMAND_RECORDER}@postgres:5432/command_recorder?sslmode=verify-full&sslrootcert=/pki/ca.pem
       DB_POOL_MAX_OPEN_CONNS: ${COMMAND_RECORDER_DB_POOL_MAX_OPEN_CONNS-10}
       DB_POOL_MAX_IDLE_CONNS: ${COMMAND_RECORDER_DB_POOL_MAX_IDLE_CONNS-10}
@@ -317,9 +329,12 @@ services:
       audit-service: {condition: service_healthy}
     volumes:
       - {type: volume, source: pki, target: /pki, read_only: true, volume: {subpath: command-recorder}}
+      - {type: volume, source: sockets, target: /run/openbastion/command-recorder, volume: {subpath: command-recorder}}
+      - {type: volume, source: sockets, target: /run/openbastion/authorization, read_only: true, volume: {subpath: authorization}}
+      - {type: volume, source: sockets, target: /run/openbastion/audit-service, read_only: true, volume: {subpath: audit-service}}
     # Ready means it could record a session now (ADR-0008); probed under its own identity (ADR-0190).
     healthcheck:
-      test: ["CMD", "/usr/local/bin/command-recorder", "probe", "--port", "8087", "--path", "/readyz"]
+      test: ["CMD", "/usr/local/bin/command-recorder", "probe", "--path", "/readyz"]
       interval: 5s
       timeout: 5s
       retries: 24
@@ -421,10 +436,8 @@ services:
     entrypoint: ["/usr/local/bin/video-recorder"]
     environment:
       <<: *tls
-      PORT: "8088"
-      GRPC_PORT: "8089"
-      AUTHORIZATION_URL: https://authorization:8083
-      AUDIT_URL: https://audit-service:8082
+      AUTHORIZATION_URL: unix:///run/openbastion/authorization/internal.sock
+      AUDIT_URL: unix:///run/openbastion/audit-service/internal.sock
       DATABASE_URL: postgres://video_recorder:${PG_PASSWORD_VIDEO_RECORDER:-}@postgres:5432/video_recorder?sslmode=verify-full&sslrootcert=/pki/ca.pem
       DB_POOL_MAX_OPEN_CONNS: ${VIDEO_RECORDER_DB_POOL_MAX_OPEN_CONNS-10}
       DB_POOL_MAX_IDLE_CONNS: ${VIDEO_RECORDER_DB_POOL_MAX_IDLE_CONNS-10}
@@ -446,10 +459,13 @@ services:
       - video-recorder-transit-ca
     volumes:
       - {type: volume, source: pki, target: /pki, read_only: true, volume: {subpath: video-recorder}}
+      - {type: volume, source: sockets, target: /run/openbastion/video-recorder, volume: {subpath: video-recorder}}
+      - {type: volume, source: sockets, target: /run/openbastion/authorization, read_only: true, volume: {subpath: authorization}}
+      - {type: volume, source: sockets, target: /run/openbastion/audit-service, read_only: true, volume: {subpath: audit-service}}
     # Ready only when it can record: PostgreSQL, the object store and the key wrapper answer
     # (/readyz). The image has no shell: the binary asks itself, under its own identity (ADR-0072).
     healthcheck:
-      test: ["CMD", "/usr/local/bin/video-recorder", "probe", "--port", "8088", "--path", "/readyz"]
+      test: ["CMD", "/usr/local/bin/video-recorder", "probe", "--path", "/readyz"]
       interval: 5s
       timeout: 5s
       retries: 24
@@ -471,11 +487,10 @@ services:
     entrypoint: ["/usr/local/bin/ssh-proxy"]
     environment:
       <<: *tls
-      PORT: "8085"
       SSH_PORT: "2222"
-      VAULT_URL: https://password-vault:8081
-      AUDIT_URL: https://audit-service:8082
-      RECORDER_URL: https://command-recorder:8087
+      VAULT_URL: unix:///run/openbastion/password-vault/internal.sock
+      AUDIT_URL: unix:///run/openbastion/audit-service/internal.sock
+      RECORDER_URL: unix:///run/openbastion/command-recorder/internal.sock
       RECORDING_POLICY: required
       # The addresses a target may have (ADR-0222): exceptions to what is refused by default, and more to refuse.
       TARGET_ALLOWED_CIDRS: ${TARGET_ALLOWED_CIDRS:-}
@@ -489,8 +504,13 @@ services:
       - "${OB_BIND:-127.0.0.1}:${OB_SSH_PORT:-2222}:2222"
     volumes:
       - {type: volume, source: pki, target: /pki, read_only: true, volume: {subpath: ssh-proxy}}
+      - {type: volume, source: sockets, target: /run/openbastion/ssh-proxy, volume: {subpath: ssh-proxy}}
+      - {type: volume, source: sockets, target: /run/openbastion/session-broker, read_only: true, volume: {subpath: session-broker}}
+      - {type: volume, source: sockets, target: /run/openbastion/password-vault, read_only: true, volume: {subpath: password-vault}}
+      - {type: volume, source: sockets, target: /run/openbastion/command-recorder, read_only: true, volume: {subpath: command-recorder}}
+      - {type: volume, source: sockets, target: /run/openbastion/audit-service, read_only: true, volume: {subpath: audit-service}}
     healthcheck:
-      test: ["CMD", "/usr/local/bin/ssh-proxy", "probe", "--port", "8085", "--path", "/healthz"]
+      test: ["CMD", "/usr/local/bin/ssh-proxy", "probe", "--path", "/healthz"]
       interval: 5s
       timeout: 5s
       retries: 24
@@ -504,12 +524,10 @@ services:
     entrypoint: ["/usr/local/bin/rdp-vnc-proxy"]
     environment:
       <<: *tls
-      PORT: "8090"
-      VAULT_URL: https://password-vault:8081
-      AUDIT_URL: https://audit-service:8082
-      SESSION_BROKER_URL: https://session-broker:8084
-      VIDEO_RECORDER_GRPC_URL: https://video-recorder:8089
-      RDP_VNC_PROXY_PUBLIC_ENDPOINT: rdp-vnc-proxy:8090
+      VAULT_URL: unix:///run/openbastion/password-vault/internal.sock
+      AUDIT_URL: unix:///run/openbastion/audit-service/internal.sock
+      SESSION_BROKER_URL: unix:///run/openbastion/session-broker/internal.sock
+      VIDEO_RECORDER_GRPC_URL: unix:///run/openbastion/video-recorder/grpc.sock
       TARGET_TLS_ROOTS_FILE: /run/secrets/screen-target-ca
       # The addresses a target may have (ADR-0222): exceptions to what is refused by default, and more to refuse.
       TARGET_ALLOWED_CIDRS: ${TARGET_ALLOWED_CIDRS:-}
@@ -530,8 +548,13 @@ services:
     secrets: [screen-target-ca]
     volumes:
       - {type: volume, source: pki, target: /pki, read_only: true, volume: {subpath: rdp-vnc-proxy}}
+      - {type: volume, source: sockets, target: /run/openbastion/rdp-vnc-proxy, volume: {subpath: rdp-vnc-proxy}}
+      - {type: volume, source: sockets, target: /run/openbastion/session-broker, read_only: true, volume: {subpath: session-broker}}
+      - {type: volume, source: sockets, target: /run/openbastion/password-vault, read_only: true, volume: {subpath: password-vault}}
+      - {type: volume, source: sockets, target: /run/openbastion/video-recorder, read_only: true, volume: {subpath: video-recorder}}
+      - {type: volume, source: sockets, target: /run/openbastion/audit-service, read_only: true, volume: {subpath: audit-service}}
     healthcheck:
-      test: ["CMD", "/usr/local/bin/rdp-vnc-proxy", "probe", "--port", "8090", "--path", "/healthz"]
+      test: ["CMD", "/usr/local/bin/rdp-vnc-proxy", "probe", "--path", "/healthz"]
       interval: 5s
       timeout: 5s
       retries: 24
@@ -549,17 +572,20 @@ services:
     entrypoint: ["/usr/local/bin/workflow-service"]
     environment:
       <<: *tls
-      PORT: "8091"
-      AUTHENTICATION_URL: https://authentication:8086
-      AUTHORIZATION_URL: https://authorization:8083
-      AUDIT_URL: https://audit-service:8082
+      AUTHENTICATION_URL: unix:///run/openbastion/authentication/internal.sock
+      AUTHORIZATION_URL: unix:///run/openbastion/authorization/internal.sock
+      AUDIT_URL: unix:///run/openbastion/audit-service/internal.sock
       DATABASE_URL: postgres://workflow_service:${PG_PASSWORD_WORKFLOW_SERVICE}@postgres:5432/workflow_service?sslmode=verify-full&sslrootcert=/pki/ca.pem
       DB_POOL_MAX_OPEN_CONNS: ${WORKFLOW_SERVICE_DB_POOL_MAX_OPEN_CONNS-10}
       DB_POOL_MAX_IDLE_CONNS: ${WORKFLOW_SERVICE_DB_POOL_MAX_IDLE_CONNS-10}
     volumes:
       - {type: volume, source: pki, target: /pki, read_only: true, volume: {subpath: workflow-service}}
+      - {type: volume, source: sockets, target: /run/openbastion/workflow-service, volume: {subpath: workflow-service}}
+      - {type: volume, source: sockets, target: /run/openbastion/authentication, read_only: true, volume: {subpath: authentication}}
+      - {type: volume, source: sockets, target: /run/openbastion/authorization, read_only: true, volume: {subpath: authorization}}
+      - {type: volume, source: sockets, target: /run/openbastion/audit-service, read_only: true, volume: {subpath: audit-service}}
     healthcheck:
-      test: ["CMD", "/usr/local/bin/workflow-service", "probe", "--port", "8091", "--path", "/healthz"]
+      test: ["CMD", "/usr/local/bin/workflow-service", "probe", "--path", "/healthz"]
       interval: 5s
       timeout: 5s
       retries: 24
@@ -576,15 +602,14 @@ services:
     entrypoint: ["/usr/local/bin/session-broker"]
     environment:
       <<: *tls
-      PORT: "8084"
-      AUTHORIZATION_URL: https://authorization:8083
-      VAULT_URL: https://password-vault:8081
-      AUDIT_URL: https://audit-service:8082
-      WORKFLOW_SERVICE_URL: https://workflow-service:8091
-      SSH_PROXY_URL: https://ssh-proxy:8085
-      RDP_VNC_PROXY_URL: https://rdp-vnc-proxy:8090
+      AUTHORIZATION_URL: unix:///run/openbastion/authorization/internal.sock
+      VAULT_URL: unix:///run/openbastion/password-vault/internal.sock
+      AUDIT_URL: unix:///run/openbastion/audit-service/internal.sock
+      WORKFLOW_SERVICE_URL: unix:///run/openbastion/workflow-service/internal.sock
+      SSH_PROXY_URL: unix:///run/openbastion/ssh-proxy/internal.sock
+      RDP_VNC_PROXY_URL: unix:///run/openbastion/rdp-vnc-proxy/internal.sock
       # A user's current state and roles, asked again at connect and while a session is open (ADR-0223).
-      AUTHENTICATION_URL: https://authentication:8086
+      AUTHENTICATION_URL: unix:///run/openbastion/authentication/internal.sock
       SESSION_REEVALUATION_SECONDS: ${SESSION_REEVALUATION_SECONDS:-60}
       SESSION_REEVALUATION_GRACE_SECONDS: ${SESSION_REEVALUATION_GRACE_SECONDS:-300}
       SESSION_TAKEOVER_ENABLED: ${SESSION_TAKEOVER_ENABLED:-false} # ADR-0206; docs/administration/session-takeover.md
@@ -605,8 +630,16 @@ services:
       workflow-service: {condition: service_healthy}
     volumes:
       - {type: volume, source: pki, target: /pki, read_only: true, volume: {subpath: session-broker}}
+      - {type: volume, source: sockets, target: /run/openbastion/session-broker, volume: {subpath: session-broker}}
+      - {type: volume, source: sockets, target: /run/openbastion/authentication, read_only: true, volume: {subpath: authentication}}
+      - {type: volume, source: sockets, target: /run/openbastion/authorization, read_only: true, volume: {subpath: authorization}}
+      - {type: volume, source: sockets, target: /run/openbastion/workflow-service, read_only: true, volume: {subpath: workflow-service}}
+      - {type: volume, source: sockets, target: /run/openbastion/password-vault, read_only: true, volume: {subpath: password-vault}}
+      - {type: volume, source: sockets, target: /run/openbastion/ssh-proxy, read_only: true, volume: {subpath: ssh-proxy}}
+      - {type: volume, source: sockets, target: /run/openbastion/rdp-vnc-proxy, read_only: true, volume: {subpath: rdp-vnc-proxy}}
+      - {type: volume, source: sockets, target: /run/openbastion/audit-service, read_only: true, volume: {subpath: audit-service}}
     healthcheck:
-      test: ["CMD", "/usr/local/bin/session-broker", "probe", "--port", "8084", "--path", "/healthz"]
+      test: ["CMD", "/usr/local/bin/session-broker", "probe", "--path", "/healthz"]
       interval: 5s
       timeout: 5s
       retries: 24
@@ -618,14 +651,14 @@ services:
     environment:
       <<: *tls
       PORT: "8080"
-      AUTHENTICATION_URL: https://authentication:8086
-      AUTHORIZATION_URL: https://authorization:8083
-      SESSION_BROKER_URL: https://session-broker:8084
-      WORKFLOW_SERVICE_URL: https://workflow-service:8091
-      VAULT_URL: https://password-vault:8081
-      COMMAND_RECORDER_URL: https://command-recorder:8087
-      VIDEO_RECORDER_GRPC_URL: https://video-recorder:8089
-      AUDIT_URL: https://audit-service:8082
+      AUTHENTICATION_URL: unix:///run/openbastion/authentication/internal.sock
+      AUTHORIZATION_URL: unix:///run/openbastion/authorization/internal.sock
+      SESSION_BROKER_URL: unix:///run/openbastion/session-broker/internal.sock
+      WORKFLOW_SERVICE_URL: unix:///run/openbastion/workflow-service/internal.sock
+      VAULT_URL: unix:///run/openbastion/password-vault/internal.sock
+      COMMAND_RECORDER_URL: unix:///run/openbastion/command-recorder/internal.sock
+      VIDEO_RECORDER_GRPC_URL: unix:///run/openbastion/video-recorder/grpc.sock
+      AUDIT_URL: unix:///run/openbastion/audit-service/internal.sock
       DATABASE_URL: postgres://api_gateway:${PG_PASSWORD_API_GATEWAY}@postgres:5432/api_gateway?sslmode=verify-full&sslrootcert=/pki/ca.pem
       DB_POOL_MAX_OPEN_CONNS: ${API_GATEWAY_DB_POOL_MAX_OPEN_CONNS-10}
       DB_POOL_MAX_IDLE_CONNS: ${API_GATEWAY_DB_POOL_MAX_IDLE_CONNS-10}
@@ -675,6 +708,16 @@ services:
       - "${OB_BIND:-127.0.0.1}:${OB_GATEWAY_PORT:-8080}:8080"
     volumes:
       - {type: volume, source: pki, target: /pki, read_only: true, volume: {subpath: api-gateway}}
+      - {type: volume, source: sockets, target: /run/openbastion/authentication, read_only: true, volume: {subpath: authentication}}
+      - {type: volume, source: sockets, target: /run/openbastion/authorization, read_only: true, volume: {subpath: authorization}}
+      - {type: volume, source: sockets, target: /run/openbastion/session-broker, read_only: true, volume: {subpath: session-broker}}
+      - {type: volume, source: sockets, target: /run/openbastion/workflow-service, read_only: true, volume: {subpath: workflow-service}}
+      - {type: volume, source: sockets, target: /run/openbastion/password-vault, read_only: true, volume: {subpath: password-vault}}
+      - {type: volume, source: sockets, target: /run/openbastion/ssh-proxy, read_only: true, volume: {subpath: ssh-proxy}}
+      - {type: volume, source: sockets, target: /run/openbastion/rdp-vnc-proxy, read_only: true, volume: {subpath: rdp-vnc-proxy}}
+      - {type: volume, source: sockets, target: /run/openbastion/command-recorder, read_only: true, volume: {subpath: command-recorder}}
+      - {type: volume, source: sockets, target: /run/openbastion/video-recorder, read_only: true, volume: {subpath: video-recorder}}
+      - {type: volume, source: sockets, target: /run/openbastion/audit-service, read_only: true, volume: {subpath: audit-service}}
 
   # The operator's tool, under the admin-cli identity: docker compose run --rm cli …
   cli:
@@ -686,6 +729,8 @@ services:
       <<: *tls
     volumes:
       - {type: volume, source: pki, target: /pki, read_only: true, volume: {subpath: admin-cli}}
+      - {type: volume, source: sockets, target: /run/openbastion/authentication, read_only: true, volume: {subpath: authentication}}
+      - {type: volume, source: sockets, target: /run/openbastion/audit-service, read_only: true, volume: {subpath: audit-service}}
 
   # A pretend SSH target for the demonstration (profile demo): nothing typed is executed.
   demo-ssh-target:
@@ -701,6 +746,7 @@ volumes:
   postgres:
   pki:
   pki-ca:
+  sockets:
   anchors:
   archives:
   seaweedfs-config:

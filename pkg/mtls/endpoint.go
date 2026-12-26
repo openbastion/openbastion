@@ -5,12 +5,23 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path"
 	"strings"
 )
 
 // DefaultSocketDir is where the sockets of a machine's services are, one directory per service
 // (ADR-0235). INTERNAL_SOCKET_DIR names another one.
 const DefaultSocketDir = "/run/openbastion"
+
+// The sockets a service listens on by default, in its own directory.
+const (
+	internalSocket = "internal.sock"
+	grpcSocket     = "grpc.sock"
+)
+
+func (rt *Runtime) socket(service, name string) string {
+	return path.Join(rt.socketDir, service, name)
+}
 
 // EndpointAddress reads the place of a proxy as it is handed from one service to another, host:port
 // or unix:///path, and returns the address Upstream takes for it.

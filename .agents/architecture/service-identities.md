@@ -34,7 +34,9 @@ rdp-vnc-proxy ──► video-recorder (flux gRPC)
 admin-cli ──► authentication (création utilisateur) · audit-service (vérification chaîne)
 ```
 
-Ports par défaut : Gateway 8080, Vault 8081, Audit 8082, Authorization 8083, Broker 8084, SSH Proxy 8085 (API) + 2222 (SSH), Authentication 8086, Command Recorder 8087, Video Recorder HTTP 8088/gRPC 8089, Workflow Service 8091, SeaweedFS S3/TLS 8333, PostgreSQL 5432 (TLS 1.3 seul sur le réseau, ADR-0189). La source de vérité des appelants autorisés est `callers.go`, pas ce schéma.
+**Sous mTLS, un service interne écoute sur `/run/openbastion/<service>/internal.sock` (gRPC du Video Recorder : `grpc.sock`), et n'ouvre un port que si `PORT` le demande (ADR-0235).** Ajouter un appelant dans `callers.go` demande son montage dans `deploy/docker-compose/docker-compose.yml` : `TestCompose_AServiceReachesOnlyTheSocketsOfThoseThatAdmitIt` compare les deux.
+
+Ports habituels, pris par défaut avec `INTERNAL_TLS=disabled` : Gateway 8080, Vault 8081, Audit 8082, Authorization 8083, Broker 8084, SSH Proxy 8085 (API) + 2222 (SSH), Authentication 8086, Command Recorder 8087, Video Recorder HTTP 8088/gRPC 8089, Workflow Service 8091, SeaweedFS S3/TLS 8333, PostgreSQL 5432 (TLS 1.3 seul sur le réseau, ADR-0189). La source de vérité des appelants autorisés est `callers.go`, pas ce schéma.
 
 ## Workflow Service (ADR-0138)
 
