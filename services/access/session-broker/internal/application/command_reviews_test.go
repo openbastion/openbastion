@@ -338,3 +338,37 @@ func TestCommandReview_WhatIsNotAsked(t *testing.T) {
 		})
 	}
 }
+
+type recordedNotices struct{ sent []domain.ApprovalNotification }
+
+func (n *recordedNotices) Notify(_ context.Context, one domain.ApprovalNotification) {
+	n.sent = append(n.sent, one)
+}
+
+func TestCommandReview_TellsTheChannelOnceItIsOpen(t *testing.T) {
+	f, notices := newReviewFixture(t), &recordedNotices{}
+	f.broker.WithApprovalNotifier(notices)
+	f.ask(t, rid(1), "sess-1")
+	if _, err := f.broker.RequestCommandReview(context.Background(), reviewRequest(rid(2), "sess-1")); err == nil {
+		t.Fatal("two reviews at once")
+	}
+	if len(notices.sent) != 1 {
+		t.Fatalf("%d notifications", len(notices.sent))
+	}
+	n := notices.sent[0]
+	if n.Event != domain.NotifyCommandReviewRequested || n.SessionID != "sess-1" || n.RequestedBy != requester || n.Program != "reboot" ||
+		n.AccountID == "" || !n.ExpiresAt.Equal(f.clock.Now().Add(5*time.Minute)) {
+		t.Errorf("it says %+v", n)
+	}
+}
+
+func TestCommandReview_CancelReasons(t *testing.T) {
+	f := newReviewFixture(t)
+	for i, reason := range []string{application.ReviewAbandoned, application.ReviewSessionEnded, application.ReviewAnswerLost} {
+		f.ask(t, rid(i+1), "sess-1")
+		if err := f.broker.CancelCommandReview(context.Background(), rid(i+1), "sess-1", reason); err != nil {
+			t.Errorf("%s: %v", reason, err)
+		}
+		f.claims(t, rid(i+1), "sess-1", application.ReviewCancelled)
+	}
+}

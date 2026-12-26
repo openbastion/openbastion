@@ -157,7 +157,7 @@ func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Reque
 			http.Error(w, "invalid command policy, or a session it cannot apply to", http.StatusBadRequest)
 			return
 		}
-		if s.SSH == nil || s.SSH.CommandAudit == nil {
+		if s.SSH == nil || s.SSH.CommandAudit == nil || commands.Reviews() && s.SSH.CommandReviews == nil {
 			http.Error(w, "this proxy cannot apply a command policy", http.StatusServiceUnavailable)
 			return
 		}

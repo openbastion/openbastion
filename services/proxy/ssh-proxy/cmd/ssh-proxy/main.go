@@ -59,6 +59,8 @@ func runService() {
 	httpPort := mustEnv("PORT", "8085")
 	vaultURL := mustEnv("VAULT_URL", rt.DefaultURL("127.0.0.1:8081"))
 	auditURL := mustEnv("AUDIT_URL", rt.DefaultURL("127.0.0.1:8082"))
+	// Asked for the review of a command line, and for nothing else (ADR-0228 (c)).
+	brokerURL := mustEnv("SESSION_BROKER_URL", rt.DefaultURL("127.0.0.1:8084"))
 	proxyID := mustEnv("PROXY_SERVICE_ID", mtls.SSHProxy)
 	if rt.Enabled() && proxyID != mtls.SSHProxy {
 		// Under mutual TLS the Vault takes this proxy's identity from its
@@ -173,6 +175,7 @@ func runService() {
 		SFTPTransferAudit:            auditClient,
 		TunnelAudit:                  auditClient,
 		CommandAudit:                 auditClient,
+		CommandReviews:               &infrastructure.CommandReviewHTTPClient{BaseURL: brokerURL, Client: peer(brokerURL, mtls.SessionBroker)},
 		Targets:                      &targetdial.Dialer{Policy: targetPolicy, Timeout: 10 * time.Second},
 		TargetAudit:                  auditClient,
 		HostSigner:                   hostSigner,
@@ -246,6 +249,7 @@ func runService() {
 	log.Printf("ssh-proxy: internal API on :%s (HTTP/JSON — see /NOTES_SANDBOX.md)", httpPort)
 	log.Printf("  -> vault: %s", vaultURL)
 	log.Printf("  -> audit: %s", auditURL)
+	log.Printf("  -> session-broker: %s", brokerURL)
 	if recorderURL != "" {
 		log.Printf("  -> command-recorder: %s", recorderURL)
 	}
