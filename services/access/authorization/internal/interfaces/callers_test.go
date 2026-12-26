@@ -15,6 +15,19 @@ func TestCallerRules(t *testing.T) {
 		mtlstest.Deny("command-recorder", "POST", "/authz/v1/policies"),
 		mtlstest.Deny("admin-cli", "POST", "/authz/v1/policies"),
 
+		// ADR-0225: the detail of the rights is for the Gateway's caller, not for a service.
+		mtlstest.Allow("api-gateway", "POST", "/authz/v1/policies/list"),
+		mtlstest.Allow("api-gateway", "POST", "/authz/v1/policies/explain"),
+		mtlstest.Allow("api-gateway", "POST", "/authz/v1/policies/simulate"),
+		mtlstest.Deny("session-broker", "POST", "/authz/v1/policies/explain"),
+		mtlstest.Deny("password-vault", "POST", "/authz/v1/policies/list"),
+		mtlstest.Deny("admin-cli", "POST", "/authz/v1/policies/simulate"),
+		mtlstest.Allow("api-gateway", "POST", "/authz/v1/policies/policy_1/withdraw"), // ADR-0231
+		mtlstest.Deny("session-broker", "POST", "/authz/v1/policies/policy_1/withdraw"),
+		mtlstest.Deny("authentication", "POST", "/authz/v1/policies/policy_1/withdraw"),
+		mtlstest.Deny("admin-cli", "POST", "/authz/v1/policies/policy_1/withdraw"),
+		mtlstest.Deny("api-gateway", "DELETE", "/authz/v1/policies/policy_1"),
+
 		mtlstest.Allow("session-broker", "POST", "/authz/v1/check-access"),
 		mtlstest.Allow("workflow-service", "POST", "/authz/v1/check-access"),
 		mtlstest.Allow("password-vault", "POST", "/authz/v1/check-access"),

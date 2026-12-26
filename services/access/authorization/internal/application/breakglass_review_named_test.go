@@ -45,12 +45,12 @@ func TestCreatePolicy_RefusesAnAllowThatWouldCoverTheReviewWithoutNamingIt(t *te
 	ctx := context.Background()
 	svc := newTestService()
 	for _, pattern := range []string{"breakglass-r*", "breakglass-review*"} {
-		_, err := svc.CreatePolicy(ctx, []string{testAdminRole}, "broad-"+pattern, "ops", pattern, "*", domain.EffectAllow, "admin1")
+		_, err := svc.CreatePolicy(ctx, []string{testAdminRole}, "broad-"+pattern, "ops", pattern, "*", domain.EffectAllow, "admin1", "usr_admin1", nil)
 		if !errors.Is(err, domain.ErrBreakGlassNotNamed) {
 			t.Errorf("an allow on %q: error %v, want ErrBreakGlassNotNamed", pattern, err)
 		}
 	}
-	if _, err := svc.CreatePolicy(ctx, []string{testAdminRole}, "reviewers", "ops", "breakglass-review:account:*", "session:review", domain.EffectAllow, "admin1"); err != nil {
+	if _, err := svc.CreatePolicy(ctx, []string{testAdminRole}, "reviewers", "ops", "breakglass-review:account:*", "session:review", domain.EffectAllow, "admin1", "usr_admin1", nil); err != nil {
 		t.Fatalf("the named review policy is refused: %v", err)
 	}
 }

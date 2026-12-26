@@ -14,7 +14,7 @@ func CallerRules() []mtls.Rule {
 		// whether a bearer token is valid.
 		{Method: http.MethodPost, Path: "/auth/v1/login", Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPost, Path: "/auth/v1/verify", Callers: []string{mtls.APIGateway}},
-		{Method: http.MethodGet, Path: "/auth/v1/internal/users/{user_id}/authorization-context", Template: true, Callers: []string{mtls.WorkflowService}},
+		{Method: http.MethodGet, Path: "/auth/v1/internal/users/{user_id}/authorization-context", Template: true, Callers: []string{mtls.WorkflowService, mtls.SessionBroker}},
 		// A user's own profile (ADR-0163): the Gateway alone, with the verified token's sub.
 		{Method: http.MethodGet, Path: "/auth/v1/internal/users/{user_id}/profile", Template: true, Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPost, Path: "/auth/v1/internal/users/profiles/resolve", Callers: []string{mtls.APIGateway}}, // ADR-0214
@@ -62,6 +62,22 @@ func CallerRules() []mtls.Rule {
 		{Method: http.MethodPost, Path: "/auth/v1/internal/action-step-up/consume", Callers: []string{mtls.SessionBroker}},
 		// Creating a local user has no public surface yet: it is operator tooling.
 		{Method: http.MethodPost, Path: "/auth/v1/users", Callers: []string{mtls.AdminCLI}},
+		{Method: http.MethodPost, Path: "/auth/v1/users/disable", Callers: []string{mtls.AdminCLI}}, // ADR-0229
+		{Method: http.MethodPost, Path: "/auth/v1/users/enable", Callers: []string{mtls.AdminCLI}},  // ADR-0229
+		{Method: http.MethodPost, Path: "/auth/v1/users/roles", Callers: []string{mtls.AdminCLI}},   // ADR-0229
+		{Method: http.MethodPost, Path: "/auth/v1/users/activation-code", Callers: []string{mtls.AdminCLI}},
+		// ADR-0229 §3: the accounts through the public API, whose rights the Gateway checks.
+		{Method: http.MethodPost, Path: "/auth/v1/internal/accounts", Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodPost, Path: "/auth/v1/internal/accounts/search", Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodGet, Path: "/auth/v1/internal/accounts/{user_id}", Template: true, Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodPost, Path: "/auth/v1/internal/accounts/{user_id}/roles", Template: true, Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodPost, Path: "/auth/v1/internal/accounts/{user_id}/disable", Template: true, Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodPost, Path: "/auth/v1/internal/accounts/{user_id}/enable", Template: true, Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodPost, Path: "/auth/v1/internal/accounts/{user_id}/activation-code", Template: true, Callers: []string{mtls.APIGateway}},
+		// ADR-0231 §7: the second factor of a withdrawal is asked by the service that does it. The
+		// Gateway cannot answer in its place.
+		{Method: http.MethodPost, Path: "/auth/v1/internal/policy-proof", Callers: []string{mtls.Authorization}},
+		{Method: http.MethodPost, Path: "/auth/v1/activate", Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodGet, Path: "/metrics", Callers: []string{mtls.Any}}, // ADR-0135: pool telemetry
 		{Path: "/healthz", Callers: []string{mtls.Any}},
 	}

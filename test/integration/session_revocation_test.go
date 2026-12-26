@@ -50,7 +50,7 @@ func TestSessionRevocation_EndingASessionCutsItAtTheProxy_AcrossRealProcesses(t 
 		"RECORDER_URL=" + recorder.baseURL, "RECORDING_POLICY=required",
 	}
 	proxy := startServiceWithExtraPort(t, root, proxyBin, "18906", "18907", proxyEnv...)
-	broker := startService(t, root, brokerBin, "18908",
+	broker := startService(t, root, brokerBin, "18908", "AUTHENTICATION_URL="+authn.baseURL,
 		"AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL="+vault.baseURL, "AUDIT_URL="+spy.baseURL,
 		"SSH_PROXY_URL=http://127.0.0.1:18906")
 	gw := startService(t, root, gatewayBin, "18909",

@@ -40,7 +40,7 @@ func windowsKerberos(t *testing.T) (rdpWindowsTarget, rdpWindowsKerberos) {
 
 // credssp is one CredSSP exchange with the target, Kerberos when k is given, NTLM otherwise.
 func (w rdpWindowsTarget) credssp(ctx context.Context, user, password string, k *rdp.KerberosConfig) error {
-	transport, err := rdp.DialHybrid(ctx, rdp.TransportConfig{Address: w.address, TLSFingerprint: w.pin, TLSRoots: w.roots,
+	transport, err := rdp.DialHybrid(ctx, rdp.TransportConfig{Dial: plainDial, Address: w.address, TLSFingerprint: w.pin, TLSRoots: w.roots,
 		TLSServerName: w.name, DialTimeout: 10 * time.Second})
 	if err != nil {
 		return err
@@ -61,7 +61,7 @@ func (w rdpWindowsTarget) credssp(ctx context.Context, user, password string, k 
 
 func TestRDPWindowsKerberos(t *testing.T) {
 	target, k := windowsKerberos(t)
-	kerberos := &rdp.KerberosConfig{Realm: k.realm, KDCs: []string{k.kdc}, ServicePrincipal: "TERMSRV/" + target.name, Timeout: 15 * time.Second}
+	kerberos := &rdp.KerberosConfig{Dial: plainDial, Realm: k.realm, KDCs: []string{k.kdc}, ServicePrincipal: "TERMSRV/" + target.name, Timeout: 15 * time.Second}
 
 	// The readiness task restarts Remote Desktop Services just after it installs the pinned
 	// certificate: the first exchange is retried for a while, the others are not.
@@ -92,7 +92,7 @@ func TestRDPWindowsKerberos(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		session, err := (&RDPCodec{TLSRoots: target.roots, DialTimeout: 15 * time.Second}).Open(ctx, cred)
+		session, err := (&RDPCodec{Dial: plainDial, TLSRoots: target.roots, DialTimeout: 15 * time.Second}).Open(ctx, cred)
 		if err != nil {
 			var failure *proxycore.ScreenFailure
 			if errors.As(err, &failure) {
@@ -159,7 +159,7 @@ func TestRDPWindowsKerberos(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = (&RDPCodec{TLSRoots: target.roots, DialTimeout: 15 * time.Second}).Open(ctx, cred)
+		_, err = (&RDPCodec{Dial: plainDial, TLSRoots: target.roots, DialTimeout: 15 * time.Second}).Open(ctx, cred)
 		var failure *proxycore.ScreenFailure
 		if !errors.As(err, &failure) || failure.ScreenEndCode() != "kerberos_failed" {
 			t.Fatalf("a KDC out of reach: %v", err)

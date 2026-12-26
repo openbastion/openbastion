@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Button, FormField, Select, detailListClass, formActionsClass, hintClass } from "@openbastion/ui";
-import { ScreenChannel, ScreenChoice, ScreenColorDepth, Session, SshTicket } from "../../shared/api";
+import { ScreenChannel, ScreenChoice, ScreenColorDepth, Session, SshTicket, isSessionParty, sessionHolder } from "../../shared/api";
 import { SessionTicketPanel } from "@openbastion/ui";
 import { useAppTranslation } from "../../shared/i18n";
 import { SecretInjection } from "./SecretInjection";
 import { ShadowObservation } from "./ShadowObservation";
+import { TakeoverControl } from "./TakeoverControl";
 import { GatedButton } from "../../shared/ui/GatedButton";
 import { screenChoiceClass } from "./sessions-classes";
 import { useDirectoryDisplayNames } from "./useDirectoryDisplayNames";
@@ -15,6 +16,7 @@ import { useSignedIn } from "../../shared/session";
 export interface AttachedScreen {
   sessionId: string;
   attach: string;
+  attachId: string;
   key: number;
   // The screen it was opened with (ADR-0132), asked again on a reconnection.
   choice?: ScreenChoice;
@@ -48,17 +50,18 @@ export function SessionDetail({
   const { t, i18n } = useAppTranslation();
   const { who } = useSignedIn();
   // People by name where the directory allows it (ADR-0214), else by their stable ID.
-  const person = useDirectoryDisplayNames([session.requestedBy, session.decidedBy ?? ""], session.id);
-  // The Broker gives the screen to the requester only (POST /connect), and lets the requester end
-  // their own session without a policy (ADR-0017); anyone else needs session-terminate.
-  const isRequester = Boolean(who?.sub) && who?.sub === session.requestedBy;
+  const person = useDirectoryDisplayNames([session.requestedBy, session.onBehalfOf ?? "", session.decidedBy ?? ""], session.id);
+  // The Broker gives the screen to the holder only (POST /connect), and lets the holder and whoever
+  // opened the session for them end it without a policy (ADR-0017, ADR-0207); anyone else needs
+  // session-terminate.
+  const isHolder = Boolean(who?.sub) && who?.sub === sessionHolder(session);
   const unknownCaller = !who?.sub;
   // The operator's screen choice for an RDP session (ADR-0132). The page does not know the
   // account's profile — an operator may not read the account — so "Account default" sends nothing
   // and the Broker refuses, with 403, a choice the profile does not allow.
   const [channel, setChannel] = useState<ScreenChannel | "">("");
   const [colorDepth, setColorDepth] = useState<ScreenColorDepth | 0>(0);
-  const mayOpen = isRequester || unknownCaller;
+  const mayOpen = isHolder || unknownCaller;
   return (
     <>
       <dl data-slot="detail-list" className={detailListClass} aria-label={t("sessions.detail.aria")}>
@@ -66,6 +69,12 @@ export function SessionDetail({
         <dd>{session.protocol}</dd>
         <dt>{t("sessions.columns.requester")}</dt>
         <dd>{person(session.requestedBy)}</dd>
+        {session.onBehalfOf ? (
+          <>
+            <dt>{t("sessions.detail.onBehalfOf")}</dt>
+            <dd>{person(session.onBehalfOf)}</dd>
+          </>
+        ) : null}
         <dt>{t("sessions.columns.account")}</dt>
         <dd>{session.privilegedAccountId}</dd>
         <dt>{t("sessions.columns.justification")}</dt>
@@ -103,6 +112,7 @@ export function SessionDetail({
         <>
           <SecretInjection session={session} onConflict={onConflict} />
           <ShadowObservation session={session} />
+          {import.meta.env.VITE_SESSION_TAKEOVER_ENABLED === "true" ? <TakeoverControl session={session} /> : null}
           {session.protocol === "rdp" && mayOpen ? (
             <fieldset className={screenChoiceClass} aria-describedby={`screen-choice-hint-${session.id}`}>
               <legend>{t("screen.choice.label")}</legend>
@@ -124,7 +134,7 @@ export function SessionDetail({
             </fieldset>
           ) : null}
           <div data-slot="form-actions" className={actionsClassName ? `${formActionsClass} ${actionsClassName}` : formActionsClass}>
-            {session.protocol === "ssh" && isRequester && onConnectSsh ? (
+            {session.protocol === "ssh" && isHolder && onConnectSsh ? (
               <Button variant="primary" disabled={connectingSsh || sshTicket?.sessionId === session.id} onClick={() => onConnectSsh(session.id)}>{connectingSsh ? t("sessions.detail.connectingSsh") : t("sessions.detail.connectSsh")}</Button>
             ) : null}
             {session.protocol === "vnc" || session.protocol === "rdp" ? (
@@ -138,7 +148,7 @@ export function SessionDetail({
                 </Button>
               </span>
             ) : null}
-            <GatedButton capability="sessions.terminate" extraAllowed={isRequester} variant="danger" onClick={() => onTerminate(session)}>
+            <GatedButton capability="sessions.terminate" extraAllowed={isSessionParty(session, who?.sub)} variant="danger" onClick={() => onTerminate(session)}>
               {t("sessions.detail.terminate")}
             </GatedButton>
           </div>

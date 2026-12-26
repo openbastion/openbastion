@@ -71,6 +71,18 @@ describe("User Portal — UP-06, approvals", () => {
     expect(reads(calls).map((c) => [c.path, c.auth])).toEqual([["/sessions?status=pending_approval&page=1&pageSize=100", `Bearer ${token}`]]);
   });
 
+  it("names both people of a session an administrator asked for somebody else", async () => {
+    await openApprovals({ "GET /sessions": page([request("s1", { requestedBy: "u_admin", onBehalfOf: "u_alice" }), request("s2")]) });
+    await waitFor(() => expect(items()).toHaveLength(2));
+    expect(within(items()[0]).getByText("Session destinée à").nextElementSibling?.textContent).toBe("u_alice");
+    expect(within(items()[0]).getByText("Demandeur").nextElementSibling?.textContent).toBe("u_admin");
+    expect(within(items()[1]).queryByText("Session destinée à")).toBeNull();
+    fireEvent.click(within(items()[0]).getByRole("button", { name: "Approuver la demande s1" }));
+    expect(within(items()[0]).getByText(/devient active pour u_alice/)).toBeTruthy();
+    fireEvent.click(within(items()[1]).getByRole("button", { name: "Approuver la demande s2" }));
+    expect(within(items()[1]).getByText(/devient active pour le demandeur/)).toBeTruthy();
+  });
+
   it("says when nothing waits — the same answer for whoever has no authority", async () => {
     await openApprovals({ "GET /sessions": page([]) });
     expect(await screen.findByText("Aucune demande ne vous attend.")).toBeTruthy();
@@ -91,6 +103,8 @@ describe("User Portal — UP-06, approvals", () => {
   it.each([
     ["a request that is not pending", [request("s1", { status: "active" })]],
     ["the caller's own request", [request("s1", { requestedBy: me })]],
+    ["a request an administrator made for the caller", [request("s1", { requestedBy: "u_admin", onBehalfOf: me })]],
+    ["a beneficiary that is not a name", [request("s1", { onBehalfOf: 42 })]],
     ["a request without a requester", [request("s1", { requestedBy: "" })]],
     ["the same request twice", [request("s1"), request("s1")]],
     ["a row outside the contract", [request("s1", { expiresAt: "soon" })]],

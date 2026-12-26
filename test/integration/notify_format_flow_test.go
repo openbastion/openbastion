@@ -86,7 +86,7 @@ func TestNotifyFormat_ARequestReachesSlackAsAPhrase_AndADeadChannelDelaysNothing
 	startService(t, root, bins["recorder"], "18789", "AUTHORIZATION_URL="+authz.baseURL, "AUDIT_URL="+audit.baseURL)
 	startServiceWithExtraPort(t, root, bins["proxy"], "18785", "18786", "VAULT_URL="+vault.baseURL, "AUDIT_URL="+audit.baseURL,
 		"PROXY_SERVICE_ID=ssh-proxy", "RECORDER_URL=http://127.0.0.1:18789", "RECORDING_POLICY=required")
-	broker := startService(t, root, bins["broker"], "18784", "AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL="+vault.baseURL,
+	broker := startService(t, root, bins["broker"], "18784", "AUTHENTICATION_URL="+authn.baseURL, "AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL="+vault.baseURL,
 		"AUDIT_URL="+audit.baseURL, "SSH_PROXY_URL=http://127.0.0.1:18785", "WORKFLOW_SERVICE_URL="+workflow.baseURL,
 		"BREAKGLASS_NOTIFY_URL="+hook.srv.URL+"/hook", "BREAKGLASS_NOTIFY_FORMAT=slack")
 	gateway := startService(t, root, bins["gateway"], "18788", "AUTHENTICATION_URL="+authn.baseURL, "SESSION_BROKER_URL="+broker.baseURL,

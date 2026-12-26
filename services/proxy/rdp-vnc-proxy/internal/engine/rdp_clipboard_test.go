@@ -41,7 +41,7 @@ func TestRDPCodec_TheClipboardOpensOnlyWithTheSwitchAndARight(t *testing.T) {
 		"switch on, Open":    {true, true, true, rdpClipboardRights{}, true},
 	} {
 		var got *rdpClipboardRights
-		codec := &RDPCodec{TLSRoots: x509.NewCertPool(), Clipboard: c.on,
+		codec := &RDPCodec{Dial: plainDial, TLSRoots: x509.NewCertPool(), Clipboard: c.on,
 			openSessionWith: func(_ context.Context, _ *proxycore.Credential, rights rdpClipboardRights) (rdpScreenSession, error) {
 				got = &rights
 				return &fakeRDPDesktop{width: 2, height: 1}, nil
@@ -62,7 +62,7 @@ func TestRDPCodec_TheClipboardOpensOnlyWithTheSwitchAndARight(t *testing.T) {
 
 func TestRDPSession_HandsOnTheClipboard(t *testing.T) {
 	desktop := &clipboardDesktop{fakeRDPDesktop: fakeRDPDesktop{width: 2, height: 1}, copied: make(chan string, 1)}
-	codec := &RDPCodec{TLSRoots: x509.NewCertPool(), Clipboard: true,
+	codec := &RDPCodec{Dial: plainDial, TLSRoots: x509.NewCertPool(), Clipboard: true,
 		openSessionWith: func(context.Context, *proxycore.Credential, rdpClipboardRights) (rdpScreenSession, error) {
 			return desktop, nil
 		}}
@@ -80,7 +80,7 @@ func TestRDPSession_HandsOnTheClipboard(t *testing.T) {
 		t.Fatalf("offered %q, %v", desktop.offered, err)
 	}
 	// A target whose clipboard cannot open: no texts, and an offer refused.
-	plain, err := (&RDPCodec{TLSRoots: x509.NewCertPool(),
+	plain, err := (&RDPCodec{Dial: plainDial, TLSRoots: x509.NewCertPool(),
 		openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) {
 			return &fakeRDPDesktop{width: 2, height: 1}, nil
 		}}).
@@ -112,13 +112,13 @@ func TestRDPTarget_ACopiedTextPastTheBoundIsDropped(t *testing.T) {
 // (ADR-0071 §12); other failures keep their codes.
 func TestScreenCodecs_ACredentialRefusalHasItsOwnCode(t *testing.T) {
 	refused := fmt.Errorf("%w: %w (NTSTATUS 0xC000006D)", rdp.ErrCredSSPClient, rdp.ErrTargetCredentialsRefused)
-	codec := &RDPCodec{TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) { return nil, refused }}
+	codec := &RDPCodec{Dial: plainDial, TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) { return nil, refused }}
 	_, err := codec.Open(context.Background(), rdpTestCredential(t))
 	var failure *proxycore.ScreenFailure
 	if !errors.As(err, &failure) || failure.Code != "target_auth_failed" {
 		t.Fatalf("RDP: %v", err)
 	}
-	other := &RDPCodec{TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) {
+	other := &RDPCodec{Dial: plainDial, TLSRoots: x509.NewCertPool(), openSession: func(context.Context, *proxycore.Credential) (rdpScreenSession, error) {
 		return nil, fmt.Errorf("%w (NTSTATUS 0xC0000022)", rdp.ErrCredSSPClient)
 	}}
 	if _, err := other.Open(context.Background(), rdpTestCredential(t)); !errors.As(err, &failure) || failure.Code != "target_unreachable" {

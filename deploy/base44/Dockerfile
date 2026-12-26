@@ -8,7 +8,7 @@
 # The Protobuf contracts are not generated in git (`make proto-gen`, .gitignore keeps *.pb.go
 # out): buf and its two plugins are installed here, and the `proto` service generated the
 # packages into the bind-mounted source before the Go services start.
-FROM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS warm
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS warm
 ARG BUF_VERSION=v1.75.0
 ARG PROTOBUF_GO_VERSION=v1.36.4
 ARG PROTOBUF_GRPC_VERSION=v1.5.1
@@ -26,14 +26,14 @@ RUN set -e; buf generate; for m in $(awk '/^[[:space:]]+\.\//{print $1}' go.work
 
 # The preview's VNC target (vnc-target.sh), on the same pinned base. The volumes take the owner of
 # the directories they are mounted on, so an unprivileged user can write them.
-FROM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS vnc-target
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS vnc-target
 RUN apk add --no-cache bash openssl tigervnc xterm font-misc-misc \
  && mkdir -p /key /trust && chown 1000:1000 /key /trust
 USER 1000:1000
 
 # Build the User Portal with the same pinned Node toolchain as the production frontend image.
 # This stage is separate from the Go development image: only its static output is exported below.
-FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS user-portal-assets
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS user-portal-assets
 WORKDIR /packages/icons
 COPY web/packages/icons/package.json web/packages/icons/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -50,13 +50,13 @@ COPY web/user-portal/ ./
 RUN npm run typecheck && npx vite build --outDir /portal-dist --emptyOutDir
 
 # One-shot exporter: no network, no package installation, unprivileged and read-only at runtime.
-FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS user-portal-build
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS user-portal-build
 COPY --from=user-portal-assets /portal-dist/ /usr/local/share/openbastion/user-portal/
 RUN mkdir -p /out && chown 65532:65532 /out
 USER 65532:65532
 CMD ["sh", "-ec", "rm -rf /out/* /out/.[!.]* /out/..?* && cp -R /usr/local/share/openbastion/user-portal/. /out/"]
 
-FROM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa
 RUN apk add --no-cache bash curl openssl
 ENV CGO_ENABLED=0 GOWORK=/src/go.work
 COPY --from=warm /go/bin/buf /go/bin/protoc-gen-go /go/bin/protoc-gen-go-grpc /usr/local/bin/

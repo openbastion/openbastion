@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -42,12 +43,22 @@ const (
 // its metadata may have been changed outside the Broker. Nothing is done with it.
 var ErrMetadataIntegrity = errors.New("session metadata failed its integrity check")
 
+var (
+	// ErrMetadataSuperseded is a revision its session's head refuses because it is further, but which
+	// was attested exactly as given. An ErrMetadataIntegrity: alone, it does not say the row is sound.
+	ErrMetadataSuperseded = fmt.Errorf("%w: the revision was attested, and a later one is the head", ErrMetadataIntegrity)
+	// ErrMetadataGap is a revision more than one ahead of its session's head. An ErrMetadataIntegrity.
+	ErrMetadataGap = fmt.Errorf("%w: the revision is more than one ahead of the head", ErrMetadataIntegrity)
+)
+
 // ErrMetadataUnverified is a privileged action on a legacy, unattested session (ADR-0116 §8).
 var ErrMetadataUnverified = errors.New("this session predates the attestation of session metadata (ADR-0116): it is read-only")
 
 // MetadataAttestor moves a session's independent head to a revision (ADR-0116 §3): the Audit
 // Service's, out of reach of the Broker's database role.
 type MetadataAttestor interface {
+	// AttestMetadata fails with ErrMetadataSuperseded, ErrMetadataGap or another ErrMetadataIntegrity
+	// when the head refuses the revision.
 	AttestMetadata(ctx context.Context, sessionID string, revision uint64, digest [32]byte, keyID string) error
 }
 
@@ -110,7 +121,7 @@ func TruncateMetadataTimes(s *Session) {
 // byte, then each field in a fixed order, every variable-length one prefixed by its length, so that
 // no two different sessions encode alike. JSON is not used: its encodings are not unique.
 //
-// Covered: identity (ID, requester), target (account, protocol), purpose (justification, ticket),
+// Covered: identity (ID, requester, and the person it was opened for), target (account, protocol), purpose (justification, ticket),
 // lifecycle (status, creation, end, termination), approval (required, decider, decision time),
 // rights (break-glass, clipboard, SSH tunnel capability), the debt of telling the Vault the session ended (ADR-0044),
 // whose loss would skip a rotation, and the review a break-glass owes (ADR-0193), whose loss would
@@ -140,7 +151,7 @@ func CanonicalMetadata(s *Session) []byte {
 	str(s.ID)
 	str(string(s.Status))
 	str(s.Protocol)
-	str(s.RequestedBy)
+	str(s.RequesterID)
 	str(s.PrivilegedAccountID)
 	str(s.Justification)
 	i64(metadataTime(s.CreatedAt))
@@ -180,14 +191,30 @@ func CanonicalMetadata(s *Session) []byte {
 		b = binary.BigEndian.AppendUint32(b, uint32(len(s.ShadowStateDigest)))
 		b = append(b, s.ShadowStateDigest...)
 	}
+	// The current takeover request is a separate optional security projection (ADR-0206).
+	// An absent tail keeps every pre-ADR-0206 session MAC byte-for-byte stable.
+	if s.TakeoverRequestID != "" || len(s.TakeoverStateDigest) != 0 {
+		b = append(b, takeoverTail)
+		str(s.TakeoverRequestID)
+		b = binary.BigEndian.AppendUint32(b, uint32(len(s.TakeoverStateDigest)))
+		b = append(b, s.TakeoverStateDigest...)
+	}
+	// The person a session was opened for (ADR-0207): who may connect depends on it. Dropping it from
+	// a row drops the tail, and the session does not fall back to the administrator.
+	if s.OnBehalfOf != "" {
+		b = append(b, onBehalfTail)
+		str(s.OnBehalfOf)
+	}
 	return b
 }
 
 // Optional tails extend the canonical metadata without changing signatures of older rows.
 const (
-	reviewTail = 0x01
-	tunnelTail = 0x02
-	shadowTail = 0x03
+	reviewTail   = 0x01
+	tunnelTail   = 0x02
+	shadowTail   = 0x03
+	takeoverTail = 0x04
+	onBehalfTail = 0x05
 )
 
 // MetadataDigest is the SHA-256 of the canonical form: what the Audit Service will hold as the head

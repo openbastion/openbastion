@@ -6,6 +6,7 @@ package domain
 import (
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 )
 
@@ -15,6 +16,12 @@ const (
 	RotationManual    RotationPolicy = "manual"
 	RotationPostUse   RotationPolicy = "post_use"
 	RotationScheduled RotationPolicy = "scheduled"
+)
+
+// How an SSH account opens (ADR-0226).
+const (
+	SSHPassword    = "password"
+	SSHCertificate = "certificate"
 )
 
 // PrivilegedAccount mirrors the privileged_accounts table
@@ -46,6 +53,10 @@ type PrivilegedAccount struct {
 	// rotation reaches its target until one is set.
 	HostKey string
 
+	// SSHAuthentication: SSHPassword, a stored secret; or SSHCertificate, a certificate signed for
+	// each session and no stored secret (ADR-0226).
+	SSHAuthentication string
+
 	// TLSCertificateSHA256 and TargetDomain pin the target TLS leaf and its expected name (ADR-0071).
 	// Both are empty for SSH accounts and both are required before VNC/RDP scope issuance.
 	TLSCertificateSHA256 string
@@ -65,6 +76,10 @@ type PrivilegedAccount struct {
 
 	// SSHTunnelPolicy is the explicit local-forwarding destination allowlist (ADR-0204); empty denies all.
 	SSHTunnelPolicy sshtunnel.Policy
+
+	// CommandPolicy says which commands of an SSH session are permitted, signalled or refused
+	// (ADR-0228); without rules, every command is permitted.
+	CommandPolicy cmdpolicy.Policy
 
 	// ShadowPolicy controls read-only observation of an existing RDP/VNC screen stream (ADR-0205).
 	// The zero value is deliberately disabled; new accounts receive DefaultShadowPolicy.
@@ -163,16 +178,33 @@ type ShadowPolicy struct {
 	Enabled                bool `json:"enabled"`
 	ConsentRequired        bool `json:"consentRequired"`
 	DefaultDurationMinutes int  `json:"defaultDurationMinutes"`
+	// TakeoverMaxMinutes is the longest administrative takeover of a session on the account
+	// (ADR-0206). In a change, zero keeps the stored value: a client that does not know the field
+	// must not raise it.
+	TakeoverMaxMinutes int `json:"takeoverMaxMinutes"`
 }
 
-const ShadowMaxDurationMinutes = 60
+const (
+	ShadowMaxDurationMinutes = 60
+	// TakeoverCeilingMinutes: no policy goes above it (ADR-0206).
+	TakeoverCeilingMinutes = 15
+)
 
 func DefaultShadowPolicy() ShadowPolicy {
-	return ShadowPolicy{Enabled: false, ConsentRequired: true, DefaultDurationMinutes: 30}
+	return ShadowPolicy{Enabled: false, ConsentRequired: true, DefaultDurationMinutes: 30, TakeoverMaxMinutes: TakeoverCeilingMinutes}
 }
 
 func (p ShadowPolicy) Validate() error {
-	if p.DefaultDurationMinutes < 1 || p.DefaultDurationMinutes > ShadowMaxDurationMinutes {
+	if p.TakeoverMaxMinutes == 0 {
+		return ErrInvalidShadowPolicy
+	}
+	return p.ValidateChange()
+}
+
+// ValidateChange is Validate for a policy to store, whose TakeoverMaxMinutes may be zero.
+func (p ShadowPolicy) ValidateChange() error {
+	if p.DefaultDurationMinutes < 1 || p.DefaultDurationMinutes > ShadowMaxDurationMinutes ||
+		p.TakeoverMaxMinutes < 0 || p.TakeoverMaxMinutes > TakeoverCeilingMinutes {
 		return ErrInvalidShadowPolicy
 	}
 	return nil

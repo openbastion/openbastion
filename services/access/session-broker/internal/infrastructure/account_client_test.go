@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/infrastructure"
@@ -53,11 +54,11 @@ func TestAccountLookup_GetShadowPolicyUsesBrokerOnlyBoundRoute(t *testing.T) {
 		if r.Method != http.MethodGet || r.URL.EscapedPath() != "/vault/v1/shadow-policy/acc%2F1" {
 			t.Errorf("unexpected request: %s %s", r.Method, r.URL.EscapedPath())
 		}
-		_, _ = w.Write([]byte(`{"account_id":"acc/1","enabled":true,"consent_required":true,"default_duration_minutes":30,"max_duration_minutes":60}`))
+		_, _ = w.Write([]byte(`{"account_id":"acc/1","enabled":true,"consent_required":true,"default_duration_minutes":30,"max_duration_minutes":60,"takeover_max_minutes":5}`))
 	}))
 	defer srv.Close()
 	got, err := (&infrastructure.AccountLookupHTTPClient{BaseURL: srv.URL}).GetShadowPolicy(context.Background(), "acc/1")
-	want := domain.ShadowPolicy{Enabled: true, ConsentRequired: true, DefaultDurationMinutes: 30}
+	want := domain.ShadowPolicy{Enabled: true, ConsentRequired: true, DefaultDurationMinutes: 30, TakeoverMaxMinutes: 5}
 	if err != nil || got != want {
 		t.Fatalf("policy=%+v err=%v; want %+v", got, err, want)
 	}
@@ -68,6 +69,8 @@ func TestAccountLookup_GetShadowPolicyRefusesMismatchedBindingOrHardLimit(t *tes
 		`{"account_id":"other","enabled":true,"consent_required":true,"default_duration_minutes":30,"max_duration_minutes":60}`,
 		`{"account_id":"acc-1","enabled":true,"consent_required":true,"default_duration_minutes":30,"max_duration_minutes":90}`,
 		`{"account_id":"acc-1","enabled":true,"consent_required":true,"default_duration_minutes":0,"max_duration_minutes":60}`,
+		`{"account_id":"acc-1","enabled":true,"consent_required":true,"default_duration_minutes":30,"max_duration_minutes":60,"takeover_max_minutes":16}`,
+		`{"account_id":"acc-1","enabled":true,"consent_required":true,"default_duration_minutes":30,"max_duration_minutes":60,"takeover_max_minutes":-1}`,
 	} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(body)) }))
 		_, err := (&infrastructure.AccountLookupHTTPClient{BaseURL: srv.URL}).GetShadowPolicy(context.Background(), "acc-1")
@@ -75,5 +78,31 @@ func TestAccountLookup_GetShadowPolicyRefusesMismatchedBindingOrHardLimit(t *tes
 		if err == nil {
 			t.Fatalf("accepted invalid policy response %s", body)
 		}
+	}
+}
+
+// ADR-0228: a Vault that does not give a policy this version understands is an error, never "no policy".
+func TestAccountLookup_GetCommandPolicy(t *testing.T) {
+	var answer string
+	status := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(answer))
+	}))
+	defer srv.Close()
+	client := &infrastructure.AccountLookupHTTPClient{BaseURL: srv.URL}
+	answer = `{"commandPolicy":{"rules":[{"command":"systemctl stop","outcome":"deny"}],"otherwise":"allow"}}`
+	if got, err := client.GetCommandPolicy(context.Background(), "a"); err != nil || len(got.Rules) != 1 || got.Rules[0] != (cmdpolicy.Rule{Command: "systemctl stop", Outcome: cmdpolicy.Deny}) || got.Otherwise != cmdpolicy.Allow {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	for _, answer = range []string{`{}`, `{"commandPolicy":null}`, `{"commandPolicy":{"otherwise":"allow"}}`, `{"commandPolicy":{"rules":[]}}`,
+		`{"commandPolicy":{"rules":[],"otherwise":"later"}}`, `{"commandPolicy":{"rules":[{"command":"reboot","outcome":"review"}],"otherwise":"allow"}}`, `no`} {
+		if got, err := client.GetCommandPolicy(context.Background(), "a"); err == nil {
+			t.Errorf("%s: %+v", answer, got)
+		}
+	}
+	answer, status = `{"commandPolicy":{"rules":[],"otherwise":"allow"}}`, http.StatusInternalServerError
+	if got, err := client.GetCommandPolicy(context.Background(), "a"); err == nil {
+		t.Errorf("status 500: %+v", got)
 	}
 }

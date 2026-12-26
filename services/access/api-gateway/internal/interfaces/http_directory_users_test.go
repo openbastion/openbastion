@@ -188,7 +188,7 @@ func TestDirectoryUsers_RejectsMalformedQueriesBeforeDownstreamCalls(t *testing.
 			t.Fatalf("%s: status=%d body=%q", path, rec.Code, rec.Body.String())
 		}
 	}
-	req := httptest.NewRequest(http.MethodGet, "/directory/users/extra?ids=user_alice", nil)
+	req := httptest.NewRequest(http.MethodGet, "/directory/users/extra/more?ids=user_alice", nil)
 	req.Header.Set("Authorization", "Bearer verified-token")
 	rec := httptest.NewRecorder()
 	directoryGateway(t, authz, auth, audit).Routes().ServeHTTP(rec, req)

@@ -1,8 +1,9 @@
 import { FormEvent, KeyboardEvent, ReactNode, useEffect, useId, useState } from "react";
-import { Button, Checkbox, Form, Input, Label, RadioGroup, RadioGroupItem } from "@openbastion/ui";
+import { Alert, Button, Checkbox, Form, Input, Label, RadioGroup, RadioGroupItem } from "@openbastion/ui";
 import { Shield } from "@openbastion/icons";
-import { AuthPost, Challenge, signInWithPasskey } from "./ceremonies";
-import { fieldClass, ghostHoverClass, Icon, join, labelClass, submitClass } from "./parts";
+import { ActivationForm } from "./ActivationForm";
+import { authPaths, AuthPost, Challenge, signInWithPasskey } from "./ceremonies";
+import { fieldClass, ghostHoverClass, Icon, join, labelClass, linkClass, submitClass } from "./parts";
 import { SecondFactor } from "./SecondFactor";
 import { AuthText, PortalKind } from "./text";
 import { Credentials } from "./webauthn";
@@ -17,7 +18,7 @@ export type AuthFlowProps = {
   challengeOf: (error: unknown) => Challenge | null;
   post: AuthPost;
   // How the application says a refusal, and of which step: the account's form, or the second factor.
-  renderError: (error: unknown, step: "sign-in" | "passkey" | "second-factor") => ReactNode;
+  renderError: (error: unknown, step: "sign-in" | "passkey" | "second-factor" | "activation") => ReactNode;
   onToken: (accessToken: string) => void;
   credentials?: Credentials;
   // Anything the application offers before the account's form (a federated provider, ADR-0035);
@@ -40,6 +41,9 @@ export type AuthFlowProps = {
   discover?: (identifier: string) => Promise<boolean>;
   // Whether the Gateway says passkey login is enabled (GET /auth/passkey, ADR-0176).
   passkey?: boolean;
+  // An account was activated (ADR-0229): the application goes back to its local accounts, the only
+  // ones that have a password here.
+  onActivated?: () => void;
 };
 
 export type LoginSources = {
@@ -56,7 +60,7 @@ export type RememberIdentifier = {
   onChange: (checked: boolean) => void;
 };
 
-type Stage = { at: "identify" } | { at: "password" } | { at: "second-factor"; challenge: Challenge };
+type Stage = { at: "identify" } | { at: "password"; activated?: boolean } | { at: "activate" } | { at: "second-factor"; challenge: Challenge };
 
 // AuthFlow: the whole sign-in of an application, in one card — the identifier, then the password,
 // then the second factor the server asks for (ADR-0165) — under the card's header, which names the
@@ -64,7 +68,7 @@ type Stage = { at: "identify" } | { at: "password" } | { at: "second-factor"; ch
 // checked alone — only its domain, by the server, when the application asks (ADR-0180) — the
 // package remembers nothing, and the password leaves the page with the request, whatever its
 // answer.
-export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError, onToken, credentials, before, sources, remember, retryAfterOf, discover, passkey }: AuthFlowProps) {
+export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError, onToken, credentials, before, sources, remember, retryAfterOf, discover, passkey, onActivated }: AuthFlowProps) {
   const ids = useId();
   const [stage, setStage] = useState<Stage>({ at: "identify" });
   const [identifier, setIdentifier] = useState(remember?.initialIdentifier ?? "");
@@ -72,7 +76,7 @@ export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError,
   const [visible, setVisible] = useState(false);
   const [capsLock, setCapsLock] = useState(false);
   const [error, setError] = useState<unknown>();
-  const [errorStep, setErrorStep] = useState<"sign-in" | "passkey">("sign-in");
+  const [errorStep, setErrorStep] = useState<"sign-in" | "passkey" | "activation">("sign-in");
   // A refusal shakes the card once, for those who accept motion; cleared when it ends.
   const [shaking, setShaking] = useState(false);
   // The seconds left before the server takes another attempt (its 429's Retry-After), and the
@@ -109,6 +113,33 @@ export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError,
     setStage({ at: "password" });
   }
 
+  function refusedWith(err: unknown) {
+    setError(err);
+    setShaking(true);
+    const wait = retryAfterOf?.(err);
+    if (wait && wait > 0) {
+      setWaiting(Math.ceil(wait));
+      setWaitSaid(Math.ceil(wait));
+    }
+  }
+
+  async function activate(username: string, code: string, chosen: string) {
+    if (busy || waiting > 0) return;
+    setIdentifier(username);
+    setBusy(true);
+    setError(undefined);
+    setErrorStep("activation");
+    try {
+      await post(authPaths.activate, { username, code, password: chosen });
+      onActivated?.();
+      setStage({ at: "password", activated: true });
+    } catch (err) {
+      refusedWith(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function submitPasskey() {
     if (!passkey || busy || waiting > 0) return;
     setError(undefined);
@@ -118,13 +149,7 @@ export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError,
       const result = await signInWithPasskey(post, credentials);
       onToken(result.accessToken);
     } catch (err) {
-      setError(err);
-      setShaking(true);
-      const wait = retryAfterOf?.(err);
-      if (wait && wait > 0) {
-        setWaiting(Math.ceil(wait));
-        setWaitSaid(Math.ceil(wait));
-      }
+      refusedWith(err);
     } finally {
       setBusy(false);
     }
@@ -145,18 +170,15 @@ export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError,
       const challenge = challengeOf(err);
       if (challenge) setStage({ at: "second-factor", challenge });
       else {
-        setError(err);
-        setShaking(true);
-        const wait = retryAfterOf?.(err);
-        if (wait && wait > 0) {
-          setWaiting(Math.ceil(wait));
-          setWaitSaid(Math.ceil(wait));
-        }
+        refusedWith(err);
       }
     } finally {
       setBusy(false);
     }
   }
+
+  const activation = text.activation;
+  const activating = stage.at === "activate" && activation;
 
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => setCapsLock(e.getModifierState?.("CapsLock") ?? false);
 
@@ -205,11 +227,14 @@ export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError,
             <section className="grid gap-4" aria-labelledby={`${ids}-title`}>
               <div className="grid gap-2">
                 {t.eyebrow ? <p className="m-0 text-xs font-bold text-login-accent">{t.eyebrow}</p> : null}
-                <h1 id={`${ids}-title`} className="m-0 text-xl font-semibold text-login-text">{t.title}</h1>
-                {t.subtitle ? <p className="m-0 text-sm leading-normal text-login-muted">{t.subtitle}</p> : null}
+                <h1 id={`${ids}-title`} className="m-0 text-xl font-semibold text-login-text">{activating ? activating.title : t.title}</h1>
+                {activating || t.subtitle ? <p className="m-0 text-sm leading-normal text-login-muted">{activating ? activating.subtitle : t.subtitle}</p> : null}
               </div>
               {error && !(waiting > 0 && t.retryIn) ? renderError(error, errorStep) : null}
-              {stage.at === "identify" ? (
+              {stage.at === "password" && stage.activated && activation ? <Alert tone="success" role="status">{activation.done}</Alert> : null}
+              {activating ? (
+                <ActivationForm text={activating} username={identifier} disabled={busy || waiting > 0} onSubmit={(u, c, p) => void activate(u, c, p)} onCancel={() => { setError(undefined); setStage({ at: "identify" }); }} />
+              ) : stage.at === "identify" ? (
                 <>
                   {before}
                   {before && t.orWithAccount ? (
@@ -249,6 +274,11 @@ export function AuthFlow({ portal, text, signIn, challengeOf, post, renderError,
                         {t.passkey}
                       </Button>
                     </div>
+                  ) : null}
+                  {activation ? (
+                    <Button variant="ghost" className={join(linkClass, ghostHoverClass)} disabled={busy} onClick={() => { setError(undefined); setStage({ at: "activate" }); }}>
+                      {activation.link}
+                    </Button>
                   ) : null}
                 </>
               ) : (

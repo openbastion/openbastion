@@ -1,0 +1,72 @@
+package targetdial
+
+import (
+	"context"
+	"net"
+	"net/netip"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// DefaultTimeout bounds a connection whose Dialer names no timeout.
+const DefaultTimeout = 10 * time.Second
+
+// Dialer opens connections to targets under a Policy. The zero value is strict and usable.
+type Dialer struct {
+	Policy  Policy
+	Timeout time.Duration
+	// Resolver is net.DefaultResolver when nil.
+	Resolver *net.Resolver
+}
+
+// DialContext connects to address. Every address its host resolves to is judged when, and only if,
+// it is about to be tried, before a packet leaves. The first refusal ends the attempt: the next
+// address is not tried, and a connection another address obtained meanwhile is closed. The error
+// then is a *RefusedError.
+func (d *Dialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	timeout := d.Timeout
+	if timeout <= 0 {
+		timeout = DefaultTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	var mu sync.Mutex // two address families may be tried at once
+	var refusal error
+	dialer := net.Dialer{
+		Resolver: d.Resolver,
+		Control: func(_, resolved string, _ syscall.RawConn) error {
+			err := d.Policy.checkSocket(resolved)
+			if err != nil {
+				mu.Lock()
+				if refusal == nil {
+					refusal = err
+				}
+				mu.Unlock()
+				cancel()
+			}
+			return err
+		},
+	}
+	conn, err := dialer.DialContext(ctx, network, address)
+	mu.Lock()
+	defer mu.Unlock()
+	if refusal != nil {
+		if conn != nil {
+			_ = conn.Close()
+		}
+		return nil, refusal
+	}
+	return conn, err
+}
+
+// checkSocket judges the address:port a socket is about to connect to. What it cannot read, a unix
+// path included, is refused.
+func (p Policy) checkSocket(address string) error {
+	ap, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return &RefusedError{Category: CategoryUnreadable}
+	}
+	return p.Check(ap.Addr())
+}

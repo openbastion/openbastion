@@ -18,6 +18,7 @@ package sshcodec
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"io"
@@ -29,6 +30,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/openbastion/openbastion/pkg/hostkey"
+	"github.com/openbastion/openbastion/pkg/hostkey/sshcert"
 	"github.com/openbastion/openbastion/pkg/proxycore"
 )
 
@@ -59,6 +61,11 @@ type Codec struct {
 	// captured — the relay itself never depends on it.
 	Recorder io.Writer
 
+	// Commands is the command policy of the account (ADR-0228), applied to an interactive shell; the
+	// zero value changes nothing. With a policy, Recorder must be the Recording Tap: a line is judged
+	// once it is recorded.
+	Commands CommandPolicy
+
 	// OutputObserver receives everything the target sends back, so the
 	// Recorder side can tell when the target is asking for a secret (sudo,
 	// su, ssh prompts) and avoid storing what the operator types next —
@@ -75,6 +82,10 @@ type Codec struct {
 	// TargetHost is the address the session names (from the Broker): it must be the one the
 	// Vault gave the secret for (ADR-0039). Empty: not compared.
 	TargetHost string
+
+	// AccountID is the account of the session (from the Broker): a certificate must name it, and it
+	// alone (ADR-0226).
+	AccountID string
 
 	// Mode is what the client asked for on its session channel (ADR-0038): an interactive
 	// shell (the zero value), the SFTP subsystem, or a legacy scp sink or source (SCP).
@@ -116,6 +127,43 @@ const (
 	ModeRsync // the server side of rsync's remote mode (ADR-0082)
 )
 
+// targetAuth is the one way credential opens the target: its password, or its certificate and the key
+// made for this session (ADR-0226). Never both, never one for the other.
+func (c *Codec) targetAuth(credential *proxycore.Credential) (ssh.AuthMethod, error) {
+	material := credential.Material()
+	switch credential.Type {
+	case "password":
+		// x/crypto/ssh accepts passwords as strings. Build that immutable copy only
+		// when the authentication callback runs, then drop the callback and purge the
+		// byte buffer immediately after the target handshake (ADR-0003).
+		return ssh.PasswordCallback(func() (string, error) { return string(material), nil }), nil
+	case sshcert.CredentialType:
+		private := credential.PrivateKey()
+		if len(private) != ed25519.PrivateKeySize {
+			return nil, fmt.Errorf("sshcodec: a certificate without its key")
+		}
+		signer, err := ssh.NewSignerFromKey(ed25519.PrivateKey(private))
+		if err != nil {
+			return nil, fmt.Errorf("sshcodec: the key of the certificate: %w", err)
+		}
+		principal, err := sshcert.Principal(c.AccountID)
+		if err != nil {
+			return nil, fmt.Errorf("sshcodec: the account of the session: %w", err)
+		}
+		cert, err := sshcert.Parse(string(material), signer.PublicKey(), principal)
+		if err != nil {
+			return nil, fmt.Errorf("sshcodec: the certificate of the session: %w", err)
+		}
+		certified, err := ssh.NewCertSigner(cert, signer)
+		if err != nil {
+			return nil, fmt.Errorf("sshcodec: the certificate of the session: %w", err)
+		}
+		return ssh.PublicKeys(certified), nil
+	default:
+		return nil, fmt.Errorf("sshcodec: a credential of type %q does not open an SSH target", credential.Type)
+	}
+}
+
 // Relay implements proxycore.Codec.
 func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credential *proxycore.Credential) error {
 	if credential == nil {
@@ -142,17 +190,11 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 	if credential.TargetHost != "" && c.TargetHost != "" && credential.TargetHost != c.TargetHost {
 		return fmt.Errorf("%w: the session names %s, the Vault gave the secret for %s", ErrHostKeyMismatch, c.TargetHost, credential.TargetHost)
 	}
-	// x/crypto/ssh accepts passwords as strings. Build that immutable copy only
-	// when the authentication callback runs, then drop the callback and purge the
-	// byte buffer immediately after the target handshake (ADR-0003).
-	passwordMaterial := credential.Material()
-	clientConfig := &ssh.ClientConfig{
-		User: c.TargetUser,
-		Auth: []ssh.AuthMethod{ssh.PasswordCallback(func() (string, error) {
-			return string(passwordMaterial), nil
-		})},
-		Timeout: c.DialTimeout,
+	auth, err := c.targetAuth(credential)
+	if err != nil {
+		return err
 	}
+	clientConfig := &ssh.ClientConfig{User: c.TargetUser, Auth: []ssh.AuthMethod{auth}, Timeout: c.DialTimeout}
 	// The pinned key, or a certificate of the pinned authority for its name (ADR-0048); every
 	// refusal is an ErrHostKeyMismatch, and nothing is sent.
 	trust.Configure(clientConfig, nil)
@@ -166,8 +208,7 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 
 	targetSSHConn, chans, reqs, err := ssh.NewClientConn(targetConn, targetConn.RemoteAddr().String(), clientConfig)
 	credential.Purge()
-	passwordMaterial = nil
-	clientConfig.Auth = nil
+	auth, clientConfig.Auth = nil, nil
 	if err != nil {
 		return fmt.Errorf("target ssh handshake as %q: %w", c.TargetUser, err)
 	}
@@ -204,6 +245,11 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 		return c.relayTransfer(ctx, client, session)
 	}
 
+	toOperator := &syncWriter{w: client}
+	guard, err := c.newCommandGuard(ctx, toOperator)
+	if err != nil {
+		return err
+	}
 	if err := session.RequestPty("xterm", 80, 40, ssh.TerminalModes{}); err != nil {
 		return fmt.Errorf("target pty request: %w", err)
 	}
@@ -242,7 +288,7 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 	// Both ordinary operator input and privileged secret injection share one
 	// serialized writer. The secret path writes directly to target stdin and
 	// bypasses Recorder; it is never copied into the client-to-target tee.
-	input := &serializedSSHInput{writer: stdin}
+	input := &serializedSSHInput{writer: stdin, guard: guard}
 	if c.SecretTyperReady != nil {
 		cleanup := c.SecretTyperReady(ctx, c.SessionID, "ssh", c.TargetHost, c.TargetUser, input, c.SecretInputRecorder)
 		if cleanup != nil {
@@ -266,7 +312,10 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 		fromClient <- err
 	}()
 	go func() {
-		_, err := io.Copy(client, targetReader)
+		if guard != nil && guard.blocking {
+			_, _ = io.WriteString(toOperator, commandGuardNotice)
+		}
+		_, err := io.Copy(toOperator, targetReader)
 		toClient <- err
 	}()
 
@@ -278,6 +327,7 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 			if err != nil && err != io.EOF {
 				return err
 			}
+			input.end()
 			_ = stdin.Close()
 			fromClient = nil // nothing more from the operator; wait for the target
 		case err := <-toClient:
@@ -480,11 +530,27 @@ func pinnedTrust(credential *proxycore.Credential) (hostkey.Trust, error) {
 type serializedSSHInput struct {
 	mu     sync.Mutex
 	writer io.Writer
+	guard  *commandGuard // the account's command policy (ADR-0228); nil without one
+}
+
+// end is called when the operator's input ends, before the target's is closed.
+func (w *serializedSSHInput) end() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.guard != nil {
+		w.guard.end(w.writer)
+	}
 }
 
 func (w *serializedSSHInput) writeOperatorInput(p []byte, recorder io.Writer) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.guard != nil {
+		if err := w.guard.write(p, w.writer); err != nil {
+			return 0, err
+		}
+		return len(p), nil
+	}
 	if recorder != nil {
 		n, err := recorder.Write(p)
 		if err != nil {
@@ -545,6 +611,15 @@ func (w *serializedSSHInput) TypeSecret(ctx context.Context, secret []byte) erro
 			return proxycore.ErrSecretInjectionInvalid
 		}
 		remaining = remaining[size:]
+	}
+	if w.guard != nil {
+		// The Enter that ends the secret would run what the operator typed before it, unjudged.
+		if w.guard.pendingLine() {
+			return proxycore.ErrSecretInjectionInvalid
+		}
+		if err := w.guard.beforeSecret(w.writer); err != nil {
+			return err
+		}
 	}
 	if _, err := w.writer.Write(secret); err != nil {
 		return err

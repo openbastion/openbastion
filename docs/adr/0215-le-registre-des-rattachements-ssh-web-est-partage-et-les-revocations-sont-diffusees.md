@@ -1,6 +1,6 @@
 # ADR-0215 — Le registre des rattachements SSH Web est partagé et les révocations sont diffusées entre réplicas Gateway
 
-**Statut** `Proposé` · 14 décembre 2026 · complète ADR-0201 sans modifier le routage privé `proxyControlEndpoint`.
+**Statut** `Accepté` · proposé le 14 décembre 2026, accepté le 25 décembre 2026 par le propriétaire du projet (« Passe l'ADR-0215 à « Accepté » »), sa mise en œuvre étant déjà livrée · complète ADR-0201 sans modifier le routage privé `proxyControlEndpoint`.
 
 **Contexte** — ADR-0201 implémente `SSHTerminalSessionRegistry` dans la mémoire d'un processus Gateway. Le cookie stable, les connexions proxy en attente, les tickets d'attachement à usage unique et les quatre emplacements sont donc locaux. La révocation ferme les relais du réplica qui traite le `DELETE`, mais ne peut pas atteindre un WebSocket établi sur un autre réplica. L'affinité de session masque cette limite sans la résoudre et ne protège pas contre le redémarrage du pod. Aucun client Redis n'est actuellement câblé dans le module Gateway ; Redis est néanmoins un composant prévu par l'architecture et la documentation HA.
 

@@ -553,6 +553,102 @@ func TestSSHTunnelPolicy_OverHTTP(t *testing.T) {
 	}
 }
 
+// ADR-0228: the command policy of an account, over HTTP.
+func TestCommandPolicy_OverHTTP(t *testing.T) {
+	kms, _ := infrastructure.NewLocalKMS()
+	store := infrastructure.NewInMemoryStore()
+	svc := application.NewVaultService(store, store, store, kms, allowAll{}).WithRotation(noTarget{}, &okAudit{})
+	const hostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC4DoGHWLAW6lDc2nUPEk0OinOIhont/UMnJzJUQCiKK"
+	for id, in := range map[string]application.OnboardInput{"ssh-acc": {TargetHost: "10.0.0.1:22", Protocol: "ssh", HostKey: hostKey}, "rdp-acc": {TargetHost: "10.0.0.2:3389", Protocol: "rdp"}} {
+		in.ID, in.Name, in.Username, in.Policy, in.InitialSecret = id, id, "root", domain.RotationManual, []byte("pw")
+		if err := svc.OnboardPinned(context.Background(), []string{"vault-admin"}, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv := interfaces.NewHTTPServer(svc)
+	call := func(method, path, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		srv.Routes().ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
+		return rec
+	}
+	const none, some = `"commandPolicy":{"rules":[],"otherwise":"allow"}`, `"commandPolicy":{"rules":[{"command":"systemctl stop","outcome":"deny"}],"otherwise":"allow"}`
+	if rec := call(http.MethodGet, "/vault/v1/accounts/ssh-acc", ""); !strings.Contains(rec.Body.String(), none) {
+		t.Fatalf("a new account: %s", rec.Body.String())
+	}
+	body := `{"commandPolicy":{"rules":[{"command":"systemctl  stop","outcome":"deny"}],"otherwise":"allow"},"actorId":"operator","actorRoles":["vault-admin"]}`
+	if rec := call(http.MethodPut, "/vault/v1/accounts/ssh-acc/command-policy", body); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "{"+some+"}" {
+		t.Fatalf("PUT: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := call(http.MethodPut, "/vault/v1/accounts/rdp-acc/command-policy", body); rec.Code != http.StatusBadRequest {
+		t.Errorf("an RDP account: %d", rec.Code)
+	}
+	if rec := call(http.MethodPost, "/vault/v1/accounts/ssh-acc/command-policy", body); rec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST: %d", rec.Code)
+	}
+	for invalid, why := range map[string]string{
+		`{"commandPolicy":{"rules":[{"command":"/sbin/reboot","outcome":"deny"}],"otherwise":"allow"}}`: "is a path",
+		`{"commandPolicy":{"rules":[{"command":"reboot","outcome":"review"}],"otherwise":"allow"}}`:     "not available yet",
+		`{"commandPolicy":{"rules":[],"otherwise":"allow"},"targetHost":"x"}`:                           "requires",
+		`{"commandPolicy":{"otherwise":"allow"}}`:                                                       "requires",
+		`{"commandPolicy":{"rules":[]}}`:                                                                "requires",
+		`{}`:                                                                                            "requires",
+	} {
+		if rec := call(http.MethodPut, "/vault/v1/accounts/ssh-acc/command-policy", invalid); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), why) {
+			t.Errorf("%s: %d %s", invalid, rec.Code, rec.Body.String())
+		}
+	}
+	for _, path := range []string{"/vault/v1/accounts/ssh-acc", "/vault/v1/accounts"} {
+		if rec := call(http.MethodGet, path, ""); !strings.Contains(rec.Body.String(), some) {
+			t.Errorf("GET %s: %d %s", path, rec.Code, rec.Body.String())
+		}
+	}
+	// A trial answers for the policy it is given, and stores nothing.
+	const trial = "/vault/v1/accounts/ssh-acc/command-policy/trial"
+	try := func(path, policy, lines string) *httptest.ResponseRecorder {
+		return call(http.MethodPost, path, `{"commandPolicy":`+policy+`,"lines":`+lines+`,"actorRoles":["vault-admin"]}`)
+	}
+	const other = `{"rules":[{"command":"id","outcome":"alert"},{"command":"reboot","outcome":"deny"}],"otherwise":"allow"}`
+	if rec := try(trial, other, `["id","ls; reboot","systemctl stop x","if $X"]`); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"results":[`+
+		`{"effect":"alerted","rule":1,"otherwise":false,"unreadable":"","open":false},{"effect":"refused","rule":2,"otherwise":false,"unreadable":"","open":false},`+
+		`{"effect":"sent","rule":0,"otherwise":false,"unreadable":"","open":false},{"effect":"sent","rule":0,"otherwise":false,"unreadable":"","open":true}]}` {
+		t.Errorf("a trial: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := call(http.MethodGet, "/vault/v1/accounts/ssh-acc", ""); !strings.Contains(rec.Body.String(), some) {
+		t.Errorf("a trial changed the policy: %s", rec.Body.String())
+	}
+	long := `"` + strings.Repeat("a", 8192) + `"`
+	if rec := try(trial, other, `[`+strings.Repeat(long+`,`, 19)+long+`]`); rec.Code != http.StatusOK {
+		t.Errorf("the longest trial: %d %s", rec.Code, rec.Body.String())
+	}
+	for why, rec := range map[string]*httptest.ResponseRecorder{
+		"from 1 to 20 lines": try(trial, other, `[]`),
+		"control character":  try(trial, other, `["a\tb"]`),
+		"is a path":          try(trial, `{"rules":[{"command":"/bin/ls","outcome":"deny"}],"otherwise":"allow"}`, `["ls"]`),
+		"requires":           try(trial, `{"rules":[]}`, `["ls"]`),
+	} {
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), why) {
+			t.Errorf("%s: %d %s", why, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := try("/vault/v1/accounts/rdp-acc/command-policy/trial", other, `["ls"]`); rec.Code != http.StatusBadRequest {
+		t.Errorf("a trial on an RDP account: %d", rec.Code)
+	}
+	if rec := try("/vault/v1/accounts/none/command-policy/trial", other, `["ls"]`); rec.Code != http.StatusNotFound {
+		t.Errorf("a trial on an unknown account: %d", rec.Code)
+	}
+	if rec := call(http.MethodGet, trial, ""); rec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("GET a trial: %d", rec.Code)
+	}
+	// The longest policy fits in a request.
+	var rules []string
+	for i := range 64 {
+		rules = append(rules, fmt.Sprintf(`{"command":"c%d%s","outcome":"alert"}`, i, strings.Repeat("a", 190)))
+	}
+	if rec := call(http.MethodPut, "/vault/v1/accounts/ssh-acc/command-policy", `{"commandPolicy":{"rules":[`+strings.Join(rules, ",")+`],"otherwise":"deny"}}`); rec.Code != http.StatusOK {
+		t.Errorf("the longest policy: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 // ADR-0205: only the Broker's dedicated mTLS route reads the runtime policy;
 // administrators change it through the audited Gateway route.
 func TestShadowPolicy_OverHTTP(t *testing.T) {
@@ -576,7 +672,7 @@ func TestShadowPolicy_OverHTTP(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 			t.Fatal(err)
 		}
-		if got["enabled"] != false || got["consent_required"] != true || got["default_duration_minutes"] != float64(30) || got["max_duration_minutes"] != float64(60) {
+		if got["enabled"] != false || got["consent_required"] != true || got["default_duration_minutes"] != float64(30) || got["max_duration_minutes"] != float64(60) || got["takeover_max_minutes"] != float64(15) {
 			t.Fatalf("default policy = %v", got)
 		}
 	}
@@ -590,9 +686,30 @@ func TestShadowPolicy_OverHTTP(t *testing.T) {
 	if rec := call(http.MethodGet, "/vault/v1/shadow-policy/shadow-rdp", ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"enabled":true`) {
 		t.Fatalf("read updated policy: %d %s", rec.Code, rec.Body.String())
 	}
-	for _, invalid := range []string{`{"enabled":true}`, `{"enabled":true,"consentRequired":true,"defaultDurationMinutes":61}`, `{"enabled":true,"consentRequired":true,"defaultDurationMinutes":30,"unexpected":true}`} {
+	// ADR-0206: the takeover maximum is set, then kept by a change that does not name it.
+	for _, change := range []string{`,"takeoverMaxMinutes":5`, ``} {
+		rec := call(http.MethodPut, "/vault/v1/accounts/shadow-rdp/shadow-policy", `{"enabled":true,"consentRequired":true,"defaultDurationMinutes":20`+change+`}`)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"takeoverMaxMinutes":5`) {
+			t.Fatalf("PUT %q: %d %s", change, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := call(http.MethodGet, "/vault/v1/accounts/shadow-rdp/shadow-policy?actorRoles=vault-admin", ""); !strings.Contains(rec.Body.String(), `"takeoverMaxMinutes":5`) {
+		t.Fatalf("admin GET: %s", rec.Body.String())
+	}
+	if rec := call(http.MethodGet, "/vault/v1/shadow-policy/shadow-rdp", ""); !strings.Contains(rec.Body.String(), `"takeover_max_minutes":5`) {
+		t.Fatalf("runtime GET: %s", rec.Body.String())
+	}
+	for _, invalid := range []string{`{"enabled":true}`, `{"enabled":true,"consentRequired":true,"defaultDurationMinutes":30,"takeoverMaxMinutes":0}`, `{"enabled":true,"consentRequired":true,"defaultDurationMinutes":30,"takeoverMaxMinutes":16}`, `{"enabled":true,"consentRequired":true,"defaultDurationMinutes":61}`, `{"enabled":true,"consentRequired":true,"defaultDurationMinutes":30,"unexpected":true}`} {
 		if rec := call(http.MethodPut, "/vault/v1/accounts/shadow-rdp/shadow-policy", invalid); rec.Code != http.StatusBadRequest {
 			t.Errorf("invalid policy accepted (%s): %d %s", invalid, rec.Code, rec.Body.String())
 		}
 	}
+}
+
+func (okAudit) EmitEventWithDetails(context.Context, string, string, string, string, map[string]string, bool) error {
+	return nil
+}
+
+func (leakyAudit) EmitEventWithDetails(context.Context, string, string, string, string, map[string]string, bool) error {
+	return errors.New("emit-event: dial tcp 10.9.8.2:8082: connection refused")
 }

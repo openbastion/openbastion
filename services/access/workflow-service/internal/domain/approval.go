@@ -16,10 +16,13 @@ const (
 )
 
 type ApprovalRequest struct {
-	ID                string
-	ResourceType      string
-	ResourceID        string
-	RequesterUserID   string
+	ID              string
+	ResourceType    string
+	ResourceID      string
+	RequesterUserID string
+	// InitiatorUserID is who opened the request for RequesterUserID when that is somebody else
+	// (ADR-0207); empty otherwise. Neither of them decides it.
+	InitiatorUserID   string
 	AccountID         string
 	TicketReference   string
 	ApproverUserID    string
@@ -40,10 +43,24 @@ type CreateApprovalInput struct {
 	ResourceType      string
 	ResourceID        string
 	RequesterUserID   string
+	InitiatorUserID   string
 	AccountID         string
 	TicketReference   string
 	DecisionExpiresAt time.Time
 	IdempotencyKey    string
+}
+
+// WithParties adds to the details of an event the two people of a request one of them opened for the
+// other (ADR-0207 §11). The details of any other request are left as they are.
+func WithParties(details map[string]string, initiator, requester string) map[string]string {
+	if initiator == "" {
+		return details
+	}
+	out := map[string]string{"requested_by": initiator, "on_behalf_of": requester}
+	for k, v := range details {
+		out[k] = v
+	}
+	return out
 }
 
 type ApprovalPage struct {

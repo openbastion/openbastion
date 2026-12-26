@@ -10,21 +10,24 @@ utilisateur ──HTTP──► api-gateway ──► authentication (login, ver
                           ├──────► session-broker (sessions et décisions)
                           ├──────► password-vault (comptes, rotation, épinglage)
                           ├──────► authorization (politiques et contrôles d'accès)
-                          ├──────► audit-service (lectures et acquittements autorisés, activité de l'appelant ; ADR-0163)
+                          ├──────► audit-service (lectures et acquittements autorisés, activité de l'appelant ; ADR-0163 ; journal ; ADR-0212)
                           ├──────► command-recorder (replay SSH)
                           └──────► video-recorder (replay vidéo)
 workflow-service ──mTLS──► authentication (authorization-context, statut actif et rôles courants)
                   ├──────► authorization (check-access)
                   └──────► audit-service (événements signés)
 session-broker ──mTLS──► workflow-service (création idempotente, liste et décisions d’approbation)
-               ├──────► authentication (MFA action-step-up)
+               ├──────► authentication (MFA action-step-up ; authorization-context, ADR-0223)
                ├──────► authorization (check-access)
                ├──────► password-vault (authorize-scope)
                ├──────► audit-service (emit-event)
                └──────► ssh-proxy (establish-session)
 ssh-proxy ──► password-vault (fetch-credential) · audit-service · command-recorder
 password-vault, command-recorder ──► authorization
+authorization, authentication, password-vault ──► session-broker (reevaluate-sessions, ADR-0223)
 command-recorder, video-recorder ──► audit-service
+authorization ──► audit-service (emit-event : politiques créées et retirées, ADR-0225, ADR-0231)
+authorization ──► authentication (policy-proof : second facteur du retrait d'un deny et de la création d'un allow, ADR-0231, ADR-0232)
 video-recorder ──► authorization · seaweedfs (S3/mTLS)
 rdp-vnc-proxy ──► video-recorder (flux gRPC)
 admin-cli ──► authentication (création utilisateur) · audit-service (vérification chaîne)
@@ -34,9 +37,10 @@ Ports par défaut : Gateway 8080, Vault 8081, Audit 8082, Authorization 8083, Br
 
 ## Workflow Service (ADR-0138)
 
-- Authentication : seul `workflow-service` lit `GET /auth/v1/internal/users/{user_id}/authorization-context`.
+- Authentication : `workflow-service` et `session-broker` (ADR-0223) sont seuls à lire `GET /auth/v1/internal/users/{user_id}/authorization-context`.
 - Authorization : `workflow-service` appelle `POST /authz/v1/check-access` avec les rôles actuels retournés par Authentication.
 - Audit : `workflow-service` émet les événements préalables et vide son outbox post-commit via `POST /audit/v1/emit-event`.
 - Gateway : seul `api-gateway` appelle les routes internes de gestion de hiérarchie.
 - Session Broker : seul `session-broker` appelle les routes internes de création idempotente, de lecture de file et de décision d'approbation ; le dispatch est alimenté par son outbox durable.
+- Session Broker, `POST /internal/v1/reevaluate-sessions` (ADR-0223) : `authorization` pour `policy`, `authentication` pour `user`, `password-vault` pour `account`, et rien d'autre ; l'appel ne porte aucune décision et n'est jamais nécessaire à l'émetteur.
 - Aucun accès SQL inter-service ; chaque service garde sa propre base.

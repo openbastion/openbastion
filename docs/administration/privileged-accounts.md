@@ -48,6 +48,33 @@ Réservé aux administrateurs du compte, et écrit dans l'audit avant d'avoir li
 
 **Mise à jour vers ADR-0039** : les comptes enregistrés avant n'ont pas de clé. La migration `003_host_key.sql` les laisse vides, et ils n'ouvrent **aucune session** et ne sont **pas renouvelés** tant que vous ne les avez pas épinglés (`PUT …/host-key` ci-dessus, ou le bouton « Épingler la clé d'hôte » de l'Admin UI, qui les marque « non épinglée »). Épinglez-les avant la mise à jour si les sessions ne doivent pas s'interrompre.
 
+## Compte SSH sans mot de passe : un certificat par session (ADR-0226)
+
+Avec `"sshAuthentication": "certificate"`, le Vault ne stocke aucun secret pour ce compte. Chaque session reçoit un certificat signé pour elle, valable 60 s, qui n'ouvre que la cible de **ce** compte. Il faut d'abord une [autorité SSH](../security/key-management.md#lautorité-des-certificats-ssh-adr-0226). Le choix se fait à la création du compte, dans l'Admin UI (`Ouverture de la cible`) ou par l'API ; un compte à mot de passe [se convertit](ssh-certificates.md#convertir-un-compte-à-mot-de-passe), et son mot de passe stocké est alors effacé. Le [guide des sessions par certificat](ssh-certificates.md) donne la mise en place sur la cible, le changement d'autorité et le dépannage.
+
+```bash
+curl -X POST http://localhost:8080/vault/accounts -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{
+    "id": "acc_web1", "name": "web1-root", "username": "root", "targetHost": "10.0.4.12:22", "protocol": "ssh",
+    "rotationPolicy": "manual", "sshAuthentication": "certificate", "hostKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA…"
+  }'
+```
+
+`GET /vault/accounts/acc_web1` rend `sshAuthorityLine`, la ligne à installer sur la cible :
+
+```text
+restrict,pty,cert-authority,principals="openbastion-acc_web1" ssh-ed25519 AAAA…
+```
+
+- **Mettez-la dans un fichier possédé par root**, un par utilisateur Unix : `AuthorizedKeysFile /etc/ssh/openbastion/%u` dans `sshd_config`. Dans son propre `~/.ssh`, l'utilisateur de la session pourrait ajouter sa clé et se passer du bastion.
+- **N'utilisez pas `TrustedUserCAKeys` à la place** : la cible accepterait alors un certificat qui porte le nom Unix.
+- La ligne marchant, coupez les mots de passe du compte dans `sshd`.
+- Le journal de `sshd` nomme la session OpenBastion (`ID <identifiant de session>`).
+- **Refusés** (`400`) : un secret initial, une rotation, un compte de réconciliation, un identifiant hors de `[A-Za-z0-9_-]{1,64}`. Faire tourner le compte ou injecter son secret dans une session répond `409` : il n'y a pas de secret.
+- `sudo` ne peut plus demander le mot de passe du compte : prévoyez une règle `NOPASSWD`, ou gardez un compte à mot de passe.
+- L'horloge de la cible ne doit ni avancer de plus de 60 s, ni retarder de plus de 30 s.
+
+## Rotation du secret
+
 `rotationPolicy` accepte `manual`, `post_use` ou `scheduled` (`docs/architecture/data-architecture.md` §3). ~~**Attention — limite constatée le 30 octobre 2026** : aujourd'hui, une rotation ne change le secret que dans le Vault, pas sur la cible…~~ **Refermé par ADR-0037** : une rotation **change le mot de passe sur la cible**, par le **compte de réconciliation** du compte (`reconciliationAccountId` à l'enregistrement : un autre compte du Vault, **de la même cible**, `root` ou autorisé à `sudo chpasswd`). Le Vault pose le nouveau secret par SSH, **se connecte avec lui**, et seulement alors le rend courant ; la cible refuse : rien ne change. Un compte **sans** compte de réconciliation ne peut pas être renouvelé (`409`). `post_use` : le secret est renouvelé quand une session accordée se termine (terminaison ou expiration). ~~`scheduled` : enregistré, **exécuté par rien** (pas de Scheduler de rotation).~~ **Refermé par ADR-0040** : `scheduled` demande `rotationIntervalDays` (1 à 365) et un compte de réconciliation ; le Vault balaie toutes les `ROTATION_SWEEP_SECONDS` (300 par défaut, 1 à 86 400) et fait tourner chaque compte échu — son intervalle après sa dernière rotation, ou sa création —, au plus 20 par passage, comme une action du système dans l'audit (acteur vide). Plusieurs Vaults sur la même base : un seul prend un compte donné. Un échec est retenté une heure plus tard ; la réponse du compte donne `nextRotationAt`. À la mise à jour, les comptes `scheduled` existants reçoivent 30 jours et tournent au premier passage s'ils sont plus anciens. Le Vault ouvre des connexions SSH vers les cibles (à autoriser au pare-feu) et **ne vérifie pas leur clé d'hôte** (comme le proxy). Une rotation manuelle se déclenche via :
 
 ```sh
@@ -130,6 +157,50 @@ ssh -N -L 127.0.0.1:15432:db.internal:5432 -p 2222 operator@bastion
 Chaque canal `direct-tcpip` est revalidé par le proxy : capacité signée de session, hôte et port exacts, résolution DNS côté serveur et validation de **toutes** les adresses résolues avant de composer la connexion vers une IP. Les loopback, link-local, multicast, plages réservées et adresses de métadonnées cloud sont refusées ; les IP privées ne sont joignables que si elles figurent explicitement dans la liste. Huit canaux concurrents maximum par session ; ils partagent les mêmes buckets de débit par sens, `SSH_SESSION_MAX_BYTES_PER_SECOND`. Ils expirent avec la session et sont fermés après cinq minutes sans trafic.
 
 **Limite d'audit assumée :** le contenu du tunnel n'est ni enregistré ni inspecté. OpenBastion audite l'acteur, le compte, la destination, l'ouverture, la fermeture, les octets et la durée. L'ouverture est refusée si l'événement signé n'est pas acquitté. Si l'audit de fermeture échoue après coupure, l'échec apparaît dans les journaux du proxy mais n'est pas garanti par une outbox durable. Les transferts distants sont refusés ; `-D` reste borné à la même allowlist. Un opérateur peut utiliser une destination SSH explicitement autorisée comme saut `ProxyJump` : le protocole ne permet pas de distinguer ce flux TCP d'un autre sans inspecter son contenu. N'autorisez pas de serveur SSH dans l'allowlist si vous ne voulez pas cette possibilité. Une modification de politique s'applique aux tickets suivants ; révoquez la session pour couper un tunnel déjà ouvert.
+
+## Politique de commande SSH (ADR-0228)
+
+Un compte SSH peut refuser ou signaler certaines commandes. **C'est un garde-fou, pas une frontière de sécurité** : il arrête les erreurs et rend visible ce qui est sensible. Un opérateur décidé le contourne par un script déposé, un alias, `make`, un éditeur ou un interpréteur. Ce qui doit être impossible se retire au compte, sur la cible.
+
+L'action exige l'autorisation Vault `vault:account:command-policy` sur `vault:account-admin:{id}`. Dans l'Admin UI : **Accès privilégiés**, onglet **Comptes**, bouton **Commandes SSH** du compte. Par l'API :
+
+```sh
+curl -X PUT https://bastion.example.com/api/v1/vault/accounts/acc_prod_db/command-policy \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"commandPolicy":{"rules":[
+        {"command":"reboot","outcome":"deny"},
+        {"command":"systemctl stop","outcome":"deny"},
+        {"command":"passwd","outcome":"alert"}],"otherwise":"allow"}}'
+```
+
+`rules` et `otherwise` sont obligatoires ; `{"rules":[],"otherwise":"allow"}` retire la politique. Une modification vaut pour les connexions suivantes ; terminez la session pour l'imposer tout de suite.
+
+**Essayer avant d'enregistrer.** Le même écran prend jusqu'à 20 lignes et dit, pour chacune, si elle serait transmise, signalée ou refusée, et par quelle règle. La réponse vient du code du proxy (`POST /vault/accounts/{id}/command-policy/trial`, même droit). Rien n'est exécuté, enregistré ni audité. N'y mettez pas de mot de passe : les lignes passent par la Gateway et le Vault, sans y être conservées. Les lignes sont lues à la suite, comme dans un terminal : `if true; then`, puis `reboot`. L'essai ne dit rien d'une invite de mot de passe, ni d'une ligne complétée par Tab ou rappelée de l'historique.
+
+**Écrire une règle.** Un programme et, si besoin, ses premiers mots. `/sbin/reboot`, `'reboot'` et `re\boot` sont `reboot`. Les options ne se comparent pas : `rm` se refuse, `rm -rf` seul non ; `systemctl --now stop x` est reconnu par `systemctl stop`. Il n'y a pas de joker. Si plusieurs règles s'appliquent, la plus sévère l'emporte (`deny`, puis `alert`, puis `allow`). Avec `"otherwise":"deny"`, seules les commandes nommées passent, y compris les commandes internes du shell (`cd`, `exit`, `echo`) : il faut donc les lister.
+
+**Ce que le proxy lit.** Chaque commande de la ligne : enchaînements, tubes, substitutions, fonctions, constructions sur plusieurs lignes. Il regarde aussi derrière ces lanceurs, et eux seuls : `sudo`, `doas`, `su -c`, `env`, `nohup`, `setsid`, `nice`, `ionice`, `chrt`, `timeout`, `stdbuf`, `time`, `xargs`, `watch`, `exec`, `command`, `builtin`, `busybox`, `chroot`, `flock`, `eval`, `trap`, `find` avec `-exec`, `-execdir`, `-ok` ou `-okdir`, et `sh`, `bash`, `dash`, `ash`, `zsh`, `ksh`, `mksh` avec `-c`. `fc`, qui rejoue l'historique, est illisible sauf `fc -l`. Un nom de commande que `xargs -I` ou `find` remplit (`xargs -I{} {}`, `find . -exec {} \;`) est illisible aussi.
+
+| | Politique avec `deny` | Politique avec seulement `alert` |
+|---|---|---|
+| Tab, flèches, historique, déplacement du curseur | non transmis, avec un signal sonore | transmis |
+| `vi`, `less`, `mysql`, `python` interactifs | inutilisables | normaux |
+| Ligne que le proxy ne sait pas lire (syntaxe invalide, `$X` à la place d'un programme, plus de 8 Kio) | refusée | transmise ; `session.command_unverified` une fois |
+| Audit Service muet | une ligne refusée le reste ; une ligne en `alert` n'est pas transmise | une ligne en `alert` n'est pas transmise |
+
+Un refus ne ferme pas la session : la ligne est effacée chez la cible et l'opérateur lit la règle. Dans un collage, tout ce qui suit un refus est abandonné. Le break-glass n'y échappe pas. SFTP, SCP, rsync et les tunnels ne sont pas concernés.
+
+**À savoir sous une politique avec `deny` :**
+
+- Après un Ctrl-C, le proxy attend 100 ms et met une espace devant la ligne suivante. Sans elle, bash 5.2 peut perdre le premier caractère de cette ligne : `xreboot`, permis, s'exécuterait comme `reboot`. Un mot de passe tapé juste après un Ctrl-C à une invite qui y a survécu reçoit donc cette espace, et sera refusé par la cible.
+- Une ligne refusée, ou corrigée quand la première frappe était interdite, est jetée chez la cible par Ctrl-Z. À l'invite d'un shell, rien ne se voit. Si un programme tourne encore, il est **suspendu**, pas arrêté : `fg` le reprend.
+- Une saisie destinée à un programme déjà lancé est jugée comme une commande : des refus à tort sont possibles.
+- À une invite de mot de passe, les règles s'appliquent, mais ni `otherwise` ni le refus d'une ligne illisible : le refus ne cite que la règle.
+- L'analyse suit bash. `fish`, `csh` ou la ligne de commande d'un équipement réseau seront mal lus : préférez `alert`, ou pas de politique.
+
+**Audit.** `vault.command_policy_set` à la modification ; `session.command_alerted`, `session.command_refused` et `session.command_unverified` en session, avec le rang de la règle et le programme qu'elle nomme, jamais la ligne. La ligne elle-même est dans l'enregistrement, avec ses propres droits de lecture. Les deux premiers créent une alerte de session (sévérité haute et moyenne).
+
+**Mise à jour.** Mettez à jour le Vault et tous les SSH Proxy avant ou avec le Session Broker : un nouveau Broker refuse toute connexion SSH tant que le Vault ne lui donne pas le champ `commandPolicy`, et toute connexion à un compte qui porte une politique si le proxy choisi ne sait pas l'appliquer.
 
 ## rsync (ADR-0082)
 

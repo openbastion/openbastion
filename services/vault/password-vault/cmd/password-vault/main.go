@@ -16,13 +16,17 @@ import (
 	"github.com/openbastion/openbastion/pkg/buildinfo"
 	"github.com/openbastion/openbastion/pkg/command"
 	"github.com/openbastion/openbastion/pkg/dbpool"
+	"github.com/openbastion/openbastion/pkg/hostkey/sshcert"
 	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/pkg/processsecurity"
+	"github.com/openbastion/openbastion/pkg/targetdial"
 	"github.com/openbastion/openbastion/pkg/transit"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/application"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/domain"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/infrastructure"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/interfaces"
+
+	"golang.org/x/crypto/ssh"
 )
 
 func mustEnv(key, def string) string {
@@ -49,7 +53,7 @@ func runService() {
 	dsn := os.Getenv("DATABASE_URL")
 	kmsKeyHex := os.Getenv("KMS_KEY_HEX")
 
-	kms := keyring(dsn, kmsKeyHex)
+	kms, openBao := keyring(dsn, kmsKeyHex)
 
 	var poolDB *sql.DB
 	var poolConfig dbpool.Config
@@ -92,7 +96,17 @@ func runService() {
 	if err != nil {
 		log.Fatalf("password-vault: %v", err)
 	}
-	svc.WithRotation(infrastructure.SSHTargetChanger{}, &infrastructure.AuditHTTPClient{BaseURL: auditURL, Client: auditClient})
+	// The addresses a target may have (ADR-0222): a value it cannot read stops the Vault.
+	targetPolicy, err := targetdial.ParsePolicy(os.Getenv("TARGET_ALLOWED_CIDRS"), os.Getenv("TARGET_DENIED_CIDRS"))
+	if err != nil {
+		log.Fatalf("password-vault: %v", err)
+	}
+	log.Printf("password-vault: target addresses: exceptions %s (TARGET_ALLOWED_CIDRS), also refused %s (TARGET_DENIED_CIDRS)", targetPolicy.Allowed(), targetPolicy.Denied())
+	audit := &infrastructure.AuditHTTPClient{BaseURL: auditURL, Client: auditClient}
+	svc.WithRotation(infrastructure.SSHTargetChanger{Policy: targetPolicy}, audit)
+	go targetPolicy.Announce(context.Background(), func(ctx context.Context, details map[string]string) error {
+		return audit.EmitEventWithDetails(ctx, "", "vault.target_policy_loaded", "service", "password-vault", details, true)
+	}, func(format string, args ...any) { log.Printf("password-vault: "+format, args...) })
 
 	// Scheduled accounts rotate when due (ADR-0040): a sweep, no switch to turn it off; within
 	// ROTATION_WINDOW_UTC if set, and failures in a row raise an alert to the audit (ADR-0041).
@@ -116,6 +130,8 @@ func runService() {
 		log.Printf("password-vault: secrets under %s are re-sealed under %s, %d a batch, every %ds", strings.Join(previous, ", "), kms.KeyID(), application.RewrapBatch, every)
 	}
 
+	sshAuthority(svc, openBao)
+
 	if os.Getenv("SKIP_DEMO_SEED") == "" {
 		ctx := context.Background()
 		// The demonstration target is fictitious: its pinned host key (ADR-0039) is one whose
@@ -137,6 +153,17 @@ func runService() {
 	if poolDB != nil {
 		srv.WithMetrics(dbpool.MetricsHandler("password-vault", poolDB, poolConfig))
 		log.Printf("password-vault: PostgreSQL pool max_open=%d max_idle=%d", poolConfig.MaxOpenConns, poolConfig.MaxIdleConns)
+	}
+	if poolDB != nil {
+		// A right that may be gone is told to the Session Broker, which asks again (ADR-0223 §4). It is
+		// not needed to start nor to answer: its sweep finds the same thing later.
+		brokerURL := mustEnv("SESSION_BROKER_URL", rt.DefaultURL("127.0.0.1:8084"))
+		brokerClient, err := rt.Client(mtls.Peer{URL: brokerURL, Service: mtls.SessionBroker})
+		if err != nil {
+			log.Fatalf("password-vault: %v", err)
+		}
+		go infrastructure.Changes.Run(context.Background(), poolDB, brokerClient, brokerURL)
+		log.Printf("password-vault: changes of access are told to the Session Broker at %s (ADR-0223)", brokerURL)
 	}
 	routes := srv.Routes()
 	log.Fatal(rt.ListenAndServe(":"+port, routes, interfaces.CallerRules()))
@@ -191,7 +218,8 @@ func rotateEvery(svc *application.VaultService, every time.Duration) {
 // proves the key and the token work; KMS_KEY_HEX, if still given, opens what was sealed before
 // and seals nothing. Without Transit, KMS_KEY_HEX is the key, as before — required with a
 // database: a random per-process key would make every secret unreadable after a restart.
-func keyring(dsn, kmsKeyHex string) *infrastructure.Keyring {
+// The Transit client is returned too, nil without one: it also reaches the SSH authority (ADR-0226).
+func keyring(dsn, kmsKeyHex string) (*infrastructure.Keyring, *transit.Client) {
 	client, configured, err := transit.FromEnv(os.Getenv)
 	if err != nil {
 		log.Fatalf("password-vault: %v — refusing to start", err)
@@ -206,7 +234,7 @@ func keyring(dsn, kmsKeyHex string) *infrastructure.Keyring {
 		}
 		ring, _ := infrastructure.NewKeyring(local)
 		log.Printf("password-vault: secrets are sealed under the local key %s (KMS_KEY_HEX; no Transit configured)", local.KeyID())
-		return ring
+		return ring, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*transit.Timeout)
 	defer cancel()
@@ -238,7 +266,50 @@ func keyring(dsn, kmsKeyHex string) *infrastructure.Keyring {
 	for _, id := range ring.PreviousKeyIDs() {
 		log.Printf("password-vault: secrets sealed under %s are still read (KMS_KEY_HEX), and re-sealed under %s in the background (ADR-0055); nothing new is sealed under it", id, current.KeyID())
 	}
-	return ring
+	return ring, client
+}
+
+// sshAuthority gives svc the authority that signs the certificates of SSH accounts (ADR-0226):
+// SSH_CA_MOUNT, SSH_CA_ROLE and SSH_CA_PUBLIC_KEY_FILE together, on the OpenBao of TRANSIT_ADDR.
+// None set: no account can open with a certificate. Anything else that does not work is fatal.
+func sshAuthority(svc *application.VaultService, client *transit.Client) {
+	mount, role, keyFile := os.Getenv("SSH_CA_MOUNT"), os.Getenv("SSH_CA_ROLE"), os.Getenv("SSH_CA_PUBLIC_KEY_FILE")
+	sources, ttl := os.Getenv("SSH_CA_SOURCE_ADDRESSES"), os.Getenv("SSH_CA_TTL_SECONDS")
+	if mount == "" && role == "" && keyFile == "" && sources == "" && ttl == "" {
+		log.Printf("password-vault: no SSH certificate authority configured: SSH accounts open with a password (ADR-0226)")
+		return
+	}
+	if mount == "" || role == "" || keyFile == "" {
+		log.Fatalf("password-vault: SSH_CA_MOUNT, SSH_CA_ROLE and SSH_CA_PUBLIC_KEY_FILE go together — refusing to start")
+	}
+	if client == nil {
+		log.Fatalf("password-vault: SSH_CA_* needs the OpenBao of TRANSIT_ADDR — refusing to start")
+	}
+	if err := transit.CheckSSHRole(mount, role); err != nil {
+		log.Fatalf("password-vault: SSH_CA_MOUNT, SSH_CA_ROLE: %v", err)
+	}
+	raw, err := os.ReadFile(keyFile)
+	if err != nil {
+		log.Fatalf("password-vault: SSH_CA_PUBLIC_KEY_FILE cannot be read — refusing to start")
+	}
+	public, err := sshcert.ParsePublicKey(string(raw))
+	if err != nil {
+		log.Fatalf("password-vault: SSH_CA_PUBLIC_KEY_FILE: %v", err)
+	}
+	sources, err = application.NormalizeSourceAddresses(sources)
+	if err != nil {
+		log.Fatalf("password-vault: SSH_CA_SOURCE_ADDRESSES: %v", err)
+	}
+	life := boundedIntEnv("SSH_CA_TTL_SECONDS", int(application.DefaultSSHCertificateTTL/time.Second), int(application.MinSSHCertificateTTL/time.Second), int(application.MaxSSHCertificateTTL/time.Second))
+	ctx, cancel := context.WithTimeout(context.Background(), 2*transit.Timeout)
+	defer cancel()
+	if err := svc.WithSSHAuthority(ctx, application.SSHAuthority{
+		Signer:    infrastructure.OpenBaoSSHSigner{Client: client, Mount: mount, Role: role},
+		PublicKey: public, TTL: time.Duration(life) * time.Second, SourceAddress: sources,
+	}); err != nil {
+		log.Fatalf("password-vault: the SSH authority (SSH_CA_*): %v — refusing to start", err)
+	}
+	log.Printf("password-vault: certificates of SSH accounts are signed by %s, for %ds at most (ADR-0226)", ssh.FingerprintSHA256(public), life)
 }
 
 // rewrapEvery re-seals under the current key what the earlier keys still protect (ADR-0055):

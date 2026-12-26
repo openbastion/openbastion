@@ -55,6 +55,7 @@ message CreateSessionRequest {
   string privileged_account_id = 2;
   Protocol protocol = 3;
   string justification = 4;
+  // Session ordinaire : 1..480, 60 si absente ; hors bornes, INVALID_ARGUMENT (400).
   int32 duration_minutes = 5;
   // Dérogation d'urgence à l'enregistrement (ADR-0009). Exige une justification
   // d'au moins 10 caractères, une durée bornée par la plateforme et une politique
@@ -80,6 +81,9 @@ message Session {
   google.protobuf.Timestamp decided_at = 10;
   bool approval_required = 11;  // la demande attend l'approbation d'une autre personne (ADR-0067)
   string ticket = 12;           // référence de la demande, absente si aucun ticket accepté
+  // La personne pour qui un administrateur a ouvert la session (ADR-0207) ; vide sinon. Elle
+  // seule s'y connecte ; requested_by reste l'administrateur.
+  string on_behalf_of = 13;
 }
 
 message DecideBreakGlassRequest {

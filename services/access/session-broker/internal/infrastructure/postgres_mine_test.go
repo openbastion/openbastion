@@ -27,9 +27,9 @@ func TestPostgres_MySessions_TheRequestersRows_AndNoPageOnceOneIsTampered(t *tes
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	ids := []string{uniqueID("mine_old"), uniqueID("mine_new"), uniqueID("theirs")}
 	for i, s := range []*domain.Session{
-		{ID: ids[0], RequestedBy: alice, Status: domain.StatusTerminated, CreatedAt: now.Add(-2 * time.Hour)},
-		{ID: ids[1], RequestedBy: alice, Status: domain.StatusActive, CreatedAt: now.Add(-time.Hour)},
-		{ID: ids[2], RequestedBy: bob, Status: domain.StatusActive, CreatedAt: now.Add(-30 * time.Minute)},
+		{ID: ids[0], RequesterID: alice, Status: domain.StatusTerminated, CreatedAt: now.Add(-2 * time.Hour)},
+		{ID: ids[1], RequesterID: alice, Status: domain.StatusActive, CreatedAt: now.Add(-time.Hour)},
+		{ID: ids[2], RequesterID: bob, Status: domain.StatusActive, CreatedAt: now.Add(-30 * time.Minute)},
 	} {
 		s.Protocol, s.PrivilegedAccountID, s.Justification, s.ExpiresAt = "ssh", "acc", "j", now.Add(time.Hour)
 		if err := store.Save(ctx, s); err != nil {
@@ -40,7 +40,7 @@ func TestPostgres_MySessions_TheRequestersRows_AndNoPageOnceOneIsTampered(t *tes
 	if err := db.QueryRow(`SELECT count(*) FROM pg_indexes WHERE indexname = 'sessions_requester_created_idx'`).Scan(&index); err != nil || index == 0 {
 		t.Fatalf("migration 009's index: %d, %v", index, err)
 	}
-	broker := application.NewSessionBrokerService(store, allowNothing{}, nil, nil, nil, nil)
+	broker := application.NewSessionBrokerService(store, allowNothing{}, nil, nil, nil, nil, everyoneActive{})
 	r, err := broker.MySessions(ctx, alice, application.MySessionsRequest{})
 	if err != nil || len(r.Sessions) != 2 || r.Sessions[0].ID != ids[1] || r.Sessions[1].ID != ids[0] {
 		t.Fatalf("alice's sessions: %v, %v", r.Sessions, err)

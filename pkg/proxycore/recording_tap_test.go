@@ -145,7 +145,7 @@ func TestRecordingTap_EscapeSequencesAreDropped(t *testing.T) {
 	_, _ = tap.Write([]byte("\x1b[A\x1b[D\x1bOBls\r"))
 	// Bracketed paste markers around a pasted command.
 	_, _ = tap.Write([]byte("\x1b[200~uname -a\x1b[201~\r"))
-	assertCommands(t, rec, "ls", "uname -a")
+	assertCommands(t, rec, "ls "+UnfollowedInput, "uname -a")
 }
 
 func TestRecordingTap_EscapeSequenceSplitAcrossWrites(t *testing.T) {
@@ -155,23 +155,23 @@ func TestRecordingTap_EscapeSequenceSplitAcrossWrites(t *testing.T) {
 	_, _ = tap.Write([]byte("["))
 	_, _ = tap.Write([]byte("1;5C"))
 	_, _ = tap.Write([]byte("s\r"))
-	assertCommands(t, rec, "ls")
+	assertCommands(t, rec, "ls "+UnfollowedInput)
 }
 
 func TestRecordingTap_TabAndOtherControlBytesAreNotPartOfTheCommand(t *testing.T) {
 	rec := &captureRecorder{}
 	tap := NewRecordingTap(rec, "s")
 	_, _ = tap.Write([]byte("ca\tt\x01 f\x04ile\r"))
-	assertCommands(t, rec, "cat file")
+	assertCommands(t, rec, "cat file "+UnfollowedInput)
 }
 
 func TestRecordingTap_OverlongLineIsTruncatedNotUnbounded(t *testing.T) {
 	rec := &captureRecorder{}
 	tap := NewRecordingTap(rec, "s")
-	_, _ = tap.Write(append(make([]byte, 0), []byte(strings.Repeat("a", maxLineBytes*3))...))
+	_, _ = tap.Write(append(make([]byte, 0), []byte(strings.Repeat("a", MaxLineBytes*3))...))
 	_, _ = tap.Write([]byte("\r"))
-	if len(rec.entries) != 1 || len(rec.entries[0].Command) != maxLineBytes {
-		t.Fatalf("expected one entry truncated to %d bytes, got %d entries (first len %d)", maxLineBytes, len(rec.entries), len(rec.entries[0].Command))
+	if len(rec.entries) != 1 || len(rec.entries[0].Command) != MaxLineBytes {
+		t.Fatalf("expected one entry truncated to %d bytes, got %d entries (first len %d)", MaxLineBytes, len(rec.entries), len(rec.entries[0].Command))
 	}
 }
 

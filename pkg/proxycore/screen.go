@@ -2,6 +2,11 @@ package proxycore
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"sync"
@@ -273,6 +278,15 @@ type Resizer interface {
 	Resizable() bool
 }
 
+// ScreenLeaver is a ScreenSession that must not leave its target at any moment (ADR-0233): Leave is
+// called when the operator is gone and the session is still allowed, before Close. It takes no
+// further input, shows nothing, and returns once the target can be left, within a bound of its own,
+// or as soon as ctx ends. An end the operator did not choose (revocation, expiry, lost recording,
+// invalid input) never calls it: the target is cut at once (ADR-0018).
+type ScreenLeaver interface {
+	Leave(ctx context.Context)
+}
+
 // MinResizeInterval paces the resizes (ADR-0095 §4): each costs the target a reactivation and the
 // recording a key frame. One asked sooner waits, and only the latest asked is kept.
 const MinResizeInterval = time.Second
@@ -300,6 +314,76 @@ type ScreenKeyFrameRequesterSink interface {
 // reach the protocol engine.
 type ScreenInputSource interface {
 	ReceiveInput(ctx context.Context) ([]byte, error)
+}
+
+// ScreenInput carries server-derived provenance alongside normalized input bytes. Actor identity
+// is never accepted from the input payload; the source obtains it from the consumed proxy ticket.
+type ScreenInput struct {
+	Data              []byte
+	ActorKind         string
+	ActorUserID       string
+	TakeoverRequestID string
+	TakeoverMode      string
+	Ack               chan error // optional acknowledgement used by proxy-side revocation barriers
+}
+
+type AttributedScreenInputSource interface {
+	ReceiveAttributedInput(ctx context.Context) (ScreenInput, error)
+}
+
+// ScreenInputRefusalObserver is implemented by a source that audits the inputs the relay refuses as
+// invalid. The input is dropped and the session ends whatever the observer does; it must not block.
+type ScreenInputRefusalObserver interface {
+	ScreenInputRefused(ctx context.Context, input ScreenInput, overBudget bool)
+}
+
+type ScreenInputEvidence struct {
+	SessionID         string
+	Protocol          string
+	AccountID         string
+	ActorKind         string
+	ActorUserID       string
+	TakeoverRequestID string
+	TakeoverMode      string
+	Sequence          uint64
+	Kind              string
+	SHA256            string
+}
+
+type ScreenInputRecorder interface {
+	RecordScreenInput(ctx context.Context, evidence ScreenInputEvidence) error
+}
+
+// inputFingerprint marks each input of one session without saying what it was. A key event has a few
+// thousand possible values: a bare SHA-256 of it is read back by hashing them all, and the audit would
+// hold what the operator typed, passwords included. The key is drawn for the session, stays in memory
+// and dies with it; the sequence number keeps two presses of the same key from looking alike.
+type inputFingerprint [32]byte
+
+func newInputFingerprint() (*inputFingerprint, error) {
+	var key inputFingerprint
+	if _, err := rand.Read(key[:]); err != nil {
+		return nil, fmt.Errorf("proxycore: drawing the input fingerprint key: %w", err)
+	}
+	return &key, nil
+}
+
+func (k *inputFingerprint) of(sequence uint64, data []byte) string {
+	mac := hmac.New(sha256.New, k[:])
+	mac.Write(binary.BigEndian.AppendUint64(nil, sequence))
+	mac.Write(data)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func acknowledgeScreenInput(input ScreenInput, err error) {
+	if input.Ack == nil {
+		return
+	}
+	select {
+	case input.Ack <- err:
+	default:
+	}
+	close(input.Ack)
 }
 
 // ServeScreen runs a graphical session through the same revocable lifecycle as
@@ -422,6 +506,20 @@ func (s *trackingInputScreenSink) ReceiveInput(ctx context.Context) ([]byte, err
 	return s.input.ReceiveInput(ctx)
 }
 
+func (s *trackingInputScreenSink) ReceiveAttributedInput(ctx context.Context) (ScreenInput, error) {
+	if source, ok := s.input.(AttributedScreenInputSource); ok {
+		return source.ReceiveAttributedInput(ctx)
+	}
+	data, err := s.input.ReceiveInput(ctx)
+	return ScreenInput{Data: data}, err
+}
+
+func (s *trackingInputScreenSink) ScreenInputRefused(ctx context.Context, input ScreenInput, overBudget bool) {
+	if observer, ok := s.input.(ScreenInputRefusalObserver); ok {
+		observer.ScreenInputRefused(ctx, input, overBudget)
+	}
+}
+
 func (s *trackingScreenSink) SetKeyFrameRequester(request func()) {
 	if sink, ok := s.ScreenSink.(ScreenKeyFrameRequesterSink); ok {
 		sink.SetKeyFrameRequester(request)
@@ -442,8 +540,8 @@ func (s *trackingScreenSink) Send(ctx context.Context, message screenstream.Mess
 func (s *trackingScreenSink) ended() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.endSent }
 
 type screenInputResult struct {
-	data []byte
-	err  error
+	input ScreenInput
+	err   error
 }
 
 // recordScreenFrame waits for the acknowledgement of one frame, for ackTimeout at most. The end of
@@ -554,7 +652,11 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 	closeTarget := sync.OnceValue(session.Close)
 	stopCut := context.AfterFunc(ctx, func() { _ = closeTarget() })
 	defer stopCut()
+	operatorLeft := false
 	defer func() {
+		if leaver, ok := session.(ScreenLeaver); ok && operatorLeft {
+			leaver.Leave(ctx) // stopCut still stands: a revocation meanwhile closes the target itself
+		}
 		if closeErr := closeTarget(); relayErr == nil && closeErr != nil {
 			relayErr = closeErr
 		}
@@ -566,7 +668,7 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 		sealErr := recorder.Seal(sealCtx, meta.SessionID, lastAck)
 		cancel()
 		if sealErr != nil {
-			relayErr = errors.Join(relayErr, fmt.Errorf("%w: sealing screen recording", ErrRecordingLost))
+			relayErr = errors.Join(relayErr, fmt.Errorf("%w: sealing screen recording: %w", ErrRecordingLost, sealErr))
 		}
 		endCode, endText := screenEndStatus(relayErr)
 		endCtx, endCancel := context.WithTimeout(context.WithoutCancel(cleanupCtx), 500*time.Millisecond)
@@ -594,14 +696,30 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 	var offset uint64
 	sawKey := false
 	var inputResults <-chan screenInputResult
-	if source, ok := sink.(ScreenInputSource); ok {
+	if source, ok := sink.(AttributedScreenInputSource); ok {
+		ch := make(chan screenInputResult, 1)
+		inputResults = ch
+		go func() {
+			for {
+				input, err := source.ReceiveAttributedInput(ctx)
+				select {
+				case ch <- screenInputResult{input: input, err: err}:
+				case <-ctx.Done():
+					return
+				}
+				if err != nil {
+					return
+				}
+			}
+		}()
+	} else if source, ok := sink.(ScreenInputSource); ok {
 		ch := make(chan screenInputResult, 1)
 		inputResults = ch
 		go func() {
 			for {
 				data, err := source.ReceiveInput(ctx)
 				select {
-				case ch <- screenInputResult{data: data, err: err}:
+				case ch <- screenInputResult{input: ScreenInput{Data: data}, err: err}:
 				case <-ctx.Done():
 					return
 				}
@@ -617,6 +735,66 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 		return errors.New("proxycore: screen engine returned no frame stream")
 	}
 	sequence := uint64(1)
+	inputOrdinal := uint64(0)
+	fingerprint, err := newInputFingerprint()
+	if err != nil {
+		return err
+	}
+	refuseInput := func(input ScreenInput, overBudget bool) {
+		if observer, ok := sink.(ScreenInputRefusalObserver); ok {
+			observer.ScreenInputRefused(ctx, input, overBudget)
+		}
+	}
+	recordInput := func(input ScreenInput, event screenstream.InputEvent) error {
+		actorKind, actorID := input.ActorKind, input.ActorUserID
+		if actorKind == "" {
+			actorKind = "requester"
+		}
+		if actorID == "" {
+			actorID = meta.ActorID
+		}
+		if actorID == "" || (actorKind != "requester" && actorKind != "administrator" && actorKind != "system") {
+			return fmt.Errorf("%w: screen input has no trusted actor", ErrScreenInputInvalid)
+		}
+		if event.Type != screenstream.InputResize && event.Type != screenstream.InputKey && event.Type != screenstream.InputPointer && event.Type != screenstream.InputPointerRelative && event.Type != screenstream.InputReleaseAll {
+			return fmt.Errorf("%w: unsupported attributed screen input", ErrScreenInputInvalid)
+		}
+		if actorKind == "administrator" && event.Type != screenstream.InputKey && event.Type != screenstream.InputPointer && event.Type != screenstream.InputPointerRelative && event.Type != screenstream.InputReleaseAll {
+			return fmt.Errorf("%w: takeover input channel accepts only keyboard and pointer events", ErrScreenInputInvalid)
+		}
+		inputRecorder, ok := recorder.(ScreenInputRecorder)
+		if !ok || meta.AccountID == "" {
+			return fmt.Errorf("%w: attributed input recorder unavailable", ErrRecordingLost)
+		}
+		if inputOrdinal >= uint64(^uint64(0)>>1) {
+			return fmt.Errorf("%w: input sequence exhausted", ErrScreenSequence)
+		}
+		inputOrdinal++
+		kind := "pointer"
+		switch event.Type {
+		case screenstream.InputKey:
+			kind = "key"
+		case screenstream.InputReleaseAll:
+			kind = "release_all"
+		case screenstream.InputResize:
+			kind = "resize"
+		}
+		evidence := ScreenInputEvidence{SessionID: meta.SessionID, Protocol: screenProtocolName(meta.ScreenProtocol), AccountID: meta.AccountID, ActorKind: actorKind, ActorUserID: actorID, TakeoverRequestID: input.TakeoverRequestID, TakeoverMode: input.TakeoverMode, Sequence: inputOrdinal, Kind: kind, SHA256: fingerprint.of(inputOrdinal, input.Data)}
+		inputCtx, inputCancel := context.WithTimeout(ctx, ackTimeout)
+		recordErr := inputRecorder.RecordScreenInput(inputCtx, evidence)
+		inputCancel()
+		if recordErr != nil {
+			// Revocation/expiry cancels an in-flight metadata acknowledgement. The input
+			// has not reached the target (RecordScreenInput is before session.Input), so
+			// preserve the authoritative session end reason instead of reporting a lost
+			// recording. A timeout while the session is still live remains fail-closed.
+			if ctx.Err() != nil {
+				return screenContextEnd(ctx)
+			}
+			return fmt.Errorf("%w: input attribution acknowledgement missing", ErrRecordingLost)
+		}
+		return nil
+	}
 	hello := screenstream.Message{
 		Type: screenstream.TypeHello, Sequence: 0, Timestamp: time.Now().UTC(),
 		Protocol: meta.ScreenProtocol, ExpiresAt: meta.ExpiresAt, SessionID: meta.SessionID,
@@ -642,6 +820,7 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 		return fmt.Errorf("proxycore: invalid screen HELLO: %w", err)
 	}
 	if err := sink.Send(ctx, hello); err != nil {
+		operatorLeft = true
 		return err
 	}
 	for {
@@ -653,24 +832,35 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 				return screenContextEnd(ctx)
 			}
 			if !ok || incoming.err != nil {
+				operatorLeft = true
 				return fmt.Errorf("proxycore: screen input transport closed")
 			}
-			if screenstream.IsPasteInput(incoming.data) {
+			if screenstream.IsPasteInput(incoming.input.Data) {
+				if incoming.input.ActorKind == "administrator" {
+					refuseInput(incoming.input, false)
+					return fmt.Errorf("%w: takeover input channel cannot paste secrets", ErrScreenInputInvalid)
+				}
 				// An operator's password (ADR-0133): out of the input budget. One the HELLO did not
 				// offer, or malformed, breaks the contract; one refused (no token, a ciphertext that
 				// does not open) is audited, and the session goes on.
-				in, err := screenstream.DecodePasteInput(incoming.data)
+				in, err := screenstream.DecodePasteInput(incoming.input.Data)
 				if err != nil || paste == nil {
+					refuseInput(incoming.input, false)
 					return fmt.Errorf("%w: a paste the session does not take", ErrScreenInputInvalid)
 				}
 				paste.handle(ctx, in)
 				continue
 			}
-			if screenstream.IsClipboardInput(incoming.data) {
+			if screenstream.IsClipboardInput(incoming.input.Data) {
+				if incoming.input.ActorKind == "administrator" {
+					refuseInput(incoming.input, false)
+					return fmt.Errorf("%w: takeover input channel cannot use clipboard", ErrScreenInputInvalid)
+				}
 				// A text pasted by the operator (ADR-0096): out of the input budget, bounded on its own.
 				// One the HELLO did not offer breaks the contract, as any invalid input does.
-				text, err := screenstream.DecodeClipboardInput(incoming.data)
+				text, err := screenstream.DecodeClipboardInput(incoming.input.Data)
 				if err != nil || !hello.ClipboardToTarget {
+					refuseInput(incoming.input, false)
 					return fmt.Errorf("%w: a clipboard text the session does not take", ErrScreenInputInvalid)
 				}
 				message, moved, err := clipboard.transfer(ctx, screenstream.ClipboardToTarget, text, sequence+offset)
@@ -684,12 +874,17 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 				}
 				continue
 			}
-			event, err := screenstream.DecodeInput(incoming.data, frameWidth, frameHeight)
+			event, err := screenstream.DecodeInput(incoming.input.Data, frameWidth, frameHeight)
 			if err != nil {
+				refuseInput(incoming.input, false)
 				return fmt.Errorf("%w: invalid operator input", ErrScreenInputInvalid)
 			}
 			if event.Type == screenstream.InputResize {
-				// Not an input to the target, and paced on its own: out of the input budget.
+				// Resize is recorded as a requester action; the takeover channel deliberately rejects it.
+				if err := recordInput(incoming.input, event); err != nil {
+					acknowledgeScreenInput(incoming.input, err)
+					return err
+				}
 				if !hello.Resizable {
 					continue // a session that cannot resize receives none
 				}
@@ -703,19 +898,30 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 				}
 				lastResize = time.Now()
 				if err := session.Input(event); err != nil {
-					return screenInputFailure(ctx, "protocol engine rejected a resize")
+					inputErr := screenInputFailure(ctx, "protocol engine rejected a resize")
+					acknowledgeScreenInput(incoming.input, inputErr)
+					return inputErr
 				}
+				acknowledgeScreenInput(incoming.input, nil)
 				continue
 			}
 			switch budget.admit(event, time.Now()) {
 			case screenInputCoalesce:
 				continue
 			case screenInputRefuse:
+				refuseInput(incoming.input, true)
 				return fmt.Errorf("%w: input beyond the session's budget", ErrScreenInputInvalid)
 			}
-			if err := session.Input(event); err != nil {
-				return screenInputFailure(ctx, "protocol engine rejected input")
+			if err := recordInput(incoming.input, event); err != nil {
+				acknowledgeScreenInput(incoming.input, err)
+				return err
 			}
+			if err := session.Input(event); err != nil {
+				inputErr := screenInputFailure(ctx, "protocol engine rejected input")
+				acknowledgeScreenInput(incoming.input, inputErr)
+				return inputErr
+			}
+			acknowledgeScreenInput(incoming.input, nil)
 		case <-resizeDue:
 			resizeDue = nil
 			if pendingResize != nil {
@@ -726,6 +932,7 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 				}
 			}
 		case err := <-display.failed:
+			operatorLeft = true
 			return err
 		case text, ok := <-clipboardTexts:
 			if !ok {
@@ -778,8 +985,11 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 				}
 			}
 			ack, err := recordScreenFrame(ctx, recorder, meta.SessionID, recordFrame, ackTimeout)
-			if err != nil || ack != frame.Sequence {
-				return fmt.Errorf("%w: frame acknowledgement missing or ambiguous", ErrRecordingLost)
+			if err != nil {
+				return fmt.Errorf("%w: frame acknowledgement failed: %w", ErrRecordingLost, err)
+			}
+			if ack != frame.Sequence {
+				return fmt.Errorf("%w: frame acknowledgement sequence mismatch: got %d, want %d", ErrRecordingLost, ack, frame.Sequence)
 			}
 			lastAck = ack
 			sawKey = true

@@ -25,6 +25,8 @@ L'accès est accordé immédiatement si vous en avez le droit et que le compte n
 
 **Sessions → Mes sessions** liste les sessions que vous avez demandées, les plus récentes d'abord, avec leur statut, y compris celles qui ont été refusées (`GET /me/sessions`). « Ouvrir » affiche une session dans la vue « En direct ».
 
+Un administrateur peut ouvrir une session pour vous (ADR-0207). Elle apparaît dans « Mes sessions » avec la mention « Ouverte par un administrateur ». Personne d'autre que vous ne peut s'y connecter ; vous pouvez aussi y mettre fin sans l'utiliser.
+
 Si une de vos sessions ne peut pas être vérifiée, la page indique que vos sessions ne peuvent pas être affichées. Aucune liste partielle n'est montrée : signalez-le à votre administrateur.
 
 ## Dans le User Portal

@@ -5,6 +5,7 @@
 package interfaces
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"log"
@@ -32,6 +33,10 @@ func NewHTTPServer(svc *application.AuthorizationService) *HTTPServer {
 func (s *HTTPServer) Routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/authz/v1/policies", s.handleCreatePolicy)
+	mux.HandleFunc("POST /authz/v1/policies/list", s.handleListPolicies) // ADR-0225
+	mux.HandleFunc("POST /authz/v1/policies/explain", s.handleExplain)
+	mux.HandleFunc("POST /authz/v1/policies/simulate", s.handleSimulate)
+	mux.HandleFunc("POST /authz/v1/policies/{policy_id}/withdraw", s.handleWithdraw) // ADR-0231
 	mux.HandleFunc("/authz/v1/check-access", s.handleCheckAccess)
 	mux.HandleFunc("/authz/v1/capabilities", s.handleCapabilities)
 	mux.HandleFunc("/healthz", s.handleHealthz)
@@ -62,7 +67,9 @@ type createPolicyRequest struct {
 	ActionPattern   json.RawMessage `json:"actionPattern"`
 	Effect          string          `json:"effect"`
 	CreatedBy       string          `json:"createdBy"`
+	ActorID         string          `json:"actorId"`
 	ActorRoles      []string        `json:"actorRoles"`
+	Proof           json.RawMessage `json:"proof"` // of an allow (ADR-0232); the Authentication Service's to read
 }
 
 type createPolicyResponse struct {
@@ -82,17 +89,27 @@ func (s *HTTPServer) handleCreatePolicy(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, domain.ErrInvalidPolicyPattern.Error(), http.StatusBadRequest)
 		return
 	}
-	p, err := s.svc.CreatePolicy(r.Context(), req.ActorRoles, req.Name, req.Role, req.ResourcePattern, actionPattern, domain.Effect(req.Effect), req.CreatedBy)
+	p, err := s.svc.CreatePolicy(r.Context(), req.ActorRoles, req.Name, req.Role, req.ResourcePattern, actionPattern, domain.Effect(req.Effect), req.CreatedBy, cmp.Or(req.ActorID, req.CreatedBy), given(req.Proof))
 	if err != nil {
 		// A refusal says why; a duplicate is a conflict; anything else is the store failing —
 		// a 503 whose cause stays in this log (ADR-0043): the Gateway relays this body.
 		switch {
+		case writeProofError(w, err):
 		case errors.Is(err, application.ErrAccessDenied):
 			http.Error(w, err.Error(), http.StatusForbidden)
 		case errors.Is(err, domain.ErrAlreadyExists):
 			http.Error(w, domain.ErrAlreadyExists.Error(), http.StatusConflict)
+		case errors.Is(err, application.ErrLocksAuthorOut):
+			http.Error(w, application.ErrLocksAuthorOut.Error(), http.StatusConflict)
 		case errors.Is(err, domain.ErrInvalidPolicyPattern):
 			http.Error(w, domain.ErrInvalidPolicyPattern.Error(), http.StatusBadRequest)
+		case errors.Is(err, domain.ErrInvalidEffect):
+			http.Error(w, domain.ErrInvalidEffect.Error(), http.StatusBadRequest)
+		case errors.Is(err, domain.ErrInvalidPolicyText):
+			http.Error(w, domain.ErrInvalidPolicyText.Error(), http.StatusBadRequest)
+		case errors.Is(err, application.ErrAuditUnavailable):
+			log.Printf("authorization: creating a policy failed: %v", err)
+			http.Error(w, application.ErrAuditUnavailable.Error(), http.StatusServiceUnavailable)
 		case errors.Is(err, domain.ErrBreakGlassNotNamed): // ADR-0191
 			http.Error(w, domain.ErrBreakGlassNotNamed.Error(), http.StatusBadRequest)
 		default:

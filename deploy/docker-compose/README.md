@@ -57,11 +57,11 @@ $C logs demo-ssh-target | grep 'host key'
 For a real target, read the key on the target itself (`/etc/ssh/ssh_host_ed25519_key.pub`),
 not over the network the pin protects.
 
-## Graphical VNC sessions (ADR-0071)
+## Graphical VNC and RDP sessions (ADR-0071, ADR-0088)
 
-The Go-native proxy is optional and currently serves **VNC only**; RDP is deliberately refused until its engine and protocol-security tests exist. It uses a separate, explicit PEM bundle for target TLS trust. Do not point it at the internal service CA unless that CA is intentionally the trust anchor for the VNC targets.
+The Go-native proxy is optional: without the `rdp-vnc` profile, neither VNC nor RDP is served. With it, **both are open**: RDP has been on by default since 13 November 2026, and `RDP_ENABLED=false` in `.env` shuts it at the Session Broker and at the proxy. RDP coverage is still partial: read the [known limitations](../../docs/security/known-limitations.md) first. The proxy uses a separate, explicit PEM bundle for target TLS trust. Do not point it at the internal service CA unless that CA is intentionally the trust anchor for these targets.
 
-1. Set `SCREEN_TARGET_CA_FILE` to a host path containing the PEM CA certificates that should trust the VNC targets.
+1. Set `SCREEN_TARGET_CA_FILE` to a host path containing the PEM CA certificates that the VNC and RDP targets' certificates chain to.
 2. Configure the Video Recorder profile as described above, then enable both profiles:
 
    ```sh
@@ -71,7 +71,7 @@ The Go-native proxy is optional and currently serves **VNC only**; RDP is delibe
      --profile recording --profile rdp-vnc up -d --build --wait
    ```
 
-The Session Broker routes a session based on its stored protocol. The Gateway returns an HttpOnly, SameSite=Strict one-use attach cookie for VNC and relays the binary screen WebSocket; the proxy ticket is never returned to browser JavaScript. The Admin UI opens the screen from an active VNC session.
+The Session Broker routes a session based on its stored protocol. The Gateway returns an HttpOnly, SameSite=Strict one-use attach cookie for VNC and RDP and relays the binary screen WebSocket; the proxy ticket is never returned to browser JavaScript. The Admin UI opens the screen from an active VNC or RDP session.
 
 `--env-file deploy/docker-compose/.env.recording` is for installations upgraded with `init-recording.sh`: on a new installation that file does not exist and the credentials are in `.env`, so drop the option. The bundle named by `SCREEN_TARGET_CA_FILE` is mounted with the mode of the file and read by an unprivileged user: make it world-readable (`0644`), it holds only public certificates.
 
@@ -102,7 +102,7 @@ terminal relays and requires a fresh attach.
 ## Video recordings
 
 The default stack does not enable video storage. The separate profile requires an external
-Transit endpoint and an operator-provided token/CA; it uses SeaweedFS 4.56 over HTTPS with
+Transit endpoint and an operator-provided token/CA; it uses the pinned SeaweedFS over HTTPS with
 client-certificate verification and stores object data in the persistent `seaweedfs-data`
 volume. Video segments are encrypted by the Recorder before they reach S3.
 
@@ -177,7 +177,7 @@ bypass are rejected, overwrites preserve earlier versions, and a key-only delete
 destroy the retained versions.
 
 For a fully disposable local run, use `deploy/docker-compose/test-video-recorder-worm.sh` from the
-repository root. It starts the pinned SeaweedFS 4.56 image with separate temporary provisioner and
+repository root. It starts the SeaweedFS image `docker-compose.yml` pins with separate temporary provisioner and
 Recorder identities, creates a versioned Object-Lock bucket, runs both the S3 permission test and
 the SIGKILL/recovery test, then removes the container and its temporary data. Set
 `TEST_DATABASE_URL` to an isolated PostgreSQL 16 test database; the Video Recorder test setup
@@ -215,12 +215,12 @@ go test ./services/recording-audit/video-recorder/internal/application \
 This proves orphan detection after a real process exit, not automatic recovery. The command does not
 reattach or delete the object.
 
-## Browser SSH terminal and Shadow observation (ADR-0201 / ADR-0215 / ADR-0205)
+## Browser SSH terminal, Shadow observation and takeover (ADR-0201 / ADR-0215 / ADR-0205 / ADR-0206)
 
 The Compose stack includes a dedicated Redis service for shared Gateway attachment state.
 It is reachable only on the internal network, accepts TLS 1.3 with a client certificate, and
-uses separate generated ACL identities and key namespaces for SSH terminal and Shadow observation.
-Shadow's AES-256-GCM key, ACL password, username and namespace are distinct from SSH terminal values.
+uses separate generated ACL identities and key namespaces for the SSH terminal, Shadow observation and
+the takeover. Each has its own AES-256-GCM key, ACL password, username and namespace.
 The Shadow store keeps only token digests and AES-GCM-sealed Proxy capabilities; Lua scripts make
 one-shot consumption and active-observer exclusion atomic across Gateway replicas.
 The ACL file is generated by a one-shot job, owned by `root:redis` and read-only to the Redis
@@ -229,8 +229,8 @@ persistence. Redis restart or loss clears pending tickets, slots and leases; use
 and one-use attach ticket (the opaque cookie alone is not authorization). Do not reuse this instance
 for cache, application data or unrelated workloads.
 
-Fresh installations receive independent `SSH_TERMINAL_REDIS_*` and `SHADOW_ATTACH_REDIS_*`
-secrets from `init.sh`. Existing installations must add only missing secrets without rotating
+Fresh installations receive independent `SSH_TERMINAL_REDIS_*`, `SHADOW_ATTACH_REDIS_*` and
+`TAKEOVER_ATTACH_REDIS_*` secrets from `init.sh`. Existing installations must add only missing secrets without rotating
 existing keys:
 
 ```sh
@@ -257,6 +257,11 @@ VITE_OPENBASTION_WEB_SFTP=true
 SOURCE_REVISION=$(git rev-parse HEAD) docker compose \
   -f deploy/docker-compose/docker-compose.yml up -d --build --wait
 ```
+
+The takeover, an administrator typing in someone else's RDP or VNC session, is off as well. Two
+settings turn it on, plus the second factor it requires: see
+[`docs/administration/session-takeover.md`](../../docs/administration/session-takeover.md). An
+installation without `TAKEOVER_ATTACH_REDIS_*` secrets keeps starting as long as it stays off.
 
 The Gateway uses its own `api-gateway` client certificate; Redis presents the separate `redis`
 server identity. `redis-acl.sh` creates the dedicated ACL file at startup. The API Gateway fails
@@ -286,6 +291,13 @@ available Redis endpoint with the same TLS, ACL, namespace and no-fallback guara
 | `SHADOW_ATTACH_REDIS_USERNAME` | `openbastion-shadow` | Dedicated Shadow Redis ACL identity |
 | `SHADOW_ATTACH_REDIS_NAMESPACE` | `openbastion:gateway:shadow-attach` | Shadow-only Redis key namespace, distinct from SSH terminal |
 | `SHADOW_ATTACH_REDIS_PASSWORD`, `SHADOW_ATTACH_REDIS_ENCRYPTION_KEY` | generated by `init.sh` / `init-redis.sh` | Shadow-only Redis ACL password and AES-256-GCM sealing key |
+| `RDP_ENABLED` | `true` | RDP sessions (ADR-0088), with `--profile rdp-vnc`: `false` shuts them at the Broker and at the screen proxy; anything other than `true` or `false` stops both services |
+| `SESSION_TAKEOVER_ENABLED` | `false` | Takeover of an RDP or VNC session (ADR-0206): the Broker, the screen proxy and, at build time (`--build`), both interfaces |
+| `WEB_TAKEOVER_ATTACH_STORE` | `disabled` | `redis` with the previous one; without its secrets the Gateway refuses to start |
+| `TAKEOVER_ATTACH_REDIS_USERNAME`, `TAKEOVER_ATTACH_REDIS_NAMESPACE` | `openbastion-takeover`, `openbastion:gateway:takeover-attach` | Takeover-only Redis ACL identity and key namespace |
+| `TAKEOVER_ATTACH_REDIS_PASSWORD`, `TAKEOVER_ATTACH_REDIS_ENCRYPTION_KEY` | generated by `init.sh` / `init-redis.sh` | Takeover-only Redis ACL password and AES-256-GCM sealing key |
+| `MFA_REQUIRED_ROLES`, `MFA_SECRET_KEY_HEX` | off | Roles that need a second factor, and the key sealing the TOTP secrets; set both ([second factor](../../docs/administration/second-factor.md)). Observation and takeover are refused without one |
+| `MFA_PHISHING_RESISTANT_ROLES`, `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGINS` | off | Security keys (ADR-0065) |
 | `VIDEO_RECORDER_TRANSIT_ADDR`, `VIDEO_RECORDER_TRANSIT_KEY`, `VIDEO_RECORDER_TRANSIT_TOKEN_FILE`, `VIDEO_RECORDER_TRANSIT_CA_FILE` | required with `--profile recording` | Transit wrapping key and credentials for the Video Recorder (ADR-0070) |
 
 ## Limits

@@ -35,7 +35,7 @@ Ces quatre scénarios ne déclenchent pas la même procédure — la qualificati
 | Video Recorder | Réplication de `video_recordings` et `video_recording_segments` avec PostgreSQL, et des objets chiffrés avec le stockage S3-compatible ; l'accès au même Transit et à la même clé (ou à sa version restaurée) est nécessaire au déchiffrement | Aligné sur PostgreSQL et le bucket |
 | Audit Service (chaîne d'audit) | Réplication de `audit_events` avec PostgreSQL — **sans les clés de chaîne (`AUDIT_CHAIN_KEY_HEX` et les précédentes, ADR-0027), l'histoire répliquée n'est plus vérifiable** : elles se sauvegardent et se restaurent séparément des données, comme la KEK | Aligné sur PostgreSQL |
 | Audit Service (alertes de session, ADR-0117/0122) | Sauvegarder/répliquer `session_alerts` et `session_alert_detection_outbox` avec PostgreSQL. Une entrée d'outbox référence son événement source : ne pas restaurer ou purger l'une de ces tables isolément. Après restauration, vérifier la chaîne puis laisser le worker reprendre les éléments échus ; les occurrences restent des projections, la chaîne d'audit reste la preuve | Aligné sur PostgreSQL |
-| Audit Service (archives, ADR-0032) | Les archives `AUDIT_ARCHIVE_DIR` se répliquent comme les ancres, **par un autre chemin que la base** ; elles ne sont pas nécessaires pour vérifier la chaîne restante (le point de contrôle suffit), seulement pour consulter les mois archivés | À chaque archive |
+| Audit Service (archives, ADR-0032) | Les archives `AUDIT_ARCHIVE_DIR` se répliquent comme les ancres, **par un autre chemin que la base** (avec les points signés d'ADR-0230, le service en dépose lui-même une copie dans le bucket verrouillé) ; elles ne sont pas nécessaires pour vérifier la chaîne restante (le point de contrôle suffit), seulement pour consulter les mois archivés | À chaque archive |
 | Audit Service (ancres, ADR-0028) | Le fichier `AUDIT_ANCHOR_FILE` se réplique **par un autre chemin que la base** (stockage en ajout seul, autre site) — restaurer base et ancres depuis la même source rendrait une réécriture indétectable ; sur le site DR, `verify-chain` contre les ancres répliquées dit si la base restaurée est celle qui a été ancrée | Période d'ancrage (60 s par défaut) |
 | Keycloak | Réplication de la base partagée, ou appui sur des IdP externes déjà nativement multi-site (Entra ID, etc.) | Minutes |
 
@@ -85,3 +85,12 @@ C'est le point que la plupart des guides PRA génériques n'abordent pas, et qui
 
 - Sécurité physique du site DR lui-même (contrôle d'accès, alimentation, contrats avec l'hébergeur) — relève de la politique de sécurité physique de l'organisation déployant OpenBastion, pas du projet.
 - Plan de continuité pour les processus métier de l'organisation cliente au sens large — ce guide couvre la continuité d'*OpenBastion*, pas celle de l'ensemble du système d'information qu'il protège.
+
+
+## 7. Gate de restauration des enregistrements vidéo (ADR-0221)
+
+La réplication PostgreSQL et la réplication S3 étant asynchrones, ne pas réouvrir un replay sur la seule base de la disponibilité des deux services. Restaurer les deux jeux dans une instance isolée, vérifier le manifeste de restauration signé, rapprocher les références SQL avec chaque `(ObjectKey, VersionId)`, recalculer le SHA-256 du ciphertext, vérifier les checkpoints/ancres externes et contrôler la disponibilité des versions KMS/Transit. Le runbook [video-recording-restore.md](video-recording-restore.md) décrit les contrôles et les codes de refus.
+
+Un retard de réplication laisse la restauration en attente ; il ne justifie ni l'abandon d'une intention ADR-0220 ni un fallback vers la dernière version S3. Une divergence ou une preuve absente maintient le replay concerné fermé. Une rupture de la chaîne d'audit ou de ses ancres maintient le plan de contrôle fermé. Aucune réparation, suppression ou modification de rétention n'est exécutée par le validateur.
+
+`make test-video-restore` joue cette restauration en laboratoire, sur une machine (preuves : [evidence/adr-0221/2026-12-24](evidence/adr-0221/2026-12-24/README.md)). L'exercice sur un site de reprise, avec approbation, reste à faire.

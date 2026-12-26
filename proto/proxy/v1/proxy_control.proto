@@ -60,6 +60,19 @@ message EstablishSessionRequest {
   // Session-scoped Authorization grant and exact account allowlist for local SSH forwarding (ADR-0204).
   bool ssh_tunnel_allowed = 17;
   SSHTunnelPolicy ssh_tunnel_policy = 18;
+  // SSH only (ADR-0228): the command policy of the account, frozen for this connection. Absent: none
+  // applies. A proxy that cannot apply it opens nothing.
+  CommandPolicy command_policy = 19;
+}
+
+message CommandPolicy {
+  repeated CommandRule rules = 1; // at most 64; the audit names a rule by its rank
+  string otherwise = 2;           // allow or deny: a command that no rule names
+}
+
+message CommandRule {
+  string command = 1; // a program and, if need be, its first words
+  string outcome = 2; // allow, alert or deny
 }
 
 message SSHTunnelPolicy {
@@ -73,6 +86,9 @@ message SSHTunnelDestination {
 
 message EstablishSessionResponse {
   string proxy_endpoint = 1;
+  // The digest of the command policy the proxy will apply (ADR-0228). A proxy that does not know the
+  // field leaves it empty, and the Broker refuses the connection.
+  string command_policy_sha256 = 3;
   string connection_ticket = 2;    // jeton à usage unique, consommé à la connexion du client
 }
 

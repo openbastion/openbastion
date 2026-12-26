@@ -6,6 +6,8 @@ package application_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -48,6 +50,11 @@ type auditRecord struct {
 	resource string
 }
 
+// auditDetailKey is what the Audit Service takes as the key of a detail (checkName in its
+// application/audit_service.go, ADR-0025); it answers 400 to an event with any other.
+var auditDetailKey = regexp.MustCompile(`^[a-z0-9_.]{1,64}$`)
+
+// journalAudit is the Audit Service of these tests. It refuses the detail keys the real one refuses.
 type journalAudit struct {
 	mu      sync.Mutex
 	events  []auditRecord
@@ -74,6 +81,9 @@ func (a *journalAudit) emit(_ context.Context, actorID, action, resourceType, re
 	}
 	copied := make(map[string]string, len(details))
 	for key, value := range details {
+		if !auditDetailKey.MatchString(key) {
+			return fmt.Errorf("audit refused the event: detail key %q", key)
+		}
 		copied[key] = value
 	}
 	a.events = append(a.events, auditRecord{action: action, success: success, actor: actorID, resource: resourceID})
@@ -153,7 +163,7 @@ func newBGFixture(maxMinutes int, allow ...string) *bgFixture {
 	for _, r := range allow {
 		f.authz.allow[r] = true
 	}
-	f.broker = application.NewSessionBrokerService(f.store, f.authz, &fakeVaultAuthorizer{}, f.audit, &fakeAccountLookup{}, f.proxy).WithBreakGlass(maxMinutes).WithoutBreakGlassApproval()
+	f.broker = application.NewSessionBrokerService(f.store, f.authz, &fakeVaultAuthorizer{}, f.audit, &fakeAccountLookup{}, f.proxy, everyoneActive{}).WithBreakGlass(maxMinutes).WithoutBreakGlassApproval()
 	return f
 }
 
@@ -348,7 +358,7 @@ func TestBreakGlass_TheProxyIsToldOnlyForABreakGlassSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := f.broker.Connect(context.Background(), bg.ID, bg.RequestedBy); err != nil {
+	if _, _, _, err := f.broker.Connect(context.Background(), bg.ID, bg.RequesterID); err != nil {
 		t.Fatal(err)
 	}
 	if !f.proxy.lastBreakGlass {
@@ -359,7 +369,7 @@ func TestBreakGlass_TheProxyIsToldOnlyForABreakGlassSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := f.broker.Connect(context.Background(), plain.ID, plain.RequestedBy); err != nil {
+	if _, _, _, err := f.broker.Connect(context.Background(), plain.ID, plain.RequesterID); err != nil {
 		t.Fatal(err)
 	}
 	if f.proxy.lastBreakGlass {
@@ -379,7 +389,7 @@ func TestBreakGlass_SwitchingItOffStopsTheWaiverForSessionsAlreadyGranted(t *tes
 
 	f.broker.WithBreakGlass(0) // the operator turns it off
 
-	if _, _, _, err := f.broker.Connect(context.Background(), bg.ID, bg.RequestedBy); err != nil {
+	if _, _, _, err := f.broker.Connect(context.Background(), bg.ID, bg.RequesterID); err != nil {
 		t.Fatal(err)
 	}
 	if f.proxy.lastBreakGlass {

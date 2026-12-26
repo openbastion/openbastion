@@ -32,7 +32,7 @@ SCHEME := https
 tls = INTERNAL_TLS=$(INTERNAL_TLS) TLS_CERT_FILE=$(PKI_DIR)/$(1)/cert.pem TLS_KEY_FILE=$(PKI_DIR)/$(1)/key.pem TLS_CA_FILE=$(PKI_DIR)/ca.pem
 endif
 
-.PHONY: build version version-check test fuzz test-rdp-interop test-rsync-interop test-rdp-recording test-rdp-windows test-integration test-postgres test-compose vuln scan-images scan-postgres-image ui-build ui-test ui-icons ui-tokens-test vet pki proto-tools proto-gen proto-lint db-pool-budget-check run-vault run-audit run-authorization run-authentication run-broker run-ssh-proxy run-rdp-vnc-proxy run-recorder run-video-recorder run-workflow-service run-gateway clean license-check help help-check agent-tooling-test
+.PHONY: build version version-check test fuzz test-rdp-interop test-rsync-interop test-rdp-recording test-rdp-windows test-video-restore test-integration test-postgres test-compose vuln scan-images scan-postgres-image ui-build ui-build-takeover ui-build-terminal ui-test ui-icons ui-tokens-test vet pki proto-tools proto-gen proto-lint db-pool-budget-check run-vault run-audit run-authorization run-authentication run-broker run-ssh-proxy run-rdp-vnc-proxy run-recorder run-video-recorder run-workflow-service run-gateway clean license-check adr-index-check help help-check agent-tooling-test
 
 ## `make` seul affiche l'aide. Chaque cible se décrit sur sa propre ligne (`cible: … ## description`),
 ## et `make help-check` (lancé par `make agent-tooling-test`, en CI) refuse une cible sans description.
@@ -90,6 +90,8 @@ build: proto-gen ## Compile tous les modules, estampillés de leur version
 		./pkg/securemem/... \
 		./pkg/proxycore/... \
 		./pkg/sshtunnel/... \
+		./pkg/cmdpolicy/... \
+		./pkg/targetdial/... \
 		./pkg/rdp/... \
 		./pkg/vnc/... \
 		./pkg/tlspin/... \
@@ -99,11 +101,13 @@ build: proto-gen ## Compile tous les modules, estampillés de leur version
 		./cli/openbastion-cli/... \
 		./pkg/migrate/... \
 		./pkg/refusalbudget/... \
+		./pkg/accesschange/... \
 		./pkg/dbpool/... \
 		./tools/db-pool-budget/... \
 		./pkg/webhook/... \
 		./pkg/hostkey/... \
 		./pkg/transit/... \
+		./pkg/objectlock/... \
 		./proto/... \
 		./services/access/api-gateway/... \
 		./services/access/authentication/... \
@@ -129,6 +133,8 @@ vet: proto-gen ## go vet sur tous les modules
 	$(GO) vet ./pkg/securemem/...
 	$(GO) vet ./pkg/proxycore/...
 	$(GO) vet ./pkg/sshtunnel/...
+	$(GO) vet ./pkg/cmdpolicy/...
+	$(GO) vet ./pkg/targetdial/...
 	$(GO) vet ./pkg/rdp/...
 	$(GO) vet ./pkg/vnc/...
 	$(GO) vet ./pkg/tlspin/...
@@ -138,11 +144,13 @@ vet: proto-gen ## go vet sur tous les modules
 	$(GO) vet ./cli/openbastion-cli/...
 	$(GO) vet ./pkg/migrate/...
 	$(GO) vet ./pkg/refusalbudget/...
+	$(GO) vet ./pkg/accesschange/...
 	$(GO) vet ./pkg/dbpool/...
 	$(GO) vet ./tools/db-pool-budget/...
 	$(GO) vet ./pkg/webhook/...
 	$(GO) vet ./pkg/hostkey/...
 	$(GO) vet ./pkg/transit/...
+	$(GO) vet ./pkg/objectlock/...
 	$(GO) vet ./proto/...
 	$(GO) vet ./pkg/buildinfo/...
 	$(GO) vet ./pkg/command/...
@@ -169,6 +177,8 @@ test: proto-gen ## Tests unitaires de tous les modules (hermétique ; PostgreSQL
 		./pkg/securemem/... \
 		./pkg/proxycore/... \
 		./pkg/sshtunnel/... \
+		./pkg/cmdpolicy/... \
+		./pkg/targetdial/... \
 		./pkg/rdp/... \
 		./pkg/vnc/... \
 		./pkg/tlspin/... \
@@ -178,11 +188,13 @@ test: proto-gen ## Tests unitaires de tous les modules (hermétique ; PostgreSQL
 		./cli/openbastion-cli/... \
 		./pkg/migrate/... \
 		./pkg/refusalbudget/... \
+		./pkg/accesschange/... \
 		./pkg/dbpool/... \
 		./tools/db-pool-budget/... \
 		./pkg/webhook/... \
 		./pkg/hostkey/... \
 		./pkg/transit/... \
+		./pkg/objectlock/... \
 		./proto/... \
 		./pkg/buildinfo/... \
 		./pkg/command/... \
@@ -249,8 +261,8 @@ test: proto-gen ## Tests unitaires de tous les modules (hermétique ; PostgreSQL
 ## Fuzz every parser a target or a browser feeds (ADR-0071, increment 4): each Fuzz target of the
 ## protocol packages, FUZZTIME each. A failure leaves its input in the package's testdata/fuzz.
 FUZZTIME ?= 30s
-FUZZ_PACKAGES ?= ./pkg/rdp ./pkg/vnc ./pkg/screenstream
-fuzz: ## Chaque fuzzer de pkg/rdp, pkg/vnc et pkg/screenstream, FUZZTIME (30s) chacun (ADR-0071)
+FUZZ_PACKAGES ?= ./pkg/rdp ./pkg/vnc ./pkg/screenstream ./pkg/cmdpolicy/judge
+fuzz: ## Chaque fuzzer de pkg/rdp, pkg/vnc, pkg/screenstream et pkg/cmdpolicy, FUZZTIME (30s) chacun (ADR-0071, ADR-0228)
 	@set -e; for p in $(FUZZ_PACKAGES); do \
 		for t in $$($(GO) test -list '^Fuzz' $$p | grep '^Fuzz'); do \
 			echo "fuzz $$p $$t ($(FUZZTIME))"; \
@@ -274,7 +286,7 @@ test-rsync-interop: ## rsync à travers le proxy vers un vrai sshd OpenSSH, en D
 ## independent requester/observer identities, real RDP target, Video Recorder and Proxy callbacks.
 test-rdp-recording: ## RDP de bout en bout : enregistrement et relecture (TEST_DATABASE_URL, Docker ; ADR-0071, ADR-0088)
 	RDP_INTEROP=1 $(GO) test ./services/proxy/rdp-vnc-proxy/internal/interfaces/ -run TestRDPRecording -v -count=1 -timeout=900s
-	RDP_INTEROP=1 $(GO) test ./test/integration/ -run 'TestScreenFlow_RDP' -v -count=1 -timeout=900s
+	RDP_INTEROP=1 $(GO) test ./test/integration/ -run 'TestScreenFlow_RDP|TestTakeoverFlow_RDP' -v -count=1 -timeout=900s
 
 ## A real Windows target (ADR-0071), in CI: .github/workflows/windows-rdp.yml starts it
 ## (test/integration/testdata/rdp/windows) and exports the RDP_WINDOWS_* variables of its test.env.
@@ -284,8 +296,15 @@ test-rdp-recording: ## RDP de bout en bout : enregistrement et relecture (TEST_D
 test-rdp-windows: ## pkg/rdp contre un vrai Windows Server 2022 : en CI seulement, KVM et ~40 Go (ADR-0071)
 	$(GO) test ./services/proxy/rdp-vnc-proxy/internal/engine/ -run TestRDPWindows -v -count=1 -timeout=120m
 
+## The restore exercise of ADR-0221: PostgreSQL (base backup and archived WAL) and SeaweedFS (Object Lock)
+## backed up apart, their site destroyed, both restored elsewhere, then the validator's own test between
+## two inventories. Docker and python3; about 4 minutes. VIDEO_RESTORE_EVIDENCE_DIR=<absolute, empty>
+## keeps the evidence. A laboratory on one machine: not the restore of a production site.
+test-video-restore: proto-gen ## Exercice de restauration vidéo : deux sauvegardes indépendantes, restaurées ailleurs, validées (Docker ; ADR-0221)
+	VIDEO_RESTORE_EXERCISE=1 GOWORK=$(CURDIR)/go.work $(GO) test ./test/integration -run '^TestVideoRestoreExercise' -v -count=1 -timeout=900s
+
 test-integration: build ## Scénarios sur processus réels (services compilés, HTTP et SSH réels)
-	$(GO) test ./test/integration/... -v -count=1 -timeout=900s
+	$(GO) test ./test/integration/... -v -count=1 -timeout=1500s
 
 ## L'Admin UI (web/admin-ui, ADR-0036) : tokens, dépendances depuis les lockfiles, tests et construction.
 ui-tokens-test: ## Jetons du design system : contrastes, couleurs, thème Tailwind
@@ -301,9 +320,22 @@ ui-build: ui-icons ui-tokens-test ## Admin UI et User Portal : construction (ADR
 	cd web/admin-ui && OPENBASTION_SOURCE_REVISION=${OPENBASTION_SOURCE_REVISION:-$(GIT_SHA_FULL)} npm ci --no-audit --no-fund && OPENBASTION_SOURCE_REVISION=${OPENBASTION_SOURCE_REVISION:-$(GIT_SHA_FULL)} npm run build
 	cd web/user-portal && OPENBASTION_SOURCE_REVISION=${OPENBASTION_SOURCE_REVISION:-$(GIT_SHA_FULL)} npm ci --no-audit --no-fund && OPENBASTION_SOURCE_REVISION=${OPENBASTION_SOURCE_REVISION:-$(GIT_SHA_FULL)} npm run build
 
+## The two interfaces with the administrative takeover shown (ADR-0206), for its browser test alone: the
+## shipped builds (ui-build) hide it. After ui-build, which installs the dependencies.
+TAKEOVER_UI_DIR ?= $(CURDIR)/bin/takeover-ui
+ui-build-takeover: ## Interfaces avec la prise en main visible, pour son test navigateur (après ui-build ; ADR-0206)
+	cd web/admin-ui && VITE_SESSION_TAKEOVER_ENABLED=true npx vite build --outDir $(TAKEOVER_UI_DIR)/admin-ui --emptyOutDir
+	cd web/user-portal && VITE_SESSION_TAKEOVER_ENABLED=true npx vite build --outDir $(TAKEOVER_UI_DIR)/user-portal --emptyOutDir
+
+## The User Portal with the web terminal shown (ADR-0201), for its browser test alone: the shipped build
+## hides it. After ui-build, which installs the dependencies.
+TERMINAL_UI_DIR ?= $(CURDIR)/bin/terminal-ui
+ui-build-terminal: ## User Portal avec le terminal web visible, pour son test navigateur (après ui-build ; ADR-0201)
+	cd web/user-portal && VITE_OPENBASTION_WEB_TERMINAL=true npx vite build --outDir $(TERMINAL_UI_DIR) --emptyOutDir
+
 ## Les vulnérabilités connues (ADR-0052) : govulncheck, épinglé, sur chaque module du go.work
 ## (une vulnérabilité dont le code est appelé fait échouer), puis audit npm strict sur les lockfiles (Admin UI, User Portal, icônes).
-## scripts/npm-audit-gate.mjs n'accepte que l'exception GHSA documentée, dev-only et à échéance.
+## scripts/npm-audit-gate.mjs refuse tout constat npm ; aucune exception n'est configurée.
 GOVULNCHECK ?= golang.org/x/vuln/cmd/govulncheck@v1.9.0
 vuln: proto-gen ## Vulnérabilités connues : govulncheck sur chaque module et npm audit strict (ADR-0052)
 	@set -e; for m in $$(awk '/^use \(/{f=1;next} f&&/\)/{exit} f{print $$1}' go.work); do \
@@ -317,6 +349,13 @@ vuln: proto-gen ## Vulnérabilités connues : govulncheck sur chaque module et n
 ## Vérifie les déclarations de licence et la conservation des notices tierces.
 license-check: ## Déclarations de licence et notices tierces conservées
 	bash scripts/check-license-metadata.sh
+
+## Vérifie que les deux index de docs/adr/README.md disent la vérité sur les fichiers d'ADR :
+## chaque ADR rangé une seule fois, compteurs, ordre, index numérique trié et de même catégorie.
+## Le banc éprouve d'abord le contrôle : chaque écart introduit dans une copie doit être refusé.
+adr-index-check: ## Index des ADR cohérent avec docs/adr (catégories, compteurs, index numérique)
+	python3 scripts/test-check-adr-index.py
+	python3 scripts/check-adr-index.py
 
 ## Construit et démarre la pile docker-compose réelle (deploy/docker-compose, ADR-0033) et
 ## y joue le parcours du MVP sur les seuls ports publiés. Docker requis ; quelques minutes.
@@ -343,13 +382,16 @@ test-compose: proto-gen ## Pile docker-compose réelle et parcours du MVP (Docke
 ## échouer TestPostgresFlow_PolicySurvivesAuthorizationProcessRestart sur
 ## un 403 qui n'a rien à voir avec un vrai bug. D'où la seconde purge
 ## juste avant la ligne `test/integration`, pas seulement une au début.
+##
+## `approval_hierarchy_state` n'est pas purgée : son unique ligne vient d'une
+## migration, jouée une seule fois ; sans elle, le Workflow Service répond 503.
 test-postgres: proto-gen ## Tests PostgreSQL réels, base purgée à chaque phase (TEST_DATABASE_URL requis)
 	@if [ -z "$$TEST_DATABASE_URL" ]; then \
 		echo "TEST_DATABASE_URL non défini — voir NOTES_SANDBOX.md"; exit 1; \
 	fi
 	@command -v psql >/dev/null 2>&1 || { echo "psql introuvable — nécessaire pour purger la base avant les tests PostgreSQL (voir NOTES_SANDBOX.md)"; exit 1; }
 	$(GO) test ./services/access/workflow-service/internal/infrastructure/... -run TestPostgres -v -count=1
-	psql "$$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -c "TRUNCATE policies, privileged_accounts, vault_secrets, vault_scope_grants, users, oidc_login_attempts, session_workflow_outbox, sessions, approval_hierarchy_state, approver_hierarchy, workflow_requests, workflow_approvals, workflow_audit_outbox, audit_events, alert_outbox, session_alerts, session_alert_detection_outbox, mfa_challenges, mfa_action_challenges, mfa_action_grants, mfa_enrollment_codes, mfa_webauthn_credentials, trusted_devices, identity_provider_bindings RESTART IDENTITY CASCADE;"
+	psql "$$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -c "TRUNCATE policies, privileged_accounts, vault_secrets, vault_scope_grants, users, oidc_login_attempts, session_workflow_outbox, session_shadow_audit_outbox, session_metadata_unattested, sessions, approver_hierarchy, workflow_requests, workflow_approvals, workflow_audit_outbox, audit_events, alert_outbox, session_alerts, session_alert_detection_outbox, mfa_challenges, mfa_action_challenges, mfa_action_grants, mfa_enrollment_codes, mfa_webauthn_credentials, trusted_devices, identity_provider_bindings RESTART IDENTITY CASCADE;"
 	$(GO) test ./services/vault/password-vault/internal/infrastructure/... -run TestPostgres -v -count=1
 	$(GO) test ./services/access/authorization/internal/infrastructure/... -run TestPostgres -v -count=1
 	$(GO) test ./services/access/authentication/internal/infrastructure/... -run TestPostgres -v -count=1
@@ -357,8 +399,8 @@ test-postgres: proto-gen ## Tests PostgreSQL réels, base purgée à chaque phas
 	$(GO) test ./services/recording-audit/audit-service/internal/infrastructure/... -run TestPostgres -v -count=1
 	$(GO) test ./services/recording-audit/command-recorder/internal/infrastructure/... -run TestPostgres -v -count=1
 	$(GO) test ./services/recording-audit/video-recorder/internal/infrastructure/... -run TestPostgres -v -count=1
-	psql "$$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -c "TRUNCATE policies, privileged_accounts, vault_secrets, vault_scope_grants, users, oidc_login_attempts, session_workflow_outbox, sessions, approval_hierarchy_state, approver_hierarchy, workflow_requests, workflow_approvals, workflow_audit_outbox, audit_events, alert_outbox, session_alerts, session_alert_detection_outbox, mfa_challenges, mfa_action_challenges, mfa_action_grants, mfa_enrollment_codes, mfa_webauthn_credentials, trusted_devices, identity_provider_bindings, video_recording_segments, video_recordings RESTART IDENTITY CASCADE;"
-	$(GO) test ./test/integration/... -run TestPostgresFlow -v -count=1 -timeout=300s
+	psql "$$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -c "TRUNCATE policies, privileged_accounts, vault_secrets, vault_scope_grants, users, oidc_login_attempts, session_workflow_outbox, session_shadow_audit_outbox, session_metadata_unattested, sessions, approver_hierarchy, workflow_requests, workflow_approvals, workflow_audit_outbox, audit_events, alert_outbox, session_alerts, session_alert_detection_outbox, mfa_challenges, mfa_action_challenges, mfa_action_grants, mfa_enrollment_codes, mfa_webauthn_credentials, trusted_devices, identity_provider_bindings, video_recording_segments, video_recordings RESTART IDENTITY CASCADE;"
+	$(GO) test ./test/integration/... -run TestPostgresFlow -v -count=1 -timeout=450s
 	$(GO) test ./test/integration/... -run TestScreenFlow -v -count=1 -timeout=300s
 
 ## Les images : celle d'OpenBastion (cible runtime) et l'image PostgreSQL 16 durcie, analysées par

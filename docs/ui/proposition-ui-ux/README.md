@@ -29,11 +29,11 @@
 | 04 | [Écran RDP/VNC, HUD, multi-sessions](ecrans/04-portail-ecran-rdp-vnc.md) | Portail | [Livré] ; latence, redirections et multi-écrans [Cible] |
 | 05 | [Sessions actives consultables](ecrans/05-admin-sessions-actives.md) | Admin | [Livré] |
 | 06, 13 | [Tiroir d'inspection](ecrans/06-admin-inspection.md) | Admin | [Livré], thème clair et sombre |
-| 07 | [Demande de session depuis une ressource](ecrans/07-admin-demande-de-session.md) | Admin | [Livré] ; session pour un tiers [Cible] |
+| 07 | [Demande de session depuis une ressource](ecrans/07-admin-demande-de-session.md) | Admin | [Livré] ; identité éphémère [Cible] |
 | 08 | [Assistant WebAuthn](ecrans/08-authentification-webauthn.md) | Les deux | [Livré] |
 | 09 | [Palette et typographie](ecrans/09-charte.md) | Les deux | [Livré] |
 | 10 | [États et erreurs](ecrans/10-etats-et-erreurs.md) | Les deux | [Livré] et [Interface] |
-| 11 | [Terminal web SSH](ecrans/11-portail-terminal-ssh.md) | Portail | [Livré] en option ; onglets et volets [Cible] |
+| 11 | [Terminal web SSH](ecrans/11-portail-terminal-ssh.md) | Portail | [Livré] en option |
 | 12 | [Observation et prise en main](ecrans/12-admin-observation-prise-en-main.md) | Admin | [Cible] |
 | 14 | [Demandes à décider (approbations)](ecrans/14-portail-approbations.md) | Portail | [Livré] |
 | — | [Autres écrans du portail](ecrans/autres-ecrans-portail.md) | Portail | [Livré] |
@@ -41,7 +41,7 @@
 
 ## ADR
 
-Au 19 décembre 2026, `0194` et `0196` à `0204` sont `Accepté`, ainsi que `0214` ; `0195` et `0205` à `0212` restent `Proposé` et attendent le go du propriétaire avant mise en œuvre.
+Au 24 décembre 2026, `0194` à `0207` sont `Accepté`, ainsi que `0212` et `0214` ; `0208` à `0211` restent `Proposé` et attendent le go du propriétaire avant mise en œuvre.
 
 | ADR | Sujet | Serveur |
 | --- | --- | --- |
@@ -66,7 +66,7 @@ Au 19 décembre 2026, `0194` et `0196` à `0204` sont `Accepté`, ainsi que `021
 | [0211](../../adr/0211-le-catalogue-porte-l-etat-et-les-tags-des-cibles-mesures-cote-serveur.md) | État et tags des cibles | Oui |
 | [0212](../../adr/0212-le-journal-d-audit-se-lit-par-la-gateway.md) | Journal d'audit | Oui |
 
-Les autres mentions [Cible] (gestion des utilisateurs, familles de ressources supplémentaires, santé du parc, politiques avancées) sortent du périmètre de cette proposition : elles relèvent de la roadmap et n'ont pas d'ADR ici.
+Les autres mentions [Cible] (familles de ressources supplémentaires, santé du parc, politiques avancées) sortent du périmètre de cette proposition : elles relèvent de la roadmap et n'ont pas d'ADR ici.
 
 ## Règles qui s'appliquent à tous les écrans
 

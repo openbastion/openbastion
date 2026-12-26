@@ -9,6 +9,10 @@
 # Until then the target presents the base image's own certificate, which no run pins: a clone
 # that did not take this run's certificate is never taken for ready.
 $ErrorActionPreference = 'Stop'
+if (Test-Path -LiteralPath 'C:\OEM\base') {
+  Write-Output 'run-setup: base image build in progress; per-run setup is deferred until clone startup'
+  exit 0
+}
 . 'C:\OEM\rdp-session-utils.ps1'
 $events = 'C:\OEM\rdp-events'
 New-Item -ItemType Directory -Force $events | Out-Null
@@ -192,7 +196,49 @@ try {
   $sessionFile = Join-Path $local 'session'
   $session = if (Test-Path -LiteralPath $sessionFile) { (Get-Content $sessionFile -Raw).Trim() } else { 'none' }
   if ($session -notin @('none', 'console')) { throw "unsupported session profile: $session" }
-  Set-LocalUser -Name 'operator' -Password (ConvertTo-SecureString $password -AsPlainText -Force)
+  if (Test-Path -LiteralPath 'C:\OEM\domain') {
+    # A domain controller has no local SAM accounts: Set-LocalUser returns STATUS_NOT_SUPPORTED.
+    # The per-run RDP operator must therefore be a domain account with AES keys, just like krbop.
+    $step = 'setting the per-run domain operator credential'
+    Import-Module ActiveDirectory -ErrorAction Stop
+    $domainInfo = $null
+    for ($attempt = 0; $attempt -lt 120; $attempt++) {
+      try { $domainInfo = Get-ADDomain -ErrorAction Stop; break }
+      catch {
+        if ($attempt -eq 119) { throw 'Active Directory did not become ready for the operator account within 10 minutes' }
+        Start-Sleep -Seconds 5
+      }
+    }
+    $secureOperatorPassword = ConvertTo-SecureString $password -AsPlainText -Force
+    $operator = Get-ADUser -Identity 'operator' -ErrorAction SilentlyContinue
+    if ($null -eq $operator) {
+      New-ADUser -Name 'operator' -SamAccountName 'operator' -UserPrincipalName "operator@$($domainInfo.DNSRoot)" `
+        -AccountPassword $secureOperatorPassword -Enabled $true -PasswordNeverExpires $true `
+        -KerberosEncryptionType AES128, AES256 -ErrorAction Stop
+    } else {
+      Set-ADAccountPassword -Identity 'operator' -Reset -NewPassword $secureOperatorPassword -ErrorAction Stop
+      Set-ADUser -Identity 'operator' -KerberosEncryptionType AES128, AES256 -ErrorAction Stop
+      Set-ADAccountControl -Identity 'operator' -PasswordNeverExpires $true -ErrorAction Stop
+      Enable-ADAccount -Identity 'operator' -ErrorAction Stop
+    }
+    foreach ($requiredGroup in @('Administrators', 'Remote Desktop Users')) {
+      $members = @(Get-ADGroupMember -Identity $requiredGroup -ErrorAction Stop | Select-Object -ExpandProperty SamAccountName)
+      if ($members -notcontains 'operator') {
+        Add-ADGroupMember -Identity $requiredGroup -Members 'operator' -ErrorAction Stop
+      }
+    }
+    $memberships = @(Get-ADPrincipalGroupMembership -Identity 'operator' -ErrorAction Stop | Select-Object -ExpandProperty Name)
+    foreach ($requiredGroup in @('Administrators', 'Remote Desktop Users')) {
+      if ($memberships -notcontains $requiredGroup) { throw "operator is missing required RDP logon group: $requiredGroup" }
+    }
+    Say "per-run domain operator credential configured; RDP groups: $($memberships -join ', ')"
+
+    $step = 'setting the per-run Kerberos test-user credential'
+    & 'C:\OEM\kerberos-clone-setup.ps1' -PasswordFile (Join-Path $local 'kerberos-password')
+    Say 'per-run Kerberos test-user credential configured and consumed'
+  } else {
+    Set-LocalUser -Name 'operator' -Password (ConvertTo-SecureString $password -AsPlainText -Force)
+  }
 
   $step = 'importing the certificate'
   $pfxPassword = ConvertTo-SecureString (Get-Content (Join-Path $local 'rdp.pfx.pass') -Raw).Trim() -AsPlainText -Force

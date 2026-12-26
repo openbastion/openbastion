@@ -1,0 +1,47 @@
+{
+  "manifest_id": "adr0221-exercise-20261224T110359Z-ciphertext-digest-mismatch",
+  "valid": false,
+  "checked_objects": 5,
+  "findings": [
+    {
+      "code": "manifest_mismatch",
+      "object_key": "recordings/v1/3d2ae13167cd6e9471fe0ac9b2b681946a046c12b006318b2dd7a34d28d5d938",
+      "version_id": "670bd443898224537b7de222d7885416",
+      "detail": "PostgreSQL ciphertext digest differs from signed manifest"
+    }
+  ],
+  "key_proofs": [
+    {
+      "session_id": "dr-session-in-archived-wal",
+      "key_id": "transit:transit/video-recordings",
+      "version": "2",
+      "audit_event_id": "evt_1798110350146314642_26"
+    },
+    {
+      "session_id": "dr-session-in-base-backup",
+      "key_id": "transit:transit/video-recordings",
+      "version": "1",
+      "audit_event_id": "evt_1798110350163101877_27"
+    }
+  ],
+  "orphan_versions": [
+    {
+      "object_key": "recordings/v1/406d352e6eef3762f761741dff0908ab949545b51fca4e32531efba9e686dbc5",
+      "version_id": "670bd441e75cfba7a2b42938629c1e72",
+      "size": 16786,
+      "delete_marker": false
+    },
+    {
+      "object_key": "recordings/v1/639cac9b9ff0b369ac57fa219d9a08645ff9b7adf5e331b781e6a6b41a7351e5",
+      "version_id": "670bd441d90331a3912d6e9e32082d0c",
+      "size": 16785,
+      "delete_marker": false
+    }
+  ],
+  "abandoned_intents": [],
+  "signature": {
+    "algorithm": "Ed25519",
+    "key_id": "adr0221-exercise-report",
+    "value": "0d0b1384e9631120fd46b1c49a19d390f74cb2b5601108c78ca2e38fef2e90e0da634cf517b6c854ffe905d7fbdb1493986ea8d1e470a41a0a1a8b3730dc9e00"
+  }
+}

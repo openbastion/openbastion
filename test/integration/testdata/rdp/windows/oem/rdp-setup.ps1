@@ -83,16 +83,28 @@ Set-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Ope
 # The certificate plus rdp-ready marker is the test's sign that startup is complete.
 # prepare.sh DIR DEPTH console keeps that session, to validate taking it over by RDP.
 if ($base) {
+  $roleRequired = (Test-Path 'C:\OEM\domain') -or (Test-Path 'C:\OEM\rdsh')
   # The base image's end: no session, no autologon, and the password of the installation gone from
   # wherever Setup left it (Winlogon, the answer files of Panther). It was random and is never used
   # again: run-setup.ps1 sets each run's. base-done.txt tells the builder it may shut Windows down.
   $baseReady = @'
 . 'C:\OEM\rdp-session-utils.ps1'
-Start-Sleep -Seconds 30
+$roleRequired = (Test-Path 'C:\OEM\domain') -or (Test-Path 'C:\OEM\rdsh')
+if ($roleRequired) {
+  $deadline = [DateTime]::UtcNow.AddMinutes(40)
+  $roleMarker = 'C:\OEM\base-role-ready.txt'
+  while (-not (Test-Path -LiteralPath $roleMarker)) {
+    if ([DateTime]::UtcNow -ge $deadline) { throw 'the Windows role did not reach readiness within 40 minutes' }
+    Start-Sleep -Seconds 5
+  }
+} else {
+  Start-Sleep -Seconds 30
+}
 $winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
 Set-ItemProperty $winlogon -Name AutoAdminLogon -Value '0'
 Remove-ItemProperty $winlogon -Name DefaultPassword -ErrorAction SilentlyContinue
 Remove-Item 'C:\Windows\Panther\unattend*.xml', 'C:\Windows\Panther\Unattend\*', 'C:\Windows\System32\Sysprep\unattend*.xml', 'C:\unattend*.xml' -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath 'C:\OEM\base' -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force 'C:\OEM\rdp-events' | Out-Null
 function Write-BaseSessionCleanupLog {
   param([string]$Message)
@@ -104,13 +116,33 @@ if (-not $sessionResult.Succeeded) {
 }
 $ids = $sessionResult.SessionIds
 "base $(Get-Date -Format o), logged off: $($ids -join ', '), cleanup succeeded: $($sessionResult.Succeeded)" | Out-File 'C:\OEM\rdp-events\base-done.txt' -Encoding utf8
+Unregister-ScheduledTask -TaskName 'OpenBastionBaseRoleReady' -Confirm:$false -ErrorAction SilentlyContinue
+Unregister-ScheduledTask -TaskName 'OpenBastionBaseReady' -Confirm:$false -ErrorAction SilentlyContinue
 '@
   Set-Content 'C:\OEM\base-ready.ps1' $baseReady
   $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\OEM\run-setup.ps1'
   Register-ScheduledTask -TaskName 'OpenBastionRunSetup' -Action $action -Trigger (New-ScheduledTaskTrigger -AtStartup) -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
   $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\OEM\base-ready.ps1'
-  Register-ScheduledTask -TaskName 'OpenBastionBaseReady' -Action $action -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
-  Start-ScheduledTask -TaskName 'OpenBastionBaseReady'
+  if ($roleRequired) {
+    $roleReady = @'
+$ErrorActionPreference = 'Stop'
+if (Test-Path 'C:\OEM\domain') {
+  . 'C:\OEM\rdp-session-utils.ps1'
+  $bootTime = (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime
+  & 'C:\OEM\kerberos-ready.ps1'
+  Wait-RDPMachinePolicy -Since $bootTime -TimeoutSeconds 600
+}
+if (Test-Path 'C:\OEM\rdsh') { & 'C:\OEM\rdsh-ready.ps1' }
+"ready $(Get-Date -Format o)" | Out-File 'C:\OEM\base-role-ready.txt' -Encoding utf8
+'@
+    Set-Content 'C:\OEM\base-role-ready.ps1' $roleReady
+    $roleAction = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\OEM\base-role-ready.ps1'
+    Register-ScheduledTask -TaskName 'OpenBastionBaseRoleReady' -Action $roleAction -Trigger (New-ScheduledTaskTrigger -AtStartup) -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+    Register-ScheduledTask -TaskName 'OpenBastionBaseReady' -Action $action -Trigger (New-ScheduledTaskTrigger -AtStartup) -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+  } else {
+    Register-ScheduledTask -TaskName 'OpenBastionBaseReady' -Action $action -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+    Start-ScheduledTask -TaskName 'OpenBastionBaseReady'
+  }
   Write-Output 'rdp-setup: base image; each run sets its certificate and password at start (run-setup.ps1)'
 } else {
 $ready = @"
@@ -260,9 +292,18 @@ while ($true) {
 # pulse below in run 44925111235): MicrosoftEdgeUpdate woke about 25 minutes after the start, its
 # installer took a core, the kernel (System) then took both, and the whole guest froze — RDP, the
 # share, the pulse and the console's clock alike. Windows Server 2019 has no Edge, and every loss was
-# on 2022. Its services, its scheduled tasks and the policy are turned off; a machine without Edge
-# finds nothing to turn off. A failure here is written down and leaves the target as it is.
-try {
+# on 2022. Turning off its services, its scheduled tasks and its policy was not enough: on 24 December
+# 2026 the updater ran a minute after that, while the base image was still being built, then 2 to 4
+# minutes after the start of its clones. What starts it is not established, so the program itself is
+# refused: Windows runs systray.exe, which does nothing here, in the place of any MicrosoftEdgeUpdate.exe,
+# whoever asks. The registry keeps that in the image and through an update of the updater. The CI reads
+# the pulse (check-windows-edge-update.sh). A failure here is written down and leaves the target as it is.
+# windows_edge_update_test.go runs this function against stand-ins.
+function Disable-EdgeUpdate {
+  # First the refusal, then what already runs: nothing can start again in between.
+  $refused = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\MicrosoftEdgeUpdate.exe'
+  New-Item -Path $refused -Force -ErrorAction Stop | Out-Null
+  Set-ItemProperty $refused -Name Debugger -Value 'C:\Windows\System32\systray.exe' -Type String -ErrorAction Stop
   $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\EdgeUpdate'
   New-Item -Path $policy -Force | Out-Null
   Set-ItemProperty $policy -Name UpdateDefault -Value 0 -Type DWord               # no update of any Edge application
@@ -274,10 +315,16 @@ try {
   }
   $tasks = @(Get-ScheduledTask -TaskName 'MicrosoftEdgeUpdate*' -ErrorAction SilentlyContinue)
   foreach ($task in $tasks) { Disable-ScheduledTask -TaskName $task.TaskName -TaskPath $task.TaskPath -ErrorAction SilentlyContinue | Out-Null }
+  # The updater, and the installer it started, which has another name (setup.exe) under its folder.
+  $running = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq 'MicrosoftEdgeUpdate' -or $_.Path -like '*\Microsoft\EdgeUpdate\*' })
+  foreach ($process in $running) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+  "Edge update off: program refused; stopped $(($running | ForEach-Object { $_.ProcessName }) -join ', '); services $(($services | ForEach-Object { $_.Name }) -join ', '); tasks $(($tasks | ForEach-Object { $_.TaskName }) -join ', ')"
+}
+try {
+  $edge = Disable-EdgeUpdate
   New-Item -ItemType Directory -Force 'C:\OEM\rdp-events' | Out-Null
-  "Edge update off: services $(($services | ForEach-Object { $_.Name }) -join ', '); tasks $(($tasks | ForEach-Object { $_.TaskName }) -join ', ')" |
-    Out-File 'C:\OEM\rdp-events\edge-update.txt' -Encoding utf8
-  Write-Output "rdp-setup: Microsoft Edge update off ($($services.Count) service(s), $($tasks.Count) task(s))"
+  $edge | Out-File 'C:\OEM\rdp-events\edge-update.txt' -Encoding utf8
+  Write-Output "rdp-setup: $edge"
 } catch {
   Write-Output "rdp-setup: Microsoft Edge update not turned off: $_"
 }

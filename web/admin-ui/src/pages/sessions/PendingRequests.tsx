@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { Page, Session } from "../../shared/api";
+import { Page, Session, isSessionParty } from "../../shared/api";
+import { OnBehalfNote } from "./OnBehalf";
 import { requestKindClass } from "./request-classes";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { referenceSearchClass, referenceTableRangeClass, referenceTableToolbarClass } from "../../shared/ui/reference-classes";
@@ -79,7 +80,7 @@ export function PendingRequests({
                 </thead>
                 <tbody>
                   {visibleItems.map((session) => {
-                    const ownRequest = Boolean(currentUserId && session.requestedBy === currentUserId);
+                    const ownRequest = isSessionParty(session, currentUserId);
                     return (
                       <tr key={session.id}>
                         <td><code>{session.id}</code></td>
@@ -91,14 +92,14 @@ export function PendingRequests({
                               : <Badge>{t("sessions.pending.approval")}</Badge>}
                           </div>
                         </td>
-                        <td>{session.requestedBy}</td>
+                        <td>{session.requestedBy}<OnBehalfNote session={session} /></td>
                         <td>{session.privilegedAccountId}</td>
                         <td>{dateTime(session.createdAt)}</td>
                         <td>{session.justification}</td>
                         <td>{session.ticket ? <code>{session.ticket}</code> : "—"}</td>
                         <td>{dateTime(session.expiresAt)}</td>
                         <td data-slot="table-actions">
-                          {ownRequest ? <Alert tone="warning">{t("sessions.pending.ownRequest")}</Alert> : (
+                          {ownRequest ? <Alert tone="warning">{t(session.requestedBy === currentUserId ? "sessions.pending.ownRequest" : "sessions.pending.partyRequest")}</Alert> : (
                             <div>
                               <Button aria-label={t("sessions.pending.approveAria", { id: session.id })} onClick={() => onApprove(session)}>
                                 {t("sessions.pending.approve")}

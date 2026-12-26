@@ -163,7 +163,7 @@ func TestWindowsImage_BasePinsMatchRuntimeProvenance(t *testing.T) {
 	runtimePins := make(map[string]runtimePin)
 	imagePattern := regexp.MustCompile(`^ghcr\.io/openbastion/iso-windows/windows-server-(2019|2022)@sha256:[0-9a-f]{64}$`)
 	commitPattern := regexp.MustCompile(`^[0-9a-f]{40}$`)
-	profilePattern := regexp.MustCompile(`^(en-US|fr-FR)$`)
+	profilePattern := regexp.MustCompile(`^(en-US|fr-FR|kerberos|rdsh)$`)
 	for _, line := range strings.Split(string(runtime), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -191,8 +191,14 @@ func TestWindowsImage_BasePinsMatchRuntimeProvenance(t *testing.T) {
 			t.Fatalf("runtime-image.ref is missing Windows Server profile %s", key)
 		}
 	}
-	if len(runtimePins) != 3 {
-		t.Fatalf("runtime-image.ref must contain exactly three supported profiles, got %d records", len(runtimePins))
+	if _, ok := runtimePins["2022/kerberos"]; !ok {
+		t.Fatal("runtime-image.ref is missing the Windows Server 2022 Kerberos profile")
+	}
+	if _, ok := runtimePins["2022/rdsh"]; !ok {
+		t.Fatal("runtime-image.ref is missing the Windows Server 2022 RDSH profile")
+	}
+	if len(runtimePins) != 5 {
+		t.Fatalf("runtime-image.ref must contain three generic profiles, one Kerberos profile and one RDSH profile, got %d records", len(runtimePins))
 	}
 	// The 2022 en-US runtime package is also the repository's base-image pin. The 2019
 	// runtime package is a separately rebuilt service image; its provenance is the
@@ -208,5 +214,8 @@ func TestWindowsImage_BasePinsMatchRuntimeProvenance(t *testing.T) {
 	}
 	if !strings.Contains(string(runtime), "Server 2022 fr-FR keyboard profile: built from OpenBastion commit "+runtimePins["2022/fr-FR"].source) {
 		t.Fatalf("runtime-image.ref must document the Windows Server 2022 fr-FR source commit %s", runtimePins["2022/fr-FR"].source)
+	}
+	if !strings.Contains(string(runtime), "Server 2022 RDSH Session Host profile: built from OpenBastion commit "+runtimePins["2022/rdsh"].source) {
+		t.Fatalf("runtime-image.ref must document the Windows Server 2022 RDSH source commit %s", runtimePins["2022/rdsh"].source)
 	}
 }

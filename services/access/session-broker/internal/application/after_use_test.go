@@ -71,14 +71,14 @@ func TestAfterUse_TheEndOfAGrantedSessionTellsTheVault_ARequestNeverApprovedDoes
 	store := infrastructure.NewInMemoryStore()
 	rot := &fakeRotator{}
 	now := time.Now().UTC()
-	svc := application.NewSessionBrokerService(store, &fakeAuthz{allowed: true}, &fakeVaultAuthorizer{}, &fakeAudit{}, &fakeAccountLookup{}, &fakeProxyClient{}).
+	svc := application.NewSessionBrokerService(store, &fakeAuthz{allowed: true}, &fakeVaultAuthorizer{}, &fakeAudit{}, &fakeAccountLookup{}, &fakeProxyClient{}, everyoneActive{}).
 		WithAfterUseRotation(rot)
 	ctx := context.Background()
 	for _, s := range []*domain.Session{
-		{ID: "s_terminated", Status: domain.StatusActive, RequestedBy: "u1", PrivilegedAccountID: "acc_a", ExpiresAt: now.Add(time.Hour)},
-		{ID: "s_expired", Status: domain.StatusActive, RequestedBy: "u1", PrivilegedAccountID: "acc_b", ExpiresAt: now.Add(-time.Minute)},
-		{ID: "s_breakglass_used", Status: domain.StatusActive, BreakGlass: true, DecidedBy: "u2", RequestedBy: "u1", PrivilegedAccountID: "acc_c", ExpiresAt: now.Add(-time.Minute)},
-		{ID: "s_request_never_approved", Status: domain.StatusPendingApproval, BreakGlass: true, RequestedBy: "u1", PrivilegedAccountID: "acc_d", ExpiresAt: now.Add(-time.Minute)},
+		{ID: "s_terminated", Status: domain.StatusActive, RequesterID: "u1", PrivilegedAccountID: "acc_a", ExpiresAt: now.Add(time.Hour)},
+		{ID: "s_expired", Status: domain.StatusActive, RequesterID: "u1", PrivilegedAccountID: "acc_b", ExpiresAt: now.Add(-time.Minute)},
+		{ID: "s_breakglass_used", Status: domain.StatusActive, BreakGlass: true, DecidedBy: "u2", RequesterID: "u1", PrivilegedAccountID: "acc_c", ExpiresAt: now.Add(-time.Minute)},
+		{ID: "s_request_never_approved", Status: domain.StatusPendingApproval, BreakGlass: true, RequesterID: "u1", PrivilegedAccountID: "acc_d", ExpiresAt: now.Add(-time.Minute)},
 	} {
 		_ = store.Save(ctx, s)
 	}
@@ -101,10 +101,10 @@ func TestAfterUse_ANoticeTheVaultDidNotGetIsSentAgain_UntilItHasIt(t *testing.T)
 	store := infrastructure.NewInMemoryStore()
 	rot := &fakeRotator{down: true}
 	clock := time.Now().UTC()
-	svc := application.NewSessionBrokerService(store, &fakeAuthz{allowed: true}, &fakeVaultAuthorizer{}, &fakeAudit{}, &fakeAccountLookup{}, &fakeProxyClient{}).
+	svc := application.NewSessionBrokerService(store, &fakeAuthz{allowed: true}, &fakeVaultAuthorizer{}, &fakeAudit{}, &fakeAccountLookup{}, &fakeProxyClient{}, everyoneActive{}).
 		WithAfterUseRotation(rot).WithClock(func() time.Time { return clock })
 	ctx := context.Background()
-	_ = store.Save(ctx, &domain.Session{ID: "s1", Status: domain.StatusActive, RequestedBy: "u1", PrivilegedAccountID: "acc_a", ExpiresAt: clock.Add(time.Hour)})
+	_ = store.Save(ctx, &domain.Session{ID: "s1", Status: domain.StatusActive, RequesterID: "u1", PrivilegedAccountID: "acc_a", ExpiresAt: clock.Add(time.Hour)})
 	if _, err := svc.TerminateSession(ctx, "s1", "u1", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -148,10 +148,10 @@ func TestAfterUse_ANoticeTheVaultDidNotGetIsSentAgain_UntilItHasIt(t *testing.T)
 func TestAfterUse_ANoticeDeliveredAtOnceIsNotOwed(t *testing.T) {
 	store := infrastructure.NewInMemoryStore()
 	rot := &fakeRotator{}
-	svc := application.NewSessionBrokerService(store, &fakeAuthz{allowed: true}, &fakeVaultAuthorizer{}, &fakeAudit{}, &fakeAccountLookup{}, &fakeProxyClient{}).
+	svc := application.NewSessionBrokerService(store, &fakeAuthz{allowed: true}, &fakeVaultAuthorizer{}, &fakeAudit{}, &fakeAccountLookup{}, &fakeProxyClient{}, everyoneActive{}).
 		WithAfterUseRotation(rot)
 	ctx := context.Background()
-	_ = store.Save(ctx, &domain.Session{ID: "s1", Status: domain.StatusActive, RequestedBy: "u1", PrivilegedAccountID: "acc_a", ExpiresAt: time.Now().Add(time.Hour)})
+	_ = store.Save(ctx, &domain.Session{ID: "s1", Status: domain.StatusActive, RequesterID: "u1", PrivilegedAccountID: "acc_a", ExpiresAt: time.Now().Add(time.Hour)})
 	if _, err := svc.TerminateSession(ctx, "s1", "u1", nil); err != nil {
 		t.Fatal(err)
 	}

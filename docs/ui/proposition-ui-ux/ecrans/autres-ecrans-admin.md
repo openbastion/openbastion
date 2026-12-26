@@ -27,14 +27,15 @@
 ## `/access/:view` et `/infrastructure`
 
 - Ressources et comptes : adresse, protocole, approbation, état du compte.
-- Droits par vue : `resources` et `accounts` (`accounts.list`), `policies` (`policies.create`), `requests` (`sessions.approve`), `hierarchy` (`approvalHierarchy.*`). Une vue sans droit est absente.
-- Politiques : lister et créer. La modification et la suppression ne sont pas au contrat.
-- Santé, charge, passerelles, maintenance, bases de données, Kubernetes, utilisateurs et groupes, matrice à priorités, simulateur de politique [Cible].
+- Droits par vue : `resources` et `accounts` (`accounts.list`), `policies` (`policies.create` ou `policies.read`), `requests` (`sessions.approve`), `hierarchy` (`approvalHierarchy.*`), `users` (`users.read`). Une vue sans droit est absente, et `/access` ouvre sur la première permise.
+- Utilisateurs (ADR-0229) : chercher, créer, rôles, désactiver, réactiver, code d'activation ; un geste qui donne un accès demande le second facteur.
+- Politiques (ADR-0225) : lister avec filtres ; « Pourquoi cet accès ? », pour des rôles ou un utilisateur ; essayer une politique, avant et après, sans la créer ; créer. Lire demande `policies.read`, créer `policies.create`. Créer une autorisation demande le second facteur, dans une fenêtre qui montre la politique envoyée (ADR-0232). Retirer (ADR-0231) demande `policies.withdraw` : une fenêtre montre l'essai du retrait, dit si un accès est pris ou rendu, demande le motif puis, pour un refus, le second facteur. La modification n'est pas au contrat.
+- Santé, charge, passerelles, maintenance, bases de données, Kubernetes, matrice à priorités [Cible].
 
 ## `/audit/:view`
 
 - Rapport d'activité privilégiée ; l'onglet Preuves renvoie aux enregistrements ; l'onglet Rétention dit que la durée n'est pas exposée.
-- Le journal affiche « indisponible » : la route n'est pas servie ([ADR-0212](../../../adr/0212-le-journal-d-audit-se-lit-par-la-gateway.md)).
+- Le journal montre les événements réels, filtrés par période, action et acteur, avec un détail signé ([ADR-0212](../../../adr/0212-le-journal-d-audit-se-lit-par-la-gateway.md)).
 
 ## `/security` et `/settings/:view`
 
@@ -43,7 +44,7 @@
 
 ## Écrans simulés existants
 
-Les écrans de `pages/mockup/` sortent de la version de production : [ADR-0195](../../../adr/0195-la-construction-de-production-ne-contient-aucun-ecran-simule.md).
+Les écrans simulés de `pages/mockup/` sont supprimés depuis le 23 décembre 2026 : [ADR-0195](../../../adr/0195-la-construction-de-production-ne-contient-aucun-ecran-simule.md).
 
 ## États et erreurs
 

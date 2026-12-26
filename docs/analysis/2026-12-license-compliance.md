@@ -114,3 +114,56 @@ Ces contrôles doivent être alignés sur les workflows CI existants et ne pas i
 La stratégie sûre pour OpenBastion est l'implémentation originale des concepts retenus. Les licences Apache-2.0 et BSD-2-Clause peuvent permettre une réutilisation sous conditions, mais aucune intégration de code n'est recommandée avant un audit fichier par fichier et dépendance par dépendance.
 
 Les projets AGPL/GPL restent des références fonctionnelles et architecturales, pas des sources de code à copier.
+
+## 8. Compléments du 22 décembre 2026
+
+Relevé fait aux commits listés dans [`2026-12-reference-audit.md`](2026-12-reference-audit.md), section 10, à partir des fichiers `LICENSE`, des en-têtes, des documents de contribution et des fichiers de marque de chaque dépôt. Ce n'est pas un avis juridique.
+
+### 8.1 Précisions par dépôt
+
+| Dépôt | Précision | Conséquence |
+|---|---|---|
+| Orion Belt | `AGPL-3.0-only`, adoptée à la v1.5.0 (`docs/ROADMAP.md:20`) ; aucun titulaire indiqué dans les en-têtes | le code antérieur à la v1.5.0 a une autre licence : ne jamais partir d'une étiquette ancienne |
+| BastionOS Community | `AGPL-3.0-only` depuis 1.5.2 ; **Business Source License 1.1 de 1.3.0 à 1.5.1** (clause anti-concurrence) ; CLA v1.1 qui permet au titulaire de relicencier, y compris en édition commerciale ; marque protégée (`TRADEMARKS.md`) ; dépôt premium privé | exclure les versions 1.3.0 à 1.5.1 ; le nom « BastionOS » ne doit apparaître dans aucune surface d'OpenBastion |
+| Werbot | cœur `AGPL-3.0-only` ; `web/`, `sdk/` et `proto/` sous Apache-2.0 ; DCO ; édition fermée `werbot-ee` absente du dépôt | partager les notices selon la partie ; ce qui relève de l'édition fermée est hors d'atteinte |
+| OneTerm | `LICENSE` AGPL-3.0, sans « only » ni « or later » ; badge du README à Apache-2.0 (`README.md:6`) ; dépend de services externes (`acl-api` en image, ITSM) | le fichier `LICENSE` fait foi ; la version exacte de l'AGPL reste à confirmer |
+| JumpServer | GPL-3.0, © FIT2CLOUD ; édition X-Pack privée (revue de commandes, MFA faciale, etc.) ; automatisation par Ansible (GPL-3.0) et paramiko (LGPL) | combinaison possible avec l'AGPL (section 13 des deux licences), mais reprise déconseillée |
+| Warpgate | Apache-2.0 ; dépendances Rust embarquées dans `vendor/` (IronRDP, vnc-rs) sous MIT/Apache, sauf `winscard`, dont la licence n'est pas visible ; analytique d'interface (openpanel), soumise à consentement | ne pas reprendre `winscard` ; aucune analytique tierce dans OpenBastion |
+| Casvisor | Apache-2.0, sans fichier NOTICE ; `gordp` de licence non vérifiable hors ligne ; noVNC 1.4 en MPL-2.0 ; pilote Dameng et base `17monipdb.dat` de licence inconnue | rien à reprendre ; ADR-0081 suit déjà `gordp` |
+| Vauban | BSD-2-Clause, © Richard Ben Aleya ; OpenH264 compilé depuis les sources (pas de couverture des brevets H.264 hors binaire Cisco) ; logos de statut inconnu | pas d'encodage H.264 sans revue des brevets (ADR-0101 retient des codecs sans perte) |
+| RustGuac | Apache-2.0 ; `guacamole-common-js` embarqué sans fichier NOTICE ; le guacd construit lie `libvncclient` (GPL-2.0+), SPICE (LGPL) et FFmpeg | OpenBastion n'utilise pas guacd (ADR-0071) : à maintenir |
+
+### 8.2 Versions de BastionOS
+
+```mermaid
+timeline
+    title Licence du depot BastionOS Community
+    1.0.0 a 1.2.x : licence anterieure, non analysee
+    1.3.0 a 1.5.1 : Business Source License 1.1
+    1.5.2 et suivantes : AGPL-3.0-only, CLA au profit du titulaire, marque protegee
+```
+
+### 8.3 Décision en cas de reprise directe proposée
+
+```mermaid
+flowchart TD
+    A["Fragment candidat"] --> B{"Licence du fichier et de la version<br/>verifiee a la source ?"}
+    B -- non --> X["Refus : reimplementer"]
+    B -- oui --> C{"Compatible AGPL-3.0-only ?<br/>MPL et LGPL : revue"}
+    C -- non --> X
+    C -- oui --> D{"Marque, CLA, brevet<br/>ou edition fermee en jeu ?"}
+    D -- oui --> X
+    D -- non --> E["Accord explicite du proprietaire"]
+    E -- refus --> X
+    E -- accord --> F["Provenance : URL, commit, auteurs, licence, modifications"]
+    F --> G["THIRD_PARTY_NOTICES.md et docs/licensing/,<br/>en-tete d'origine conserve"]
+```
+
+### 8.4 Dépendances nouvelles que les propositions pourraient introduire
+
+| Dépendance | Pour | Licence | Statut |
+|---|---|---|---|
+| `mvdan.cc/sh` | ADR-0228 (politiques de commande) | BSD-3-Clause | acceptée par le propriétaire le 25 décembre 2026, pas encore ajoutée |
+| moteur SSH d'OpenBao | ADR-0226 (certificats éphémères) | MPL-2.0 | OpenBao est déjà le fournisseur Transit pris en charge (ADR-0049, ADR-0058) ; un moteur de plus, aucune licence nouvelle |
+
+Les autres propositions (ADR-0222 à 0225, 0227, 0229 et 0230) n'utilisent que la bibliothèque standard Go et des briques déjà présentes.

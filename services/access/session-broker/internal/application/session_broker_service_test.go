@@ -3,10 +3,13 @@ package application_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/application"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
@@ -100,6 +103,12 @@ type fakeAccountLookup struct {
 	browserSFTPPolicyErr error
 	sshTunnelPolicy      sshtunnel.Policy
 	sshTunnelPolicyErr   error
+	commandPolicy        cmdpolicy.Policy
+	commandPolicyErr     error
+}
+
+func (f *fakeAccountLookup) GetCommandPolicy(context.Context, string) (cmdpolicy.Policy, error) {
+	return f.commandPolicy, f.commandPolicyErr
 }
 
 func (f *fakeAccountLookup) GetScreenProfile(context.Context, string) (*domain.ScreenProfile, error) {
@@ -137,6 +146,8 @@ func (f *fakeAccountLookup) GetAccount(ctx context.Context, accountID string) (s
 }
 
 type fakeProxyClient struct {
+	lastScreenRequesterID      string
+	lastScreenAccountID        string
 	calls                      int
 	lastScopeToken             string
 	lastTargetHost             string
@@ -148,6 +159,7 @@ type fakeProxyClient struct {
 	sshTunnelActorID           string
 	sshTunnelAccountID         string
 	sshTunnelPolicySupported   *bool
+	commandPolicy              cmdpolicy.Policy
 	lastBreakGlass             bool
 	lastClipboard              domain.ClipboardRights
 	lastScreen                 domain.ScreenChoice
@@ -163,6 +175,7 @@ type fakeProxyClient struct {
 	lastInjectScope            string
 
 	// revoke records what the Broker told the proxy about ended sessions (ADR-0018).
+	revokeMu        sync.Mutex // the sweep cuts several at once (ADR-0223)
 	revokeCalls     int
 	revokedSessions []string
 	revokedFor      []time.Duration
@@ -177,8 +190,9 @@ func (f *fakeProxyClient) SupportsSSHTunnelPolicy(string) bool {
 	return f.sshTunnelPolicySupported == nil || *f.sshTunnelPolicySupported
 }
 
-func (f *fakeProxyClient) EstablishSessionWithSSHTunnelPolicy(_ context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy) (string, string, error) {
+func (f *fakeProxyClient) EstablishSessionWithSSHTunnelPolicy(_ context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy, commands cmdpolicy.Policy) (string, string, error) {
 	f.sshTunnelPolicy = policy
+	f.commandPolicy = commands
 	f.sshTunnelAllowed = allowed
 	f.sshTunnelActorID = actorID
 	f.sshTunnelAccountID = accountID
@@ -208,6 +222,8 @@ func (f *fakeProxyClient) RevokeSession(ctx context.Context, protocol, sessionID
 	if f.onRevoke != nil {
 		f.onRevoke(sessionID)
 	}
+	f.revokeMu.Lock()
+	defer f.revokeMu.Unlock()
 	f.revokeCalls++
 	f.revokedSessions = append(f.revokedSessions, sessionID)
 	f.revokedFor = append(f.revokedFor, remaining)
@@ -223,6 +239,11 @@ func (f *fakeProxyClient) InjectVaultSecret(_ context.Context, protocol, session
 func (f *fakeProxyClient) EstablishSessionWithBrowserSFTPPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, policy domain.BrowserSFTPPolicy) (string, string, error) {
 	f.lastBrowserSFTPPolicy = policy
 	return f.EstablishSession(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen)
+}
+
+func (f *fakeProxyClient) EstablishScreenSession(ctx context.Context, sessionID, requesterID, accountID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (string, string, error) {
+	f.lastScreenRequesterID, f.lastScreenAccountID = requesterID, accountID
+	return f.EstablishSession(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, false, clipboard, screen)
 }
 
 func (f *fakeProxyClient) EstablishSession(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (string, string, error) {
@@ -249,7 +270,7 @@ func (f *fakeProxyClient) EstablishSession(ctx context.Context, sessionID, proto
 
 func newTestBroker(authz application.AuthorizationClient, vault *fakeVaultAuthorizer, audit *fakeAudit, accounts *fakeAccountLookup, proxy *fakeProxyClient) *application.SessionBrokerService {
 	store := infrastructure.NewInMemoryStore()
-	return application.NewSessionBrokerService(store, authz, vault, audit, accounts, proxy)
+	return application.NewSessionBrokerService(store, authz, vault, audit, accounts, proxy, everyoneActive{})
 }
 
 func newDefaultTestBroker(authz *fakeAuthz, vault *fakeVaultAuthorizer, audit *fakeAudit) *application.SessionBrokerService {
@@ -303,12 +324,14 @@ func TestCreateSession_FailClosedWhenAuditUnreachable(t *testing.T) {
 func TestGetSession_ReflectsExpiryWithoutMutatingStoredStatus(t *testing.T) {
 	authz := &fakeAuthz{allowed: true}
 	audit := &fakeAudit{}
-	broker := newDefaultTestBroker(authz, &fakeVaultAuthorizer{}, audit)
+	now := time.Now()
+	broker := newDefaultTestBroker(authz, &fakeVaultAuthorizer{}, audit).WithClock(func() time.Time { return now })
 
-	sess, err := broker.CreateSession(context.Background(), "user1", []string{"dba"}, "acc1", "ssh", "short-lived", "", -1) // already expired
+	sess, err := broker.CreateSession(context.Background(), "user1", []string{"dba"}, "acc1", "ssh", "short-lived", "", 1)
 	if err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
+	now = now.Add(2 * time.Minute)
 
 	got, err := broker.GetSession(context.Background(), sess.ID, "user1", nil) // its requester
 	if err != nil {
@@ -326,10 +349,10 @@ func TestTerminateSession_EmitsAuditAndRejectsDoubleTermination(t *testing.T) {
 
 	sess, _ := broker.CreateSession(context.Background(), "user1", []string{"dba"}, "acc1", "ssh", "justification", "", 60)
 
-	if _, err := broker.TerminateSession(context.Background(), sess.ID, sess.RequestedBy, []string{"dba"}); err != nil {
+	if _, err := broker.TerminateSession(context.Background(), sess.ID, sess.RequesterID, []string{"dba"}); err != nil {
 		t.Fatalf("TerminateSession: %v", err)
 	}
-	if _, err := broker.TerminateSession(context.Background(), sess.ID, sess.RequestedBy, []string{"dba"}); err == nil {
+	if _, err := broker.TerminateSession(context.Background(), sess.ID, sess.RequesterID, []string{"dba"}); err == nil {
 		t.Fatal("expected terminating an already-terminated session to fail")
 	}
 	if len(audit.events) != 2 || audit.events[1] != "session.terminate" {
@@ -347,7 +370,7 @@ func TestConnect_ResolvesAccountThenVaultThenProxy_ReturnsOnlyTheTicket(t *testi
 
 	sess, _ := broker.CreateSession(context.Background(), "user1", []string{"dba"}, "acc1", "ssh", "justification", "", 60)
 
-	proxyEndpoint, ticket, _, err := broker.Connect(context.Background(), sess.ID, sess.RequestedBy)
+	proxyEndpoint, ticket, _, err := broker.Connect(context.Background(), sess.ID, sess.RequesterID)
 	if err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
@@ -382,7 +405,7 @@ func TestConnect_NeverReturnsTheScopeTokenItself(t *testing.T) {
 	broker := newTestBroker(authz, vault, audit, accounts, proxy)
 
 	sess, _ := broker.CreateSession(context.Background(), "user1", []string{"dba"}, "acc1", "ssh", "justification", "", 60)
-	_, ticket, _, err := broker.Connect(context.Background(), sess.ID, sess.RequestedBy)
+	_, ticket, _, err := broker.Connect(context.Background(), sess.ID, sess.RequesterID)
 	if err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
@@ -396,9 +419,9 @@ func TestConnect_RejectsTerminatedSession(t *testing.T) {
 	broker := newDefaultTestBroker(authz, &fakeVaultAuthorizer{}, &fakeAudit{})
 
 	sess, _ := broker.CreateSession(context.Background(), "user1", []string{"dba"}, "acc1", "ssh", "justification", "", 60)
-	_, _ = broker.TerminateSession(context.Background(), sess.ID, sess.RequestedBy, []string{"dba"})
+	_, _ = broker.TerminateSession(context.Background(), sess.ID, sess.RequesterID, []string{"dba"})
 
-	if _, _, _, err := broker.Connect(context.Background(), sess.ID, sess.RequestedBy); err == nil {
+	if _, _, _, err := broker.Connect(context.Background(), sess.ID, sess.RequesterID); err == nil {
 		t.Fatal("expected Connect to reject a terminated session")
 	}
 }
@@ -420,7 +443,7 @@ func TestConnect_RejectsUnsupportedProtocol(t *testing.T) {
 		t.Fatalf("CreateSession: %v", err)
 	}
 	// RDP off (ADR-0088, the default): refused before any Vault scope, and nothing asked of a proxy.
-	if _, _, _, err := broker.Connect(context.Background(), sess.ID, sess.RequestedBy); !errors.Is(err, domain.ErrUnsupportedProtocol) {
+	if _, _, _, err := broker.Connect(context.Background(), sess.ID, sess.RequesterID); !errors.Is(err, domain.ErrUnsupportedProtocol) {
 		t.Fatalf("Connect with RDP off = %v, want ErrUnsupportedProtocol", err)
 	}
 	if vault.calls != 0 || proxy.calls != 0 {
@@ -436,12 +459,15 @@ func TestConnect_RDPWhenEnabled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
-	_, _, protocol, _, err := broker.ConnectDetails(context.Background(), sess.ID, sess.RequestedBy, domain.ScreenChoice{})
+	_, _, protocol, _, err := broker.ConnectDetails(context.Background(), sess.ID, sess.RequesterID, domain.ScreenChoice{})
 	if err != nil {
 		t.Fatalf("Connect with RDP on: %v", err)
 	}
 	if protocol != "rdp" || vault.calls != 1 || vault.lastProxyID != "rdp-vnc-proxy" || proxy.calls != 1 {
 		t.Fatalf("protocol %q, %d scope(s) for %q, %d proxy call(s)", protocol, vault.calls, vault.lastProxyID, proxy.calls)
+	}
+	if proxy.lastScreenRequesterID != sess.RequesterID || proxy.lastScreenAccountID != sess.PrivilegedAccountID {
+		t.Fatalf("screen requester provenance = %q/%q, want %q/%q", proxy.lastScreenRequesterID, proxy.lastScreenAccountID, sess.RequesterID, sess.PrivilegedAccountID)
 	}
 }
 
@@ -455,7 +481,7 @@ func TestConnectDetailsWithBrowserSFTPRequiresAccountGrantAndPropagatesIt(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	public, ticket, protocol, expires, control, gotPolicy, err := broker.ConnectDetailsWithBrowserSFTP(context.Background(), sess.ID, sess.RequestedBy, domain.ScreenChoice{})
+	public, ticket, protocol, expires, control, gotPolicy, err := broker.ConnectDetailsWithBrowserSFTP(context.Background(), sess.ID, sess.RequesterID, domain.ScreenChoice{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -478,7 +504,7 @@ func TestConnectDetailsWithBrowserSFTPRefusesProxyWithoutPolicySupportBeforeVaul
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, _, _, _, err := broker.ConnectDetailsWithBrowserSFTP(context.Background(), sess.ID, sess.RequestedBy, domain.ScreenChoice{}); !errors.Is(err, domain.ErrUnavailable) {
+	if _, _, _, _, _, _, err := broker.ConnectDetailsWithBrowserSFTP(context.Background(), sess.ID, sess.RequesterID, domain.ScreenChoice{}); !errors.Is(err, domain.ErrUnavailable) {
 		t.Fatalf("unsupported proxy error=%v", err)
 	}
 	if vault.calls != 0 || proxy.calls != 0 {
@@ -494,7 +520,7 @@ func TestConnectDetailsWithBrowserSFTPRefusesDefaultPolicyBeforeVaultScope(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, _, _, _, err := broker.ConnectDetailsWithBrowserSFTP(context.Background(), sess.ID, sess.RequestedBy, domain.ScreenChoice{}); !errors.Is(err, domain.ErrBrowserSFTPDisabled) {
+	if _, _, _, _, _, _, err := broker.ConnectDetailsWithBrowserSFTP(context.Background(), sess.ID, sess.RequesterID, domain.ScreenChoice{}); !errors.Is(err, domain.ErrBrowserSFTPDisabled) {
 		t.Fatalf("default policy error=%v", err)
 	}
 	if vault.calls != 0 || proxy.calls != 0 {
@@ -509,7 +535,7 @@ func TestConnectDetailsWithProxyControlReturnsPrivateEndpointSeparately(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	publicEndpoint, ticket, protocol, expires, controlEndpoint, err := broker.ConnectDetailsWithProxyControl(context.Background(), sess.ID, sess.RequestedBy, domain.ScreenChoice{})
+	publicEndpoint, ticket, protocol, expires, controlEndpoint, err := broker.ConnectDetailsWithProxyControl(context.Background(), sess.ID, sess.RequesterID, domain.ScreenChoice{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -526,7 +552,7 @@ func TestConnectDetailsWithProxyControlRefusesInvalidRouteBeforeIssuingTicket(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, _, _, err := broker.ConnectDetailsWithProxyControl(context.Background(), sess.ID, sess.RequestedBy, domain.ScreenChoice{}); err == nil {
+	if _, _, _, _, _, err := broker.ConnectDetailsWithProxyControl(context.Background(), sess.ID, sess.RequesterID, domain.ScreenChoice{}); err == nil {
 		t.Fatal("invalid internal proxy endpoint was accepted")
 	}
 	if vault.calls != 0 || proxy.calls != 0 {
@@ -540,7 +566,7 @@ func TestConnect_PropagatesProxyEstablishError(t *testing.T) {
 	broker := newTestBroker(authz, &fakeVaultAuthorizer{}, &fakeAudit{}, &fakeAccountLookup{}, proxy)
 
 	sess, _ := broker.CreateSession(context.Background(), "user1", []string{"dba"}, "acc1", "ssh", "justification", "", 60)
-	if _, _, _, err := broker.Connect(context.Background(), sess.ID, sess.RequestedBy); err == nil {
+	if _, _, _, err := broker.Connect(context.Background(), sess.ID, sess.RequesterID); err == nil {
 		t.Fatal("expected Connect to fail when the proxy cannot establish the session")
 	}
 }
@@ -630,7 +656,7 @@ func TestCreateSession_RDPClipboardRightsPerDirection(t *testing.T) {
 					t.Fatalf("the Authorization Service was not asked for %q: %v", r, authz.asked)
 				}
 			}
-			if _, _, _, _, err := broker.ConnectDetails(context.Background(), sess.ID, sess.RequestedBy, domain.ScreenChoice{}); err != nil {
+			if _, _, _, _, err := broker.ConnectDetails(context.Background(), sess.ID, sess.RequesterID, domain.ScreenChoice{}); err != nil {
 				t.Fatalf("Connect: %v", err)
 			}
 			if proxy.lastClipboard != c.want {
@@ -677,7 +703,7 @@ func TestCreateSession_NoClipboardOutsideRDP(t *testing.T) {
 				t.Fatalf("%s: the clipboard was asked about: %v", protocol, authz.asked)
 			}
 		}
-		if _, _, _, _, err := broker.ConnectDetails(context.Background(), sess.ID, sess.RequestedBy, domain.ScreenChoice{}); err != nil {
+		if _, _, _, _, err := broker.ConnectDetails(context.Background(), sess.ID, sess.RequesterID, domain.ScreenChoice{}); err != nil {
 			t.Fatalf("%s: Connect: %v", protocol, err)
 		}
 		if proxy.lastClipboard != (domain.ClipboardRights{}) {
@@ -734,7 +760,8 @@ func TestCreateAndConnect_SSHLocalTunnelCapabilityIsSignedAndBoundToTheAccount(t
 		len(proxy.sshTunnelPolicy.Destinations) != 1 || proxy.sshTunnelPolicy.Destinations[0] != (sshtunnel.Destination{Host: "db.internal", Port: 5432}) {
 		t.Fatalf("Broker did not bind the capability and normalized allowlist to the proxy ticket: %+v", proxy)
 	}
-	want := []string{"vault:account:account-prod-1|session:create", "ssh-tunnel:account:account-prod-1|session:tunnel:open"}
+	want := []string{"vault:account:account-prod-1|session:create", "ssh-tunnel:account:account-prod-1|session:tunnel:open",
+		"vault:account:account-prod-1|session:create", "ssh-tunnel:account:account-prod-1|session:tunnel:open"} // again at connect (ADR-0223)
 	if len(authz.asked) != len(want) {
 		t.Fatalf("Authorization checks=%v, want %v", authz.asked, want)
 	}
@@ -796,5 +823,37 @@ func TestConnect_SSHWithTunnelPermissionFailsClosedWhenVaultPolicyCannotBeRead(t
 	}
 	if proxy.calls != 0 {
 		t.Fatalf("proxy was called despite missing allowlist: %+v", proxy)
+	}
+}
+
+// ADR-0228: the command policy of the account goes with the ticket, break-glass included, and what
+// cannot be read refuses the connection.
+func TestConnect_TheCommandPolicyGoesWithTheTicketOrNothingOpens(t *testing.T) {
+	ctx := context.Background()
+	policy := cmdpolicy.Policy{Rules: []cmdpolicy.Rule{{Command: "reboot", Outcome: cmdpolicy.Deny}}, Otherwise: cmdpolicy.Allow}
+	digest, _ := policy.Digest()
+	accounts := &fakeAccountLookup{commandPolicy: policy}
+	proxy, audit := &fakeProxyClient{proxyEndpoint: "ssh-proxy:2222", connectionTicket: "ticket-1"}, &fakeAudit{}
+	broker := newTestBroker(&tunnelSelectiveAuthz{}, &fakeVaultAuthorizer{}, audit, accounts, proxy)
+	sess, err := broker.CreateSession(ctx, "operator-1", []string{"dba"}, "account-1", "ssh", "maintenance", "", 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := broker.Connect(ctx, sess.ID, "operator-1"); err != nil || !reflect.DeepEqual(proxy.commandPolicy, policy) || proxy.sshTunnelActorID != "operator-1" {
+		t.Fatalf("%v, the proxy got %+v", err, proxy)
+	}
+	if got := audit.details["session.connect"]; got["command_policy_sha256"] != digest || got["command_rule_count"] != "1" {
+		t.Errorf("session.connect says %v", got)
+	}
+	calls := proxy.calls
+	for name, spoil := range map[string]func(){
+		"unreadable": func() { accounts.commandPolicyErr = errors.New("down") },
+		"invalid":    func() { accounts.commandPolicy = cmdpolicy.Policy{Otherwise: "later"} },
+	} {
+		accounts.commandPolicy, accounts.commandPolicyErr = policy, nil
+		spoil()
+		if _, _, _, err := broker.Connect(ctx, sess.ID, "operator-1"); !errors.Is(err, domain.ErrUnavailable) || proxy.calls != calls {
+			t.Errorf("%s: %v, %d calls", name, err, proxy.calls-calls)
+		}
 	}
 }

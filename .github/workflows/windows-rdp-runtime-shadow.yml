@@ -25,8 +25,8 @@ jobs:
           persist-credentials: false
       - name: Validate the immutable image reference and OEM bootstrap provenance before any image is pulled
         env:
-          IMAGE_REF_2019: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:9e1c950876cfc27b97940bc82a30beaaa894938edca859d4190169fe0216e17b
-          IMAGE_REF_2022: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:14dae1c3627f058700cddbb26e0089bd0ba9b900ec5f10c25228c2940ac82978
+          IMAGE_REF_2019: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:b6f36840f8e1b7329e6c6c76a1d12395591712059cf52e870a18c4da4a988871
+          IMAGE_REF_2022: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:284c6196978151e94d83a9a4bf7c13955f1063f684de0348a07e853e01662e76
         run: |
           set -euo pipefail
           ref_file=test/integration/testdata/rdp/windows/runtime-image.ref
@@ -39,9 +39,9 @@ jobs:
       matrix:
         include:
           - version: "2019"
-            image: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:9e1c950876cfc27b97940bc82a30beaaa894938edca859d4190169fe0216e17b
+            image: ghcr.io/openbastion/iso-windows/windows-server-2019@sha256:b6f36840f8e1b7329e6c6c76a1d12395591712059cf52e870a18c4da4a988871
           - version: "2022"
-            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:14dae1c3627f058700cddbb26e0089bd0ba9b900ec5f10c25228c2940ac82978
+            image: ghcr.io/openbastion/iso-windows/windows-server-2022@sha256:284c6196978151e94d83a9a4bf7c13955f1063f684de0348a07e853e01662e76
     name: Shadow RDP against preinstalled Windows Server ${{ matrix.version }} service
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -93,6 +93,7 @@ jobs:
           WINDOWS_IMAGE: clone
         run: |
           bash test/integration/testdata/rdp/windows/prepare.sh "$RUNNER_TEMP/windows" 16 none en-US "${{ matrix.version }}"
+          rm -f "$RUNNER_TEMP/windows/compose.env"
       - name: Transfer the ephemeral setup material to the Windows service
         env:
           WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
@@ -258,6 +259,15 @@ jobs:
           set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
           export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
           go test ./test/integration/ -run 'TestScreenFlow_RDPScreenChoiceInAHeadlessBrowser' -v -count=1 -timeout=20m
+      - name: Administrative takeover of an RDP session (ADR-0206)
+        env:
+          WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/postgres-test-env.sh"
+          set -a; . "$RUNNER_TEMP/windows/test.env"; set +a
+          export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
+          go test ./test/integration/ -run 'TestTakeoverFlow_RDPWindows' -v -count=1 -timeout=20m
       - name: Stop Windows share synchronization
         if: always()
         run: |

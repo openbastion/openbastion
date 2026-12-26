@@ -189,7 +189,7 @@ func newStrictHarness(t *testing.T, recorder *strictRecorder, opts ...func(*prox
 		t.Fatalf("proxy listen: %v", err)
 	}
 	t.Cleanup(func() { _ = ln.Close() })
-	server := &interfaces.SSHServer{HostSigner: hostSigner, Pending: h.pending, Listener: listener, DialTimeout: 5 * time.Second}
+	server := &interfaces.SSHServer{Targets: loopbackTargets, HostSigner: hostSigner, Pending: h.pending, Listener: listener, DialTimeout: 5 * time.Second}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	go func() { _ = server.Serve(ctx, ln) }()
@@ -424,7 +424,7 @@ func TestStrictRecording_AnUnconfiguredProxyRefusesEverySession(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	go func() {
-		_ = (&interfaces.SSHServer{HostSigner: hostSigner, Pending: pending, Listener: listener, DialTimeout: 5 * time.Second}).Serve(ctx, ln)
+		_ = (&interfaces.SSHServer{Targets: loopbackTargets, HostSigner: hostSigner, Pending: pending, Listener: listener, DialTimeout: 5 * time.Second}).Serve(ctx, ln)
 	}()
 
 	h := &strictHarness{t: t, pending: pending, proxy: ln.Addr().String(), target: target, vault: vault, audit: audit}

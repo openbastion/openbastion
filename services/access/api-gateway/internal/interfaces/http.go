@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	neturl "net/url"
 	"strconv"
@@ -29,8 +30,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/coder/websocket"
+	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/screenstream"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
+	"github.com/openbastion/openbastion/pkg/terminalstream"
 	recordingv1 "github.com/openbastion/openbastion/proto/recording/v1"
 	"github.com/openbastion/openbastion/services/access/api-gateway/internal/application"
 	gatewayinfra "github.com/openbastion/openbastion/services/access/api-gateway/internal/infrastructure"
@@ -41,7 +44,8 @@ import (
 // VideoRecorderClient reads video segments and timeline events after the Gateway verifies the user's token.
 type VideoRecorderClient interface {
 	GetVideoSegment(ctx context.Context, sessionID string, firstSequence int64, actorID string, roles []string) (*recordingv1.GetVideoSegmentResponse, error)
-	GetVideoEvents(ctx context.Context, sessionID, cursor string, limit int32, actorID string, roles []string) (*recordingv1.GetVideoEventsResponse, error)
+	GetVideoEvents(ctx context.Context, sessionID, cursor string, limit int32, markersOnly bool, actorID string, roles []string) (*recordingv1.GetVideoEventsResponse, error)
+	GetVideoInputAuthors(ctx context.Context, sessionID, cursor string, limit int32, actorID string, roles []string) (*recordingv1.GetVideoInputAuthorsResponse, error)
 }
 
 type GatewayServer struct {
@@ -73,6 +77,7 @@ type GatewayServer struct {
 	httpClient             *http.Client
 	screenAttaches         *gatewayinfra.ScreenAttachRegistry
 	shadowAttaches         gatewayinfra.ShadowAttachStore
+	takeoverAttaches       gatewayinfra.ShadowAttachStore
 	sshTerminalSessions    gatewayinfra.SSHTerminalSessionStore
 	sshTerminalRelays      *gatewayinfra.SSHTerminalRelayRegistry
 	sshTerminalOwner       string
@@ -88,6 +93,9 @@ type GatewayServer struct {
 	}
 	shadowDialer interface {
 		DialShadow(context.Context, string, string) (*websocket.Conn, error)
+	}
+	takeoverDialer interface {
+		DialTakeover(context.Context, string, string) (*websocket.Conn, error)
 	}
 	screenCookieSecure bool
 	screenOrigins      []string
@@ -216,6 +224,17 @@ func (g *GatewayServer) WithShadowAttach(d interface {
 	return g
 }
 
+// WithTakeoverAttach wires the admin-only, input-capable WebSocket exchange. Its registry must
+// use an isolated Redis namespace/key in HA; the feature remains disabled when no store is set.
+func (g *GatewayServer) WithTakeoverAttach(d interface {
+	DialTakeover(context.Context, string, string) (*websocket.Conn, error)
+}, store gatewayinfra.ShadowAttachStore, secureCookie bool) *GatewayServer {
+	g.takeoverDialer = d
+	g.takeoverAttaches = store
+	g.screenCookieSecure = secureCookie
+	return g
+}
+
 func (g *GatewayServer) WithSSHTerminalSessionStore(store gatewayinfra.SSHTerminalSessionStore) *GatewayServer {
 	if store != nil {
 		g.sshTerminalSessions = store
@@ -287,6 +306,10 @@ func (g *GatewayServer) handleSessionRoute(w http.ResponseWriter, r *http.Reques
 			g.handleShadowAttach(w, r, sessionID)
 			return
 		}
+		if action == "takeover" {
+			g.handleTakeoverAttach(w, r, sessionID)
+			return
+		}
 		if action == "terminal" {
 			g.handleSSHTerminalAttach(w, r, sessionID, "terminal")
 			return
@@ -343,8 +366,14 @@ func (g *GatewayServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/snippets/", g.requireAuth(g.handleSnippet))                                // ADR-0203
 	mux.HandleFunc("/directory/users", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
+		if r.Method == http.MethodPost { // ADR-0229
+			g.requireAuth(g.handleCreateUser)(w, r)
+			return
+		}
 		g.requireAuth(g.handleDirectoryUsers)(w, r)
 	}) // ADR-0214
+	mux.HandleFunc("/directory/users/", g.requireAuth(g.handleUserAccounts))                           // ADR-0229
+	mux.HandleFunc("/auth/activate", g.handleMFA("/auth/v1/activate", "username", "code", "password")) // ADR-0229, public
 	mux.HandleFunc("/sessions", g.requireAuth(g.handleSessionsCollection))
 	mux.HandleFunc("/approval-hierarchy", g.requireAuth(g.handleApprovalHierarchyCollection))
 	mux.HandleFunc("/approval-hierarchy/", g.requireAuth(g.handleApprovalHierarchyItem))
@@ -352,6 +381,9 @@ func (g *GatewayServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/recordings/search", g.requireAuth(g.handleRecordingSearch))
 	// Cross-session injection audit is a separate permission, never implied by session or platform roles (ADR-0113).
 	mux.HandleFunc("/audit/secret-injections", g.requireAuth(g.handleSecretInjectionReconciliation))
+	// The audit journal (ADR-0212): its own permission, and each read on the record.
+	mux.HandleFunc("/audit/events", g.requireAuth(g.handleAuditEvents))
+	mux.HandleFunc("/audit/events/", g.requireAuth(g.handleAuditEvent))
 	// The privileged-activity report (ADR-0160): its own permission, and the reader on the record.
 	mux.HandleFunc("/reports/privileged-activity", g.requireAuth(g.handlePrivilegedActivityReport))
 	// Operator session alert projection (ADR-0117/0122): distinct ABAC permission.
@@ -359,10 +391,15 @@ func (g *GatewayServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/session-alerts/", g.requireAuth(g.handleSessionAlerts))
 	// The search of sessions (ADR-0080), more specific than /sessions/{id}.
 	mux.HandleFunc("/sessions/search", g.requireAuth(g.handleSessionSearch))
+	mux.HandleFunc("/sessions/terminate", g.requireAuth(g.handleTerminateBatch)) // ADR-0224
+	mux.HandleFunc("/sessions/on-behalf", g.requireAuth(g.handleOnBehalf))       // ADR-0207
 	mux.HandleFunc("/sessions/", g.handleSessionRoute)
 	mux.HandleFunc("/vault/accounts", g.requireAuth(g.handleVaultAccountsCollection))
 	mux.HandleFunc("/vault/accounts/", g.requireAuth(g.handleVaultAccountItem))
 	mux.HandleFunc("/policies", g.requireAuth(g.handlePoliciesCollection))
+	mux.HandleFunc("/policies/explain", g.requireAuth(g.handleExplainPolicies))            // ADR-0225
+	mux.HandleFunc("/policies/simulate", g.requireAuth(g.handleSimulatePolicy))            // ADR-0225
+	mux.HandleFunc("/policies/{policyId}/withdraw", g.requireAuth(g.handleWithdrawPolicy)) // ADR-0231
 	mux.HandleFunc("/healthz", g.handleHealthz)
 	if g.ui != nil {
 		mux.Handle("/ui/", g.ui) // the Admin UI, same origin (ADR-0036)
@@ -530,6 +567,11 @@ func (g *GatewayServer) requireAuth(next func(w http.ResponseWriter, r *http.Req
 		}
 
 		userID, username, roles, err := g.authClient.VerifyToken(r.Context(), token)
+		if errors.Is(err, application.ErrVerifierUnavailable) {
+			log.Printf("api-gateway: a request is refused: %v", err)
+			http.Error(w, "the token cannot be checked now", http.StatusServiceUnavailable)
+			return
+		}
 		if err != nil {
 			http.Error(w, "invalid or expired token", http.StatusUnauthorized)
 			return
@@ -672,6 +714,12 @@ func admitFromBudget(w http.ResponseWriter, id identity, limiter *application.Ra
 	if d.Allowed {
 		return true
 	}
+	refuseFromBudget(w, id, limiter, what, d)
+	return false
+}
+
+// refuseFromBudget answers what the budget refused, with the wait of d.
+func refuseFromBudget(w http.ResponseWriter, id identity, limiter *application.RateLimiter, what string, d application.Decision) {
 	wait := d.RetryAfterSeconds()
 	if d.NewEpisode {
 		// One line per episode of refusals, not one per refused request: the log
@@ -683,7 +731,6 @@ func admitFromBudget(w http.ResponseWriter, id identity, limiter *application.Ra
 	w.Header().Set("Retry-After", strconv.Itoa(wait))
 	http.Error(w, fmt.Sprintf("too many %s from this user (at most %d at once, then one every %s): retry in %d s",
 		what, limiter.Capacity(), limiter.Refill().Round(time.Millisecond), wait), http.StatusTooManyRequests)
-	return false
 }
 
 // -- POST /sessions — the identity-injection case -------------------------
@@ -704,21 +751,23 @@ func (g *GatewayServer) handleSessionsCollection(w http.ResponseWriter, r *http.
 	if !g.admitSessionRequest(w, id) {
 		return
 	}
-	var body map[string]any
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+	// The whole point of doing this at the Gateway: whatever the client put in these two
+	// fields, in any spelling, is discarded and replaced with the Gateway's own verified
+	// identity (docs/architecture/system-overview.md, "injection de contexte d'identité"). A
+	// client cannot request a session as another user or grant itself extra roles by editing its
+	// request body.
+	body, ok := bodyWithIdentity(w, r, map[string]any{"requestedBy": id.UserID, "actorRoles": id.Roles})
+	if !ok {
 		return
 	}
-
-	// The whole point of doing this at the Gateway: whatever the client
-	// put in these two fields is discarded and replaced with the
-	// Gateway's own verified identity (docs/architecture/system-overview.md, "injection de
-	// contexte d'identité"). A client cannot request a session on behalf
-	// of another user or grant itself extra roles by editing its request
-	// body — see http_test.go's
-	// TestHandleSessionsCollection_InjectsVerifiedIdentityOverridingClientClaims.
-	body["requestedBy"] = id.UserID
-	body["actorRoles"] = id.Roles
+	// A session for somebody else has its own route (ADR-0207 §4). Refused here as well as at the
+	// Broker, whose earlier versions ignored the field and opened the session to the caller.
+	for name := range body {
+		if strings.EqualFold(name, "onBehalfOf") {
+			http.Error(w, "a session for somebody else is POST /sessions/on-behalf", http.StatusBadRequest)
+			return
+		}
+	}
 
 	g.forwardJSON(w, r.Context(), http.MethodPost, g.sessionBrokerURL+"/sessions", body)
 }
@@ -782,11 +831,16 @@ func (g *GatewayServer) handleListPending(w http.ResponseWriter, r *http.Request
 //	GET        …/recording         served by the Command Recorder
 //	GET        …/recording/video/segments/{sequence} served by the Video Recorder
 //	GET        …/recording/video/events served by the Video Recorder
+//	GET        …/recording/video/authors served by the Video Recorder (ADR-0206)
 
 func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request, id identity) {
-	if sessionID, matched := splitVideoRecordingEventsPath(r.URL.EscapedPath()); matched {
+	if sessionID, timeline, matched := splitVideoTimelinePath(r.URL.EscapedPath()); matched {
 		if !usableVideoSessionID(sessionID) {
 			writeVideoRecordingAPIError(w, http.StatusBadRequest, "VIDEO_RECORDING_INVALID_REQUEST", "invalid video recording path")
+			return
+		}
+		if timeline == "authors" {
+			g.handleSessionVideoAuthors(w, r, id, sessionID)
 			return
 		}
 		g.handleSessionVideoEvents(w, r, id, sessionID)
@@ -899,6 +953,68 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	if strings.HasPrefix(action, "takeover-requests/") {
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if !g.admitSessionAction(w, id) {
+			return
+		}
+		parts := strings.Split(action, "/")
+		if len(parts) != 3 || parts[0] != "takeover-requests" || parts[1] == "" ||
+			(parts[2] != "decision" && parts[2] != "restore" && parts[2] != "attach" && parts[2] != "notification-ack") {
+			http.NotFound(w, r)
+			return
+		}
+		if parts[2] == "attach" {
+			g.handleTakeoverAttachTicket(w, r, id, sessionID, parts[1])
+			return
+		}
+		if parts[2] == "notification-ack" {
+			var empty map[string]any
+			dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&empty); err != io.EOF {
+				http.Error(w, "takeover notification acknowledgement body must be empty", http.StatusBadRequest)
+				return
+			}
+			g.forwardJSON(w, r.Context(), http.MethodPost, brokerPath+"/takeover-requests/"+neturl.PathEscape(parts[1])+"/notification-ack", map[string]any{"callerId": id.UserID})
+			return
+		}
+		if parts[2] == "decision" {
+			var decision takeoverDecisionPublicRequest
+			dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&decision); err != nil ||
+				(decision.Decision != "approve" && decision.Decision != "reject") {
+				http.Error(w, "invalid takeover decision", http.StatusBadRequest)
+				return
+			}
+			var extra any
+			if err := dec.Decode(&extra); err != io.EOF {
+				http.Error(w, "invalid takeover decision", http.StatusBadRequest)
+				return
+			}
+			g.forwardJSON(w, r.Context(), http.MethodPost,
+				brokerPath+"/takeover-requests/"+neturl.PathEscape(parts[1])+"/decision",
+				map[string]any{"callerId": id.UserID, "decision": decision.Decision})
+			return
+		}
+		var empty map[string]any
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&empty); (err != nil && err != io.EOF) || (err == nil && len(empty) != 0) {
+			http.Error(w, "takeover restore body must be empty", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPost,
+			brokerPath+"/takeover-requests/"+neturl.PathEscape(parts[1])+"/restore",
+			map[string]any{"callerId": id.UserID})
+		return
+	}
+
 	switch action {
 	case "":
 		switch r.Method {
@@ -923,27 +1039,12 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 			if rejectUpstreamError(w, upstream) {
 				return
 			}
-			if g.sshTerminalSessions == nil {
-				if g.sshTerminalRelays != nil {
-					g.sshTerminalRelays.RevokeAll(sessionID)
-				}
-				log.Printf("api-gateway: session termination succeeded at Broker but shared SSH terminal revocation is unavailable")
-				http.Error(w, "session termination is pending access revocation", http.StatusServiceUnavailable)
-				return
-			}
 			revokeCtx, cancelRevoke := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
-			generation, revokeErr := g.sshTerminalSessions.RevokeSession(revokeCtx, sessionID)
+			revoked := g.revokeWebTerminals(revokeCtx, sessionID)
 			cancelRevoke()
-			if revokeErr != nil {
-				if g.sshTerminalRelays != nil {
-					g.sshTerminalRelays.RevokeAll(sessionID)
-				}
-				log.Printf("api-gateway: Broker terminated a session but shared SSH terminal revocation failed")
+			if !revoked {
 				http.Error(w, "session termination is pending access revocation", http.StatusServiceUnavailable)
 				return
-			}
-			if g.sshTerminalRelays != nil {
-				g.sshTerminalRelays.RevokeSession(sessionID, generation)
 			}
 			if contentType := upstream.Header.Get("Content-Type"); contentType != "" {
 				w.Header().Set("Content-Type", contentType)
@@ -960,6 +1061,12 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 		g.handleSessionRecording(w, r, id, sessionID)
 
 	case "attach-ticket":
+		// One route for every browser stream (ADR-0201): the cookie of the session says whether it
+		// is a screen; anything else is the SSH terminal's.
+		if cookie, err := r.Cookie("ob_session_attach"); err == nil && g.screenAttaches != nil && g.screenAttaches.HoldsCookie(cookie.Value, sessionID, time.Now()) {
+			g.handleScreenAttachTicket(w, r, id, sessionID, cookie.Value)
+			return
+		}
 		g.handleSSHTerminalAttachTicket(w, r, id, sessionID, "terminal")
 
 	case "sftp/attach-ticket":
@@ -1091,6 +1198,56 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 			TicketReference: request.TicketReference, DurationMinutes: request.DurationMinutes, MFAProof: request.MFAProof,
 		})
 
+	case "takeover-step-up":
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if !g.admitSessionAction(w, id) {
+			return
+		}
+		data, readErr := io.ReadAll(io.LimitReader(r.Body, 1))
+		if readErr != nil || len(data) != 0 {
+			http.Error(w, "step-up request body must be empty", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPost, brokerPath+"/takeover-step-up",
+			map[string]any{"callerId": id.UserID, "actorRoles": id.Roles})
+
+	case "takeover-requests":
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method == http.MethodGet {
+			g.forwardRead(w, r, brokerPath+"/takeover-requests", id)
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if !g.admitSessionAction(w, id) {
+			return
+		}
+		var request takeoverPublicRequest
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&request); err != nil || request.MFAProof.Challenge == "" ||
+			request.MFAProof.Factor == "" || (request.Mode != "shared" && request.Mode != "exclusive") {
+			http.Error(w, "invalid takeover request", http.StatusBadRequest)
+			return
+		}
+		var extra any
+		if err := dec.Decode(&extra); err != io.EOF {
+			http.Error(w, "invalid takeover request", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPost, brokerPath+"/takeover-requests",
+			takeoverBrokerRequest{
+				CallerID: id.UserID, ActorRoles: id.Roles, Mode: request.Mode,
+				Justification: request.Justification, TicketReference: request.TicketReference,
+				DurationMinutes: request.DurationMinutes, MFAProof: request.MFAProof,
+			})
+
 	case "secret-paste":
 		// The proof of the factor only: no text crosses the Gateway here. The password goes later,
 		// over the screen stream, encrypted for the proxy with the token this returns (ADR-0133).
@@ -1172,55 +1329,78 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 	}
 }
 
-func splitVideoRecordingEventsPath(escapedPath string) (string, bool) {
+// splitVideoTimelinePath: the metadata beside the frames, its events or its input authors.
+func splitVideoTimelinePath(escapedPath string) (sessionID, timeline string, matched bool) {
 	if !strings.HasPrefix(escapedPath, "/sessions/") {
-		return "", false
+		return "", "", false
 	}
 	parts := strings.Split(strings.TrimPrefix(escapedPath, "/sessions/"), "/")
-	if len(parts) != 4 || parts[1] != "recording" || parts[2] != "video" || parts[3] != "events" {
-		return "", false
+	if len(parts) != 4 || parts[1] != "recording" || parts[2] != "video" || (parts[3] != "events" && parts[3] != "authors") {
+		return "", "", false
 	}
 	sessionID, err := neturl.PathUnescape(parts[0])
-	return sessionID, err == nil
+	return sessionID, parts[3], err == nil
 }
 
-func (g *GatewayServer) handleSessionVideoEvents(w http.ResponseWriter, r *http.Request, id identity, sessionID string) {
+// readVideoTimelinePage checks a page request and says which page was asked; it has answered when
+// ok is false.
+func (g *GatewayServer) readVideoTimelinePage(w http.ResponseWriter, r *http.Request, kindAllowed bool) (cursor string, limit int32, markersOnly, ok bool) {
+	refuse := func(message string) (string, int32, bool, bool) {
+		writeVideoRecordingAPIError(w, http.StatusBadRequest, "VIDEO_RECORDING_INVALID_REQUEST", message)
+		return "", 0, false, false
+	}
 	if r.Method != http.MethodGet {
 		writeVideoRecordingAPIError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
-		return
+		return "", 0, false, false
 	}
 	if r.Body != nil && r.Body != http.NoBody {
-		writeVideoRecordingAPIError(w, http.StatusBadRequest, "VIDEO_RECORDING_INVALID_REQUEST", "video event requests do not accept a body")
-		return
+		return refuse("video event requests do not accept a body")
 	}
 	query := r.URL.Query()
 	for key, values := range query {
-		if (key != "cursor" && key != "limit") || len(values) != 1 {
-			writeVideoRecordingAPIError(w, http.StatusBadRequest, "VIDEO_RECORDING_INVALID_REQUEST", "invalid video event query")
-			return
+		if (key != "cursor" && key != "limit" && (key != "kind" || !kindAllowed)) || len(values) != 1 {
+			return refuse("invalid video event query")
 		}
 	}
-	cursor := query.Get("cursor")
-	if len(cursor) > 1024 {
-		writeVideoRecordingAPIError(w, http.StatusBadRequest, "VIDEO_RECORDING_INVALID_REQUEST", "invalid video event cursor")
-		return
+	if query.Has("kind") && query.Get("kind") != "markers" {
+		return refuse("invalid video event kind")
 	}
-	limit := int64(50)
+	cursor = query.Get("cursor")
+	if len(cursor) > 1024 {
+		return refuse("invalid video event cursor")
+	}
+	limit = 50
 	if raw := query.Get("limit"); raw != "" {
 		parsed, err := strconv.ParseInt(raw, 10, 32)
 		if err != nil || parsed < 1 || parsed > 100 {
-			writeVideoRecordingAPIError(w, http.StatusBadRequest, "VIDEO_RECORDING_INVALID_REQUEST", "invalid video event limit")
-			return
+			return refuse("invalid video event limit")
 		}
-		limit = parsed
+		limit = int32(parsed)
 	}
 	if g.videoRecorder == nil {
 		writeVideoRecordingAPIError(w, http.StatusServiceUnavailable, "VIDEO_RECORDER_UNAVAILABLE", "video recording unavailable")
+		return "", 0, false, false
+	}
+	return cursor, limit, query.Has("kind"), true
+}
+
+func writeVideoTimelinePage(w http.ResponseWriter, page any) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(page); err != nil {
+		log.Printf("api-gateway: writing video event response failed: %v", err)
+	}
+}
+
+func (g *GatewayServer) handleSessionVideoEvents(w http.ResponseWriter, r *http.Request, id identity, sessionID string) {
+	cursor, limit, markersOnly, ok := g.readVideoTimelinePage(w, r, true)
+	if !ok {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	response, err := g.videoRecorder.GetVideoEvents(ctx, sessionID, cursor, int32(limit), id.UserID, id.Roles)
+	response, err := g.videoRecorder.GetVideoEvents(ctx, sessionID, cursor, limit, markersOnly, id.UserID, id.Roles)
 	if err != nil {
 		if r.Context().Err() != nil {
 			return
@@ -1234,12 +1414,106 @@ func (g *GatewayServer) handleSessionVideoEvents(w http.ResponseWriter, r *http.
 		writeVideoRecordingAPIError(w, http.StatusBadGateway, "VIDEO_RECORDER_INVALID_RESPONSE", "video recording unavailable")
 		return
 	}
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(result); err != nil {
-		log.Printf("api-gateway: writing video event response failed: %v", err)
+	writeVideoTimelinePage(w, result)
+}
+
+func (g *GatewayServer) handleSessionVideoAuthors(w http.ResponseWriter, r *http.Request, id identity, sessionID string) {
+	cursor, limit, _, ok := g.readVideoTimelinePage(w, r, false)
+	if !ok {
+		return
 	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	response, err := g.videoRecorder.GetVideoInputAuthors(ctx, sessionID, cursor, limit, id.UserID, id.Roles)
+	if err != nil {
+		if r.Context().Err() != nil {
+			return
+		}
+		writeVideoEventsError(w, err)
+		return
+	}
+	result, err := toVideoAuthorsResponse(response)
+	if err != nil {
+		log.Printf("api-gateway: Video Recorder returned invalid video authors page: %v", err)
+		writeVideoRecordingAPIError(w, http.StatusBadGateway, "VIDEO_RECORDER_INVALID_RESPONSE", "video recording unavailable")
+		return
+	}
+	writeVideoTimelinePage(w, result)
+}
+
+type videoInputRunResponse struct {
+	ActorUserID       string    `json:"actorUserId"`
+	ActorKind         string    `json:"actorKind"`
+	TakeoverRequestID string    `json:"takeoverRequestId,omitempty"`
+	TakeoverMode      string    `json:"takeoverMode,omitempty"`
+	FirstSequence     uint64    `json:"firstSequence"`
+	LastSequence      uint64    `json:"lastSequence"`
+	StartedAt         time.Time `json:"startedAt"`
+	EndedAt           time.Time `json:"endedAt"`
+	InputCount        uint64    `json:"inputCount"`
+	KeyCount          uint64    `json:"keyCount"`
+	PointerCount      uint64    `json:"pointerCount"`
+}
+
+type videoAuthorsResponse struct {
+	Runs       []videoInputRunResponse `json:"runs"`
+	NextCursor string                  `json:"nextCursor,omitempty"`
+}
+
+func toVideoAuthorsResponse(response *recordingv1.GetVideoInputAuthorsResponse) (videoAuthorsResponse, error) {
+	if response == nil || len(response.GetRuns()) > 100 || !usableVideoCursor(response.GetNextCursor()) {
+		return videoAuthorsResponse{}, fmt.Errorf("invalid video authors page bounds")
+	}
+	result := videoAuthorsResponse{Runs: make([]videoInputRunResponse, 0, len(response.GetRuns())), NextCursor: response.GetNextCursor()}
+	var previous uint64
+	for i, run := range response.GetRuns() {
+		if run == nil || !validVideoInputAuthor(run.GetActorKind(), run.GetActorUserId(), run.GetTakeoverRequestId(), run.GetTakeoverMode()) ||
+			run.GetFirstSequence() <= previous || run.GetLastSequence() < run.GetFirstSequence() || run.GetLastSequence() > uint64(math.MaxInt64) ||
+			run.GetInputCount() == 0 || run.GetInputCount() > run.GetLastSequence()-run.GetFirstSequence()+1 ||
+			run.GetKeyCount() > run.GetInputCount() || run.GetPointerCount() > run.GetInputCount()-run.GetKeyCount() ||
+			run.GetStartedAt().CheckValid() != nil || run.GetEndedAt().CheckValid() != nil {
+			return videoAuthorsResponse{}, fmt.Errorf("run %d is invalid", i)
+		}
+		previous = run.GetLastSequence()
+		result.Runs = append(result.Runs, videoInputRunResponse{
+			ActorUserID: run.GetActorUserId(), ActorKind: run.GetActorKind(), TakeoverRequestID: run.GetTakeoverRequestId(), TakeoverMode: run.GetTakeoverMode(),
+			FirstSequence: run.GetFirstSequence(), LastSequence: run.GetLastSequence(), StartedAt: run.GetStartedAt().AsTime(), EndedAt: run.GetEndedAt().AsTime(),
+			InputCount: run.GetInputCount(), KeyCount: run.GetKeyCount(), PointerCount: run.GetPointerCount(),
+		})
+	}
+	return result, nil
+}
+
+func usableVideoCursor(cursor string) bool {
+	if len(cursor) > 1024 {
+		return false
+	}
+	for _, character := range cursor {
+		if !((character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') ||
+			(character >= '0' && character <= '9') || character == '_' || character == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+// validVideoInputAuthor: who an input is attributed to (ADR-0206). Only the session's own user
+// types outside a takeover.
+func validVideoInputAuthor(kind, userID, requestID, mode string) bool {
+	if !usableVideoSessionID(userID) || len(userID) > 256 ||
+		(requestID != "" && (len(requestID) > 128 || !usableVideoSessionID(requestID))) {
+		return false
+	}
+	switch kind {
+	case "administrator", "system":
+		return requestID != "" && (mode == "shared" || mode == "exclusive")
+	case "requester":
+		if requestID == "" {
+			return mode == ""
+		}
+		return mode == "shared" || mode == "exclusive"
+	}
+	return false
 }
 
 type videoRecordingEventResponse struct {
@@ -1251,9 +1525,16 @@ type videoRecordingEventResponse struct {
 	AccountID  string    `json:"accountId"`
 	OccurredAt time.Time `json:"occurredAt"`
 	// An operator's password (ADR-0133): its size and salted fingerprint, never its text.
-	PasteBytes  int    `json:"pasteBytes,omitempty"`
-	PasteSalt   string `json:"pasteSalt,omitempty"`
-	PasteSHA256 string `json:"pasteSha256,omitempty"`
+	PasteBytes        int    `json:"pasteBytes,omitempty"`
+	PasteSalt         string `json:"pasteSalt,omitempty"`
+	PasteSHA256       string `json:"pasteSha256,omitempty"`
+	ActorUserID       string `json:"actorUserId,omitempty"`
+	ActorKind         string `json:"actorKind,omitempty"`
+	TakeoverRequestID string `json:"takeoverRequestId,omitempty"`
+	InputSequence     uint64 `json:"inputSequence,omitempty"`
+	InputKind         string `json:"inputKind,omitempty"`
+	InputSHA256       string `json:"inputSha256,omitempty"`
+	TakeoverMode      string `json:"takeoverMode,omitempty"`
 }
 
 type videoEventsResponse struct {
@@ -1262,14 +1543,8 @@ type videoEventsResponse struct {
 }
 
 func toVideoEventsResponse(response *recordingv1.GetVideoEventsResponse, sessionID string) (videoEventsResponse, error) {
-	if response == nil || len(response.GetEvents()) > 100 || len(response.GetNextCursor()) > 1024 {
+	if response == nil || len(response.GetEvents()) > 100 || !usableVideoCursor(response.GetNextCursor()) {
 		return videoEventsResponse{}, fmt.Errorf("invalid video event page bounds")
-	}
-	for _, character := range response.GetNextCursor() {
-		if !((character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') ||
-			(character >= '0' && character <= '9') || character == '_' || character == '-') {
-			return videoEventsResponse{}, fmt.Errorf("invalid video event cursor")
-		}
 	}
 	result := videoEventsResponse{Events: make([]videoRecordingEventResponse, 0, len(response.GetEvents())), NextCursor: response.GetNextCursor()}
 	var previous time.Time
@@ -1287,7 +1562,9 @@ func toVideoEventsResponse(response *recordingv1.GetVideoEventsResponse, session
 		}
 		previous, previousID = occurred, event.GetEventId()
 		result.Events = append(result.Events, videoRecordingEventResponse{EventID: event.GetEventId(), SessionID: sessionID, EventType: event.GetEventType(), Protocol: event.GetProtocol(), Source: event.GetSource(), AccountID: event.GetAccountId(), OccurredAt: occurred,
-			PasteBytes: int(event.GetPasteBytes()), PasteSalt: event.GetPasteSalt(), PasteSHA256: event.GetPasteSha256()})
+			PasteBytes: int(event.GetPasteBytes()), PasteSalt: event.GetPasteSalt(), PasteSHA256: event.GetPasteSha256(),
+			ActorUserID: event.GetActorUserId(), ActorKind: event.GetActorKind(), TakeoverRequestID: event.GetTakeoverRequestId(),
+			InputSequence: event.GetInputSequence(), InputKind: event.GetInputKind(), InputSHA256: event.GetInputSha256(), TakeoverMode: event.GetTakeoverMode()})
 	}
 	return result, nil
 }
@@ -1306,11 +1583,19 @@ func validVideoEventKind(event *recordingv1.VideoRecordingEvent) bool {
 		}
 		return true
 	}
+	noInput := event.GetActorUserId() == "" && event.GetActorKind() == "" && event.GetTakeoverRequestId() == "" &&
+		event.GetInputSequence() == 0 && event.GetInputKind() == "" && event.GetInputSha256() == "" && event.GetTakeoverMode() == ""
 	switch {
 	case event.GetEventType() == "secret_injection_started" && event.GetSource() == "vault":
-		return event.GetPasteBytes() == 0 && event.GetPasteSalt() == "" && event.GetPasteSha256() == ""
+		return event.GetPasteBytes() == 0 && event.GetPasteSalt() == "" && event.GetPasteSha256() == "" && noInput
 	case event.GetEventType() == "secret_paste_started" && event.GetSource() == "operator":
-		return event.GetPasteBytes() >= 1 && event.GetPasteBytes() <= 512 && hex(event.GetPasteSalt(), 32) && hex(event.GetPasteSha256(), 64)
+		return event.GetPasteBytes() >= 1 && event.GetPasteBytes() <= 512 && hex(event.GetPasteSalt(), 32) && hex(event.GetPasteSha256(), 64) && noInput
+	case event.GetEventType() == "screen_input" && (event.GetSource() == "requester" || event.GetSource() == "administrator" || event.GetSource() == "system"):
+		return event.GetActorKind() == event.GetSource() &&
+			validVideoInputAuthor(event.GetActorKind(), event.GetActorUserId(), event.GetTakeoverRequestId(), event.GetTakeoverMode()) &&
+			event.GetInputSequence() != 0 && event.GetInputSequence() <= uint64(math.MaxInt64) &&
+			(event.GetInputKind() == "key" || event.GetInputKind() == "pointer" || event.GetInputKind() == "release_all" || event.GetInputKind() == "resize") &&
+			hex(event.GetInputSha256(), 64) && event.GetPasteBytes() == 0 && event.GetPasteSalt() == "" && event.GetPasteSha256() == ""
 	}
 	return false
 }
@@ -1544,6 +1829,25 @@ type shadowBrokerRequest struct {
 type shadowDecisionPublicRequest struct {
 	Decision string `json:"decision"`
 }
+type takeoverPublicRequest struct {
+	Mode            string                      `json:"mode"`
+	Justification   string                      `json:"justification"`
+	TicketReference string                      `json:"ticketReference"`
+	DurationMinutes int                         `json:"durationMinutes"`
+	MFAProof        secretInjectionProofRequest `json:"mfaProof"`
+}
+type takeoverBrokerRequest struct {
+	CallerID        string                      `json:"callerId"`
+	ActorRoles      []string                    `json:"actorRoles"`
+	Mode            string                      `json:"mode"`
+	Justification   string                      `json:"justification"`
+	TicketReference string                      `json:"ticketReference"`
+	DurationMinutes int                         `json:"durationMinutes"`
+	MFAProof        secretInjectionProofRequest `json:"mfaProof"`
+}
+type takeoverDecisionPublicRequest struct {
+	Decision string `json:"decision"`
+}
 type terminalAttachResponse struct {
 	Protocol          string             `json:"protocol"`
 	Channel           string             `json:"channel"`
@@ -1555,6 +1859,7 @@ type terminalAttachResponse struct {
 type screenAttachResponse struct {
 	Protocol  string    `json:"protocol"`
 	Attach    string    `json:"attach"`
+	AttachID  string    `json:"attachId"`
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 
@@ -1723,19 +2028,27 @@ func (g *GatewayServer) handleConnectAction(w http.ResponseWriter, r *http.Reque
 	if ticket.ExpiresAt.Before(expires) {
 		expires = ticket.ExpiresAt
 	}
-	attachToken, err := g.screenAttaches.Register(gatewayinfra.ScreenAttach{SessionID: sessionID, UserID: callerID, Endpoint: ticket.ProxyEndpoint, Ticket: ticket.Ticket, ExpiresAt: expires})
+	attachID, err := g.screenAttaches.Register(gatewayinfra.ScreenAttach{SessionID: sessionID, UserID: callerID, Protocol: ticket.Protocol, Endpoint: ticket.ProxyEndpoint, Ticket: ticket.Ticket, ExpiresAt: expires})
 	if err != nil {
 		http.Error(w, "screen attach unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	maxAge := int(time.Until(expires).Seconds())
+	// The cookie attaches nothing by itself: each connection also needs its own one-use ticket
+	// (POST /sessions/{id}/attach-ticket, ADR-0201).
+	cookie, cookieExpires, err := g.screenAttaches.EnsureSessionCookie(sessionID, callerID, ticket.ExpiresAt)
+	if err != nil {
+		http.Error(w, "screen attach unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	maxAge := int(time.Until(cookieExpires).Seconds())
 	if maxAge < 1 {
 		http.Error(w, "screen attach expired", http.StatusConflict)
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: "ob_screen_attach", Value: attachToken, Path: attachPath, Expires: expires, MaxAge: maxAge, HttpOnly: true, Secure: g.screenCookieSecure, SameSite: http.SameSiteStrictMode})
+	http.SetCookie(w, &http.Cookie{Name: "ob_session_attach", Value: cookie, Path: "/sessions/" + neturl.PathEscape(sessionID), Expires: cookieExpires, MaxAge: maxAge, HttpOnly: true, Secure: g.screenCookieSecure, SameSite: http.SameSiteStrictMode})
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(screenAttachResponse{Protocol: ticket.Protocol, Attach: attachPath, ExpiresAt: expires})
+	_ = json.NewEncoder(w).Encode(screenAttachResponse{Protocol: ticket.Protocol, Attach: attachPath, AttachID: attachID, ExpiresAt: expires})
 }
 
 func (g *GatewayServer) handleScreenAttach(w http.ResponseWriter, r *http.Request, sessionID string) {
@@ -1747,13 +2060,13 @@ func (g *GatewayServer) handleScreenAttach(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "query parameters are not accepted", http.StatusBadRequest)
 		return
 	}
-	cookie, err := r.Cookie("ob_screen_attach")
-	if err != nil || cookie.Value == "" {
-		http.Error(w, "screen attach expired or unavailable", http.StatusUnauthorized)
-		return
-	}
 	if g.screenAttaches == nil || g.screenDialer == nil {
 		http.Error(w, "screen attach unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	cookie, err := r.Cookie("ob_session_attach")
+	if err != nil || !g.screenAttaches.HoldsCookie(cookie.Value, sessionID, time.Now()) {
+		http.Error(w, "screen attach expired or unavailable", http.StatusUnauthorized)
 		return
 	}
 	client, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{"openbastion.screen.v1"}, OriginPatterns: g.screenOrigins})
@@ -1761,7 +2074,14 @@ func (g *GatewayServer) handleScreenAttach(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	defer client.Close(websocket.StatusNormalClosure, "screen session ended")
-	attach, err := g.screenAttaches.Consume(cookie.Value, sessionID, time.Now())
+	// The first message carries the one-use ticket (ADR-0201). Until it is spent, nothing is dialled
+	// and nothing larger than that message is read.
+	client.SetReadLimit(terminalstream.MaxControlBytes)
+	ticket, err := readAttachTicket(r.Context(), client)
+	var attach gatewayinfra.ScreenAttach
+	if err == nil {
+		attach, err = g.screenAttaches.Consume(cookie.Value, ticket, sessionID, time.Now())
+	}
 	if err != nil {
 		writeScreenEnd(client, screenstream.EndCodeTicketInvalid, "ticket_invalid")
 		_ = client.Close(websocket.StatusPolicyViolation, "invalid attach")
@@ -1876,7 +2196,13 @@ func splitSessionPath(path string) (sessionID, action string, ok bool) {
 	shadowDecisionPath := strings.HasPrefix(action, "shadow-requests/") && strings.HasSuffix(action, "/decision") && strings.Count(action, "/") == 2
 	shadowNotificationAckPath := strings.HasPrefix(action, "shadow-requests/") && strings.HasSuffix(action, "/notification-ack") && strings.Count(action, "/") == 2
 	shadowEndPath := strings.HasPrefix(action, "shadow-requests/") && strings.HasSuffix(action, "/end") && strings.Count(action, "/") == 2
-	if sessionID == "" || (strings.Contains(action, "/") && action != "sftp/attach-ticket" && !shadowDecisionPath && !shadowNotificationAckPath && !shadowEndPath) || (hasAction && action == "") {
+	takeoverNestedPath := strings.HasPrefix(action, "takeover-requests/") &&
+		(strings.HasSuffix(action, "/decision") || strings.HasSuffix(action, "/restore") ||
+			strings.HasSuffix(action, "/attach") || strings.HasSuffix(action, "/notification-ack")) &&
+		strings.Count(action, "/") == 2
+	if sessionID == "" || (strings.Contains(action, "/") && action != "sftp/attach-ticket" &&
+		!shadowDecisionPath && !shadowNotificationAckPath && !shadowEndPath && !takeoverNestedPath) ||
+		(hasAction && action == "") {
 		return "", "", false
 	}
 	return sessionID, action, true
@@ -1965,12 +2291,10 @@ func (g *GatewayServer) handleVaultAccountsCollection(w http.ResponseWriter, r *
 		g.forwardPassthrough(w, r, http.MethodGet, g.vaultURL+"/vault/v1/accounts?"+q.Encode())
 
 	case http.MethodPost:
-		var body map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		body, ok := bodyWithIdentity(w, r, map[string]any{"actorRoles": id.Roles})
+		if !ok {
 			return
 		}
-		body["actorRoles"] = id.Roles
 		g.forwardJSON(w, r.Context(), http.MethodPost, g.vaultURL+"/vault/v1/onboard-account", body)
 
 	default:
@@ -2157,6 +2481,64 @@ func (g *GatewayServer) handleVaultAccountItem(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	// POST /vault/accounts/{id}/command-policy/trial says what the SSH Proxy would do with a few lines
+	// under a policy, stored or not (ADR-0228). It changes nothing, so it spends none of the budget of
+	// the account changes; the Vault asks for the same right as the change.
+	if accountID, ok := strings.CutSuffix(rest, "/command-policy/trial"); ok {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if accountID == "" || strings.Contains(accountID, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		var body struct {
+			CommandPolicy *cmdpolicy.Policy `json:"commandPolicy"`
+			Lines         []string          `json:"lines"`
+		}
+		dec := json.NewDecoder(io.LimitReader(r.Body, 256<<10))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&body); err != nil || body.CommandPolicy == nil || body.CommandPolicy.Rules == nil || body.CommandPolicy.Otherwise == "" || len(body.Lines) == 0 {
+			http.Error(w, "the body requires commandPolicy.rules, commandPolicy.otherwise and lines", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPost, g.vaultURL+"/vault/v1/accounts/"+neturl.PathEscape(accountID)+"/command-policy/trial", map[string]any{
+			"commandPolicy": body.CommandPolicy, "lines": body.Lines, "actorRoles": id.Roles,
+		})
+		return
+	}
+
+	// PUT /vault/accounts/{id}/command-policy says which commands of an SSH session are permitted,
+	// signalled or refused (ADR-0228). Only the policy is the client's; the Vault validates it, and
+	// audits before persisting.
+	if accountID, ok := strings.CutSuffix(rest, "/command-policy"); ok {
+		if r.Method != http.MethodPut {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if accountID == "" || strings.Contains(accountID, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		if !g.admitVaultAccountAction(w, id) {
+			return
+		}
+		var body struct {
+			CommandPolicy *cmdpolicy.Policy `json:"commandPolicy"`
+		}
+		dec := json.NewDecoder(io.LimitReader(r.Body, 64<<10))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&body); err != nil || body.CommandPolicy == nil || body.CommandPolicy.Rules == nil || body.CommandPolicy.Otherwise == "" {
+			http.Error(w, "the body requires commandPolicy.rules and commandPolicy.otherwise (no rule and allow: every command is permitted)", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPut, g.vaultURL+"/vault/v1/accounts/"+neturl.PathEscape(accountID)+"/command-policy", map[string]any{
+			"commandPolicy": body.CommandPolicy, "actorRoles": id.Roles, "actorId": id.UserID,
+		})
+		return
+	}
+
 	// PUT /vault/accounts/{id}/kerberos sets the realm and KDCs of an RDP account, whose sessions
 	// then authenticate with Kerberos alone (ADR-0100). Only the realm and KDCs are the client's;
 	// who sets them, and with which roles, are the verified token's — the Vault checks, normalizes
@@ -2210,6 +2592,7 @@ func (g *GatewayServer) handleVaultAccountItem(w http.ResponseWriter, r *http.Re
 				Enabled                *bool `json:"enabled"`
 				ConsentRequired        *bool `json:"consentRequired"`
 				DefaultDurationMinutes *int  `json:"defaultDurationMinutes"`
+				TakeoverMaxMinutes     *int  `json:"takeoverMaxMinutes"`
 			}
 			dec := json.NewDecoder(io.LimitReader(r.Body, 16<<10))
 			dec.DisallowUnknownFields()
@@ -2217,10 +2600,45 @@ func (g *GatewayServer) handleVaultAccountItem(w http.ResponseWriter, r *http.Re
 				http.Error(w, "the body requires enabled, consentRequired and defaultDurationMinutes", http.StatusBadRequest)
 				return
 			}
-			g.forwardJSON(w, r.Context(), http.MethodPut, g.vaultURL+"/vault/v1/accounts/"+neturl.PathEscape(accountID)+"/shadow-policy", map[string]any{"enabled": *body.Enabled, "consentRequired": *body.ConsentRequired, "defaultDurationMinutes": *body.DefaultDurationMinutes, "actorRoles": id.Roles, "actorId": id.UserID})
+			policy := map[string]any{"enabled": *body.Enabled, "consentRequired": *body.ConsentRequired, "defaultDurationMinutes": *body.DefaultDurationMinutes, "actorRoles": id.Roles, "actorId": id.UserID}
+			if body.TakeoverMaxMinutes != nil { // absent: the Vault keeps the stored value (ADR-0206)
+				policy["takeoverMaxMinutes"] = *body.TakeoverMaxMinutes
+			}
+			g.forwardJSON(w, r.Context(), http.MethodPut, g.vaultURL+"/vault/v1/accounts/"+neturl.PathEscape(accountID)+"/shadow-policy", policy)
 		default:
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		}
+		return
+	}
+
+	// PUT /vault/accounts/{id}/ssh-authentication makes an SSH account open with a certificate and
+	// erases its stored password for good (ADR-0226). The two fields are the client's, the second its
+	// explicit word; who asks is the token's, and the Vault decides.
+	if accountID, ok := strings.CutSuffix(rest, "/ssh-authentication"); ok {
+		if r.Method != http.MethodPut {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if accountID == "" || strings.Contains(accountID, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		if !g.admitVaultAccountAction(w, id) {
+			return
+		}
+		var body struct {
+			SSHAuthentication   string `json:"sshAuthentication"`
+			EraseStoredPassword bool   `json:"eraseStoredPassword"`
+		}
+		dec := json.NewDecoder(io.LimitReader(r.Body, 16<<10))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&body); err != nil || body.SSHAuthentication == "" {
+			http.Error(w, "the body is {\"sshAuthentication\": \"certificate\", \"eraseStoredPassword\": true}", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPut, g.vaultURL+"/vault/v1/accounts/"+neturl.PathEscape(accountID)+"/ssh-authentication", map[string]any{
+			"sshAuthentication": body.SSHAuthentication, "eraseStoredPassword": body.EraseStoredPassword, "actorRoles": id.Roles, "actorId": id.UserID,
+		})
 		return
 	}
 
@@ -2267,19 +2685,17 @@ func (g *GatewayServer) handleVaultAccountItem(w http.ResponseWriter, r *http.Re
 	}
 }
 
-// -- POST /policies — identity injection on createdBy ----------------------
+// -- /policies — GET lists them (ADR-0225), POST injects the identity on createdBy ----------------------
 
 func (g *GatewayServer) handlePoliciesCollection(w http.ResponseWriter, r *http.Request, id identity) {
+	if r.Method == http.MethodGet {
+		g.listPolicies(w, r, id)
+		return
+	}
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	var body map[string]any
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-
 	// Same principle as session creation (docs/architecture/system-overview.md): who created a
 	// policy is an audit-relevant fact, and it comes from the Gateway's
 	// verified identity, never from what the client's own request body
@@ -2288,8 +2704,14 @@ func (g *GatewayServer) handlePoliciesCollection(w http.ResponseWriter, r *http.
 	// below) — Authorization now RBAC-gates CreatePolicy itself
 	// (authz:policy-admin), so the Gateway must stop any caller from
 	// claiming a role it doesn't actually hold here too.
-	body["createdBy"] = id.Username
-	body["actorRoles"] = id.Roles
-
-	g.forwardJSON(w, r.Context(), http.MethodPost, g.authorizationURL+"/authz/v1/policies", body)
+	// actorId is whom the audit names (ADR-0225).
+	body, ok := bodyWithIdentity(w, r, map[string]any{"createdBy": id.Username, "actorId": id.UserID, "actorRoles": id.Roles})
+	if !ok {
+		return
+	}
+	// The second factor of an allow only passes here, as for a withdrawal (ADR-0232 §4).
+	ctx, cancel := policyChange(r)
+	defer cancel()
+	w.Header().Set("Cache-Control", "no-store")
+	g.forwardJSON(w, ctx, http.MethodPost, g.authorizationURL+"/authz/v1/policies", body)
 }

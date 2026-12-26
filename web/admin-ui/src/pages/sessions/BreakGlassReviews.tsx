@@ -1,6 +1,6 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { Alert, Badge, Button, FormField, Select, Textarea, dataTableClass, cn, emptyStateClass, sectionHeadingClass, surfaceClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
-import { ApiError, Page, Session, sessionPath } from "../../shared/api";
+import { ApiError, Page, Session, sessionPath, isSessionParty } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
 import { Modal } from "../../shared/ui/Modal";
@@ -108,7 +108,7 @@ export function BreakGlassReviews() {
               {page.items.map((session) => {
                 // The Broker never lists these: defence in depth, the page does not offer what the
                 // server would refuse (ADR-0193 §4).
-                const involved = Boolean(who?.sub && (who.sub === session.requestedBy || who.sub === session.decidedBy));
+                const involved = isSessionParty(session, who?.sub) || Boolean(who?.sub && who.sub === session.decidedBy);
                 return (
                   <tr key={session.id}>
                     <td>

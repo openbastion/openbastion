@@ -44,7 +44,9 @@ const devices = (first = "YubiKey du bureau") => ({
   ],
 });
 
-async function openProfile(answer: Answer, more: Record<string, Answer> = {}) {
+// The identity stays on "Profil"; the gestures on the second factor live under "Sécurité"
+// (ADR-0137, ADR-0183), at their own addresses — the tests go there through the portal itself.
+async function openProfile(answer: Answer, more: Record<string, Answer> = {}, at: "profile" | "devices" | "mfa" = "profile") {
   const fake = fakeApi({ "POST /auth/login": { body: { accessToken: token } }, "GET /me/accounts": { body: { accounts: [], truncated: false } }, "GET /me/profile": answer, "GET /auth/me/devices": { body: devices() }, ...more });
   render(<App api={fake.api} />);
   fireEvent.change(screen.getByLabelText("Identifiant"), { target: { value: "alice" } });
@@ -54,31 +56,33 @@ async function openProfile(answer: Answer, more: Record<string, Answer> = {}) {
   await screen.findByRole("heading", { name: "Mon espace" });
   fireEvent.click(within(screen.getByRole("navigation", { name: "Rubriques" })).getByText("Profil"));
   await screen.findByRole("heading", { name: "Mon profil" });
+  if (at !== "profile") {
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Rubriques" })).getByText("Sécurité"));
+    await screen.findByRole("heading", { name: "Sécurité" });
+    fireEvent.click(screen.getByRole("button", { name: at === "devices" ? "Gérer mes appareils" : "Voir mes facteurs" }));
+    await screen.findByRole("heading", { name: at === "devices" ? "Appareils de confiance" : "MFA et second facteur" });
+  }
   return fake;
 }
 
 describe("User Portal — UP-06, profile", () => {
-  it("shows the identity, the roles and the second factor, and offers no gesture but naming a key and generating codes", async () => {
+  it("shows the identity and the second factor, and opens the security screens that hold the gestures", async () => {
     const { calls } = await openProfile({ body: profile() });
     await screen.findByText("Alice A.");
     expect(screen.getByText("Fournisseur d'identité (OIDC)")).toBeTruthy();
     expect(screen.getByText("auditor")).toBeTruthy();
     expect(screen.getByText("Configurée")).toBeTruthy();
     expect(screen.getByText("2 clés")).toBeTruthy();
-    const keyRows = within(await screen.findByRole("table")).getAllByRole("row").slice(1);
-    expect(keyRows).toHaveLength(2);
-    expect(keyRows[0].textContent).toContain("YubiKey du bureau");
-    expect(keyRows[1].textContent).toContain("Clé 2"); // no name: the key's rank
-    expect(keyRows[0].querySelectorAll("time")[1]?.getAttribute("dateTime")).toBe("2026-12-04T08:30:00Z");
-    expect(keyRows[1].textContent).toContain("Jamais utilisée");
-    expect(screen.getByText(/nommer vos clés/)).toBeTruthy();
-    await screen.findByText("Vous n'avez pas encore de codes de récupération.");
-    // No gesture on a factor but naming a key and generating codes: « Actualiser », « Renommer »
-    // for each key, and the generation, which asks for the factor first (ADR-0177).
+    expect(screen.getByText(/Nommer vos clés/)).toBeTruthy();
+    // The profile carries no gesture on a factor: it names them and opens "Sécurité", where the
+    // naming, the revocation and the recovery codes are (ADR-0137, ADR-0183).
     const section = screen.getByRole("heading", { name: "Mon profil" }).closest("section")!;
-    expect(within(section).getAllByRole("button").map((b) => b.textContent)).toEqual(["Actualiser", "Renommer", "Renommer", "Générer mes codes"]);
+    expect(within(section).getAllByRole("button").map((b) => b.textContent)).toEqual(["Actualiser", "Gérer ma sécurité"]);
+    fireEvent.click(screen.getByRole("button", { name: "Gérer ma sécurité" }));
+    expect(await screen.findByRole("heading", { name: "Sécurité", level: 1 })).toBeTruthy();
     expect(calls.filter((c) => c.method !== "GET" && c.path !== "/auth/login")).toEqual([]);
-    expect(calls.filter((c) => c.path === "/me/profile").map((c) => c.method)).toEqual(["GET"]);
+    // One read on the profile, one on the security screen it opened.
+    expect(calls.filter((c) => c.path === "/me/profile").map((c) => c.method)).toEqual(["GET", "GET"]);
   });
 
   it("shows a trusted browser's fixed expiry and lets the holder revoke it (ADR-0178)", async () => {
@@ -87,7 +91,7 @@ describe("User Portal — UP-06, profile", () => {
     const { calls } = await openProfile({ body: profile() }, {
       "GET /auth/me/devices": { body: { devices: [trusted] } },
       [`DELETE /auth/me/devices/${trustedID}`]: { status: 204 },
-    });
+    }, "devices");
     const row = within(await screen.findByRole("table")).getAllByRole("row")[1];
     expect(row.textContent).toContain("Appareil de confiance");
     expect(row.textContent).toContain("Laptop du bureau");
@@ -98,7 +102,7 @@ describe("User Portal — UP-06, profile", () => {
 
   it("distinguishes a passkey from a security key and shows when the provider synchronized it", async () => {
     const passkey = { id: keyA, kind: "passkey", name: "iCloud", createdAt: "2026-10-01T09:00:00Z", backupEligible: true, backedUp: true };
-    await openProfile({ body: profile() }, { "GET /auth/me/devices": { body: { devices: [passkey] } } });
+    await openProfile({ body: profile() }, { "GET /auth/me/devices": { body: { devices: [passkey] } } }, "devices");
     const row = within(await screen.findByRole("table")).getAllByRole("row")[1];
     expect(row.textContent).toContain("iCloud");
     expect(row.textContent).toContain("Passkey");
@@ -114,7 +118,7 @@ describe("User Portal — UP-06, profile", () => {
   });
 
   it("names a key: the name as typed goes to its own key, and the list is read again (ADR-0175)", async () => {
-    const { calls } = await openProfile({ body: profile() }, { [`PATCH /auth/me/devices/${keyB}`]: { status: 204 } });
+    const { calls } = await openProfile({ body: profile() }, { [`PATCH /auth/me/devices/${keyB}`]: { status: 204 } }, "devices");
     fireEvent.click(await screen.findByRole("button", { name: "Renommer Clé 2" }));
     const field = screen.getByLabelText("Nouveau nom (64 caractères au plus)") as HTMLInputElement;
     expect(field.maxLength).toBe(64);
@@ -126,7 +130,7 @@ describe("User Portal — UP-06, profile", () => {
   });
 
   it("a name is text: markup in it is shown, never interpreted", async () => {
-    await openProfile({ body: profile() }, { "GET /auth/me/devices": { body: devices("<img src=x onerror=alert(1)>") } });
+    await openProfile({ body: profile() }, { "GET /auth/me/devices": { body: devices("<img src=x onerror=alert(1)>") } }, "devices");
     expect(await screen.findByText("<img src=x onerror=alert(1)>")).toBeTruthy();
     expect(document.querySelector("img[src=x]")).toBeNull();
   });
@@ -137,7 +141,7 @@ describe("User Portal — UP-06, profile", () => {
     [503, /ne peut pas être renommée pour l'instant/],
   ] as const) {
     it(`says why a rename is refused (${status})`, async () => {
-      await openProfile({ body: profile() }, { [`PATCH /auth/me/devices/${keyA}`]: { status, body: "refused" } });
+      await openProfile({ body: profile() }, { [`PATCH /auth/me/devices/${keyA}`]: { status, body: "refused" } }, "devices");
       fireEvent.click(await screen.findByRole("button", { name: "Renommer YubiKey du bureau" }));
       fireEvent.change(screen.getByLabelText("Nouveau nom (64 caractères au plus)"), { target: { value: "x" } });
       fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
@@ -145,10 +149,10 @@ describe("User Portal — UP-06, profile", () => {
     });
   }
 
-  it("a list out of contract is not shown, and the profile stays", async () => {
-    await openProfile({ body: profile() }, { "GET /auth/me/devices": { body: { devices: [{ id: "credential-1", kind: "security-key", name: "x", createdAt: "2026-10-01T09:00:00Z", backupEligible: false, backedUp: false }] } } });
+  it("a list out of contract is not shown, and the security page stays", async () => {
+    await openProfile({ body: profile() }, { "GET /auth/me/devices": { body: { devices: [{ id: "credential-1", kind: "security-key", name: "x", createdAt: "2026-10-01T09:00:00Z", backupEligible: false, backedUp: false }] } } }, "devices");
     expect(await screen.findByText(/Vos moyens de connexion ne peuvent pas être lus/)).toBeTruthy();
-    expect(screen.getByText("Alice A.")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Appareils de confiance" })).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
   });
 
@@ -178,15 +182,15 @@ describe("User Portal — recovery codes (ADR-0177)", () => {
   });
 
   it("says how many are left, and warns when few are", async () => {
-    await openProfile({ body: profile() }, { "GET /auth/me/devices": { body: { ...devices(), recoveryCodes: { remaining: 2, createdAt: "2026-12-01T09:00:00Z" } } } });
+    await openProfile({ body: profile() }, { "GET /auth/me/devices": { body: { ...devices(), recoveryCodes: { remaining: 2, createdAt: "2026-12-01T09:00:00Z" } } } }, "mfa");
     expect(await screen.findByText("2 codes restants sur 10")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Générer une nouvelle série" })).toBeTruthy();
     expect(screen.getByText(/annule tous les codes précédents/)).toBeTruthy();
   });
 
   it("is not offered to an account without a second factor", async () => {
-    await openProfile({ body: profile({ mfa: { totp: false, securityKeys: [] } }) });
-    await screen.findByText("Non configurée");
+    await openProfile({ body: profile({ mfa: { totp: false, securityKeys: [] } }) }, {}, "mfa");
+    expect(screen.getByText("Aucune clé de sécurité enregistrée.")).toBeTruthy();
     expect(screen.queryByText("Codes de récupération")).toBeNull();
   });
 
@@ -194,6 +198,7 @@ describe("User Portal — recovery codes (ADR-0177)", () => {
     const { calls } = await openProfile(
       { body: profile() },
       { "POST /auth/me/recovery-codes/start": { body: proof(["totp"]) }, "POST /auth/me/recovery-codes": { body: { codes: tenCodes } } },
+      "mfa",
     );
     fireEvent.click(await screen.findByRole("button", { name: "Générer mes codes" }));
     const code = await screen.findByLabelText("Code à six chiffres");
@@ -219,6 +224,7 @@ describe("User Portal — recovery codes (ADR-0177)", () => {
     const { calls } = await openProfile(
       { body: profile() },
       { "POST /auth/me/recovery-codes/start": { body: proof(["webauthn"], { publicKey: { challenge: "AQID", rpId: "localhost" } }) }, "POST /auth/me/recovery-codes": { body: { codes: tenCodes } } },
+      "mfa",
     );
     fireEvent.click(await screen.findByRole("button", { name: "Générer mes codes" }));
     fireEvent.click(await screen.findByRole("button", { name: "Signer avec ma clé de sécurité" }));
@@ -235,7 +241,7 @@ describe("User Portal — recovery codes (ADR-0177)", () => {
     [503, /ne peuvent pas être générés pour l'instant/],
   ] as const) {
     it(`a generation refused (${status}) shows no code and keeps the session`, async () => {
-      await openProfile({ body: profile() }, { "POST /auth/me/recovery-codes/start": { body: proof(["totp"]) }, "POST /auth/me/recovery-codes": { status, body: "refused" } });
+      await openProfile({ body: profile() }, { "POST /auth/me/recovery-codes/start": { body: proof(["totp"]) }, "POST /auth/me/recovery-codes": { status, body: "refused" } }, "mfa");
       fireEvent.click(await screen.findByRole("button", { name: "Générer mes codes" }));
       fireEvent.change(await screen.findByLabelText("Code à six chiffres"), { target: { value: "123456" } });
       fireEvent.click(screen.getByRole("button", { name: "Valider le code" }));
@@ -246,14 +252,14 @@ describe("User Portal — recovery codes (ADR-0177)", () => {
   }
 
   it("an installation without recovery codes says so", async () => {
-    await openProfile({ body: profile() }, { "POST /auth/me/recovery-codes/start": { status: 404, body: "off" } });
+    await openProfile({ body: profile() }, { "POST /auth/me/recovery-codes/start": { status: 404, body: "off" } }, "mfa");
     fireEvent.click(await screen.findByRole("button", { name: "Générer mes codes" }));
     expect(await screen.findByText(/ne propose pas de codes de récupération/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Générer mes codes" })).toBeNull();
   });
 
   it("codes out of contract are never shown", async () => {
-    await openProfile({ body: profile() }, { "POST /auth/me/recovery-codes/start": { body: proof(["totp"]) }, "POST /auth/me/recovery-codes": { body: { codes: tenCodes.slice(0, 9) } } });
+    await openProfile({ body: profile() }, { "POST /auth/me/recovery-codes/start": { body: proof(["totp"]) }, "POST /auth/me/recovery-codes": { body: { codes: tenCodes.slice(0, 9) } } }, "mfa");
     fireEvent.click(await screen.findByRole("button", { name: "Générer mes codes" }));
     fireEvent.change(await screen.findByLabelText("Code à six chiffres"), { target: { value: "123456" } });
     fireEvent.click(screen.getByRole("button", { name: "Valider le code" }));

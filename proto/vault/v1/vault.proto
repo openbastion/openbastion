@@ -58,11 +58,12 @@ message AuthorizeScopeResponse {
 message FetchCredentialRequest {
   string scope_token = 1;          // émis par AuthorizeScope, à usage unique
   string calling_proxy_id = 2;     // dérivé du certificat mTLS, vérifié contre le scope
+  string ssh_public_key = 3;       // clé Ed25519 tirée par le proxy pour cette session (ADR-0226) ; signée si le compte s'ouvre par certificat, ignorée sinon ; absente pour un tel compte : 409 "ssh_public_key_required"
 }
 
 message FetchCredentialResponse {
   bytes credential_material = 1;   // en mémoire uniquement côté appelant ; jamais journalisé
-  string credential_type = 2;      // ex. "ssh_private_key", "password"
+  string credential_type = 2;      // "password", ou "ssh-certificate" : le certificat signé pour ssh_public_key (ADR-0226)
   google.protobuf.Timestamp valid_until = 3;
   string target_host = 4;          // la cible pour laquelle le secret est donné : le proxy refuse une session qui en nomme une autre (ADR-0039)
   string host_key = 5;             // clé d'hôte SSH épinglée (ADR-0039)
@@ -86,6 +87,7 @@ message OnboardAccountRequest {
   string host_key = 9;             // obligatoire pour SSH ; vide pour VNC/RDP, où SetTLSPin est requis (ADR-0071)
   string reconciliation_account_id = 10; // ADR-0037 ; obligatoire pour "scheduled"
   int32 rotation_interval_days = 11;     // 1..365 pour "scheduled", 0 sinon (ADR-0040)
+  string ssh_authentication = 12;  // "password" (défaut) | "certificate" : aucun secret stocké, SSH et "manual" seulement (ADR-0226)
 }
 
 message GetAccountRequest {
@@ -112,6 +114,8 @@ message PrivilegedAccount {
   int32 rotation_failures = 13;          // rotations planifiées échouées d'affilée (ADR-0041)
   string tls_certificate_sha256 = 14; // empreinte SHA-256 du certificat TLS feuille (vide avant pinning)
   string target_domain = 15;          // nom DNS/IP attendu dans le certificat TLS (vide avant pinning)
+  string ssh_authentication = 16;     // "password" | "certificate" (ADR-0226)
+  string ssh_authority_line = 17;     // compte "certificate" : la ligne à installer sur la cible
 }
 
 message SetHostKeyRequest {
@@ -166,6 +170,7 @@ message SetShadowPolicyRequest {
   bool enabled = 3;
   bool consent_required = 4;
   int32 default_duration_minutes = 5; // 1..60
+  optional int32 takeover_max_minutes = 6; // 1..15 ; absent : valeur conservée (ADR-0206)
 }
 message ShadowPolicy {
   string account_id = 1;
@@ -173,4 +178,5 @@ message ShadowPolicy {
   bool consent_required = 3; // true par défaut ; false uniquement par politique explicite autorisée
   int32 default_duration_minutes = 4; // 30 par défaut
   int32 max_duration_minutes = 5; // 60 maximum dur, non configurable
+  int32 takeover_max_minutes = 6; // durée maximale d'une prise en main, 1..15, 15 par défaut (ADR-0206)
 }

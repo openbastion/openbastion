@@ -6,6 +6,8 @@ package domain
 import (
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 type Effect string
@@ -14,6 +16,9 @@ const (
 	EffectAllow Effect = "allow"
 	EffectDeny  Effect = "deny"
 )
+
+// Valid reports whether e is one of the two effects.
+func (e Effect) Valid() bool { return e == EffectAllow || e == EffectDeny }
 
 // Policy mirrors the policies table. A policy is scoped to a single role —
 // CheckAccess evaluates it against the caller's roles, never against an
@@ -36,6 +41,11 @@ func (p Policy) Matches(resource, action string) bool {
 	return matchesPattern(p.ResourcePattern, resource) && matchesPattern(p.ActionPattern, action)
 }
 
+// SameRule reports whether p and q say the same: the store keeps such a policy once, whatever its name.
+func (p Policy) SameRule(q Policy) bool {
+	return p.Role == q.Role && p.ResourcePattern == q.ResourcePattern && p.ActionPattern == q.ActionPattern && p.Effect == q.Effect
+}
+
 // ValidPattern accepts a non-empty exact value or a value with one trailing wildcard.
 func ValidPattern(pattern string) bool {
 	if pattern == "" {
@@ -43,6 +53,15 @@ func ValidPattern(pattern string) bool {
 	}
 	index := strings.IndexByte(pattern, '*')
 	return index == -1 || (index == len(pattern)-1 && strings.LastIndexByte(pattern, '*') == index)
+}
+
+// MaxTextBytes bounds each text of a policy. It is what the Audit Service takes for one detail: a
+// longer one could never be written there (ADR-0225 §9).
+const MaxTextBytes = 256
+
+// ValidText accepts 1 to MaxTextBytes bytes of UTF-8 without control characters.
+func ValidText(text string) bool {
+	return text != "" && len(text) <= MaxTextBytes && utf8.ValidString(text) && !strings.ContainsFunc(text, unicode.IsControl)
 }
 
 func matchesPattern(pattern, value string) bool {

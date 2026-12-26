@@ -11,9 +11,11 @@ import (
 	"database/sql"
 	"errors"
 	"log"
+	"slices"
 
 	"github.com/lib/pq"
 
+	"github.com/openbastion/openbastion/pkg/accesschange"
 	"github.com/openbastion/openbastion/pkg/dbpool"
 	"github.com/openbastion/openbastion/pkg/migrate"
 	"github.com/openbastion/openbastion/services/access/authentication/internal/domain"
@@ -88,14 +90,14 @@ func (s *PostgresStore) Create(ctx context.Context, u *domain.User) error {
 
 func (s *PostgresStore) GetByUsername(ctx context.Context, username string) (*domain.User, error) {
 	row := s.db.QueryRowContext(ctx, `
-		SELECT id, username, display_name, password_hash, roles, identity_source, identity_provider, external_subject, disabled_at
+		SELECT id, username, display_name, password_hash, roles, identity_source, identity_provider, external_subject, disabled_at, token_epoch
 		FROM users WHERE username = $1`, username)
 	return scanUser(row)
 }
 
 func (s *PostgresStore) GetByID(ctx context.Context, id string) (*domain.User, error) {
 	row := s.db.QueryRowContext(ctx, `
-		SELECT id, username, display_name, password_hash, roles, identity_source, identity_provider, external_subject, disabled_at
+		SELECT id, username, display_name, password_hash, roles, identity_source, identity_provider, external_subject, disabled_at, token_epoch
 		FROM users WHERE id = $1`, id)
 	return scanUser(row)
 }
@@ -125,10 +127,10 @@ func (s *PostgresStore) GetActiveDisplayNames(ctx context.Context, ids []string)
 	return out, nil
 }
 
-func scanUser(row *sql.Row) (*domain.User, error) {
+func scanUser(row interface{ Scan(...any) error }) (*domain.User, error) {
 	var u domain.User
 	var disabledAt sql.NullTime
-	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.PasswordHash, pq.Array(&u.Roles), &u.IdentitySource, &u.IdentityProvider, &u.ExternalSubject, &disabledAt); err != nil {
+	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.PasswordHash, pq.Array(&u.Roles), &u.IdentitySource, &u.IdentityProvider, &u.ExternalSubject, &disabledAt, &u.TokenEpoch); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrUserNotFound
 		}
@@ -154,7 +156,7 @@ func (s *PostgresStore) GetByExternalSubject(ctx context.Context, source, provid
 		return nil, ErrUserNotFound
 	}
 	row := s.db.QueryRowContext(ctx, `
-		SELECT id, username, display_name, password_hash, roles, identity_source, identity_provider, external_subject, disabled_at
+		SELECT id, username, display_name, password_hash, roles, identity_source, identity_provider, external_subject, disabled_at, token_epoch
 		FROM users WHERE identity_source = $1 AND identity_provider = $2 AND external_subject = $3`, source, provider, subject)
 	return scanUser(row)
 }
@@ -167,19 +169,48 @@ func (s *PostgresStore) CountExternalAccounts(ctx context.Context, source, provi
 	return n, err
 }
 
-// UpdateIdentity is domain.UserRepository.UpdateIdentity.
+// Changes is the outbox of the users whose roles changed (ADR-0223 §4), or who were disabled (ADR-0229).
+var Changes = accesschange.NewOutbox("authentication_access_changes", accesschange.User)
+
+// UpdateIdentity is domain.UserRepository.UpdateIdentity. Roles that are not those of before have an
+// event for the Session Broker, in the same transaction: a role gained counts too, since a policy may
+// deny it something.
 func (s *PostgresStore) UpdateIdentity(ctx context.Context, id, displayName string, roles []string) error {
 	if roles == nil {
 		roles = []string{}
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE users SET display_name = $2, roles = $3 WHERE id = $1`, id, displayName, pq.Array(roles))
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n != 1 {
+	defer func() { _ = tx.Rollback() }()
+	var before []string
+	err = tx.QueryRowContext(ctx, `SELECT roles FROM users WHERE id = $1 FOR UPDATE`, id).Scan(pq.Array(&before))
+	if errors.Is(err, sql.ErrNoRows) {
 		return ErrUserNotFound
 	}
-	return nil
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET display_name = $2, roles = $3 WHERE id = $1`, id, displayName, pq.Array(roles)); err != nil {
+		return err
+	}
+	if !sameRoles(before, roles) {
+		if err := Changes.Add(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// sameRoles compares two sets: the order and the repetitions of a provider's groups are not a change.
+func sameRoles(a, b []string) bool {
+	set := func(roles []string) []string {
+		roles = slices.Clone(roles)
+		slices.Sort(roles)
+		return slices.Compact(roles)
+	}
+	return slices.Equal(set(a), set(b))
 }
 
 // SaveAttempt is domain.LoginAttemptRepository.SaveAttempt. It also drops the attempts past

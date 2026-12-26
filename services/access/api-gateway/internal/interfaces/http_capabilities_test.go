@@ -2,6 +2,7 @@ package interfaces_test
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -87,10 +88,11 @@ func TestCapabilities_AsksForTheVerifiedRolesAndAnswersEachName(t *testing.T) {
 	}
 	want := map[string]bool{
 		"accounts.list": false, "accounts.onboard": false, "accounts.rotate": true, "accounts.disable": false,
-		"accounts.pin": false, "accounts.approval": false, "accounts.screenProfile": false, "accounts.browserSFTPPolicy": false, "accounts.sshTunnelPolicy": false, "accounts.kerberos": false, "policies.create": false, "sessions.create": false,
+		"accounts.pin": false, "accounts.approval": false, "accounts.screenProfile": false, "accounts.browserSFTPPolicy": false, "accounts.sshTunnelPolicy": false, "accounts.commandPolicy": false, "accounts.kerberos": false, "accounts.sshAuthentication": false, "policies.create": false, "policies.read": false, "policies.withdraw": false, "sessions.create": false, "sessions.createOnBehalf": false,
 		"sessions.breakglass": false, "sessions.approve": true, "sessions.reviewBreakGlass": false, "sessions.read": false, "sessions.terminate": false,
-		"secrets.inject": false, "secrets.paste": false, "recordings.read": false, "audit.secretInjections": false, "audit.activityReport": false,
+		"secrets.inject": false, "secrets.paste": false, "recordings.read": false, "audit.secretInjections": false, "audit.activityReport": false, "audit.journal": false,
 		"approvalHierarchy.read": false, "approvalHierarchy.manage": false, "approvalHierarchy.reports": false,
+		"users.read": false, "users.create": false, "users.update": false, "users.disable": false, "users.enable": false, "users.reset": false, "users.assignRoles": false,
 	}
 	if len(got.Capabilities) != len(want) {
 		t.Fatalf("capabilities %v, want the %d names of the catalogue", got.Capabilities, len(want))
@@ -103,9 +105,13 @@ func TestCapabilities_AsksForTheVerifiedRolesAndAnswersEachName(t *testing.T) {
 	// The questions are the services' own resources and actions.
 	asked := map[string]bool{}
 	for _, q := range authz.queries {
+		// A policy on one account is enough to open a session for somebody else (ADR-0207).
+		if q["resource"] == "session-on-behalf:account:" && q["prefix"] != true {
+			t.Errorf("asked for every account: %v", q)
+		}
 		asked[q["resource"].(string)+" "+q["action"].(string)] = true
 	}
-	for _, q := range []string{"vault:account-admin:* vault:account:list", "vault:account-admin: vault:account:ssh-tunnel-policy", "authz:policy-admin authz:policy:create", "recording:session: recording:session:read", "audit:secret-injections:all audit:secret-injections:read", "audit:activity-report:all audit:activity-report:read", "approval-hierarchy:user: approval-hierarchy:read", "approval-hierarchy:all approval-hierarchy:read", "approval-hierarchy:user: approval-hierarchy:manage", "approval-hierarchy:all approval-hierarchy:manage", "approval-hierarchy:reports: approval-hierarchy:read", "approval-hierarchy:all approval-hierarchy:read", "breakglass-review:account: session:review"} {
+	for _, q := range []string{"vault:account-admin:* vault:account:list", "vault:account-admin: vault:account:ssh-tunnel-policy", "vault:account-admin: vault:account:command-policy", "vault:account-admin: vault:account:ssh-authentication", "authz:policy-admin authz:policy:create", "authz:policy-admin authz:policy:read", "authz:policy-admin authz:policy:withdraw", "recording:session: recording:session:read", "audit:secret-injections:all audit:secret-injections:read", "audit:activity-report:all audit:activity-report:read", "audit:journal:all audit:journal:read", "approval-hierarchy:user: approval-hierarchy:read", "approval-hierarchy:all approval-hierarchy:read", "approval-hierarchy:user: approval-hierarchy:manage", "approval-hierarchy:all approval-hierarchy:manage", "approval-hierarchy:reports: approval-hierarchy:read", "approval-hierarchy:all approval-hierarchy:read", "breakglass-review:account: session:review", "session-on-behalf:account: session:create-on-behalf"} {
 		if !asked[q] {
 			t.Fatalf("question %q not asked: %v", q, asked)
 		}
@@ -137,6 +143,40 @@ func TestCapabilities_TheReviewPolicyShowsTheReviewAndNotTheApproval(t *testing.
 	}
 	if !got.Capabilities["sessions.reviewBreakGlass"] {
 		t.Fatalf("the review policy does not show the review: %v", got.Capabilities)
+	}
+}
+
+// ADR-0229: each gesture on the accounts is its own right; the roles are asked by prefix, since
+// a policy on one role opens the gesture for that role.
+func TestCapabilities_EachUserGestureIsItsOwnRight(t *testing.T) {
+	for name, want := range map[string]map[string]any{
+		"users.read":        {"resource": "directory:user-admin", "action": "directory:user:read", "prefix": false},
+		"users.create":      {"resource": "directory:user-admin", "action": "directory:user:create", "prefix": false},
+		"users.update":      {"resource": "directory:user-admin", "action": "directory:user:update", "prefix": false},
+		"users.disable":     {"resource": "directory:user-admin", "action": "directory:user:disable", "prefix": false},
+		"users.enable":      {"resource": "directory:user-admin", "action": "directory:user:enable", "prefix": false},
+		"users.reset":       {"resource": "directory:user-admin", "action": "directory:user:reset", "prefix": false},
+		"users.assignRoles": {"resource": "directory:role:", "action": "directory:role:assign", "prefix": true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			gw, done := capabilitiesGateway(t, &capabilitiesAuthz{answer: func(q map[string]any) bool { return maps.Equal(q, want) }})
+			defer done()
+			rec := getCapabilities(gw, http.MethodGet, "/auth/me/capabilities", "good-token")
+			var got struct {
+				Capabilities map[string]bool `json:"capabilities"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK {
+				t.Fatalf("response %d %s: %v", rec.Code, rec.Body.String(), err)
+			}
+			for other, allowed := range got.Capabilities {
+				if allowed != (other == name) {
+					t.Fatalf("%s = %v with the right of %s only", other, allowed, name)
+				}
+			}
+			if !got.Capabilities[name] {
+				t.Fatalf("%s is not shown to who has its right", name)
+			}
+		})
 	}
 }
 

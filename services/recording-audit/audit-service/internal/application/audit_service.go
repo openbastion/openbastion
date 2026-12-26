@@ -59,8 +59,14 @@ type AuditService struct {
 	// what an anchor names, rather than what the store says at the time of the anchor.
 	tip *domain.Event
 
+	// remote publishes signed heads of the chain off this host (ADR-0230); nil = none.
+	remote *remotePoints
+
 	// archive moves verified months out of the database (ADR-0032); nil = never.
 	archive *archiving
+
+	// export sends the chain to a SIEM (ADR-0227); nil = none.
+	export *exporting
 
 	// alerts pushes the alerts written to the chain (ADR-0045); nil = none.
 	alerts        AlertNotifier
@@ -70,6 +76,8 @@ type AuditService struct {
 	activityReports atomic.Int32
 	// myActivities counts the reads of a user's own activity being computed (ADR-0163).
 	myActivities atomic.Int32
+	// journalReads counts the reads of the audit journal being computed (ADR-0212).
+	journalReads atomic.Int32
 }
 
 func NewAuditService(store Store) *AuditService {
@@ -233,6 +241,15 @@ func (s *AuditService) EmitEventAsWithDetails(ctx context.Context, emitter, acto
 // the runnable form of "toute altération rétroactive... devient
 // détectable" (docs/architecture/data-architecture.md §4, docs/security/audit-integrity.md) — not just a design claim.
 func (s *AuditService) VerifyChain(ctx context.Context) error {
+	if r := s.remote; r != nil {
+		// A chain is vouched for only against the remote points (ADR-0230): not read, no verdict.
+		r.op.Lock()
+		err := r.load(ctx)
+		r.op.Unlock()
+		if err != nil {
+			return err
+		}
+	}
 	_, err := s.verifiedRetained(ctx)
 	return err
 }
@@ -246,9 +263,28 @@ type verifiedRetainedChain struct {
 }
 
 func (s *AuditService) verifiedRetained(ctx context.Context) (*verifiedRetainedChain, error) {
+	var head *domain.RemotePoint
+	var forked error
+	if s.remote != nil {
+		// Not read yet is not an error here: the checkpoint of a recording is an event written after
+		// this verification, and storage that does not answer stops no event (ADR-0230 §5).
+		if head, _, forked = s.remote.heads(); forked != nil {
+			return nil, forked
+		}
+	}
 	events, err := s.store.All(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if s.remote != nil {
+		if err := s.agreesWith(ctx, head, func(id string) ([]byte, error) {
+			if at := indexOf(events, id); at >= 0 {
+				return events[at].Hash, nil
+			}
+			return nil, nil
+		}); err != nil {
+			return nil, err
+		}
 	}
 	var anchors []domain.Anchor
 	var checkpoints []domain.Checkpoint

@@ -27,6 +27,14 @@ type TargetChanger interface {
 // AuditEmitter writes to the audit trail.
 type AuditEmitter interface {
 	EmitEvent(ctx context.Context, actorID, action, resourceType, resourceID string, success bool) error
+	EmitEventWithDetails(ctx context.Context, actorID, action, resourceType, resourceID string, details map[string]string, success bool) error
+}
+
+// AddressRefusal is a TargetChanger's error when it did not connect because of the target's address
+// (ADR-0222): nothing was sent, and nothing was learned of either secret.
+type AddressRefusal interface {
+	error
+	RefusalDetails() map[string]string
 }
 
 var (
@@ -73,6 +81,9 @@ func (s *VaultService) SetReconciliationAccount(ctx context.Context, actorRoles 
 	if err != nil {
 		return err
 	}
+	if a.SSHAuthentication == domain.SSHCertificate {
+		return ErrNoStoredSecret
+	}
 	if err := s.checkReconciliation(ctx, accountID, a.TargetHost, reconciliationID); err != nil {
 		return err
 	}
@@ -87,6 +98,9 @@ func (s *VaultService) checkReconciliation(ctx context.Context, accountID, targe
 	r, err := s.accounts.Get(ctx, reconciliationID)
 	if err != nil || r.DisabledAt != nil {
 		return fmt.Errorf("%w: %s is not an account of the Vault", ErrNoReconciliation, reconciliationID)
+	}
+	if r.SSHAuthentication == domain.SSHCertificate {
+		return fmt.Errorf("%w: %s opens with a certificate, it has no stored secret", ErrNoReconciliation, reconciliationID)
 	}
 	if r.TargetHost != targetHost {
 		return fmt.Errorf("%w: %s is an account of another target", ErrNoReconciliation, reconciliationID)
@@ -164,6 +178,9 @@ func (s *VaultService) rotate(ctx context.Context, actorID, accountID string, ne
 	if account.Protocol != "ssh" {
 		return ErrUnsupportedProtocol
 	}
+	if account.SSHAuthentication == domain.SSHCertificate {
+		return ErrNoStoredSecret
+	}
 	if account.ReconciliationAccountID == "" {
 		return ErrNoReconciliation
 	}
@@ -214,11 +231,13 @@ func (s *VaultService) rotate(ctx context.Context, actorID, accountID string, ne
 	}
 	if err := s.targets.SetPassword(ctx, account.TargetHost, account.HostKey, admin.Username, adminSecret, account.Username, newSecret); err != nil {
 		_ = s.secrets.DiscardPending(ctx, accountID, pending.Version)
+		s.auditAddressRefusal(ctx, actorID, accountID, err)
 		s.auditOutcome(ctx, actorID, accountID, false)
 		return fmt.Errorf("%w: %v", ErrRotationRefused, err)
 	}
 	if err := s.targets.Verify(ctx, account.TargetHost, account.HostKey, account.Username, newSecret); err != nil {
 		// Set, maybe; not verified: kept pending, settled by the next rotation.
+		s.auditAddressRefusal(ctx, actorID, accountID, err)
 		s.auditOutcome(ctx, actorID, accountID, false)
 		return fmt.Errorf("%w: %v", ErrRotationUnverified, err)
 	}
@@ -242,7 +261,12 @@ func (s *VaultService) settlePending(ctx context.Context, actorID string, accoun
 	if err != nil {
 		return err
 	}
-	if s.targets.Verify(ctx, account.TargetHost, account.HostKey, account.Username, newSecret) == nil {
+	err = s.targets.Verify(ctx, account.TargetHost, account.HostKey, account.Username, newSecret)
+	if s.auditAddressRefusal(ctx, actorID, account.ID, err) {
+		// The target was not asked: neither secret is known to be wrong, and the pending one stays.
+		return fmt.Errorf("%w: %v", ErrRotationUnverified, err)
+	}
+	if err == nil {
 		if err := s.secrets.PromotePending(ctx, account.ID, pending.Version); err != nil {
 			return err
 		}
@@ -266,6 +290,17 @@ func (s *VaultService) currentSecret(ctx context.Context, accountID string) ([]b
 		return nil, err
 	}
 	return s.kms.Open(v.EncryptionKeyID, v.EncryptedMaterial)
+}
+
+// auditAddressRefusal writes vault.target_refused when err is one, and says whether it was. Best
+// effort: the refusal stands whatever the trail answers.
+func (s *VaultService) auditAddressRefusal(ctx context.Context, actorID, accountID string, err error) bool {
+	var refused AddressRefusal
+	if !errors.As(err, &refused) {
+		return false
+	}
+	_ = s.audit.EmitEventWithDetails(ctx, actorID, "vault.target_refused", "account", accountID, refused.RefusalDetails(), false)
+	return true
 }
 
 // auditOutcome writes how a rotation ended. Best effort: the outcome has happened on the

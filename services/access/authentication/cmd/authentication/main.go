@@ -68,6 +68,8 @@ func runService() {
 		domain.PasskeyChallengeRepository
 		domain.TrustedDeviceRepository
 		domain.LoginApprovalRepository
+		application.UserAdministration
+		domain.DirectoryResyncRepository
 	}
 	if dsn != "" {
 		ctx := context.Background()
@@ -167,6 +169,15 @@ func runService() {
 		log.Fatalf("authentication: OIDC is half configured, %s missing — set all of OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, OIDC_REDIRECT_URL, OIDC_ROLE_MAP_FILE, or none — refusing to start", strings.Join(missing, ", "))
 	}
 
+	// Demo seed, in development only — real onboarding goes through POST /auth/v1/users. Before the
+	// audit is wired: it needs no Audit Service to start, and writes nothing.
+	if os.Getenv("SKIP_DEMO_SEED") == "" {
+		ctx := context.Background()
+		if _, err := svc.CreateUser(ctx, "", "demo-dba", "Demo DBA", "demo-password", []string{"dba"}); err != nil {
+			log.Fatalf("seed: %v", err)
+		}
+	}
+
 	// Every token issued, and the second factor's administrative gestures, are written to the
 	// audit first (ADR-0064): the audit down, nobody logs in. Refusals at best, in a budget per
 	// login name (pkg/refusalbudget's strict defaults).
@@ -182,6 +193,8 @@ func runService() {
 		refusalbudget.New(refusalbudget.DefaultBurst, refusalbudget.DefaultRatePerMinute))
 	log.Printf("authentication: logins are written to the audit at %s before a token is issued — the audit down, no login (ADR-0064)", auditURL)
 
+	svc.WithUserAdministration(store)
+
 	if providersFile != "" {
 		issuers = configureProvidersFile(svc, store, providersFile)
 	} else {
@@ -191,18 +204,37 @@ func runService() {
 	configureMFA(svc, store)
 	configureLockout(svc, store, key)
 
-	// Demo seed — real onboarding goes through POST /auth/v1/users.
-	if os.Getenv("SKIP_DEMO_SEED") == "" {
-		ctx := context.Background()
-		if _, err := svc.CreateUser(ctx, "demo-dba", "Demo DBA", "demo-password", []string{"dba"}); err != nil {
-			log.Fatalf("seed: %v", err)
-		}
+	// The events of what took an access away are sent until they are taken (ADR-0229 §10).
+	go svc.RunOwedAudit(context.Background())
+
+	// The directories are read again between two logins (ADR-0229 §12).
+	resyncEvery, err := application.ParseDirectoryResyncInterval(os.Getenv("DIRECTORY_RESYNC_INTERVAL"))
+	if err != nil {
+		log.Fatalf("authentication: %v — refusing to start", err)
+	}
+	if svc.DirectoryEnabled() {
+		svc.WithDirectoryResync(store, resyncEvery).RunDirectoryResync(context.Background())
+		log.Printf("authentication: the directory accounts are read again every %s: one that is gone, disabled or in no declared group loses its roles and its tokens (ADR-0229)", resyncEvery)
 	}
 
 	srv := interfaces.NewHTTPServer(svc)
 	if poolDB != nil {
 		srv.WithMetrics(dbpool.MetricsHandler("authentication", poolDB, poolConfig))
 		log.Printf("authentication: PostgreSQL pool max_open=%d max_idle=%d", poolConfig.MaxOpenConns, poolConfig.MaxIdleConns)
+	}
+	if poolDB != nil {
+		// A right that may be gone is told to the Session Broker, which asks again (ADR-0223 §4). It is
+		// not needed to start nor to answer: its sweep finds the same thing later.
+		brokerURL := os.Getenv("SESSION_BROKER_URL")
+		if brokerURL == "" {
+			brokerURL = rt.DefaultURL("127.0.0.1:8084")
+		}
+		brokerClient, err := rt.Client(mtls.Peer{URL: brokerURL, Service: mtls.SessionBroker})
+		if err != nil {
+			log.Fatalf("authentication: %v", err)
+		}
+		go infrastructure.Changes.Run(context.Background(), poolDB, brokerClient, brokerURL)
+		log.Printf("authentication: changes of access are told to the Session Broker at %s (ADR-0223)", brokerURL)
 	}
 	routes := srv.Routes()
 	log.Printf("authentication listening on :%s (HTTP/JSON — see /NOTES_SANDBOX.md)", port)

@@ -286,6 +286,42 @@ func TestPostgresStore_SegmentRangeContract(t *testing.T) {
 	runSegmentRangeContract(t, infrastructure.NewPostgresStore(testDB(t)))
 }
 
+func TestPostgresStore_GetSegmentsFromDoesNotLockCheckpointRow(t *testing.T) {
+	db := testDB(t)
+	repository := infrastructure.NewPostgresStore(db)
+	ctx := context.Background()
+	sessionID := uniqueSessionID("checkpoint-read")
+	if err := repository.BeginRecording(ctx, sessionID, "kek-v1", []byte("wrapped")); err != nil {
+		t.Fatal(err)
+	}
+	writer, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Rollback()
+	if _, err := writer.ExecContext(ctx, `UPDATE video_recordings SET manifest_status = manifest_status WHERE session_id = $1`, sessionID); err != nil {
+		t.Fatal(err)
+	}
+	readCtx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	read := make(chan error, 1)
+	go func() {
+		segments, _, err := repository.GetSegmentsFromWithManifest(readCtx, sessionID, 1, 10)
+		if err == nil && len(segments) != 0 {
+			err = fmt.Errorf("got %d segments for an empty recording", len(segments))
+		}
+		read <- err
+	}()
+	select {
+	case err := <-read:
+		if err != nil {
+			t.Fatalf("read while a checkpoint update holds the recording row: %v", err)
+		}
+	case <-readCtx.Done():
+		t.Fatal("repeatable-read segment lookup blocked behind a checkpoint update")
+	}
+}
+
 func TestPostgresStore_VideoRecordingEventsAreAppendOnly(t *testing.T) {
 	db := testDB(t)
 	repository := infrastructure.NewPostgresStore(db)
@@ -433,11 +469,15 @@ func TestPostgresStore_SegmentWriteIntentFinalizesAtomicallyAndChecksLease(t *te
 	if err := db.QueryRowContext(ctx, `SELECT last_sequence FROM video_recordings WHERE session_id = $1`, sessionID).Scan(&last); err != nil || last != 0 {
 		t.Fatalf("recording last_sequence=%d err=%v; intent must not advance sequence", last, err)
 	}
-	claimed, err := repository.ClaimPendingSegmentWriteIntents(ctx, "worker-a", 10, time.Minute)
+	freshClaims, err := repository.ClaimPendingSegmentWriteIntents(ctx, "fresh-worker", 10, time.Minute, time.Minute)
+	if err != nil || len(freshClaims) != 0 {
+		t.Fatalf("fresh intent claim=%+v err=%v; recent reservations must remain owned by the synchronous writer", freshClaims, err)
+	}
+	claimed, err := repository.ClaimPendingSegmentWriteIntents(ctx, "worker-a", 10, time.Minute, 0)
 	if err != nil || len(claimed) != 1 || claimed[0].IntentID != intent.IntentID {
 		t.Fatalf("claim=%+v err=%v", claimed, err)
 	}
-	if second, err := repository.ClaimPendingSegmentWriteIntents(ctx, "worker-b", 10, time.Minute); err != nil || len(second) != 0 {
+	if second, err := repository.ClaimPendingSegmentWriteIntents(ctx, "worker-b", 10, time.Minute, 0); err != nil || len(second) != 0 {
 		t.Fatalf("second worker claim=%+v err=%v; active lease must exclude it", second, err)
 	}
 	segment := domain.SegmentMetadata{SessionID: sessionID, FirstSequence: 1, LastSequence: 2,
@@ -448,7 +488,7 @@ func TestPostgresStore_SegmentWriteIntentFinalizesAtomicallyAndChecksLease(t *te
 	if _, err := db.ExecContext(ctx, `UPDATE video_recording_segment_intents SET lease_until = now() - interval '1 second' WHERE intent_id = $1`, intent.IntentID); err != nil {
 		t.Fatalf("expire worker-a lease: %v", err)
 	}
-	reclaimed, err := repository.ClaimPendingSegmentWriteIntents(ctx, "worker-b", 10, time.Minute)
+	reclaimed, err := repository.ClaimPendingSegmentWriteIntents(ctx, "worker-b", 10, time.Minute, 0)
 	if err != nil || len(reclaimed) != 1 || reclaimed[0].IntentID != intent.IntentID || reclaimed[0].Attempts != 2 {
 		t.Fatalf("reclaimed expired lease=%+v err=%v", reclaimed, err)
 	}
@@ -500,7 +540,7 @@ func TestPostgresStore_SegmentWriteIntentIntegrityFailureBlocksSequence(t *testi
 	if err := repository.CreateSegmentWriteIntent(ctx, intent); err != nil {
 		t.Fatal(err)
 	}
-	claimed, err := repository.ClaimPendingSegmentWriteIntents(ctx, "worker-integrity", 1, time.Minute)
+	claimed, err := repository.ClaimPendingSegmentWriteIntents(ctx, "worker-integrity", 1, time.Minute, 0)
 	if err != nil || len(claimed) != 1 {
 		t.Fatalf("claim=%+v err=%v", claimed, err)
 	}
@@ -617,7 +657,7 @@ func TestPostgresStore_SegmentIntentAbandonedAndIntegrityFailureEmitOutboxEvents
 			if err := repository.CreateSegmentWriteIntent(ctx, intent); err != nil {
 				t.Fatal(err)
 			}
-			claimed, err := repository.ClaimPendingSegmentWriteIntents(ctx, "worker-"+tc.wantEvent, 1, time.Minute)
+			claimed, err := repository.ClaimPendingSegmentWriteIntents(ctx, "worker-"+tc.wantEvent, 1, time.Minute, 0)
 			if err != nil || len(claimed) != 1 {
 				t.Fatalf("claim intent=%+v err=%v", claimed, err)
 			}
@@ -650,7 +690,7 @@ func TestPostgresStore_AbandonedSegmentIntentAllowsClientResubmission(t *testing
 	if _, err := db.ExecContext(ctx, `UPDATE video_recording_segment_intents SET created_at=now()-interval '2 hours' WHERE intent_id=$1`, first.IntentID); err != nil {
 		t.Fatalf("age intent beyond grace: %v", err)
 	}
-	claimed, err := repository.ClaimPendingSegmentWriteIntents(ctx, "abandon-worker", 1, time.Minute)
+	claimed, err := repository.ClaimPendingSegmentWriteIntents(ctx, "abandon-worker", 1, time.Minute, time.Minute)
 	if err != nil || len(claimed) != 1 || claimed[0].IntentID != first.IntentID {
 		t.Fatalf("claim expired intent=%+v err=%v", claimed, err)
 	}
@@ -672,5 +712,64 @@ func TestPostgresStore_AbandonedSegmentIntentAllowsClientResubmission(t *testing
 	}
 	if firstStatus != "abandoned" || secondStatus != "pending" {
 		t.Fatalf("intent states first=%q second=%q", firstStatus, secondStatus)
+	}
+}
+
+// ADR-0206: both stores read the inputs in their order and the markers without them.
+func TestVideoInputsAndMarkers(t *testing.T) {
+	t.Run("memory", func(t *testing.T) { runVideoInputContract(t, infrastructure.NewMemoryStore()) })
+	t.Run("postgres", func(t *testing.T) { runVideoInputContract(t, infrastructure.NewPostgresStore(testDB(t))) })
+}
+
+func runVideoInputContract(t *testing.T, repository domain.Repository) {
+	t.Helper()
+	ctx, sessionID := context.Background(), uniqueSessionID("inputs")
+	// Event ids in the reverse order of the sequence: the sequence alone orders the inputs.
+	for _, sequence := range []uint64{1, 2, 3} {
+		event := domain.VideoRecordingEvent{EventID: fmt.Sprintf("in-%d-%s", 9-sequence, sessionID), SessionID: sessionID, EventType: "screen_input", Protocol: "vnc",
+			Source: "requester", AccountID: "a1", ActorUserID: "u-alice", ActorKind: "requester", InputSequence: sequence, InputKind: "key", InputSHA256: strings.Repeat("a", 64)}
+		if sequence == 2 {
+			event.Source, event.ActorKind, event.ActorUserID, event.TakeoverRequestID, event.TakeoverMode = "administrator", "administrator", "u-admin", "tak_1", "shared"
+		}
+		if _, err := repository.RecordVideoEvent(ctx, event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	marker := domain.VideoRecordingEvent{EventID: "vault-" + sessionID, SessionID: sessionID, EventType: "secret_injection_started", Protocol: "vnc", Source: "vault", AccountID: "a1"}
+	if _, err := repository.RecordVideoEvent(ctx, marker); err != nil {
+		t.Fatal(err)
+	}
+	scan := func(after uint64, limit, stopAfter int) (got []string) {
+		if err := repository.ScanVideoInputs(ctx, sessionID, after, limit, func(e domain.VideoRecordingEvent) bool {
+			if e.OccurredAt.IsZero() {
+				t.Errorf("input %d without its time", e.InputSequence)
+			}
+			got = append(got, fmt.Sprintf("%d:%s/%s/%s/%s/%s", e.InputSequence, e.ActorUserID, e.ActorKind, e.TakeoverRequestID, e.TakeoverMode, e.InputKind))
+			return len(got) < stopAfter
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	want := []string{"1:u-alice/requester///key", "2:u-admin/administrator/tak_1/shared/key", "3:u-alice/requester///key"}
+	for name, c := range map[string]struct {
+		got, want []string
+	}{
+		"all":        {scan(0, 10, 10), want},
+		"after one":  {scan(1, 10, 10), want[1:]},
+		"limited":    {scan(0, 2, 10), want[:2]},
+		"stopped":    {scan(0, 10, 1), want[:1]},
+		"at the end": {scan(3, 10, 10), nil},
+	} {
+		if strings.Join(c.got, " ") != strings.Join(c.want, " ") {
+			t.Errorf("%s: %v, want %v", name, c.got, c.want)
+		}
+	}
+	markers, err := repository.GetVideoMarkers(ctx, sessionID, domain.EventCursor{}, 10)
+	if err != nil || len(markers) != 1 || markers[0].EventID != marker.EventID {
+		t.Fatalf("markers = %+v, %v", markers, err)
+	}
+	if events, err := repository.GetVideoEvents(ctx, sessionID, domain.EventCursor{}, 10); err != nil || len(events) != 4 {
+		t.Fatalf("events = %+v, %v", events, err)
 	}
 }

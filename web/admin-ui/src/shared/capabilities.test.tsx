@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ReactNode } from "react";
 import { App } from "../app/App";
+import { tabAllowed } from "../app/tabAccess";
 import { Accounts } from "../pages/accounts/Accounts";
 import { Sessions } from "../pages/sessions/Sessions";
 import { SessionDetail } from "../pages/sessions/SessionDetail";
@@ -16,9 +17,9 @@ import { fakeApi, fakeToken } from "../test-helpers";
 
 const none = {
   "accounts.list": false, "accounts.onboard": false, "accounts.rotate": false, "accounts.disable": false,
-  "accounts.pin": false, "accounts.approval": false, "accounts.screenProfile": false, "accounts.browserSFTPPolicy": false, "accounts.sshTunnelPolicy": false, "accounts.kerberos": false, "policies.create": false, "sessions.create": false,
+  "accounts.pin": false, "accounts.approval": false, "accounts.screenProfile": false, "accounts.browserSFTPPolicy": false, "accounts.sshTunnelPolicy": false, "accounts.commandPolicy": false, "accounts.kerberos": false, "accounts.sshAuthentication": false, "policies.create": false, "policies.read": false, "policies.withdraw": false, "sessions.create": false,
   "sessions.breakglass": false, "sessions.approve": false, "sessions.read": false, "sessions.terminate": false,
-  "secrets.inject": false, "secrets.paste": false, "recordings.read": false, "audit.secretInjections": false, "audit.activityReport": false,
+  "secrets.inject": false, "secrets.paste": false, "recordings.read": false, "audit.secretInjections": false, "audit.activityReport": false, "audit.journal": false,
 };
 const account = { id: "acc_1", name: "web", username: "root", targetHost: "10.0.0.1:22", protocol: "ssh", rotationPolicy: "manual", createdAt: "2026-01-01T00:00:00Z", hostKeyFingerprint: "SHA256:x" };
 const accountsPage = { items: [account], page: 1, pageSize: 20, totalItems: 1 };
@@ -41,6 +42,16 @@ function within_(granted: Partial<typeof none>, node: ReactNode, api: Api, sub =
 }
 
 describe("capabilities in the Admin UI", () => {
+  it("shows the users, and nothing else of that page, to who may only read them (ADR-0229)", async () => {
+    const { api, calls } = fakeApi({ "GET /directory/users/search": { body: { items: [], page: 1, pageSize: 50, totalItems: 0 } } });
+    within_({ "users.read": true } as Partial<typeof none>, <Accounts />, api);
+    expect(await screen.findByText("Aucun utilisateur ne correspond.")).toBeTruthy();
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Utilisateurs"]);
+    expect(calls.map((c) => c.path)).toEqual(["/directory/users/search?page=1"]);
+    expect(tabAllowed(capabilitiesFrom("ready", { "users.read": true }), "accounts")).toBe(true);
+    expect(tabAllowed(capabilitiesFrom("ready", { "users.create": true }), "accounts")).toBe(false);
+  });
+
   it("asks GET /auth/me/capabilities after login and leaves out the pages the caller has nothing for", async () => {
     const token = fakeToken("alice", ["ops"]);
     const { api, calls } = fakeApi({
@@ -99,6 +110,12 @@ describe("capabilities in the Admin UI", () => {
     expect(await screen.findByRole("form", { name: "Créer une politique" })).toBeTruthy();
     expect(screen.queryByRole("tab", { name: /Ressources/ })).toBeNull();
     expect(calls.some((c) => c.path.startsWith("/vault/accounts"))).toBe(false);
+  });
+
+  it("opens Accès privilégiés on the policies for who may only read them (ADR-0225)", async () => {
+    const { api } = fakeApi({ "GET /sessions": { body: emptyPage }, "GET /policies": { body: { page: 1, pageSize: 50, totalItems: 0, items: [] } } });
+    within_({ "policies.read": true }, <Accounts />, api);
+    expect(await screen.findByRole("region", { name: "Politiques en vigueur" })).toBeTruthy();
   });
 
   it("greys the session request and the decisions, and leaves out the recordings, for a caller without them", async () => {

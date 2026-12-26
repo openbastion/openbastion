@@ -120,3 +120,30 @@ type kerberosVault struct{ fetched Fetched }
 func (v kerberosVault) FetchCredential(context.Context, string, string) (Fetched, error) {
 	return v.fetched, nil
 }
+
+type certificateVault struct{ private []byte }
+
+func (v certificateVault) FetchCredential(context.Context, string, string) (Fetched, error) {
+	return Fetched{Type: "ssh-certificate", Material: []byte("certificate"), PrivateKey: v.private}, nil
+}
+
+// ADR-0226: the key of a certificate goes with the purge, and is not read after it.
+func TestCredential_ThePrivateKeyOfACertificateIsPurged(t *testing.T) {
+	private := []byte("the-private-key")
+	cred, err := NewCredentialFetcher(certificateVault{private}, "ssh-proxy").Fetch(context.Background(), "scope")
+	if err != nil || string(cred.PrivateKey()) != "the-private-key" {
+		t.Fatalf("%v", err)
+	}
+	cred.Purge()
+	for i, b := range private {
+		if b != 0 {
+			t.Fatalf("byte %d of the key was not zeroed", i)
+		}
+	}
+	defer func() {
+		if recover() == nil {
+			t.Fatal("the key was read after the purge")
+		}
+	}()
+	cred.PrivateKey()
+}

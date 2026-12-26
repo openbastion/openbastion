@@ -244,6 +244,23 @@ func TestAlertWebhook_TheSentenceCannotMentionAnyoneNorBreakALine(t *testing.T) 
 	}
 }
 
+// The sentence about a directory says what is no longer true, and names the directory.
+func TestAlertWebhook_AStaleDirectoryIsSaidInWords(t *testing.T) {
+	r := newReceiver(t, 200)
+	a, _ := alertWebhook(t, r.srv.URL, time.Second)
+	e := overdue("evt_7", "corp")
+	e.Action, e.ResourceType = "auth.directory_resync_failed", "directory"
+	a.Notify(context.Background(), e)
+	eventually(t, "one delivery", func() bool { return r.count() == 1 })
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var m map[string]any
+	_ = json.Unmarshal(r.bodies[0], &m)
+	if text, _ := m["text"].(string); !strings.Contains(text, "directory corp are no longer kept up to date") || !strings.Contains(text, "evt_7") {
+		t.Fatalf("%q", text)
+	}
+}
+
 func TestAlertWebhook_AnUnsignedChannelOrABadRetryIsRefused(t *testing.T) {
 	e, err := webhook.New("https://alerts.example/hook")
 	if err != nil {

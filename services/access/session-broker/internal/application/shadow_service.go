@@ -80,7 +80,7 @@ type ShadowService struct {
 
 func NewShadowService(sessions domain.SessionRepository, shadow domain.ShadowRepository, policy ShadowPolicyReader,
 	authz AuthorizationClient, mfa MFAActionClient, audit AuditEmitter) *ShadowService {
-	return &ShadowService{sessions: sessions, shadow: shadow, policy: policy, authz: authz, mfa: mfa, audit: audit,
+	return &ShadowService{sessions: sessions, shadow: shadow, policy: policy, authz: authz, mfa: mfa, audit: AuditWithParties(sessions, audit),
 		now: time.Now, newID: newShadowID}
 }
 
@@ -128,7 +128,7 @@ func (s *ShadowService) binding(ctx context.Context, actorID string, actorRoles 
 	if err := sess.RequireAttested(); err != nil {
 		return nil, MFAActionBinding{}, domain.ShadowPolicy{}, err
 	}
-	if actorID == sess.RequestedBy {
+	if actorID == sess.Holder() {
 		return nil, MFAActionBinding{}, domain.ShadowPolicy{}, domain.ErrForbidden
 	}
 	if sess.EffectiveStatus(s.now()) != domain.StatusActive {
@@ -170,7 +170,7 @@ func (s *ShadowService) StartStepUp(ctx context.Context, actorID string, actorRo
 	}
 	challenge, err := s.mfa.Start(ctx, binding)
 	if err != nil {
-		return MFAActionStart{}, fmt.Errorf("%w: starting Shadow step-up: %v", domain.ErrUnavailable, err)
+		return MFAActionStart{}, stepUpError("starting Shadow step-up", err)
 	}
 	return challenge, nil
 }
@@ -200,7 +200,7 @@ func (s *ShadowService) Request(ctx context.Context, in ShadowRequestInput) (*do
 		consentMode, status = domain.ShadowConsentNotificationOnly, domain.ShadowNotificationRequired
 	}
 	request := &domain.ShadowRequest{
-		ID: id, SessionID: sess.ID, ObserverUserID: in.ActorID, RequesterUserID: sess.RequestedBy,
+		ID: id, SessionID: sess.ID, ObserverUserID: in.ActorID, RequesterUserID: sess.Holder(),
 		AccountID: sess.PrivilegedAccountID, Protocol: sess.Protocol, Status: status, ConsentMode: consentMode,
 		Justification: in.Justification, TicketReference: in.TicketReference, DurationMinutes: duration,
 		RequestedAt: now, ExpiresAt: sess.ExpiresAt.UTC(), Revision: 1,
@@ -210,13 +210,13 @@ func (s *ShadowService) Request(ctx context.Context, in ShadowRequestInput) (*do
 	}
 	grant, err := s.mfa.Verify(ctx, binding, in.MFAProof)
 	if err != nil {
-		return nil, fmt.Errorf("%w: verifying Shadow step-up: %v", domain.ErrUnavailable, err)
+		return nil, stepUpError("verifying Shadow step-up", err)
 	}
 	if grant.Grant == "" {
 		return nil, domain.ErrForbidden
 	}
 	if err := s.mfa.Consume(ctx, binding, grant.Grant); err != nil {
-		return nil, fmt.Errorf("%w: consuming Shadow step-up: %v", domain.ErrUnavailable, err)
+		return nil, stepUpError("consuming Shadow step-up", err)
 	}
 	// Audit is acknowledged before the request can become visible or actionable.
 	if err := s.audit.EmitEventWithDetails(ctx, in.ActorID, "session.shadow_requested", "session", sess.ID,
@@ -245,7 +245,7 @@ func (s *ShadowService) Availability(ctx context.Context, actorID string, actorR
 	if err := sess.RequireAttested(); err != nil {
 		return false, nil
 	}
-	if actorID == sess.RequestedBy || sess.EffectiveStatus(s.now()) != domain.StatusActive ||
+	if actorID == sess.Holder() || sess.EffectiveStatus(s.now()) != domain.StatusActive ||
 		(sess.Protocol != domain.ShadowProtocolRDP && sess.Protocol != domain.ShadowProtocolVNC) {
 		return false, nil
 	}
@@ -299,7 +299,7 @@ func (s *ShadowService) Current(ctx context.Context, actorID, sessionID string) 
 	if err != nil {
 		return nil, err
 	}
-	if request.SessionID != sess.ID || request.AccountID != sess.PrivilegedAccountID || request.Protocol != sess.Protocol || request.RequesterUserID != sess.RequestedBy {
+	if request.SessionID != sess.ID || request.AccountID != sess.PrivilegedAccountID || request.Protocol != sess.Protocol || request.RequesterUserID != sess.Holder() {
 		return nil, domain.ErrMetadataIntegrity
 	}
 	if actorID != request.RequesterUserID && actorID != request.ObserverUserID {
@@ -310,7 +310,8 @@ func (s *ShadowService) Current(ctx context.Context, actorID, sessionID string) 
 
 // AcknowledgeNotification is called by the requester after the persistent User Portal
 // banner is rendered. It is not consent: policy explicitly permits notification-only mode.
-// The acknowledgement is audited before the signed request projection becomes actionable.
+// The journal is owed the acknowledgement by the transaction that makes the request actionable, and
+// StartObservation opens nothing until the journal holds it.
 func (s *ShadowService) AcknowledgeNotification(ctx context.Context, actorID, sessionID, requestID string) (bool, error) {
 	if actorID == "" || sessionID == "" || requestID == "" || s.sessions == nil || s.shadow == nil || s.policy == nil || s.audit == nil {
 		return false, domain.ErrForbidden
@@ -326,7 +327,7 @@ func (s *ShadowService) AcknowledgeNotification(ctx context.Context, actorID, se
 	if err != nil {
 		return false, err
 	}
-	if request.SessionID != sess.ID || request.AccountID != sess.PrivilegedAccountID || request.Protocol != sess.Protocol || request.RequesterUserID != sess.RequestedBy || actorID != request.RequesterUserID {
+	if request.SessionID != sess.ID || request.AccountID != sess.PrivilegedAccountID || request.Protocol != sess.Protocol || request.RequesterUserID != sess.Holder() || actorID != request.RequesterUserID {
 		return false, domain.ErrForbidden
 	}
 	if request.ConsentMode != domain.ShadowConsentNotificationOnly {
@@ -347,9 +348,6 @@ func (s *ShadowService) AcknowledgeNotification(ctx context.Context, actorID, se
 	}
 	if !policy.Enabled || policy.ConsentRequired {
 		return false, domain.ErrShadowDisabled
-	}
-	if err := s.audit.EmitEventWithDetails(ctx, actorID, "session.shadow_notification_acknowledged", "session", sessionID, map[string]string{"protocol": request.Protocol, "shadow_request_id": request.ID, "delivery": "portal_banner_rendered"}, true); err != nil {
-		return false, fmt.Errorf("%w: auditing Shadow notification acknowledgement: %v", domain.ErrUnavailable, err)
 	}
 	return s.shadow.MarkShadowNotificationDelivered(ctx, sessionID, requestID, s.now().UTC())
 }
@@ -387,7 +385,7 @@ func (s *ShadowService) StartObservation(ctx context.Context, actorID string, ac
 	default:
 		return ShadowAttachCapability{}, domain.ErrConflict
 	}
-	if request.SessionID != sess.ID || request.AccountID != sess.PrivilegedAccountID || request.RequesterUserID != sess.RequestedBy || request.Protocol != sess.Protocol {
+	if request.SessionID != sess.ID || request.AccountID != sess.PrivilegedAccountID || request.RequesterUserID != sess.Holder() || request.Protocol != sess.Protocol {
 		return ShadowAttachCapability{}, domain.ErrMetadataIntegrity
 	}
 	if !policy.Enabled {
@@ -396,6 +394,9 @@ func (s *ShadowService) StartObservation(ctx context.Context, actorID string, ac
 	now := s.now().UTC()
 	if !now.Before(request.ExpiresAt) {
 		return ShadowAttachCapability{}, domain.ErrConflict
+	}
+	if err := settleAudit(ctx, s.shadow, s.audit, s.now, sessionID); err != nil {
+		return ShadowAttachCapability{}, err
 	}
 	reserved, err := s.shadow.ReserveShadowBudget(ctx, sessionID, request.ID, request.DurationMinutes*60, now)
 	if err != nil {
@@ -604,7 +605,7 @@ func (s *ShadowService) EndByActor(ctx context.Context, actorID string, actorRol
 	if err := sess.RequireAttested(); err != nil {
 		return false, err
 	}
-	if request.SessionID != sessionID || request.RequesterUserID != sess.RequestedBy || request.AccountID != sess.PrivilegedAccountID || request.Protocol != sess.Protocol {
+	if request.SessionID != sessionID || request.RequesterUserID != sess.Holder() || request.AccountID != sess.PrivilegedAccountID || request.Protocol != sess.Protocol {
 		return false, domain.ErrMetadataIntegrity
 	}
 	reason := "observer_closed"
@@ -708,8 +709,9 @@ func (s *ShadowService) RunExpiry(ctx context.Context) {
 	}
 }
 
-// Decide is requester-only and uses the repository's atomic compare-and-swap. The audit
-// acknowledgement precedes the state transition; a racing/duplicate decision cannot win twice.
+// Decide is requester-only and uses the repository's atomic compare-and-swap: a racing or duplicate
+// decision cannot win twice. The same transaction owes the journal the one that counts;
+// StartObservation opens nothing until the journal holds it.
 func (s *ShadowService) Decide(ctx context.Context, actorID, sessionID, requestID, decision string) (bool, error) {
 	if actorID == "" || sessionID == "" || requestID == "" {
 		return false, domain.ErrForbidden
@@ -726,10 +728,6 @@ func (s *ShadowService) Decide(ctx context.Context, actorID, sessionID, requestI
 	}
 	if decision != domain.ShadowDecisionApprove && decision != domain.ShadowDecisionReject {
 		return false, domain.ErrInvalidShadowRequest
-	}
-	if err := s.audit.EmitEventWithDetails(ctx, actorID, "session.shadow_decision", "session", sessionID,
-		map[string]string{"protocol": request.Protocol, "shadow_request_id": requestID, "decision": decision}, true); err != nil {
-		return false, fmt.Errorf("%w: auditing Shadow decision: %v", domain.ErrUnavailable, err)
 	}
 	return s.shadow.DecideShadowRequest(ctx, sessionID, requestID, actorID, decision, s.now().UTC())
 }

@@ -11,6 +11,10 @@ import (
 
 const usage = `usage:
   openbastion-cli user create -authn URL -username NAME -roles ROLE[,ROLE…] [-display NAME] < password
+  openbastion-cli user disable -authn URL -username NAME -reason TEXT
+  openbastion-cli user enable -authn URL -username NAME -reason TEXT
+  openbastion-cli user set-roles -authn URL -username NAME -roles ROLE[,ROLE…] -reason TEXT
+  openbastion-cli user activation-code -authn URL -username NAME -reason TEXT
   openbastion-cli audit verify-chain -audit URL
   openbastion-cli audit secret-injections -audit URL [-limit 100] [-before ID] [-output table|json]
   openbastion-cli mfa enrollment-code -authn URL (-local NAME | -directory NAME [-directory-id ID])
@@ -47,6 +51,46 @@ func newRootCommand(stdin io.Reader) *cobra.Command {
 	create.Flags().String("display", "", "display name (defaults to the username)")
 	create.Flags().String("roles", "", "comma-separated roles")
 	user.AddCommand(create)
+
+	// ADR-0229: an account's state and roles, by its name (as "mfa reset").
+	disable := &cobra.Command{
+		Use: "disable", Short: "Désactiver un compte : connexions et jetons refusés, sessions coupées", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			authn, username, reason := userChangeFlags(cmd)
+			return userDisable(authn, username, reason, cmd.OutOrStdout())
+		},
+	}
+	enable := &cobra.Command{
+		Use: "enable", Short: "Réactiver un compte désactivé", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			authn, username, reason := userChangeFlags(cmd)
+			return userEnable(authn, username, reason, cmd.OutOrStdout())
+		},
+	}
+	setRoles := &cobra.Command{
+		Use: "set-roles", Short: "Remplacer les rôles d'un compte local", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if !cmd.Flags().Changed("roles") {
+				return errors.New("user set-roles needs -roles (empty: takes every role away)")
+			}
+			authn, username, reason := userChangeFlags(cmd)
+			roles, _ := cmd.Flags().GetString("roles")
+			return userSetRoles(authn, username, roles, reason, cmd.OutOrStdout())
+		},
+	}
+	activation := &cobra.Command{
+		Use: "activation-code", Short: "Donner à un compte local un code pour choisir son mot de passe", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			authn, username, reason := userChangeFlags(cmd)
+			return userActivationCode(authn, username, reason, cmd.OutOrStdout())
+		},
+	}
+	for _, cmd := range []*cobra.Command{disable, enable, setRoles, activation} {
+		addMFAAccountFlags(cmd)
+		cmd.Flags().String("reason", "", "why, written to the audit for good (10 characters to 256 bytes; no secret)")
+	}
+	setRoles.Flags().String("roles", "", "comma-separated roles, all those the account keeps")
+	user.AddCommand(disable, enable, setRoles, activation)
 
 	audit := &cobra.Command{Use: "audit", Short: "Vérification de l'audit", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error { return errors.New(usage) }}
 	verify := &cobra.Command{
@@ -172,4 +216,11 @@ func normalizeLegacyLongFlags(args []string) []string {
 		normalized[i] = arg
 	}
 	return normalized
+}
+
+func userChangeFlags(cmd *cobra.Command) (authn, username, reason string) {
+	authn, _ = cmd.Flags().GetString("authn")
+	username, _ = cmd.Flags().GetString("username")
+	reason, _ = cmd.Flags().GetString("reason")
+	return authn, username, reason
 }

@@ -73,6 +73,7 @@ func runService() {
 	var poolDB *sql.DB
 	var poolConfig dbpool.Config
 	var store domain.SessionRepository
+	var reevaluations domain.ReevaluationRepository
 	var pgStore *infrastructure.PostgresStore
 	var previousKeys []domain.MetadataKey
 	if dsn := os.Getenv("DATABASE_URL"); dsn != "" {
@@ -94,11 +95,12 @@ func runService() {
 		}
 		poolDB, poolConfig = db, config
 		pgStore = infrastructure.NewPostgresStore(db, current, previous...)
-		store = pgStore
+		store, reevaluations = pgStore, pgStore
 		log.Printf("session-broker: session metadata signed under key %q (ADR-0116)", current.ID)
 		log.Printf("session-broker: using PostgreSQL at %s", redactDSN(dsn))
 	} else {
-		store = infrastructure.NewInMemoryStore()
+		memory := infrastructure.NewInMemoryStore()
+		store, reevaluations = memory, memory
 		log.Printf("session-broker: DATABASE_URL not set, using in-memory storage (dev/test only)")
 	}
 
@@ -114,6 +116,7 @@ func runService() {
 	}
 	vaultClient := peer(vaultURL, mtls.PasswordVault)
 	authz := &infrastructure.AuthorizationHTTPClient{BaseURL: authzURL, Client: peer(authzURL, mtls.Authorization)}
+	users := &infrastructure.UserDirectoryHTTPClient{BaseURL: authenticationURL, Client: peer(authenticationURL, mtls.Authentication)}
 	mfaAction := &infrastructure.MFAActionClient{BaseURL: authenticationURL, Client: peer(authenticationURL, mtls.Authentication)}
 	vault := &infrastructure.VaultAuthorizationHTTPClient{BaseURL: vaultURL, Client: vaultClient}
 	audit := &infrastructure.AuditHTTPClient{BaseURL: auditURL, Client: peer(auditURL, mtls.AuditService)}
@@ -151,7 +154,7 @@ func runService() {
 	}
 	log.Printf("session-broker: proxy pools configured: SSH=%d, RDP=%d, VNC=%d", sshPool.Size(), vncPool.Size(), vncPool.Size())
 
-	svc := application.NewSessionBrokerService(store, authz, vault, audit, accounts, proxy).
+	svc := application.NewSessionBrokerService(store, authz, vault, audit, accounts, proxy, users).
 		// A granted session ended: the Vault rotates the account if it is post_use (ADR-0037).
 		WithAfterUseRotation(vault).
 		WithMFAActionClient(mfaAction).
@@ -166,13 +169,26 @@ func runService() {
 	}
 	sweep := boundedIntEnv("SESSION_EXPIRY_SWEEP_SECONDS", 30, 1, 3600)
 	go expireEvery(svc, time.Duration(sweep)*time.Second)
+	if pgStore != nil {
+		go attestEvery(infrastructure.NewAttestationSweep(pgStore, time.Minute), time.Duration(sweep)*time.Second)
+	}
 	ctx, stopWorkflowDispatch := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stopWorkflowDispatch()
 	go svc.RunWorkflowDispatch(ctx)
+	// An open session is reevaluated, and cut when the right that opened it is gone (ADR-0223).
+	// Always on, like the expiry: a value out of bounds stops the Broker.
+	seconds := func(d time.Duration) int { return int(d / time.Second) }
+	reevaluate := boundedIntEnv("SESSION_REEVALUATION_SECONDS", seconds(application.DefaultReevaluationInterval),
+		seconds(application.MinReevaluationInterval), seconds(application.MaxReevaluationInterval))
+	grace := boundedIntEnv("SESSION_REEVALUATION_GRACE_SECONDS", seconds(application.DefaultReevaluationGrace),
+		seconds(application.MinReevaluationGrace), seconds(application.MaxReevaluationGrace))
+	svc.WithReevaluation(reevaluations, time.Duration(reevaluate)*time.Second, time.Duration(grace)*time.Second)
+	go svc.RunReevaluation(ctx)
+	log.Printf("session-broker: open sessions are reevaluated every %ds and cut when their right is gone; without an answer for %ds, ordinary sessions are cut too, break-glass ones are not (ADR-0223)", reevaluate, grace)
 	if pgStore != nil {
-		shadowAuditOutbox := application.NewShadowAuditOutboxDispatcher(pgStore, audit)
+		shadowAuditOutbox := application.NewShadowAuditOutboxDispatcher(pgStore, pgStore, audit)
 		go shadowAuditOutbox.Run(ctx)
-		log.Printf("session-broker: durable Shadow lifecycle audit outbox enabled (at-least-once delivery)")
+		log.Printf("session-broker: durable Shadow and takeover audit outbox enabled (at-least-once delivery)")
 	}
 	log.Printf("session-broker: sessions and requests past their end are expired every %ds, each expiry written to the audit", sweep)
 
@@ -313,6 +329,13 @@ func runService() {
 		log.Printf("session-broker: no notification channel (BREAKGLASS_NOTIFY_URL is not set): approvers have to look at GET /sessions?status=pending_approval")
 	}
 	srv := interfaces.NewHTTPServer(svc)
+	takeoverEnabled, err := switchFromEnv("SESSION_TAKEOVER_ENABLED", os.Getenv("SESSION_TAKEOVER_ENABLED"), false)
+	if err != nil {
+		log.Fatalf("session-broker: %v", err)
+	}
+	if takeoverEnabled && pgStore == nil {
+		log.Fatal("session-broker: SESSION_TAKEOVER_ENABLED=true requires the attested PostgreSQL session repository")
+	}
 	if pgStore != nil {
 		// Shadow observation is enabled only with the durable, attested PostgreSQL repository.
 		shadowSvc := application.NewShadowService(store, pgStore, accounts, authz, mfaAction, audit).WithProxy(proxy)
@@ -320,17 +343,33 @@ func runService() {
 		go shadowSvc.RunExpiry(ctx)
 		go shadowSvc.RunLeaseRenewal(ctx)
 		log.Printf("session-broker: ADR-0205 Shadow request, consent, closure callback and deadline reconciliation enabled (RDP/VNC only)")
+
+		// ADR-0206: an administrator typing in someone else's session is opt-in, in every deployment.
+		if takeoverEnabled {
+			takeoverSvc := application.NewTakeoverService(store, pgStore, accounts, authz, mfaAction, audit).WithProxy(proxy)
+			srv.WithTakeoverService(takeoverSvc)
+			go takeoverSvc.RunExpiry(ctx)
+			log.Printf("session-broker: ADR-0206 takeover service ENABLED (needs RDPVNC_TAKEOVER_ENABLED at the screen proxy and WEB_TAKEOVER_ATTACH_STORE at the Gateway)")
+		} else {
+			log.Printf("session-broker: ADR-0206 takeover DISABLED (SESSION_TAKEOVER_ENABLED=false; Broker routes fail closed with 503)")
+		}
 	}
 
 	log.Printf("session-broker listening on :%s (HTTP/JSON — see /NOTES_SANDBOX.md)", port)
 	log.Printf("  -> authorization: %s", authzURL)
-	log.Printf("  -> authentication: %s (mTLS action step-up)", authenticationURL)
+	log.Printf("  -> authentication: %s (mTLS action step-up, a user's current roles)", authenticationURL)
 	log.Printf("  -> vault:         %s", vaultURL)
 	log.Printf("  -> audit:         %s", auditURL)
 	log.Printf("  -> workflow:      %s", workflowURL)
 	log.Printf("  -> ssh-proxy:     %s", strings.Join(sshProxyURLs, ", "))
 	if poolDB != nil {
-		srv.WithMetrics(dbpool.MetricsHandler("session-broker", poolDB, poolConfig))
+		pool := dbpool.MetricsHandler("session-broker", poolDB, poolConfig)
+		srv.WithMetrics(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			pool.ServeHTTP(w, r)
+			if r.Method == http.MethodGet {
+				svc.WriteReevaluationMetrics(w)
+			}
+		}))
 		log.Printf("session-broker: PostgreSQL pool max_open=%d max_idle=%d", poolConfig.MaxOpenConns, poolConfig.MaxIdleConns)
 	}
 	routes := srv.Routes()
@@ -348,6 +387,26 @@ func redactDSN(dsn string) string {
 		return dsn
 	}
 	return "***@" + dsn[at+1:]
+}
+
+// attestEvery attests the changes an outage of the Audit Service left behind (ADR-0234 §7), a batch a
+// tick: after a long outage, they do not reach it all at once. A failure is written once per episode.
+func attestEvery(sweep *infrastructure.AttestationSweep, every time.Duration) {
+	failing := false
+	for range time.Tick(every) {
+		attested, err := sweep.Run(context.Background(), 200)
+		if attested > 0 {
+			log.Printf("session-broker: ADR-0234: the changes of %d session(s) left without attestation are attested", attested)
+		}
+		switch {
+		case err != nil && !failing:
+			log.Printf("session-broker: ADR-0234: changes wait for their attestation, tried again at each sweep (written once until it works again): %v", err)
+			failing = true
+		case err == nil && failing:
+			log.Printf("session-broker: ADR-0234: attesting the changes left behind works again")
+			failing = false
+		}
+	}
 }
 
 // expireEvery runs the expiry sweep at every tick (ADR-0034). A failure is written once per
@@ -510,7 +569,7 @@ func metadataRotation(store *infrastructure.PostgresStore, rotating bool) {
 			case err != nil:
 				log.Printf("session-broker: re-signing session rows under the current key: %v", err)
 			case done > 0 || remaining > 0:
-				log.Printf("session-broker: %d session row(s) re-signed under the current key, %d still under another", done, remaining)
+				log.Printf("session-broker: %d session row(s) re-signed under the current key, %d row(s) or unattested change(s) still under another", done, remaining)
 			}
 			if err == nil && remaining == 0 {
 				log.Printf("session-broker: every session row is signed under the current key: SESSION_METADATA_HMAC_PREVIOUS_KEY_FILE can be withdrawn (ADR-0116 §7)")

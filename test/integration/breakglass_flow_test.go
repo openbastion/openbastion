@@ -98,6 +98,7 @@ func TestBreakGlass_AnEmergencyAccessWithoutARecorder_AcrossEightRealProcesses(t
 			"AUTHORIZATION_URL=http://127.0.0.1:18703",
 			"VAULT_URL=http://127.0.0.1:18701",
 			"AUDIT_URL=" + spy.baseURL, // the Broker's events too
+			"AUTHENTICATION_URL=" + authn.baseURL,
 			"SSH_PROXY_URL=http://127.0.0.1:18705",
 		}, extra...)
 	}

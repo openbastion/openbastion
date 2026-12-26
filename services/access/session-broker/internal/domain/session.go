@@ -17,12 +17,30 @@ const (
 	StatusDenied          SessionStatus = "denied"
 )
 
+// The length of an ordinary session, in minutes: the bounds and the default of the public contract
+// (docs/api/rest/openapi.yaml, SessionRequest.durationMinutes). A break-glass session has its own
+// limit, the platform's (ADR-0009), and no default.
+const (
+	MinSessionMinutes     = 1
+	MaxSessionMinutes     = 480
+	DefaultSessionMinutes = 60
+)
+
+// ValidSessionMinutes says whether an ordinary session may last that long.
+func ValidSessionMinutes(minutes int) bool {
+	return minutes >= MinSessionMinutes && minutes <= MaxSessionMinutes
+}
+
 // Session mirrors the sessions table.
 type Session struct {
-	ID                  string
-	Status              SessionStatus
-	Protocol            string
-	RequestedBy         string
+	ID       string
+	Status   SessionStatus
+	Protocol string
+	// RequesterID is who asked for the session, OnBehalfOf the person it was opened for when that is
+	// somebody else (ADR-0207); empty for every ordinary session. Both are fixed at creation. Neither
+	// is compared alone to know who may use the session: that is Holder, or IsParty.
+	RequesterID         string
+	OnBehalfOf          string
 	PrivilegedAccountID string
 	Justification       string
 	CreatedAt           time.Time
@@ -86,11 +104,45 @@ type Session struct {
 	ShadowRequestID   string
 	ShadowStateDigest []byte
 
+	// TakeoverRequestID and TakeoverStateDigest bind the current takeover request to this signed
+	// session row (ADR-0206). They preserve a separate authorization projection from read-only
+	// Shadow observation.
+	TakeoverRequestID   string
+	TakeoverStateDigest []byte
+
 	// MetadataRevision is the row's revision (ADR-0116 §2): 1 at creation, one more at every change,
 	// covered by the row's MAC. Integrity is what the store established when it read the row; set
 	// by the store, never by a caller.
 	MetadataRevision uint64
 	Integrity        MetadataIntegrity
+	// Stored is the row as it was last read, its MAC verified: once changed, what its new revision
+	// follows. Set by the store.
+	Stored MetadataHead
+}
+
+// Holder is the one person the session belongs to: who connects to it, whose rights opened it and
+// are asked again, and who is observed (ADR-0207). An administrator who opened it for somebody else
+// is not its holder.
+func (s Session) Holder() string {
+	if s.OnBehalfOf != "" {
+		return s.OnBehalfOf
+	}
+	return s.RequesterID
+}
+
+// Initiator returns who asked for the session when it is not its holder (ADR-0207); empty for every
+// ordinary session.
+func (s Session) Initiator() string {
+	if s.OnBehalfOf != "" {
+		return s.RequesterID
+	}
+	return ""
+}
+
+// IsParty says userID asked for the session or holds it (ADR-0207): both may read it and end it,
+// and neither may decide on it.
+func (s Session) IsParty(userID string) bool {
+	return userID != "" && (userID == s.RequesterID || userID == s.OnBehalfOf)
 }
 
 // EffectiveStatus returns Expired if the session is still marked Active — or a

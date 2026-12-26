@@ -16,7 +16,7 @@ func CallerRules() []mtls.Rule {
 		// The Command Recorder writes the reads of a recording, before it serves them (ADR-0022).
 		{Method: http.MethodPost, Path: "/audit/v1/recording-checkpoints", Callers: []string{mtls.CommandRecorder, mtls.VideoRecorder}},
 		{Method: http.MethodPost, Path: "/audit/v1/recording-checkpoints/verify", Callers: []string{mtls.CommandRecorder, mtls.VideoRecorder}},
-		{Method: http.MethodPost, Path: "/audit/v1/emit-event", Callers: []string{mtls.SessionBroker, mtls.SSHProxy, mtls.RDPVNCProxy, mtls.CommandRecorder, mtls.PasswordVault, mtls.Authentication, mtls.VideoRecorder, mtls.WorkflowService, mtls.APIGateway}}, // ADR-0214: audited directory projection
+		{Method: http.MethodPost, Path: "/audit/v1/emit-event", Callers: []string{mtls.SessionBroker, mtls.SSHProxy, mtls.RDPVNCProxy, mtls.CommandRecorder, mtls.PasswordVault, mtls.Authentication, mtls.VideoRecorder, mtls.WorkflowService, mtls.APIGateway, mtls.Authorization}}, // ADR-0214: audited directory projection; ADR-0225: created policies
 		// Verifying the chain is an operator's act.
 		{Path: "/audit/v1/verify-chain", Callers: []string{mtls.AdminCLI}},
 		// Reconciliation is an operator-only read of retained, signed audit evidence. The Gateway
@@ -28,6 +28,10 @@ func CallerRules() []mtls.Rule {
 		// A user's own activity (ADR-0163): the Gateway alone, which names the user it verified.
 		// admin-cli is not admitted: it would read a person's activity without being that person.
 		{Method: http.MethodPost, Path: "/audit/v1/me/activity", Callers: []string{mtls.APIGateway}},
+		// The audit journal (ADR-0212): the Gateway alone, which checked the reader's permission and
+		// names them; each read is written to the chain in their name before it is served.
+		{Method: http.MethodPost, Path: "/audit/v1/journal/search", Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodPost, Path: "/audit/v1/journal/event", Callers: []string{mtls.APIGateway}},
 		// The heads of the session metadata (ADR-0116 §4): the Session Broker's only.
 		{Method: http.MethodPost, Path: "/audit/v1/session-metadata/attestations", Callers: []string{mtls.SessionBroker}},
 		{Method: http.MethodGet, Path: "/audit/v1/session-metadata/head", Callers: []string{mtls.SessionBroker}},

@@ -469,3 +469,28 @@ func TestWebhook_ALateReviewNamesTheBreakGlassAndWhoMustLookAtIt(t *testing.T) {
 		}
 	}
 }
+
+// Whoever approves reads for whom the session is, not only who asked (ADR-0207).
+func TestWebhook_ASessionOnBehalfNamesBoth(t *testing.T) {
+	srv, got := receiver(t)
+	n, err := infrastructure.NewWebhookNotifier(srv.URL + secretPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for event, want := range map[string]string{
+		domain.NotifyApprovalRequested: "u_admin (for u_dylan) asks for",
+		domain.NotifyApprovalApproved:  "u_dylan has",
+	} {
+		asked := requested
+		asked.Event, asked.RequestedBy, asked.OnBehalfOf = event, "u_admin", "u_dylan"
+		n.Notify(context.Background(), asked)
+		d := wait(t, got)
+		if text, _ := d.body["text"].(string); d.body["requestedBy"] != "u_admin" || d.body["onBehalfOf"] != "u_dylan" || !strings.Contains(text, want) {
+			t.Errorf("%s: %s, want %q", event, d.raw, want)
+		}
+	}
+	n.Notify(context.Background(), requested)
+	if d := wait(t, got); d.body["onBehalfOf"] != nil {
+		t.Errorf("an ordinary request: %s", d.raw)
+	}
+}

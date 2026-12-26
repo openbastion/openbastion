@@ -1,6 +1,12 @@
 package infrastructure
 
-import "testing"
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/openbastion/openbastion/services/recording-audit/video-recorder/internal/application"
+)
 
 func TestNewS3ObjectStoreRequiresSecureOriginUnlessExplicitlyLocalHTTP(t *testing.T) {
 	tests := []struct {
@@ -24,17 +30,35 @@ func TestNewS3ObjectStoreRequiresSecureOriginUnlessExplicitlyLocalHTTP(t *testin
 	}
 }
 
-func TestRequireDefaultRetentionRejectsInvalidPeriods(t *testing.T) {
-	store := &S3ObjectStore{}
-	for _, days := range []uint{0, 36501} {
-		if err := store.RequireDefaultRetention(days); err == nil {
-			t.Errorf("RequireDefaultRetention(%d) unexpectedly succeeded", days)
+func TestReadOnlyRestoreStoreRejectsMutations(t *testing.T) {
+	store, err := NewS3ReadOnlyObjectStore("http://127.0.0.1:1", "recordings", "access", "secret", "", "", "", nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := recordingPrefix + strings.Repeat("ab", 32)
+	for name, mutate := range map[string]func() error{
+		"Put":       func() error { _, err := store.Put(context.Background(), key, []byte("ciphertext")); return err },
+		"bucket":    func() error { return store.EnsureBucket(context.Background()) },
+		"retention": func() error { return store.ConfigureDefaultRetention(context.Background(), 365) },
+	} {
+		if err := mutate(); err == nil || !strings.Contains(err.Error(), "read-only") {
+			t.Errorf("%s on a read-only restore store: %v, want a read-only refusal", name, err)
 		}
 	}
-	if err := store.RequireDefaultRetention(365); err != nil {
-		t.Fatalf("RequireDefaultRetention(365): %v", err)
+}
+
+func TestS3ObjectStore_TakesRecordingSegmentsOnly(t *testing.T) {
+	store, err := NewS3ObjectStore("http://127.0.0.1:1", "recordings", "access", "secret", "", "", "", nil, true)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if store.retentionDays != 365 {
-		t.Fatalf("retentionDays = %d, want 365", store.retentionDays)
+	for _, key := range []string{"", "audit/v1/x", recordingPrefix, recordingPrefix + "../x", recordingPrefix + strings.Repeat("zz", 32), recordingPrefix + strings.Repeat("ab", 33)} {
+		if _, err := store.Put(context.Background(), key, []byte("x")); err == nil || !strings.Contains(err.Error(), "invalid S3 object") {
+			t.Errorf("Put %q: %v, want a refusal before any request", key, err)
+		}
+	}
+	tooLarge := make([]byte, application.MaxCiphertextBytes+1)
+	if _, err := store.Put(context.Background(), recordingPrefix+strings.Repeat("ab", 32), tooLarge); err == nil || !strings.Contains(err.Error(), "invalid S3 object") {
+		t.Errorf("Put of a segment over the limit: %v, want a refusal before any request", err)
 	}
 }

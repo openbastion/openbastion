@@ -8,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/domain"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/infrastructure"
@@ -866,13 +868,41 @@ func TestPostgresStore_ShadowPolicyDefaultsAndRoundTrips(t *testing.T) {
 	if err != nil || account.ShadowPolicy != domain.DefaultShadowPolicy() {
 		t.Fatalf("account Shadow policy projection = %+v, err=%v", account.ShadowPolicy, err)
 	}
-	want := domain.ShadowPolicy{Enabled: true, ConsentRequired: false, DefaultDurationMinutes: 45}
-	if err := store.SetShadowPolicy(ctx, id, want); err != nil {
+	want := domain.ShadowPolicy{Enabled: true, ConsentRequired: false, DefaultDurationMinutes: 45, TakeoverMaxMinutes: 5}
+	if _, err := store.SetShadowPolicy(ctx, id, want); err != nil {
 		t.Fatalf("SetShadowPolicy: %v", err)
 	}
 	got, err := store.GetShadowPolicy(ctx, id)
 	if err != nil || got != want {
 		t.Fatalf("round-trip policy = %+v, err=%v", got, err)
+	}
+	// A change that does not name the takeover maximum keeps it (ADR-0206).
+	kept := domain.ShadowPolicy{Enabled: false, ConsentRequired: true, DefaultDurationMinutes: 20}
+	stored, err := store.SetShadowPolicy(ctx, id, kept)
+	kept.TakeoverMaxMinutes = 5
+	if err != nil || stored != kept {
+		t.Fatalf("change without the takeover maximum = %+v, err=%v, want %+v", stored, err, kept)
+	}
+	if account, err := store.Get(ctx, id); err != nil || account.ShadowPolicy != kept {
+		t.Fatalf("account projection = %+v, err=%v", account, err)
+	}
+	accounts, _, err := store.List(ctx, 1, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := false
+	for _, account := range accounts {
+		if account.ID == id {
+			listed = account.ShadowPolicy == kept
+		}
+	}
+	if !listed {
+		t.Fatal("the list does not carry the stored policy")
+	}
+	for _, minutes := range []int{0, 16} {
+		if _, err := db.ExecContext(ctx, `UPDATE privileged_accounts SET takeover_max_minutes=$2 WHERE id=$1`, id, minutes); err == nil {
+			t.Fatalf("database accepted a takeover maximum of %d minutes", minutes)
+		}
 	}
 	if _, err := store.GetShadowPolicy(ctx, "missing-account"); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("unknown account = %v", err)
@@ -884,16 +914,124 @@ func TestPostgresStore_ShadowPolicyDefaultsAndRoundTrips(t *testing.T) {
 	if _, err := store.GetShadowPolicy(ctx, sshID); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("SSH account policy read = %v", err)
 	}
-	if err := store.SetShadowPolicy(ctx, sshID, want); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := store.SetShadowPolicy(ctx, sshID, want); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("SSH account policy write = %v", err)
 	}
 	if _, err := db.ExecContext(ctx, `UPDATE privileged_accounts SET shadow_enabled=TRUE WHERE id=$1`, sshID); err == nil {
 		t.Fatal("database allowed Shadow to be enabled on an SSH account")
 	}
-	if err := store.SetShadowPolicy(ctx, "missing-account", want); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := store.SetShadowPolicy(ctx, "missing-account", want); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("unknown account policy write = %v", err)
 	}
 	if _, err := db.ExecContext(ctx, `UPDATE privileged_accounts SET shadow_default_duration_minutes=61 WHERE id=$1`, id); err == nil {
 		t.Fatal("database accepted duration above hard cap")
+	}
+}
+
+// ADR-0226: how an account opens is kept, and the database itself refuses a certificate account that
+// something would rotate.
+func TestPostgresStore_SSHAuthentication_RoundTripsAndIsConstrained(t *testing.T) {
+	store, ctx := infrastructure.NewPostgresStore(testDB(t)), context.Background()
+	account := func(change func(*domain.PrivilegedAccount)) *domain.PrivilegedAccount {
+		id := uniqueID("acc")
+		a := &domain.PrivilegedAccount{ID: id, Name: id, Username: "root", TargetHost: id + ":22", Protocol: "ssh", RotationPolicy: domain.RotationManual, SSHAuthentication: domain.SSHCertificate}
+		change(a)
+		return a
+	}
+	for want, a := range map[string]*domain.PrivilegedAccount{
+		domain.SSHCertificate: account(func(*domain.PrivilegedAccount) {}),
+		domain.SSHPassword:    account(func(a *domain.PrivilegedAccount) { a.SSHAuthentication = "" }),
+	} {
+		if err := store.Create(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := store.Get(ctx, a.ID); err != nil || got.SSHAuthentication != want {
+			t.Fatalf("Get: %+v, %v; want %s", got, err, want)
+		}
+		listed := ""
+		for page := 1; listed == ""; page++ {
+			items, _, err := store.List(ctx, page, 100)
+			if err != nil || len(items) == 0 {
+				t.Fatalf("not listed: %v", err)
+			}
+			for _, i := range items {
+				if i.ID == a.ID {
+					listed = i.SSHAuthentication
+				}
+			}
+		}
+		if listed != want {
+			t.Fatalf("List: %q, want %s", listed, want)
+		}
+	}
+	for name, change := range map[string]func(*domain.PrivilegedAccount){
+		"an unknown way":           func(a *domain.PrivilegedAccount) { a.SSHAuthentication = "agent" },
+		"a screen":                 func(a *domain.PrivilegedAccount) { a.Protocol = "vnc" },
+		"a rotation":               func(a *domain.PrivilegedAccount) { a.RotationPolicy = domain.RotationPostUse },
+		"a reconciliation account": func(a *domain.PrivilegedAccount) { a.ReconciliationAccountID = "acc_other" },
+	} {
+		if err := store.Create(ctx, account(change)); err == nil {
+			t.Errorf("%s was stored", name)
+		}
+	}
+}
+
+func TestPostgresStore_CommandPolicyRoundTripsAndCanBeCleared(t *testing.T) {
+	db := testDB(t)
+	store := infrastructure.NewPostgresStore(db)
+	ctx := context.Background()
+	id := uniqueID("command_policy")
+	if err := store.Create(ctx, &domain.PrivilegedAccount{ID: id, Name: id, Username: "root", TargetHost: id + ":22", Protocol: "ssh", RotationPolicy: domain.RotationManual}); err != nil {
+		t.Fatal(err)
+	}
+	none := cmdpolicy.Policy{Rules: []cmdpolicy.Rule{}, Otherwise: cmdpolicy.Allow}
+	want := cmdpolicy.Policy{Rules: []cmdpolicy.Rule{{Command: "systemctl stop", Outcome: cmdpolicy.Deny}, {Command: "passwd", Outcome: cmdpolicy.Alert}, {Command: "ls", Outcome: cmdpolicy.Allow}}, Otherwise: cmdpolicy.Deny}
+	check := func(want cmdpolicy.Policy) {
+		t.Helper()
+		got, err := store.Get(ctx, id)
+		if err != nil || !reflect.DeepEqual(got.CommandPolicy, want) {
+			t.Fatalf("Get: %+v, %v; want %+v", got, err, want)
+		}
+		_, total, err := store.List(ctx, 1, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		listed, _, err := store.List(ctx, 1, total+10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range listed {
+			if a.ID == id && reflect.DeepEqual(a.CommandPolicy, want) {
+				return
+			}
+		}
+		t.Fatalf("List does not give the policy of %s", id)
+	}
+	check(none)
+	if err := store.SetCommandPolicy(ctx, id, want); err != nil {
+		t.Fatal(err)
+	}
+	check(want)
+	if err := store.SetCommandPolicy(ctx, id, none); err != nil {
+		t.Fatal(err)
+	}
+	check(none)
+	if err := store.SetCommandPolicy(ctx, "missing-account", none); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("unknown account: %v", err)
+	}
+	for _, invalid := range []string{`{}`, `{"rules":[]}`, `{"rules":null,"otherwise":"deny"}`, `{"rules":[` + strings.Repeat(`{},`, 64) + `{}],"otherwise":"allow"}`} {
+		if _, err := db.ExecContext(ctx, `UPDATE privileged_accounts SET command_policy=$1::jsonb WHERE id=$2`, invalid, id); err == nil {
+			t.Errorf("the database accepts %.60s", invalid)
+		}
+	}
+	// A policy written by a later version is never read as no policy.
+	if _, err := db.ExecContext(ctx, `UPDATE privileged_accounts SET command_policy='{"rules":[{"command":"reboot","outcome":"later"}],"otherwise":"allow"}' WHERE id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.Get(ctx, id); !errors.Is(err, cmdpolicy.ErrInvalidPolicy) {
+		t.Errorf("a policy this version does not know: %+v, %v", got, err)
+	}
+	if err := store.SetCommandPolicy(ctx, id, none); err != nil { // for the other tests that list
+		t.Fatal(err)
 	}
 }

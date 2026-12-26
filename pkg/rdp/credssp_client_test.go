@@ -453,7 +453,7 @@ func runEstablishCredSSPHarness(t *testing.T, harness credsspHarness) {
 		serverResult <- nil
 	}()
 
-	transport, err := DialHybrid(context.Background(), TransportConfig{Address: listener.Addr().String(), TLSFingerprint: pin, TLSRoots: roots, TLSServerName: "rdp.test", DialTimeout: time.Second})
+	transport, err := DialHybrid(context.Background(), TransportConfig{Dial: plainDial, Address: listener.Addr().String(), TLSFingerprint: pin, TLSRoots: roots, TLSServerName: "rdp.test", DialTimeout: time.Second})
 	if err != nil {
 		t.Fatalf("DialHybrid: %v", err)
 	}

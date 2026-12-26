@@ -125,7 +125,7 @@ func TestBase44Preview_AnOperatorOpensTheSeededScreenThroughTheOneOrigin(t *test
 	t.Run("the screen opens, the keyboard changes it, and ending the session says so", func(t *testing.T) {
 		api := api.in(t)
 		id, attach := newAttach(t)
-		conn := dialScreen(t, preview, attach.path, attach.cookie)
+		conn := dialScreen(t, preview, attach)
 		defer conn.Close(websocket.StatusNormalClosure, "")
 		// The pointer is drawn by default (SCREEN_DRAW_POINTER, ADR-0091): the HELLO says so.
 		// And the proxy's key for an operator's password (ADR-0133).
@@ -190,20 +190,23 @@ func TestBase44Preview_AnOperatorOpensTheSeededScreenThroughTheOneOrigin(t *test
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(preview, "http")+attach.path, &websocket.DialOptions{
-			HTTPHeader:   http.Header{"Cookie": {"ob_screen_attach=" + attach.cookie}, "Origin": {origin}},
+			HTTPHeader:   http.Header{"Cookie": {"ob_session_attach=" + attach.cookie}, "Origin": {origin}},
 			Subprotocols: []string{"openbastion.screen.v1"},
 		})
-		return conn, err
+		if err != nil {
+			return nil, err
+		}
+		return conn, sayAttachTicket(ctx, conn, attach)
 	}
 
-	t.Run("a page of another site does not open the screen, and does not spend the cookie", func(t *testing.T) {
+	t.Run("a page of another site does not open the screen, and does not spend the ticket", func(t *testing.T) {
 		id, attach := newAttach(t)
 		defer api.in(t).call(token, http.MethodDelete, "/sessions/"+id, nil)
 		if conn, err := dialFrom(attach, "https://attacker.example"); err == nil {
 			conn.Close(websocket.StatusNormalClosure, "")
 			t.Fatal("another origin opened the screen")
 		}
-		conn := dialScreen(t, preview, attach.path, attach.cookie)
+		conn := dialScreen(t, preview, attach)
 		defer conn.Close(websocket.StatusNormalClosure, "")
 		readFrame(t, conn)
 	})

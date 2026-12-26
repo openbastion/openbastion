@@ -1,7 +1,8 @@
 import { Account } from "../../shared/api";
+import { useCapabilities } from "../../shared/capabilities";
 import { GatedButton } from "../../shared/ui/GatedButton";
 import { useAppTranslation } from "../../shared/i18n";
-import { Badge, cn, dataTableClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
+import { Badge, Button, cn, dataTableClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
 import { referenceAccountTableClass, referenceAddressClass, referenceCellMutedClass, referenceCellNoteClass, referenceCellWarningClass, referenceIdentifierClass, referenceMockTableClass, referenceNotePillClass, referencePillClass, referenceRowActionsClass, referenceTableClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
 
 // What a row can ask of its account. The screen owns the calls and the notices; the table only
@@ -16,8 +17,13 @@ export interface AccountActions {
   browserSFTPPolicy: (account: Account) => void;
   // Exact local-forwarding destinations for an SSH account (ADR-0204).
   sshTunnelPolicy: (account: Account) => void;
+  commandPolicy: (account: Account) => void;
   // The realm and KDCs of an RDP account (ADR-0100).
   kerberos: (account: Account) => void;
+  // The line the target of a certificate account must hold (ADR-0226).
+  authorityLine: (account: Account) => void;
+  // From a stored password to a certificate per session (ADR-0226).
+  convert: (account: Account) => void;
   rotate: (account: Account) => void;
   disable: (account: Account) => void;
   requestSession: (account: Account) => void;
@@ -46,6 +52,7 @@ export function AccountStatePill({ account }: { account: Account }) {
 }
 
 export function AccountTable({ accounts, actions }: { accounts: Account[]; actions: AccountActions }) {
+  const { can } = useCapabilities();
   const { t } = useAppTranslation();
   return (
     <div className={cn(tableWrapClass, referenceTableWrapClass)}>
@@ -87,7 +94,7 @@ export function AccountTable({ accounts, actions }: { accounts: Account[]; actio
               </td>
               <td data-slot="table-actions">
                 <div className={referenceRowActionsClass}>
-                  <GatedButton capability="sessions.create" onClick={() => actions.requestSession(a)}>{t("accounts.table.requestSession")}</GatedButton>
+                  <GatedButton capability="sessions.create" extraAllowed={can("sessions.createOnBehalf")} onClick={() => actions.requestSession(a)}>{t("accounts.table.requestSession")}</GatedButton>
                   {a.protocol === "ssh" ? (
                     <GatedButton capability="accounts.pin" onClick={() => actions.pinKey(a)}>
                       {a.hostKeyFingerprint ? t("accounts.table.changeHostKey") : t("accounts.table.pinHostKey")}
@@ -115,12 +122,26 @@ export function AccountTable({ accounts, actions }: { accounts: Account[]; actio
                       {t("accounts.table.sshTunnelPolicy")}
                     </GatedButton>
                   ) : null}
+                  {a.protocol === "ssh" ? (
+                    <GatedButton capability="accounts.commandPolicy" onClick={() => actions.commandPolicy(a)}>
+                      {t("accounts.table.commandPolicy")}
+                    </GatedButton>
+                  ) : null}
                   {a.protocol === "rdp" ? (
                     <GatedButton capability="accounts.kerberos" onClick={() => actions.kerberos(a)}>
                       {a.kerberos ? t("accounts.table.kerberosOn", { realm: a.kerberos.realm }) : t("accounts.table.kerberos")}
                     </GatedButton>
                   ) : null}
-                  {a.protocol === "ssh" ? (
+                  {a.sshAuthentication === "certificate" ? (
+                    <Button type="button" onClick={() => actions.authorityLine(a)}>{t("accounts.table.authorityLine")}</Button>
+                  ) : null}
+                  {/* The Vault gives a line only when it could open this account with a certificate. */}
+                  {a.sshAuthentication === "password" && a.sshAuthorityLine ? (
+                    <GatedButton capability="accounts.sshAuthentication" onClick={() => actions.convert(a)}>
+                      {t("accounts.table.convert")}
+                    </GatedButton>
+                  ) : null}
+                  {a.protocol === "ssh" && a.sshAuthentication !== "certificate" ? (
                     <GatedButton capability="accounts.rotate" onClick={() => actions.rotate(a)}>
                       {t("accounts.table.rotate")}
                     </GatedButton>
@@ -163,6 +184,8 @@ function TargetIdentity({ account: a }: { account: Account }) {
 // rotation owed after a session (ADR-0044), and scheduled rotations that keep failing (ADR-0041).
 function Rotation({ account: a }: { account: Account }) {
   const { t } = useAppTranslation();
+  // No stored secret, so no rotation to report (ADR-0226).
+  if (a.sshAuthentication === "certificate") return <span>{t("accounts.table.certificate")}</span>;
   return (
     <>
       <span>{a.rotationPolicy}</span>

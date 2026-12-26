@@ -18,3 +18,132 @@ docker compose -f deploy/docker-compose/docker-compose.yml up -d --build --wait
 ```
 
 Le script ajoute uniquement PG_PASSWORD_API_GATEWAY au fichier .env existant, sans remplacer les autres clés ; il conserve le fichier en mode 0600. Les nouvelles installations reçoivent ce secret directement via init.sh. Au démarrage, postgres-start.sh crée ou met à niveau le rôle api_gateway et sa base dédiée depuis le socket local ; le mot de passe superutilisateur PostgreSQL reste dans le conteneur PostgreSQL. La migration 001_snippets.sql est ensuite appliquée par la Gateway elle-même.
+
+## ADR-0222 — adresses de cibles refusées par défaut
+
+**Avant de mettre à jour**, vérifiez l'hôte de vos comptes. Une cible jointe par l'une de ces adresses n'est plus connectée, et son mot de passe n'est plus renouvelé, tant que vous ne déclarez pas d'exception :
+
+- `100.64.0.0/10` : **Tailscale** et certains opérateurs ;
+- `127.0.0.0/8` et `::1` : une cible sur la machine du proxy ;
+- `169.254.0.0/16` et `fe80::/10` : lien local.
+
+Les adresses privées habituelles (`10.…`, `172.16.…`, `192.168.…`) ne changent pas.
+
+Pour garder une de ces cibles, donnez la même valeur à `ssh-proxy`, `rdp-vnc-proxy` et `password-vault`. Avec Docker Compose, une ligne dans `.env` suffit :
+
+```sh
+TARGET_ALLOWED_CIDRS=100.64.0.0/10
+```
+
+Pour repérer un compte oublié après la mise à jour, cherchez `session.target_refused` et `vault.target_refused` dans l'audit. Le détail des deux variables est dans [`configuration.md`](configuration.md#adresses-que-les-cibles-peuvent-avoir-adr-0222).
+
+Un client SSH ne reçoit plus le texte de l'erreur réseau (« connection refused », « timeout ») : il lit `target_unreachable`. La cause est dans le journal du proxy.
+
+## ADR-0223 — les sessions ouvertes sont réévaluées
+
+**Avant de mettre à jour**, vérifiez que le Session Broker reçoit `AUTHENTICATION_URL` et que ce service est joignable : chaque `connect` en dépend maintenant et répond `503` sans lui. Les fichiers Compose livrés la donnent.
+
+- **Mettez à jour Authentication et l'Audit Service avant le Session Broker.** Un Authentication plus ancien refuse sa question au Broker : aucune connexion ne passerait, et les sessions ordinaires ouvertes seraient coupées après la grâce.
+- **Les sessions déjà ouvertes sont vérifiées dès le démarrage** du nouveau Broker. Celles dont le droit a disparu depuis leur ouverture sont coupées.
+- Une politique `deny` trop large coupe désormais les sessions en cours en une minute environ. Vérifiez sa portée avant de l'ajouter.
+- La migration `017_session_reevaluations.sql` ajoute une table et ne demande pas de fenêtre de maintenance.
+
+### Coupure en quelques secondes : les changements sont signalés
+
+- **Donnez `SESSION_BROKER_URL` à Authentication, Authorization et au Password Vault**, et ouvrez-leur le réseau vers le port du Session Broker (8084 par défaut). Les fichiers Compose livrés le font. Sans cela, rien ne tombe en panne : la coupure attend le balayage, et chaque service écrit une fois dans son journal qu'il ne peut pas prévenir le Broker.
+- L'ordre de mise à jour ci-dessus ne change pas. Un Broker plus ancien refuse ces appels ; les changements lui sont représentés pendant une heure.
+- Quatre migrations ajoutent des tables, sans fenêtre de maintenance : `018_reevaluation_requests.sql` (Broker), `004_access_changes.sql` (Authorization), `018_access_changes.sql` (Authentication), `014_access_changes.sql` (Vault).
+- Une politique `deny` trop large coupe maintenant les sessions en cours en une ou deux secondes, au lieu d'une minute.
+
+## ADR-0229 — un compte désactivé n'entre plus, chaque requête relit le compte
+
+- **Les comptes déjà désactivés en SQL sont coupés dès le démarrage** : leurs connexions et leurs jetons sont refusés. Avant la mise à jour, relisez `SELECT username, disabled_at FROM users WHERE disabled_at IS NOT NULL` : un compte rempli par erreur, et qui servait encore, ne passera plus.
+- **Les jetons en cours restent valables**, et **personne n'est déconnecté** par la mise à jour. Un rôle retiré en base depuis la connexion cesse aussitôt.
+- **Mettez toutes les répliques d'Authentication à jour avant de vous servir de `user disable`.** Une réplique plus ancienne accepte encore les jetons du compte et le laisse se connecter.
+- **La base d'Authentication sert désormais à chaque requête authentifiée.** La Gateway et Authentication se mettent à jour dans n'importe quel ordre ; une Gateway plus ancienne répond `401` au lieu de `503` pendant une panne.
+- `user create` demande maintenant un Audit Service qui répond.
+- La migration `019_user_disable.sql` ajoute une colonne avec valeur par défaut et une table, sans fenêtre de maintenance.
+
+## ADR-0229 — les annuaires LDAP et Active Directory sont relus toutes les 15 minutes
+
+- **La première passe a lieu au démarrage.** Elle retire les rôles des comptes déjà partis, désactivés ou sortis de leurs groupes depuis leur dernière connexion, et coupe leurs sessions. Rien n'est appliqué si cela en touche au moins 10 et plus de la moitié ([`user-accounts.md`](../administration/user-accounts.md)).
+- **Avant la mise à jour, vérifiez que le compte de service lit bien tous les comptes et leurs groupes.** Sur OpenLDAP, indexez `entryUUID`.
+- Mettez l'Audit Service à jour d'abord : une version plus ancienne enregistre l'alerte `auth.directory_resync_failed` sans la pousser.
+- Une réplique d'Authentication plus ancienne ne relit rien et ne gêne pas les autres.
+- La migration `020_directory_resyncs.sql` ajoute une table, sans fenêtre de maintenance.
+
+## ADR-0229 — les comptes s'administrent par l'API publique
+
+- **Avant la mise à jour, relisez vos politiques larges.** Une politique `allow` sur `*`, `directory:*` ou `directory:user-admin` donne aussitôt l'administration des comptes. Pour l'interdire à un rôle, ajoutez une politique `deny` sur `directory:user-admin` et sur `directory:role:*`.
+- Sans politique, rien n'est ouvert : la CLI reste la seule voie.
+- **Mettez Authentication à jour avant la Gateway.** Dans l'autre sens, les nouvelles routes répondent `404` ou `503`, le reste fonctionne.
+- La migration `021_user_administration.sql` ajoute une table et deux colonnes, et remplace trois contraintes de deux petites tables de défis, sans fenêtre de maintenance.
+- **L'onglet `Utilisateurs` de l'Admin UI** paraît pour qui a le droit de lire les comptes, et `J'ai un code d'activation` sur les pages de connexion. Une Gateway plus ancienne que l'Admin UI laisse l'onglet caché.
+- **La migration 021 répare aussi l'observation d'une session** (Shadow, ADR-0205) : sur PostgreSQL, son second facteur échouait toujours.
+
+## ADR-0232 — créer une politique `allow` demande le second facteur
+
+- **Donnez `AUTHENTICATION_URL` à l'Authorization Service** si ce n'est pas fait (ADR-0231). Sans cela, **aucun `allow` ne se crée** (`503`), même dans une installation sans second facteur.
+- **Mettez à jour Authentication, puis Authorization, puis la Gateway et l'Admin UI.** Une Authorization à jour devant une Authentication ancienne répond `503` à tout `allow` ; une Admin UI ancienne montre le `428` sans pouvoir y répondre. Rien n'est créé à tort.
+- **Si l'installation a un second facteur** : un administrateur qui n'en a pas, ou qui se connecte par OIDC, ne crée plus d'`allow`. Vérifiez avant la mise à jour qu'il en reste un enrôlé. Vos scripts qui créent des politiques doivent répondre au `428`.
+- Sans second facteur dans l'installation, rien d'autre ne change.
+- La migration `024_policy_creation_step_up.sql` d'Authentication remplace une contrainte d'une petite table de défis, sans fenêtre de maintenance.
+
+## ADR-0231 — une politique se retire par l'API
+
+- **Donnez `AUTHENTICATION_URL` à l'Authorization Service**, et ouvrez-lui le réseau vers Authentication. Les fichiers Compose livrés le font. Sans cela, seul le retrait d'un `deny` échoue (`503`).
+- **Mettez à jour Authentication avant Authorization, et Authorization avant la Gateway.** Dans un autre ordre, un retrait répond `404` ou `503` ; rien n'est retiré à tort.
+- **Créez la politique `authz:policy:withdraw`** pour vos administrateurs (commande dans [`access-policies.md`](../administration/access-policies.md#retirer-une-politique-adr-0231)). L'amorçage ne la donne pas.
+- La migration `006_withdrawn_policies.sql` d'Authorization ajoute une table ; la migration `023_policy_withdrawal_step_up.sql` d'Authentication remplace une contrainte d'une petite table de défis. Pas de fenêtre de maintenance.
+- Un réplica d'Authorization d'avant la mise à jour n'applique pas une politique retirée : elle a quitté la table qu'il lit.
+
+## ADR-0227 — le journal d'audit peut partir vers un SIEM
+
+- **Rien ne change sans configuration** : aucune connexion sortante, et le démarrage le dit.
+- La migration `008_audit_export_cursor.sql` ajoute une table, sans fenêtre de maintenance.
+- **Un Audit Service plus ancien n'attend pas l'export pour archiver.** Après un tel retour en arrière, si la série s'arrête sur `chain_mismatch`, changez `AUDIT_EXPORT_NAME`, avec `AUDIT_EXPORT_START=oldest` pour envoyer ce qui est encore en base.
+- **Après avoir restauré une sauvegarde de la base, changez `AUDIT_EXPORT_NAME`** : la série enverrait des numéros déjà utilisés avec d'autres hash, et le SIEM y verrait une réécriture.
+
+## ADR-0193 — l'alerte de revue break-glass en retard part enfin
+
+L'alerte `session.breakglass_review_overdue` et son webhook `breakglass.review_overdue` n'étaient jamais envoyés : l'Audit Service refusait l'événement. **Au premier démarrage du Session Broker corrigé, toutes les revues déjà en retard sont signalées d'un coup**, une fois chacune. Pour en réduire le nombre, faites les revues en attente avant la mise à jour (Admin UI, Sessions, `Revues d'urgence`).
+
+Les détails de l'événement s'appellent `requested_by`, `approved_by` et `due_hours`.
+
+## ADR-0206 — des frappes lisibles dans l'audit, à purger
+
+Les versions construites depuis `91d2fbc` (24 décembre 2026) et avant ce correctif écrivaient, pour **chaque** entrée de **toute** session RDP ou VNC, un SHA-256 nu de l'entrée, même avec la prise en main désactivée. Une frappe a trop peu de valeurs possibles : qui lit ces empreintes retrouve ce qui a été tapé, mots de passe compris.
+
+- **Si une telle version a servi**, considérez comme connus des lecteurs de l'audit et de la chronologie vidéo les mots de passe tapés dans ces sessions, et changez-les.
+- Les lignes sont dans l'audit (`session.screen_input_attempted`, détail `input_sha256`) et dans `video_recording_events` (`event_type = 'screen_input'`). La mise à jour ne les réécrit pas : la chaîne d'audit est vérifiée. Restreignez leur lecture jusqu'à leur archivage.
+- Rien à configurer : le correctif s'applique dès le redémarrage du proxy RDP/VNC.
+
+## ADR-0206 — un index de plus au Video Recorder
+
+La migration `009_video_marker_index.sql` crée un index partiel sur `video_recording_events` au démarrage du Video Recorder. Les écritures dans la table attendent pendant sa création : 0,13 s mesurées sur un million de lignes. Mettez le Video Recorder à jour avant la Gateway, et la Gateway avant l'Admin UI : une ancienne Gateway refuse `kind=markers`.
+
+## ADR-0206 — la durée maximale d'une prise en main, par compte
+
+La migration `015_takeover_max_minutes.sql` ajoute au Vault une colonne avec valeur par défaut (15), sans fenêtre de maintenance. Mettez le Vault à jour **avant** le Session Broker : un nouveau Broker devant un ancien Vault refuse toute prise en main (`503`), faute de connaître la durée maximale. L'observation (ADR-0205) n'est pas touchée. Sans effet tant que la prise en main reste désactivée, ce qui est le défaut.
+
+## ADR-0206 — la prise en main peut être mise en service
+
+- **Rien ne change sans configuration** : elle reste désactivée, et une installation Compose dont le `.env` n'a pas les secrets `TAKEOVER_ATTACH_REDIS_*` démarre comme avant. Pour l'activer : [guide](../administration/session-takeover.md).
+- **`MFA_REQUIRED_ROLES`, `MFA_SECRET_KEY_HEX`, `MFA_PHISHING_RESISTANT_ROLES`, `WEBAUTHN_RP_ID` et `WEBAUTHN_ORIGINS` du `.env` sont maintenant transmises** à Authentication par Compose, qui les ignorait. Si votre `.env` les contient déjà, le second facteur devient exigé dès cette mise à jour : préparez les codes d'enrôlement avant.
+- Un second facteur refusé pendant une demande d'observation ou de prise en main répond `403` avec sa raison, et non plus `503`.
+
+## API Gateway — un corps de requête pouvait porter une fausse identité
+
+**Mettez l'API Gateway à jour sans attendre.** La Gateway remplace les champs d'identité d'un corps par ceux du jeton, mais elle ne reconnaissait que leur écriture exacte. Un client pouvait écrire `actorroles` au lieu de `actorRoles`, et le service derrière suivait sa valeur. **Toute personne connectée** pouvait ainsi créer une politique (`POST /policies`), enregistrer un compte à privilèges (`POST /vault/accounts`), ou ouvrir une session avec les rôles et l'identité d'une autre (`POST /sessions`). Toutes les versions d'avant ce correctif sont concernées. Il faut un jeton valide : une personne non connectée ne pouvait rien.
+
+- Rien à configurer, et aucun autre service à mettre à jour.
+- **Contrôlez ce qui a été créé** : politiques et comptes que personne ne reconnaît, sessions que la personne nommée n'a pas demandées. Le champ `createdBy` d'une politique et le demandeur d'une session pouvaient être faux : ne vous y fiez pas pour écarter un doute.
+- Un corps qui n'est pas un objet JSON (`null`) est maintenant refusé en `400` sur ces trois routes.
+
+## ADR-0234 — les sessions changées pendant une panne de l'Audit Service
+
+La migration `021_session_metadata_unattested.sql` ajoute une table au Session Broker, sans fenêtre de maintenance ni réglage.
+
+- **Mettez à jour tous les réplicas du Session Broker, l'Audit Service en marche.** Un ancien réplica n'écrit pas les nouvelles entrées : une session qu'il change pendant une panne reste bloquée comme avant.
+- Les sessions déjà bloquées avant la mise à jour le restent.
+- L'Audit Service n'a pas à être mis à jour.

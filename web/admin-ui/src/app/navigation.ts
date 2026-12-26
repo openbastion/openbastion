@@ -47,13 +47,14 @@ export const destinations: readonly Destination[] = [
     path: "/access",
     icon: Users,
     group: "workspace",
-    needs: ["accounts.list", "accounts.onboard", "policies.create", "sessions.approve"],
+    needs: ["accounts.list", "accounts.onboard", "policies.create", "policies.read", "sessions.approve", "users.read"],
     views: [
       { id: "resources", needs: ["accounts.list"] },
       { id: "accounts", needs: ["accounts.list"] },
-      { id: "policies", needs: ["policies.create"] },
+      { id: "policies", needs: ["policies.create", "policies.read"] },
       { id: "requests", needs: ["sessions.approve"] },
       { id: "hierarchy", needs: ["approvalHierarchy.read", "approvalHierarchy.manage", "approvalHierarchy.reports"] },
+      { id: "users", needs: ["users.read"] },
     ],
   },
   {
@@ -115,6 +116,13 @@ export function tabNeeds(tab: Tab): Capability[] {
 // which the router answers with a 404).
 export function viewOf(tab: Tab, view: string | undefined): DestinationView | undefined {
   return destinationOf(tab).views?.find((candidate) => candidate.id === view);
+}
+
+// The view a destination opens on: the first one the caller has something in. None: the first, whose
+// gate says what it needs.
+export function openingView(tab: Tab, capabilities: Capabilities): string {
+  const views = destinationOf(tab).views ?? [];
+  return (views.find((view) => !view.needs || capabilities.visible(...view.needs)) ?? views[0]).id;
 }
 
 export function viewPath(tab: Tab, view: string): string {

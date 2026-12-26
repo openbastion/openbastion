@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 )
@@ -37,6 +38,36 @@ func (r *ProtocolProxyRouter) EstablishSession(ctx context.Context, sessionID, p
 	return pool.EstablishSession(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen)
 }
 
+// PrepareTakeover routes to the RDP/VNC screen pool and its deterministic owner.
+func (r *ProtocolProxyRouter) PrepareTakeover(ctx context.Context, protocol, sessionID, requestID, adminID, requesterID, mode, leaseID string, ticketTTL time.Duration, deadline time.Time) (string, string, time.Time, error) {
+	if protocol != "rdp" && protocol != "vnc" {
+		return "", "", time.Time{}, fmt.Errorf("takeover is only valid for RDP/VNC")
+	}
+	return r.pools["vnc"].PrepareTakeover(ctx, protocol, sessionID, requestID, adminID, requesterID, mode, leaseID, ticketTTL, deadline)
+}
+func (r *ProtocolProxyRouter) ActivateTakeover(ctx context.Context, sessionID, requestID, leaseID string) error {
+	return r.pools["vnc"].ActivateTakeover(ctx, sessionID, requestID, leaseID)
+}
+func (r *ProtocolProxyRouter) RevokeTakeover(ctx context.Context, protocol, sessionID, requestID, leaseID string) (bool, error) {
+	if protocol != "rdp" && protocol != "vnc" {
+		return false, fmt.Errorf("takeover is only valid for RDP/VNC")
+	}
+	return r.pools["vnc"].RevokeTakeover(ctx, protocol, sessionID, requestID, leaseID)
+}
+
+// EstablishScreenSession routes RDP/VNC to the screen pool and requires a proxy client that
+// persists the server-resolved requester identity in its one-use screen ticket.
+func (r *ProtocolProxyRouter) EstablishScreenSession(ctx context.Context, sessionID, requesterID, accountID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (string, string, error) {
+	if protocol != "rdp" && protocol != "vnc" {
+		return "", "", fmt.Errorf("screen actor binding is not supported for protocol %q", protocol)
+	}
+	pool := r.pools["vnc"]
+	if pool == nil {
+		return "", "", fmt.Errorf("RDP/VNC screen proxy pool unavailable")
+	}
+	return pool.EstablishScreenSession(ctx, sessionID, requesterID, accountID, protocol, targetHost, targetUser, scopeToken, ttl, clipboard, screen)
+}
+
 // SupportsBrowserSFTPPolicy checks the SSH pool's deterministic owner.
 func (r *ProtocolProxyRouter) SupportsBrowserSFTPPolicy(sessionID string) bool {
 	pool := r.pools["ssh"]
@@ -51,7 +82,7 @@ func (r *ProtocolProxyRouter) SupportsSSHTunnelPolicy(sessionID string) bool {
 
 // EstablishSessionWithSSHTunnelPolicy routes session-scoped tunnel rights and account allowlist
 // through the SSH pool only (ADR-0204).
-func (r *ProtocolProxyRouter) EstablishSessionWithSSHTunnelPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy) (string, string, error) {
+func (r *ProtocolProxyRouter) EstablishSessionWithSSHTunnelPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy, commands cmdpolicy.Policy) (string, string, error) {
 	if protocol != "ssh" {
 		return "", "", fmt.Errorf("SSH tunnel policy is only valid for SSH")
 	}
@@ -59,7 +90,7 @@ func (r *ProtocolProxyRouter) EstablishSessionWithSSHTunnelPolicy(ctx context.Co
 	if pool == nil {
 		return "", "", fmt.Errorf("no proxy pool for protocol %q", protocol)
 	}
-	return pool.EstablishSessionWithSSHTunnelPolicy(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen, browserSFTP, actorID, accountID, allowed, policy)
+	return pool.EstablishSessionWithSSHTunnelPolicy(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen, browserSFTP, actorID, accountID, allowed, policy, commands)
 }
 
 // EstablishSessionWithBrowserSFTPPolicy routes the direction grant through the SSH pool only.

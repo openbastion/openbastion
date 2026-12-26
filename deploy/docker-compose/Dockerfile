@@ -4,7 +4,7 @@
 #   docker build -f deploy/docker-compose/Dockerfile .
 
 # -- build: every binary, static, from go.work and go.sum ----------------------------------
-FROM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS build
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
 WORKDIR /src
 # Match the CI workspace's resilient module policy inside BuildKit as well: job-level
 # environment variables are not inherited by Dockerfile RUN instructions unless declared.
@@ -51,7 +51,7 @@ RUN mkdir -p /rootfs/pki /rootfs/var/lib/openbastion/anchors /rootfs/var/lib/ope
  && chown -R 65532:65532 /rootfs
 
 # -- ui: the Admin UI (ADR-0036) and the User Portal (ADR-0075), built from their lockfiles ----
-FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS ui
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS ui
 ARG SOURCE_REVISION=unknown
 ARG SOURCE_REPOSITORY=https://github.com/openbastion/openbastion
 ENV OPENBASTION_SOURCE_REVISION=${SOURCE_REVISION}
@@ -72,6 +72,9 @@ COPY web/packages/auth-ui/ /packages/auth-ui/
 WORKDIR /ui
 COPY web/admin-ui/package.json web/admin-ui/package-lock.json ./
 RUN npm ci --no-audit --no-fund
+# The takeover's controls (ADR-0206), in both interfaces: absent from the build unless "true".
+ARG VITE_SESSION_TAKEOVER_ENABLED=false
+ENV VITE_SESSION_TAKEOVER_ENABLED=${VITE_SESSION_TAKEOVER_ENABLED}
 COPY web/admin-ui/ ./
 RUN npm run build
 

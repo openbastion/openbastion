@@ -3,12 +3,14 @@ import { useAppTranslation } from "../../shared/i18n";
 import { AccountStatePill, EnvironmentCell } from "./AccountTable";
 import { Badge, Button, cn, dataTableClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
 import { referenceAddressClass, referenceCellMutedClass, referenceIdentifierClass, referenceLinkButtonClass, referenceOpenCellClass, referencePillClass, referenceRowActionsClass, referenceTableClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
+import { useCapabilities } from "../../shared/capabilities";
 import { GatedButton } from "../../shared/ui/GatedButton";
 
 // The same accounts, read as access points: which target, over which protocol, under which
 // access rule, and whether that access point can actually open a session. The operator can start
 // a request from this row or open the account view for its identity, rotation and administration.
 export function ResourceTable({ accounts, onOpen, onRequest }: { accounts: Account[]; onOpen: (account: Account) => void; onRequest: (account: Account) => void }) {
+  const { can } = useCapabilities();
   const { t } = useAppTranslation();
   return (
     <div className={cn(tableWrapClass, referenceTableWrapClass)}>
@@ -40,7 +42,7 @@ export function ResourceTable({ accounts, onOpen, onRequest }: { accounts: Accou
               <td><AccountStatePill account={account} /></td>
               <td className={referenceOpenCellClass}>
                 <div className={referenceRowActionsClass}>
-                  <GatedButton capability="sessions.create" onClick={() => onRequest(account)}>{t("accounts.table.requestSession")}</GatedButton>
+                  <GatedButton capability="sessions.create" extraAllowed={can("sessions.createOnBehalf")} onClick={() => onRequest(account)}>{t("accounts.table.requestSession")}</GatedButton>
                   <Button variant="ghost" className={referenceLinkButtonClass} onClick={() => onOpen(account)}>
                     {t("accounts.reference.open")} <span aria-hidden="true">↗</span>
                   </Button>

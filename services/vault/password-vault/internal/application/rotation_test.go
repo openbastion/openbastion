@@ -221,3 +221,45 @@ func TestPendingVersion_OnePerAccount(t *testing.T) {
 		t.Fatalf("a second pending version: %v", err)
 	}
 }
+
+type addressRefused struct{}
+
+func (addressRefused) Error() string { return "target address refused (loopback)" }
+func (addressRefused) RefusalDetails() map[string]string {
+	return map[string]string{"address": "127.0.0.1", "category": "loopback"}
+}
+
+// ADR-0222: a refused address is audited as one, changes nothing, and tells nothing of the secrets —
+// a version left pending stays, to be settled when the target can be asked.
+func TestRotate_ARefusedAddressIsAuditedAndKeepsAPendingVersion(t *testing.T) {
+	svc, store, target, audit := rotationService(t, domain.RotationManual)
+	ctx := context.Background()
+	target.refuses = fmt.Errorf("connecting: %w", addressRefused{})
+	if err := svc.RotateAs(ctx, "user_alice", adminRoles, "acc", nil); !errors.Is(err, application.ErrRotationRefused) {
+		t.Fatalf("err=%v", err)
+	}
+	if fmt.Sprint(audit.events) != "[user_alice|vault.rotate_requested|acc|true user_alice|vault.target_refused|acc|false user_alice|vault.rotate|acc|false]" ||
+		len(audit.details) != 1 || audit.details[0]["address"] != "127.0.0.1" || audit.details[0]["category"] != "loopback" {
+		t.Fatalf("events %v, details %v", audit.events, audit.details)
+	}
+	if p, _ := store.PendingVersion(ctx, "acc"); p != nil || target.sets != 0 || injected(t, svc) != "old-pw" {
+		t.Fatal("something changed")
+	}
+
+	target.refuses, target.verifyBad = nil, true
+	if err := svc.RotateAs(ctx, "user_alice", adminRoles, "acc", nil); !errors.Is(err, application.ErrRotationUnverified) {
+		t.Fatalf("err=%v", err)
+	}
+	target.refuses, target.verifyBad = addressRefused{}, false
+	err := svc.RotateAs(ctx, "user_alice", adminRoles, "acc", nil)
+	if !errors.Is(err, application.ErrRotationUnverified) || strings.Contains(err.Error(), "neither") {
+		t.Fatalf("err=%v", err)
+	}
+	if p, _ := store.PendingVersion(ctx, "acc"); p == nil {
+		t.Fatal("the pending version was forgotten without the target being asked")
+	}
+	target.refuses = nil
+	if err := svc.RotateAs(ctx, "user_alice", adminRoles, "acc", nil); err != nil {
+		t.Fatalf("once the target can be asked: %v", err)
+	}
+}

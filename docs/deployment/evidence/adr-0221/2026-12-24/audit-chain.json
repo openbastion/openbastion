@@ -1,0 +1,5 @@
+{
+  "caller": "admin-cli",
+  "route": "GET /audit/v1/verify-chain",
+  "status": 200
+}

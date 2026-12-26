@@ -9,10 +9,13 @@ import { useAppTranslation } from "../../shared/i18n";
 // the operator and the browser tests see is what it was before the move.
 export { attachUrl, RESIZE_DEBOUNCE_MS, type ScreenDeps, type ScreenSocket } from "@openbastion/screen";
 
-export function ScreenViewer({ attach, onReconnect, onClose, deps, hud }: {
+export function ScreenViewer({ attach, ticket, requestTicket, onReconnect, onClose, onPhaseChange, deps, hud }: {
   attach: string;
+  ticket?: string;
+  requestTicket?: () => Promise<string>;
   onReconnect: () => void;
   onClose: () => void;
+  onPhaseChange?: (phase: "connecting" | "live" | "ended") => void;
   deps?: ScreenDeps;
   hud?: { account: string; protocol: "rdp" | "vnc"; expiresAt: string; onTerminate: () => Promise<void> | void };
 }) {
@@ -88,7 +91,10 @@ export function ScreenViewer({ attach, onReconnect, onClose, deps, hud }: {
   return (
     <ScreenView
       attach={attach}
+      ticket={ticket}
+      requestTicket={requestTicket}
       text={text}
+      onPhaseChange={onPhaseChange}
       onReconnect={onReconnect}
       onClose={onClose}
       deps={deps}

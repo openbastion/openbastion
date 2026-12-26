@@ -2,6 +2,8 @@ package domain_test
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"testing"
 	"time"
@@ -14,7 +16,7 @@ var testKey = domain.MetadataKey{ID: "k1", Key: bytes.Repeat([]byte{7}, domain.M
 func sampleSession() *domain.Session {
 	decided := time.Date(2026, 11, 22, 10, 0, 0, 123456000, time.UTC)
 	return &domain.Session{
-		ID: "session_1", Status: domain.StatusActive, Protocol: "rdp", RequestedBy: "alice",
+		ID: "session_1", Status: domain.StatusActive, Protocol: "rdp", RequesterID: "alice",
 		PrivilegedAccountID: "acc_1", Justification: "maintenance",
 		CreatedAt: time.Date(2026, 11, 22, 9, 0, 0, 0, time.UTC), ExpiresAt: time.Date(2026, 11, 22, 11, 0, 0, 0, time.UTC),
 		DurationMinutes: 60, BreakGlass: false, ApprovalRequired: true, Ticket: "CHG-1", DecidedBy: "bob", DecidedAt: &decided,
@@ -34,7 +36,7 @@ func TestMetadata_EveryProtectedFieldIsCovered(t *testing.T) {
 		"id":                    func(s *domain.Session) { s.ID = "session_2" },
 		"status":                func(s *domain.Session) { s.Status = domain.StatusTerminated },
 		"protocol":              func(s *domain.Session) { s.Protocol = "vnc" },
-		"requester":             func(s *domain.Session) { s.RequestedBy = "mallory" },
+		"requester":             func(s *domain.Session) { s.RequesterID = "mallory" },
 		"account":               func(s *domain.Session) { s.PrivilegedAccountID = "acc_root" },
 		"justification":         func(s *domain.Session) { s.Justification = "other" },
 		"creation":              func(s *domain.Session) { s.CreatedAt = later },
@@ -56,6 +58,7 @@ func TestMetadata_EveryProtectedFieldIsCovered(t *testing.T) {
 			s.ShadowStateDigest = bytes.Repeat([]byte{9}, 32)
 		},
 		"after-use debt": func(s *domain.Session) { s.AfterUseOwed = true },
+		"beneficiary":    func(s *domain.Session) { s.OnBehalfOf = "carol" },
 	} {
 		s := sampleSession()
 		change(s)
@@ -99,8 +102,8 @@ func TestMetadata_TheMACIsBoundToItsRevisionAndKey(t *testing.T) {
 // Length prefixes: moving bytes from one field to the next is another encoding.
 func TestMetadata_FieldBoundariesAreUnambiguous(t *testing.T) {
 	a, b := sampleSession(), sampleSession()
-	a.RequestedBy, a.PrivilegedAccountID = "alice", "acc_1"
-	b.RequestedBy, b.PrivilegedAccountID = "aliceacc", "_1"
+	a.RequesterID, a.PrivilegedAccountID = "alice", "acc_1"
+	b.RequesterID, b.PrivilegedAccountID = "aliceacc", "_1"
 	if bytes.Equal(domain.CanonicalMetadata(a), domain.CanonicalMetadata(b)) {
 		t.Fatal("two sessions encode alike")
 	}
@@ -128,5 +131,55 @@ func TestMetadata_OnlyAnAttestedRowIsUsed(t *testing.T) {
 		if err := s.RequireAttested(); !errors.Is(err, want) && !(err == nil && want == nil) {
 			t.Errorf("%q: %v, want %v", integrity, err, want)
 		}
+	}
+}
+
+// A session without a beneficiary encodes as it did before ADR-0207: every row signed until then still
+// verifies. The digests were computed with the code of the commit before it (f2243136).
+func TestMetadata_AnOrdinarySessionEncodesAsBeforeADR0207(t *testing.T) {
+	every := sampleSession()
+	every.SSHTunnelAllowed, every.ReviewOwed = true, true
+	every.ShadowRequestID, every.ShadowStateDigest = "shd_0123456789abcdef0123456789abcdef", bytes.Repeat([]byte{9}, 32)
+	every.TakeoverRequestID, every.TakeoverStateDigest = "tak_0123456789abcdef0123456789abcdef", bytes.Repeat([]byte{8}, 32)
+	for want, s := range map[string]*domain.Session{
+		"335410dc172da92a120a5d88eb208cfa9bde163528a799b1fd1087974ab8efa6": sampleSession(),
+		"5c945082cf2723798d1c1de2bf2caf33c965c0405f3f5ac9f6e519db0fbcf537": every,
+	} {
+		sum := sha256.Sum256(domain.CanonicalMetadata(s))
+		if got := hex.EncodeToString(sum[:]); got != want {
+			t.Errorf("encoded as %s, want %s", got, want)
+		}
+	}
+}
+
+// The person a session was opened for is signed: replaced, removed, or swapped with the administrator,
+// the row does not verify (ADR-0207).
+func TestMetadata_TheBeneficiaryIsCovered(t *testing.T) {
+	signed := sampleSession()
+	signed.OnBehalfOf = "carol"
+	mac := domain.SignMetadata(testKey, signed, 1)
+	verify := func(requester, beneficiary string) error {
+		s := sampleSession()
+		s.RequesterID, s.OnBehalfOf = requester, beneficiary
+		return domain.VerifyMetadata([]domain.MetadataKey{testKey}, "k1", mac, s, 1)
+	}
+	if err := verify("alice", "carol"); err != nil {
+		t.Fatalf("the session as signed: %v", err)
+	}
+	for _, c := range [][2]string{{"alice", "mallory"}, {"alice", ""}, {"carol", "alice"}, {"carol", ""}, {"mallory", "carol"}} {
+		if err := verify(c[0], c[1]); !errors.Is(err, domain.ErrMetadataIntegrity) {
+			t.Errorf("requested by %q for %q: %v, want ErrMetadataIntegrity", c[0], c[1], err)
+		}
+	}
+}
+
+// The tail of ADR-0207 is announced by its own byte, so that it is never read as another tail's.
+func TestMetadata_TheBeneficiaryIsATailOfItsOwn(t *testing.T) {
+	s := sampleSession()
+	want := append(domain.CanonicalMetadata(s), 5, 0, 0, 0, 8)
+	want = append(want, "u_holder"...)
+	s.OnBehalfOf = "u_holder"
+	if got := domain.CanonicalMetadata(s); !bytes.Equal(got, want) {
+		t.Fatalf("encoded as %x, want %x", got, want)
 	}
 }

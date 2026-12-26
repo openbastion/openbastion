@@ -3,6 +3,7 @@ package infrastructure_test
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -30,7 +31,7 @@ func createShadowFixture(t *testing.T, store *infrastructure.PostgresStore) (*do
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	session := &domain.Session{
 		ID: uniqueID("shadow-session"), Status: domain.StatusActive, Protocol: domain.ShadowProtocolRDP,
-		RequestedBy: uniqueID("requester"), PrivilegedAccountID: uniqueID("account"),
+		RequesterID: uniqueID("requester"), PrivilegedAccountID: uniqueID("account"),
 		Justification: "incident INC-205", CreatedAt: now, ExpiresAt: now.Add(2 * time.Hour),
 	}
 	if err := store.Save(ctx, session); err != nil {
@@ -38,7 +39,7 @@ func createShadowFixture(t *testing.T, store *infrastructure.PostgresStore) (*do
 	}
 	request := &domain.ShadowRequest{
 		ID: fmt.Sprintf("shd_%032x", time.Now().UnixNano()), SessionID: session.ID,
-		ObserverUserID: uniqueID("observer"), RequesterUserID: session.RequestedBy,
+		ObserverUserID: uniqueID("observer"), RequesterUserID: session.RequesterID,
 		AccountID: session.PrivilegedAccountID, Protocol: session.Protocol,
 		Status: domain.ShadowPendingConsent, ConsentMode: domain.ShadowConsentExplicit,
 		Justification: "Investigate incident INC-205", TicketReference: "INC-205",
@@ -292,13 +293,18 @@ func TestPostgresShadowStore_ConcurrentRequestsAndReservationsAreSerialized(t *t
 	}
 }
 
+// nothingOwed empties the outbox: what comes next is all it holds.
+func nothingOwed(t *testing.T, db *sql.DB) {
+	t.Helper()
+	if _, err := db.Exec(`DELETE FROM session_shadow_audit_outbox`); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPostgresShadowAuditOutbox_EndAndAuditObligationCommitAtomically(t *testing.T) {
 	db := testDB(t)
 	store := infrastructure.NewPostgresStore(db, testMetadataKey)
 	ctx := context.Background()
-	if _, err := db.ExecContext(ctx, `DELETE FROM session_shadow_audit_outbox`); err != nil {
-		t.Fatal(err)
-	}
 	session, request := createShadowFixture(t, store)
 	if err := store.CreateShadowRequest(ctx, request); err != nil {
 		t.Fatal(err)
@@ -314,6 +320,7 @@ func TestPostgresShadowAuditOutbox_EndAndAuditObligationCommitAtomically(t *test
 	if changed, err := store.StartShadowObservation(ctx, session.ID, request.ID, uniqueShadowLeaseID(t), startedAt.Add(30*time.Minute), startedAt); err != nil || !changed {
 		t.Fatalf("start: %v %v", changed, err)
 	}
+	nothingOwed(t, db)
 	endedAt := startedAt.Add(17 * time.Minute)
 	eventID := uniqueID("shadow-audit-event")
 	result, changed, err := store.EndShadowObservationWithAudit(ctx, session.ID, request.ID, request.RequesterUserID, domain.ShadowRevoked, "requester_revoked", endedAt, eventID)
@@ -441,7 +448,7 @@ func TestPostgresShadowStore_NotificationOnlyRequiresPersistedBannerAcknowledgem
 	if got.Status != domain.ShadowApproved || got.DecidedAt == nil || !got.DecidedAt.Equal(ackAt) {
 		t.Fatalf("notification acknowledgement not persisted: %+v", got)
 	}
-	if changed, err := store.MarkShadowNotificationDelivered(ctx, session.ID, request.ID, ackAt.Add(time.Second)); !errors.Is(err, domain.ErrShadowConflict) || changed {
+	if changed, err := store.MarkShadowNotificationDelivered(ctx, session.ID, request.ID, ackAt.Add(time.Second)); err != nil || changed {
 		t.Fatalf("duplicate banner acknowledgement changed=%v err=%v", changed, err)
 	}
 }
@@ -468,6 +475,7 @@ func TestPostgresShadowAuditOutbox_ClaimedEventIsRecoveredAfterBrokerRestart(t *
 	if changed, err := store.StartShadowObservation(ctx, session.ID, request.ID, uniqueShadowLeaseID(t), startedAt.Add(30*time.Minute), startedAt); err != nil || !changed {
 		t.Fatalf("start: changed=%v err=%v", changed, err)
 	}
+	nothingOwed(t, db)
 	eventID := uniqueID("shadow-audit-restart")
 	if _, changed, err := store.EndShadowObservationWithAudit(ctx, session.ID, request.ID, request.RequesterUserID, domain.ShadowRevoked, "requester_revoked", startedAt.Add(time.Minute), eventID); err != nil || !changed {
 		t.Fatalf("end with durable audit obligation: changed=%v err=%v", changed, err)

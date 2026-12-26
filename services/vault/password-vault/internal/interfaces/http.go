@@ -20,6 +20,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/cmdpolicy"
+	"github.com/openbastion/openbastion/pkg/cmdpolicy/judge"
+	"github.com/openbastion/openbastion/pkg/hostkey/sshcert"
 	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/application"
@@ -98,6 +101,8 @@ type onboardAccountRequest struct {
 	RotationIntervalDays int `json:"rotationIntervalDays"`
 	// ApprovalRequired: sessions wait for another person's approval, with a ticket (ADR-0067).
 	ApprovalRequired bool `json:"approvalRequired"`
+	// SSHAuthentication: "password" (default) or "certificate", which stores no secret (ADR-0226).
+	SSHAuthentication string `json:"sshAuthentication"`
 }
 
 func (s *HTTPServer) handleOnboardAccount(w http.ResponseWriter, r *http.Request) {
@@ -109,7 +114,7 @@ func (s *HTTPServer) handleOnboardAccount(w http.ResponseWriter, r *http.Request
 	err := s.svc.OnboardPinned(r.Context(), req.ActorRoles, application.OnboardInput{ID: req.ID, Name: req.Name, Username: req.Username,
 		TargetHost: req.TargetHost, Protocol: req.Protocol, Policy: domain.RotationPolicy(req.RotationPolicy), InitialSecret: req.InitialSecret,
 		ReconciliationAccountID: req.ReconciliationAccountID, HostKey: req.HostKey, RotationIntervalDays: req.RotationIntervalDays,
-		ApprovalRequired: req.ApprovalRequired})
+		ApprovalRequired: req.ApprovalRequired, SSHAuthentication: req.SSHAuthentication})
 	if err != nil {
 		writeAdminError(w, "onboarding account "+req.ID, err)
 		return
@@ -197,11 +202,12 @@ func writeAdminError(w http.ResponseWriter, what string, err error) {
 	case errors.Is(err, application.ErrAccessDenied),
 		errors.Is(err, application.ErrBadHostKey), errors.Is(err, application.ErrBadTLSPin), errors.Is(err, application.ErrBadTargetDomain), errors.Is(err, application.ErrUnsupportedProtocol), errors.Is(err, application.ErrBadRotationInterval),
 		errors.Is(err, application.ErrNoReconciliation), errors.Is(err, application.ErrNoHostKey), errors.Is(err, application.ErrNoTLSPin),
+		errors.Is(err, application.ErrBadSSHAuthentication), errors.Is(err, application.ErrErasureNotConfirmed), errors.Is(err, sshcert.ErrAccountID), errors.Is(err, application.ErrNoSSHAuthority), errors.Is(err, application.ErrNoStoredSecret), errors.Is(err, domain.ErrReconcilesOthers),
 		errors.Is(err, domain.ErrRotationInProgress), errors.Is(err, application.ErrRotationOff),
 		// What the target answered: an administrator configured it, and needs it to act.
 		errors.Is(err, application.ErrRotationRefused), errors.Is(err, application.ErrRotationUnverified),
 		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, domain.ErrInvalidShadowPolicy), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH),
-		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, application.ErrKerberosNeedsName), errors.Is(err, sshtunnel.ErrInvalidPolicy):
+		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, application.ErrKerberosNeedsName), errors.Is(err, sshtunnel.ErrInvalidPolicy), errors.Is(err, cmdpolicy.ErrInvalidPolicy), errors.Is(err, judge.ErrInvalidTrial):
 		msg = err.Error()
 	default:
 		status, msg = http.StatusServiceUnavailable, "a dependency of the Vault is unavailable: nothing was changed, try again shortly"
@@ -224,19 +230,19 @@ func adminErrorStatus(err error) int {
 	case errors.Is(err, domain.ErrNotFound):
 		return http.StatusNotFound
 	case errors.Is(err, application.ErrNoReconciliation), errors.Is(err, domain.ErrRotationInProgress), errors.Is(err, application.ErrNoHostKey), errors.Is(err, application.ErrNoTLSPin),
-		errors.Is(err, application.ErrKerberosNeedsName):
+		errors.Is(err, application.ErrKerberosNeedsName), errors.Is(err, application.ErrNoStoredSecret), errors.Is(err, domain.ErrReconcilesOthers):
 		return http.StatusConflict
 	case errors.Is(err, application.ErrRotationRefused), errors.Is(err, application.ErrRotationUnverified):
 		return http.StatusBadGateway
-	case errors.Is(err, application.ErrRotationOff):
+	case errors.Is(err, application.ErrRotationOff), errors.Is(err, application.ErrNoSSHAuthority):
 		return http.StatusNotImplemented
 	case errors.Is(err, application.ErrAuditUnavailable):
 		return http.StatusServiceUnavailable
 	case errors.Is(err, domain.ErrAlreadyExists):
 		return http.StatusConflict
-	case errors.Is(err, application.ErrBadHostKey), errors.Is(err, application.ErrBadTLSPin), errors.Is(err, application.ErrBadTargetDomain), errors.Is(err, application.ErrUnsupportedProtocol), errors.Is(err, application.ErrBadRotationInterval),
+	case errors.Is(err, application.ErrBadSSHAuthentication), errors.Is(err, application.ErrErasureNotConfirmed), errors.Is(err, sshcert.ErrAccountID), errors.Is(err, application.ErrBadHostKey), errors.Is(err, application.ErrBadTLSPin), errors.Is(err, application.ErrBadTargetDomain), errors.Is(err, application.ErrUnsupportedProtocol), errors.Is(err, application.ErrBadRotationInterval),
 		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, domain.ErrInvalidShadowPolicy), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH),
-		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, sshtunnel.ErrInvalidPolicy):
+		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, sshtunnel.ErrInvalidPolicy), errors.Is(err, cmdpolicy.ErrInvalidPolicy), errors.Is(err, judge.ErrInvalidTrial):
 		return http.StatusBadRequest
 	case errors.Is(err, application.ErrAccessDenied):
 		return http.StatusForbidden
@@ -293,6 +299,8 @@ type fetchCredentialRequest struct {
 	// CallingProxyID is a claim. With CallerFromCertificate it is optional, and
 	// refused if it disagrees with the certificate; without, it is all there is.
 	CallingProxyID string `json:"calling_proxy_id"`
+	// SSHPublicKey is signed for an account that opens with a certificate (ADR-0226).
+	SSHPublicKey string `json:"ssh_public_key"`
 }
 
 type fetchCredentialResponse struct {
@@ -333,13 +341,22 @@ func (s *HTTPServer) handleFetchCredential(w http.ResponseWriter, r *http.Reques
 		}
 		callingProxy = id
 	}
-	d, err := s.svc.FetchCredential(r.Context(), req.ScopeToken, callingProxy)
+	d, err := s.svc.FetchCredential(r.Context(), req.ScopeToken, callingProxy, req.SSHPublicKey)
 	if err != nil {
 		if errors.Is(err, domain.ErrKeysUnavailable) {
 			// A dependency, not a refusal (ADR-0049): the cause — an address, a status — stays
 			// in this log.
 			log.Printf("password-vault: fetch-credential: %v", err)
 			http.Error(w, "the keys that seal the secrets are unavailable: nothing was opened, try again shortly", http.StatusServiceUnavailable)
+			return
+		}
+		if errors.Is(err, application.ErrSSHAuthorityUnavailable) || errors.Is(err, application.ErrAuditUnavailable) {
+			log.Printf("password-vault: fetch-credential: %v", err)
+			http.Error(w, "no certificate could be delivered: try again shortly", http.StatusServiceUnavailable)
+			return
+		}
+		if errors.Is(err, application.ErrSSHPublicKeyRequired) {
+			writeRefusal(w, http.StatusConflict, RefusalSSHPublicKeyRequired, err.Error())
 			return
 		}
 		status := http.StatusForbidden
@@ -398,9 +415,15 @@ type accountResponse struct {
 	BrowserSFTPPolicy domain.BrowserSFTPPolicy `json:"browserSftpPolicy"`
 	// SSHTunnelPolicy: exact account-scoped TCP destinations allowed for local SSH forwarding (ADR-0204).
 	SSHTunnelPolicy sshtunnel.Policy `json:"sshTunnelPolicy"`
+	// CommandPolicy: which commands of an SSH session are permitted, signalled or refused (ADR-0228).
+	CommandPolicy cmdpolicy.Policy `json:"commandPolicy"`
 	// Kerberos: the realm and KDCs of an RDP account that authenticates with Kerberos alone
 	// (ADR-0100); absent: NTLMv2.
 	Kerberos *domain.KerberosSettings `json:"kerberos,omitempty"`
+	// SSHAuthentication of an SSH account, and the line to install on the target of one that opens
+	// with a certificate (ADR-0226).
+	SSHAuthentication string `json:"sshAuthentication,omitempty"`
+	SSHAuthorityLine  string `json:"sshAuthorityLine,omitempty"`
 }
 
 // toAccountResponse is the single place that maps domain.PrivilegedAccount
@@ -410,16 +433,20 @@ type accountResponse struct {
 // increment (see NOTES_SANDBOX.md: docs/api/rest/openapi.yaml's PrivilegedAccount schema
 // documented all three from the start; this HTTP layer never populated
 // them).
-func toAccountResponse(a *domain.PrivilegedAccount) accountResponse {
-	return accountResponse{
+func (s *HTTPServer) toAccountResponse(a *domain.PrivilegedAccount) accountResponse {
+	out := accountResponse{
 		ID: a.ID, Name: a.Name, Username: a.Username,
 		TargetHost: a.TargetHost, Protocol: a.Protocol, RotationPolicy: string(a.RotationPolicy),
 		LastRotatedAt: a.LastRotatedAt, CreatedAt: a.CreatedAt, DisabledAt: a.DisabledAt,
 		HostKey: a.HostKey, HostKeyFingerprint: application.HostKeyFingerprint(a.HostKey),
 		TLSCertificateSHA256: a.TLSCertificateSHA256, TargetDomain: a.TargetDomain,
 		RotationIntervalDays: a.RotationIntervalDays, NextRotationAt: a.RotationDueAt(), RotationFailures: a.RotationFailures, RotationOwedSince: a.RotationOwedSince,
-		ApprovalRequired: a.ApprovalRequired, ScreenProfile: a.ScreenProfile, BrowserSFTPPolicy: a.BrowserSFTPPolicy, SSHTunnelPolicy: a.SSHTunnelPolicy, Kerberos: a.Kerberos,
+		ApprovalRequired: a.ApprovalRequired, ScreenProfile: a.ScreenProfile, BrowserSFTPPolicy: a.BrowserSFTPPolicy, SSHTunnelPolicy: a.SSHTunnelPolicy, CommandPolicy: a.CommandPolicy, Kerberos: a.Kerberos,
 	}
+	if a.Protocol == "ssh" {
+		out.SSHAuthentication, out.SSHAuthorityLine = a.SSHAuthentication, s.svc.SSHAuthorityLine(a)
+	}
+	return out
 }
 
 func (s *HTTPServer) handleAccountItem(w http.ResponseWriter, r *http.Request) {
@@ -448,12 +475,24 @@ func (s *HTTPServer) handleAccountItem(w http.ResponseWriter, r *http.Request) {
 		s.handleSetSSHTunnelPolicy(w, r, accountID)
 		return
 	}
+	if accountID, ok := strings.CutSuffix(id, "/command-policy/trial"); ok {
+		s.handleTryCommandPolicy(w, r, accountID)
+		return
+	}
+	if accountID, ok := strings.CutSuffix(id, "/command-policy"); ok {
+		s.handleSetCommandPolicy(w, r, accountID)
+		return
+	}
 	if accountID, ok := strings.CutSuffix(id, "/shadow-policy"); ok {
 		s.handleAccountShadowPolicy(w, r, accountID)
 		return
 	}
 	if accountID, ok := strings.CutSuffix(id, "/kerberos"); ok {
 		s.handleSetKerberos(w, r, accountID)
+		return
+	}
+	if accountID, ok := strings.CutSuffix(id, "/ssh-authentication"); ok {
+		s.handleSetSSHAuthentication(w, r, accountID)
 		return
 	}
 	if accountID, ok := strings.CutSuffix(id, "/approval"); ok {
@@ -468,7 +507,7 @@ func (s *HTTPServer) handleAccountItem(w http.ResponseWriter, r *http.Request) {
 			writeAdminError(w, "reading account "+id, err)
 			return
 		}
-		writeJSON(w, toAccountResponse(account))
+		writeJSON(w, s.toAccountResponse(account))
 
 	case http.MethodDelete:
 		// actorRoles travels in the query string, not a JSON body — a
@@ -522,7 +561,7 @@ func (s *HTTPServer) handleListAccounts(w http.ResponseWriter, r *http.Request) 
 
 	items := make([]accountResponse, 0, len(accounts))
 	for _, a := range accounts {
-		items = append(items, toAccountResponse(a))
+		items = append(items, s.toAccountResponse(a))
 	}
 	writeJSON(w, listAccountsResponse{Items: items, Page: page, PageSize: pageSize, TotalItems: totalItems})
 }
@@ -624,6 +663,33 @@ func (s *HTTPServer) handleSetApproval(w http.ResponseWriter, r *http.Request, a
 	writeJSON(w, map[string]bool{"approvalRequired": *req.ApprovalRequired})
 }
 
+// -- PUT /vault/v1/accounts/{id}/ssh-authentication (ADR-0226), from the Gateway ---------
+
+type setSSHAuthenticationRequest struct {
+	SSHAuthentication string `json:"sshAuthentication"`
+	// EraseStoredPassword is the caller's word that the stored password may be erased for good.
+	EraseStoredPassword bool     `json:"eraseStoredPassword"`
+	ActorRoles          []string `json:"actorRoles"`
+	ActorID             string   `json:"actorId"`
+}
+
+func (s *HTTPServer) handleSetSSHAuthentication(w http.ResponseWriter, r *http.Request, accountID string) {
+	if r.Method != http.MethodPut {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req setSSHAuthenticationRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&req); err != nil {
+		http.Error(w, application.ErrErasureNotConfirmed.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := s.svc.ConvertToSSHCertificate(r.Context(), req.ActorID, req.ActorRoles, accountID, req.SSHAuthentication, req.EraseStoredPassword); err != nil {
+		writeAdminError(w, "converting account "+accountID+" to a certificate", err)
+		return
+	}
+	writeJSON(w, map[string]string{"sshAuthentication": domain.SSHCertificate})
+}
+
 // -- PUT /vault/v1/accounts/{id}/screen-profile (ADR-0132), from the Gateway ---------
 
 type setScreenProfileRequest struct {
@@ -711,12 +777,69 @@ func (s *HTTPServer) handleSetSSHTunnelPolicy(w http.ResponseWriter, r *http.Req
 	writeJSON(w, map[string]sshtunnel.Policy{"sshTunnelPolicy": policy})
 }
 
+// -- PUT /vault/v1/accounts/{id}/command-policy (ADR-0228) --------------------------
+
+type setCommandPolicyRequest struct {
+	CommandPolicy *cmdpolicy.Policy `json:"commandPolicy"`
+	ActorRoles    []string          `json:"actorRoles"`
+	ActorID       string            `json:"actorId"`
+}
+
+func (s *HTTPServer) handleSetCommandPolicy(w http.ResponseWriter, r *http.Request, accountID string) {
+	if r.Method != http.MethodPut {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req setCommandPolicyRequest
+	dec := json.NewDecoder(io.LimitReader(r.Body, 64<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil || req.CommandPolicy == nil || req.CommandPolicy.Rules == nil || req.CommandPolicy.Otherwise == "" {
+		http.Error(w, "the body requires commandPolicy.rules and commandPolicy.otherwise (no rule and allow: every command is permitted)", http.StatusBadRequest)
+		return
+	}
+	policy, err := s.svc.SetCommandPolicy(r.Context(), req.ActorID, req.ActorRoles, accountID, *req.CommandPolicy)
+	if err != nil {
+		writeAdminError(w, "setting the command policy of account "+accountID, err)
+		return
+	}
+	writeJSON(w, map[string]cmdpolicy.Policy{"commandPolicy": policy})
+}
+
+// -- POST /vault/v1/accounts/{id}/command-policy/trial (ADR-0228) -------------------
+
+type tryCommandPolicyRequest struct {
+	CommandPolicy *cmdpolicy.Policy `json:"commandPolicy"`
+	Lines         []string          `json:"lines"`
+	ActorRoles    []string          `json:"actorRoles"`
+}
+
+func (s *HTTPServer) handleTryCommandPolicy(w http.ResponseWriter, r *http.Request, accountID string) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req tryCommandPolicyRequest
+	dec := json.NewDecoder(io.LimitReader(r.Body, 256<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil || req.CommandPolicy == nil || req.CommandPolicy.Rules == nil || req.CommandPolicy.Otherwise == "" {
+		http.Error(w, "the body requires commandPolicy.rules, commandPolicy.otherwise and lines", http.StatusBadRequest)
+		return
+	}
+	results, err := s.svc.TryCommandPolicy(r.Context(), req.ActorRoles, accountID, *req.CommandPolicy, req.Lines)
+	if err != nil {
+		writeAdminError(w, "trying a command policy on account "+accountID, err)
+		return
+	}
+	writeJSON(w, map[string][]judge.Tried{"results": results})
+}
+
 // -- Shadow policy (ADR-0205): runtime read is a dedicated Broker-only route. ----------------
 
 type shadowPolicyRequest struct {
 	Enabled                *bool    `json:"enabled"`
 	ConsentRequired        *bool    `json:"consentRequired"`
 	DefaultDurationMinutes *int     `json:"defaultDurationMinutes"`
+	TakeoverMaxMinutes     *int     `json:"takeoverMaxMinutes"` // absent: unchanged (ADR-0206)
 	ActorRoles             []string `json:"actorRoles"`
 	ActorID                string   `json:"actorId"`
 }
@@ -727,6 +850,7 @@ type shadowPolicyRuntimeResponse struct {
 	ConsentRequired        bool   `json:"consent_required"`
 	DefaultDurationMinutes int    `json:"default_duration_minutes"`
 	MaxDurationMinutes     int    `json:"max_duration_minutes"`
+	TakeoverMaxMinutes     int    `json:"takeover_max_minutes"`
 }
 
 func (s *HTTPServer) handleGetShadowPolicy(w http.ResponseWriter, r *http.Request) {
@@ -747,6 +871,7 @@ func (s *HTTPServer) handleGetShadowPolicy(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, shadowPolicyRuntimeResponse{
 		AccountID: accountID, Enabled: policy.Enabled, ConsentRequired: policy.ConsentRequired,
 		DefaultDurationMinutes: policy.DefaultDurationMinutes, MaxDurationMinutes: domain.ShadowMaxDurationMinutes,
+		TakeoverMaxMinutes: policy.TakeoverMaxMinutes,
 	})
 }
 
@@ -764,6 +889,7 @@ func (s *HTTPServer) handleAccountShadowPolicy(w http.ResponseWriter, r *http.Re
 			"consentRequired":        policy.ConsentRequired,
 			"defaultDurationMinutes": policy.DefaultDurationMinutes,
 			"maxDurationMinutes":     domain.ShadowMaxDurationMinutes,
+			"takeoverMaxMinutes":     policy.TakeoverMaxMinutes,
 		})
 	case http.MethodPut:
 		s.handleSetShadowPolicy(w, r, accountID)
@@ -785,7 +911,15 @@ func (s *HTTPServer) handleSetShadowPolicy(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	policy := domain.ShadowPolicy{Enabled: *req.Enabled, ConsentRequired: *req.ConsentRequired, DefaultDurationMinutes: *req.DefaultDurationMinutes}
-	if err := s.svc.SetShadowPolicy(r.Context(), req.ActorID, req.ActorRoles, accountID, policy); err != nil {
+	if req.TakeoverMaxMinutes != nil {
+		if *req.TakeoverMaxMinutes == 0 { // zero would read as "unchanged"
+			http.Error(w, "takeoverMaxMinutes is between 1 and 15", http.StatusBadRequest)
+			return
+		}
+		policy.TakeoverMaxMinutes = *req.TakeoverMaxMinutes
+	}
+	policy, err := s.svc.SetShadowPolicy(r.Context(), req.ActorID, req.ActorRoles, accountID, policy)
+	if err != nil {
 		writeAdminError(w, "setting Shadow policy for account "+accountID, err)
 		return
 	}
@@ -795,6 +929,7 @@ func (s *HTTPServer) handleSetShadowPolicy(w http.ResponseWriter, r *http.Reques
 		"consentRequired":        policy.ConsentRequired,
 		"defaultDurationMinutes": policy.DefaultDurationMinutes,
 		"maxDurationMinutes":     domain.ShadowMaxDurationMinutes,
+		"takeoverMaxMinutes":     policy.TakeoverMaxMinutes,
 	})
 }
 
@@ -832,6 +967,8 @@ const (
 	RefusalNoPinnedHostKey = "no_pinned_host_key"
 	RefusalNoPinnedTLSPin  = "no_pinned_tls_pin"
 	RefusalRefused         = "refused"
+	// Of fetch-credential (ADR-0226): the account has no stored secret, only certificates.
+	RefusalSSHPublicKeyRequired = "ssh_public_key_required"
 )
 
 // writeRefusal answers status with {"code": code, "error": message}.

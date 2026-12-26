@@ -77,10 +77,12 @@ func requireNoSecretIn(t *testing.T, oem string, secrets ...string) {
 }
 
 func TestWindowsPrepare_TheBaseImageGetsNoSecret(t *testing.T) {
-	for _, version := range []string{"2022", "2019"} {
-		dir, out, err := runPrepare(t, "base", "16", "none", "en-US", version)
+	for _, profile := range []struct{ version, keyboard string }{
+		{"2022", "en-US"}, {"2019", "en-US"}, {"2022", "fr-FR"},
+	} {
+		dir, out, err := runPrepare(t, "base", "16", "none", profile.keyboard, profile.version)
 		if err != nil {
-			t.Fatalf("%s: %v\n%s", version, err, out)
+			t.Fatalf("%v: %v\n%s", profile, err, out)
 		}
 		password := envFile(t, filepath.Join(dir, "compose.env"))["WINDOWS_PASSWORD"]
 		if password == "" {
@@ -89,24 +91,52 @@ func TestWindowsPrepare_TheBaseImageGetsNoSecret(t *testing.T) {
 		requireNoSecretIn(t, filepath.Join(dir, "oem"), password)
 		for _, name := range []string{"base", "run-setup.ps1"} {
 			if _, err := os.Stat(filepath.Join(dir, "oem", name)); err != nil {
-				t.Fatalf("%s: oem/%s missing: the image would not take each run's secrets", version, name)
+				t.Fatalf("%v: oem/%s missing: the image would not take each run's secrets", profile, name)
 			}
 		}
 		if _, err := os.Stat(filepath.Join(dir, "shared", "run")); err == nil {
-			t.Fatalf("%s: shared/run made for a base: it would be on the share while the image is built", version)
+			t.Fatalf("%v: shared/run made for a base: it would be on the share while the image is built", profile)
 		}
-		if _, ok := envFile(t, filepath.Join(dir, "test.env"))["RDP_WINDOWS_CLONE"]; ok {
-			t.Fatalf("%s: a base, which installs Windows, said to be a clone", version)
+		for _, name := range []string{"test.env", "operator-auth"} {
+			if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+				t.Fatalf("%v: base build kept unnecessary per-run file %s", profile, name)
+			}
 		}
+	}
+}
+
+func TestWindowsPrepare_KerberosBaseImageHasNoDomainUserCredential(t *testing.T) {
+	dir, out, err := runPrepare(t, "base", "16", "none", "en-US", "2022", "kerberos")
+	if err != nil {
+		t.Fatalf("Kerberos base: %v\n%s", err, out)
+	}
+	oem := filepath.Join(dir, "oem")
+	requireNoSecretIn(t, oem)
+	for _, name := range []string{"base", "domain", "run-setup.ps1", "kerberos-dc.ps1", "kerberos-ready.ps1", "kerberos-clone-setup.ps1"} {
+		if _, err := os.Stat(filepath.Join(oem, name)); err != nil {
+			t.Fatalf("Kerberos base: oem/%s missing: the domain controller bootstrap would be incomplete", name)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(oem, "kerberos.pass")); err == nil {
+		t.Fatal("Kerberos base image contains the per-run domain-user password")
+	}
+	for _, name := range []string{"kerberos-auth", "operator-auth", "test.env"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			t.Fatalf("Kerberos base build unexpectedly generated per-run file %s", name)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "shared", "run")); err == nil {
+		t.Fatal("Kerberos base build must not have a per-run secret share")
 	}
 }
 
 func TestWindowsPrepare_EachCloneGetsItsOwnSecrets_OnTheShareAlone(t *testing.T) {
 	seen := map[string]bool{}
-	for _, c := range []struct{ depth, session, version string }{
-		{"16", "none", "2022"}, {"32", "none", "2022"}, {"16", "none", "2019"}, {"16", "console", "2022"},
+	for _, c := range []struct{ depth, session, version, domain string }{
+		{"16", "none", "2022", "none"}, {"32", "none", "2022", "none"}, {"16", "none", "2019", "none"},
+		{"16", "console", "2022", "none"}, {"16", "none", "2022", "kerberos"},
 	} {
-		dir, out, err := runPrepare(t, "clone", c.depth, c.session, "en-US", c.version)
+		dir, out, err := runPrepare(t, "clone", c.depth, c.session, "en-US", c.version, c.domain)
 		if err != nil {
 			t.Fatalf("%v: %v\n%s", c, err, out)
 		}
@@ -128,13 +158,48 @@ func TestWindowsPrepare_EachCloneGetsItsOwnSecrets_OnTheShareAlone(t *testing.T)
 		}
 		pfxPassword := readFile(t, filepath.Join(run, "rdp.pfx.pass"))
 		pfx := readFile(t, filepath.Join(run, "rdp.pfx"))
-		requireNoSecretIn(t, filepath.Join(dir, "oem"), password, pfxPassword)
+		kerberosPassword := ""
+		if c.domain == "kerberos" {
+			kerberosPassword = readFile(t, filepath.Join(run, "kerberos-password"))
+			if kerberosPassword == "" || kerberosPassword != readFile(t, test["RDP_WINDOWS_KERBEROS_AUTH_FILE"]) || test["RDP_WINDOWS_KERBEROS"] != "1" {
+				t.Fatalf("%v: the private share's Kerberos password is not the one the test uses", c)
+			}
+		} else if _, err := os.Stat(filepath.Join(run, "kerberos-password")); err == nil {
+			t.Fatalf("%v: unexpected Kerberos credential on a non-Kerberos clone", c)
+		}
+		requireNoSecretIn(t, filepath.Join(dir, "oem"), password, pfxPassword, kerberosPassword)
 		// New at every run: a password, a certificate or a pin seen twice is a secret that is not this run's.
-		for _, secret := range []string{password, pfxPassword, pfx, test["RDP_WINDOWS_PIN"]} {
+		for _, secret := range []string{password, pfxPassword, pfx, kerberosPassword, test["RDP_WINDOWS_PIN"]} {
+			if secret == "" {
+				continue
+			}
 			if seen[secret] {
 				t.Fatalf("%v: a secret of an earlier run came back", c)
 			}
 			seen[secret] = true
+		}
+	}
+}
+
+func TestWindowsRuntimeWorkflowsDiscardComposeEnvImmediately(t *testing.T) {
+	for _, workflowPath := range []string{
+		".github/workflows/windows-rdp.yml",
+		".github/workflows/windows-rdp-runtime-shadow.yml",
+	} {
+		workflow := readFile(t, filepath.Join(repoRoot(t), workflowPath))
+		lines := strings.Split(workflow, "\n")
+		prepareSteps := 0
+		for i, line := range lines {
+			if !strings.Contains(line, "bash test/integration/testdata/rdp/windows/prepare.sh") {
+				continue
+			}
+			prepareSteps++
+			if i+1 >= len(lines) || strings.TrimSpace(lines[i+1]) != `rm -f "$RUNNER_TEMP/windows/compose.env"` {
+				t.Errorf("%s: prepare.sh step %d must immediately remove its unused compose.env", workflowPath, i+1)
+			}
+		}
+		if prepareSteps == 0 {
+			t.Errorf("%s: no runtime prepare.sh steps found", workflowPath)
 		}
 	}
 }
@@ -149,11 +214,11 @@ func TestWindowsPrepare_ATargetMadeWhileWindowsInstallsIsNeverCloned(t *testing.
 		{"clone", []string{"32", "console", "en-US", "2022"}},
 		{"clone", []string{"16", "console", "fr-FR", "2022"}},
 		{"clone", []string{"16", "none", "fr-FR", "2022"}},
-		{"clone", []string{"16", "none", "en-US", "2022", "kerberos"}},
+		{"clone", []string{"32", "none", "en-US", "2022", "kerberos"}},
 		{"base", []string{"16", "none", "en-US", "2022", "rdsh"}},
 	} {
 		_, out, err := runPrepare(t, c.image, c.args...)
-		if err == nil || !strings.Contains(out, "WINDOWS_IMAGE="+c.image+" is for") {
+		if err == nil || !strings.Contains(out, "unsupported WINDOWS_IMAGE profile") {
 			t.Fatalf("%s %v: %v, %s", c.image, c.args, err, out)
 		}
 	}

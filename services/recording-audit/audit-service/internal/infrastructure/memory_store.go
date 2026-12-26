@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"strconv"
 	"sync"
 	"time"
 
@@ -19,6 +20,7 @@ type InMemoryStore struct {
 	detectionOutbox      map[string]domain.AlertDetectionItem
 	sessionAlerts        map[string]domain.SessionAlert
 	recordingCheckpoints map[string]recordingCheckpointReceipt
+	exports              []domain.ExportCursor // ADR-0227
 }
 
 func NewInMemoryStore() *InMemoryStore { return &InMemoryStore{} }
@@ -72,6 +74,18 @@ func (s *InMemoryStore) All(ctx context.Context) ([]*domain.Event, error) {
 	return out, nil
 }
 
+// HashOf returns the hash of one event, nil if the chain does not hold it (ADR-0230).
+func (s *InMemoryStore) HashOf(ctx context.Context, id string) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, e := range s.events {
+		if e.ID == id {
+			return e.Hash, nil
+		}
+	}
+	return nil, nil
+}
+
 // DeleteThrough removes the events from the first through lastID, if they are exactly expected.
 func (s *InMemoryStore) DeleteThrough(ctx context.Context, lastID string, expected int) error {
 	s.mu.Lock()
@@ -118,6 +132,19 @@ func (s *InMemoryStore) MetadataHead(ctx context.Context, sessionID string) (*do
 		return nil, nil
 	}
 	return &head, nil
+}
+
+// AttestationEvent is application.MetadataHeadStore.AttestationEvent.
+func (s *InMemoryStore) AttestationEvent(ctx context.Context, sessionID string, revision uint64) (*domain.Event, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, e := range s.events {
+		if e.Action == domain.ActionMetadataAttested && e.ResourceType == "session" && e.ResourceID == sessionID &&
+			e.Details["revision"] == strconv.FormatUint(revision, 10) {
+			return e, nil
+		}
+	}
+	return nil, nil
 }
 
 // PendingDetections returns a bounded snapshot of due detection work.

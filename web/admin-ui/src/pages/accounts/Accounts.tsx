@@ -1,24 +1,29 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { Account, ApiError, Page, Session, accountPath } from "../../shared/api";
+import { Account, ApiError, CommandTrial, Page, Session, accountPath } from "../../shared/api";
 import { Notice } from "../../shared/Notice";
 import { useSignedIn } from "../../shared/session";
 import { AdminPage } from "../../shared/ui/AdminPage";
 import { ScreenProfileDialog } from "./ScreenProfileDialog";
 import { BrowserSFTPPolicyDialog } from "./BrowserSFTPPolicyDialog";
 import { SSHTunnelPolicyDialog } from "./SSHTunnelPolicyDialog";
+import { CommandPolicyDialog } from "./CommandPolicyDialog";
 import { KerberosDialog } from "./KerberosDialog";
+import { AuthorityLineDialog } from "./AuthorityLineDialog";
+import { ConvertToCertificateDialog } from "./ConvertToCertificateDialog";
 import { ReferenceMetric } from "../../shared/ui/ReferenceMetric";
 import { ReferencePager } from "../../shared/ui/ReferencePager";
 import { Alert, AppConfirmDialog, Button, Form, Input, Label, Select, Tabs, TabsContent, TabsList, TabsTrigger, cn, emptyStateClass, filterBarClass, filterHelpClass, savedViewFormClass, savedViewsClass, surfaceClass } from "@openbastion/ui";
 import { ChevronDown, ChevronUp, Download, Filter, Plus, Search } from "@openbastion/icons";
-import { PolicyForm } from "../policies/Policies";
+import { Policies } from "../policies/Policies";
 import { AccountActions, AccountTable } from "./AccountTable";
 import { ResourceTable } from "./ResourceTable";
 import { ApprovalCards } from "./ApprovalCards";
 import { ApprovalHierarchy } from "./ApprovalHierarchy";
+import { UserDirectory } from "./UserDirectory";
 import { PendingRequests } from "../sessions/PendingRequests";
 import { OnboardAccount } from "./OnboardAccount";
 import { SessionRequest } from "../sessions/SessionRequest";
+import { requestOutcome, requesterText } from "../sessions/OnBehalf";
 import { requestAccessDialogClass } from "../sessions/sessions-classes";
 import { askHostKey, askTlsPin } from "./pinPrompts";
 import { useRoutedView } from "../../shared/useRoutedView";
@@ -48,7 +53,7 @@ import {
 const pageSize = 20;
 const approvalPreview = 3;
 
-export type View = "resources" | "accounts" | "policies" | "requests" | "hierarchy";
+export type View = "resources" | "accounts" | "policies" | "requests" | "hierarchy" | "users";
 
 // Privileged accounts of the Vault: list, onboard, rotate, disable. A secret is typed once at
 // onboarding and never shown again: the API never returns one. A rotation changes the secret on
@@ -81,11 +86,12 @@ export function Accounts({
   const viewShown: Record<View, boolean> = {
     resources: visible("accounts.list"),
     accounts: visible("accounts.list"),
-    policies: visible("policies.create"),
+    policies: visible("policies.create", "policies.read"),
     requests: visible("sessions.approve"),
     hierarchy: visible("approvalHierarchy.read", "approvalHierarchy.manage", "approvalHierarchy.reports"),
+    users: visible("users.read"),
   };
-  const firstShown = (["resources", "accounts", "policies", "requests", "hierarchy"] as const).find((v) => viewShown[v]) ?? "resources";
+  const firstShown = (["resources", "accounts", "policies", "requests", "hierarchy", "users"] as const).find((v) => viewShown[v]) ?? "resources";
   const [chosenView, setView] = useRoutedView<View>(initialView, routedView, onViewChange);
   const view: View = viewShown[chosenView] ? chosenView : firstShown;
   const mayList = visible("accounts.list");
@@ -109,7 +115,10 @@ export function Accounts({
   const [screenProfileFor, setScreenProfileFor] = useState<Account>();
   const [browserSFTPPolicyFor, setBrowserSFTPPolicyFor] = useState<Account>();
   const [sshTunnelPolicyFor, setSSHTunnelPolicyFor] = useState<Account>();
+  const [commandPolicyFor, setCommandPolicyFor] = useState<Account>();
   const [kerberosFor, setKerberosFor] = useState<Account>();
+  const [authorityLineFor, setAuthorityLineFor] = useState<Account>();
+  const [convertFor, setConvertFor] = useState<Account>();
   const [approvals, setApprovals] = useState<Page<Session>>();
   const [approvalsError, setApprovalsError] = useState<unknown>();
   const [approvalsLoading, setApprovalsLoading] = useState(true);
@@ -311,10 +320,25 @@ export function Accounts({
       setOk(undefined);
       setSSHTunnelPolicyFor(a);
     },
+    commandPolicy(a) {
+      setError(undefined);
+      setOk(undefined);
+      setCommandPolicyFor(a);
+    },
     kerberos(a) {
       setError(undefined);
       setOk(undefined);
       setKerberosFor(a);
+    },
+    authorityLine(a) {
+      setError(undefined);
+      setOk(undefined);
+      setAuthorityLineFor(a);
+    },
+    convert(a) {
+      setError(undefined);
+      setOk(undefined);
+      setConvertFor(a);
     },
     rotate(a) {
       setError(undefined);
@@ -405,10 +429,20 @@ export function Accounts({
       }
       hints={[t("accounts.hints.rotation"), t("accounts.hints.hostKey"), t("accounts.hints.tls")]}
     >
-      <Notice error={accountAction || screenProfileFor || browserSFTPPolicyFor || sshTunnelPolicyFor || kerberosFor || approvalDecision ? undefined : error} ok={accountAction || screenProfileFor || browserSFTPPolicyFor || sshTunnelPolicyFor || kerberosFor || approvalDecision ? undefined : ok} />
+      <Notice error={accountAction || screenProfileFor || browserSFTPPolicyFor || sshTunnelPolicyFor || commandPolicyFor || kerberosFor || convertFor || approvalDecision ? undefined : error} ok={accountAction || screenProfileFor || browserSFTPPolicyFor || sshTunnelPolicyFor || commandPolicyFor || kerberosFor || convertFor || approvalDecision ? undefined : ok} />
       {onboardOpen && can("accounts.onboard") ? (
         <div id="onboard-account">
-          <OnboardAccount onDone={(id) => act(t("accounts.notices.onboarded", { id }), async () => undefined)} />
+          <OnboardAccount
+            onDone={(id, certificate) => void act(t("accounts.notices.onboarded", { id }), async () => undefined).then(async () => {
+              if (!certificate) return;
+              // The target refuses the account until it holds this line: shown at once.
+              try {
+                setAuthorityLineFor(await api.request<Account>("GET", accountPath(id)));
+              } catch (err) {
+                setError(err);
+              }
+            })}
+          />
         </div>
       ) : null}
 
@@ -449,13 +483,13 @@ export function Accounts({
           </TabsTrigger> : null}
           {viewShown.policies ? <TabsTrigger value="policies">
             {t("accounts.tabs.policies")}
-            <span className={referenceTabCountClass}>—</span>
           </TabsTrigger> : null}
           {viewShown.requests ? <TabsTrigger value="requests">
             {t("accounts.tabs.requests")}
             <span className={referenceTabCountClass}>{approvalsUnavailable ? "—" : approvals?.totalItems ?? "…"}</span>
           </TabsTrigger> : null}
           {viewShown.hierarchy ? <TabsTrigger value="hierarchy">{t("accounts.tabs.hierarchy")}</TabsTrigger> : null}
+          {viewShown.users ? <TabsTrigger value="users">{t("accounts.tabs.users")}</TabsTrigger> : null}
         </TabsList>
 
         <TabsContent value="resources">
@@ -608,7 +642,7 @@ export function Accounts({
         </TabsContent>
 
         <TabsContent value="policies">
-          <section className={cn(surfaceClass, referencePanelClass, "accounts-policies")} aria-label={t("accounts.tabs.policies")}>
+          <section className="grid gap-[1.25rem] min-w-0" aria-label={t("accounts.tabs.policies")}>
             <div className={referencePanelHeadingClass}>
               <div>
                 <h3>{t("policies.title")}</h3>
@@ -619,7 +653,7 @@ export function Accounts({
                 </p>
               </div>
             </div>
-            <PolicyForm />
+            <Policies />
           </section>
         </TabsContent>
 
@@ -647,6 +681,10 @@ export function Accounts({
 
         <TabsContent value="hierarchy">
           <ApprovalHierarchy />
+        </TabsContent>
+
+        <TabsContent value="users">
+          <UserDirectory />
         </TabsContent>
       </Tabs>
 
@@ -722,6 +760,19 @@ export function Accounts({
           }}
         />
       ) : null}
+      {commandPolicyFor ? (
+        <CommandPolicyDialog
+          account={commandPolicyFor}
+          onCancel={() => setCommandPolicyFor(undefined)}
+          onTry={async (commandPolicy, lines) =>
+            (await api.request<{ results: CommandTrial[] }>("POST", `${accountPath(commandPolicyFor.id)}/command-policy/trial`, { commandPolicy, lines })).results}
+          onSave={async (commandPolicy) => {
+            await api.request("PUT", `${accountPath(commandPolicyFor.id)}/command-policy`, { commandPolicy });
+            setOk(t("accounts.notices.commandPolicySet", { id: commandPolicyFor.id }));
+            load();
+          }}
+        />
+      ) : null}
       {kerberosFor ? (
         <KerberosDialog
           account={kerberosFor}
@@ -732,6 +783,27 @@ export function Accounts({
             try {
               await api.request("PUT", `${accountPath(account.id)}/kerberos`, { kerberos });
               setOk(kerberos ? t("accounts.notices.kerberosSet", { id: account.id, realm: kerberos.realm }) : t("accounts.notices.kerberosRemoved", { id: account.id }));
+              setError(undefined);
+              load();
+              return true;
+            } catch (err) {
+              setError(err);
+              return false;
+            }
+          }}
+        />
+      ) : null}
+      {authorityLineFor ? <AuthorityLineDialog account={authorityLineFor} onClose={() => setAuthorityLineFor(undefined)} /> : null}
+      {convertFor?.sshAuthorityLine ? (
+        <ConvertToCertificateDialog
+          account={convertFor}
+          line={convertFor.sshAuthorityLine}
+          error={error instanceof ApiError ? `${error.status} — ${error.message}` : error ? String((error as Error)?.message ?? error) : undefined}
+          onCancel={() => { setConvertFor(undefined); }}
+          onConvert={async () => {
+            try {
+              await api.request("PUT", `${accountPath(convertFor.id)}/ssh-authentication`, { sshAuthentication: "certificate", eraseStoredPassword: true });
+              setOk(t("accounts.notices.converted", { id: convertFor.id }));
               setError(undefined);
               load();
               return true;
@@ -755,9 +827,7 @@ export function Accounts({
             onCancel={() => setRequestingAccount(undefined)}
             onDone={(session) => {
               setRequestingAccount(undefined);
-              setOk(session.status === "pending_approval"
-                ? t("sessions.request.pendingApproval", { id: session.id, expiresAt: session.expiresAt })
-                : t("sessions.request.status", { id: session.id, status: session.status }));
+              setOk(requestOutcome(session, t));
             }}
           />
         </Modal>
@@ -770,7 +840,7 @@ export function Accounts({
           description={t("sessions.confirm.decideBody", {
             kind: approvalDecision.session.breakGlass ? t("sessions.confirm.emergency") : t("sessions.confirm.access"),
             id: approvalDecision.session.id,
-            requester: approvalDecision.session.requestedBy,
+            requester: requesterText(approvalDecision.session, t),
             account: approvalDecision.session.privilegedAccountId,
             justification: approvalDecision.session.justification,
             ticket: approvalDecision.session.ticket ?? t("sessions.confirm.none"),

@@ -13,11 +13,12 @@ func TestCallerRules(t *testing.T) {
 		mtlstest.Allow("ssh-proxy", "POST", "/audit/v1/emit-event"),
 		mtlstest.Allow("rdp-vnc-proxy", "POST", "/audit/v1/emit-event"),
 		// a compromised service that is not an emitter cannot write the trail
-		// The Vault writes its rotations since ADR-0037; Authorization still has nothing to write.
+		// The Vault writes its rotations since ADR-0037, Authorization the policies it creates since ADR-0225.
 		mtlstest.Allow("password-vault", "POST", "/audit/v1/emit-event"),
 		mtlstest.Allow("authentication", "POST", "/audit/v1/emit-event"), // ADR-0064: logins and second-factor gestures
 		mtlstest.Deny("authentication", "GET", "/audit/v1/verify-chain"),
-		mtlstest.Deny("authorization", "POST", "/audit/v1/emit-event"),
+		mtlstest.Allow("authorization", "POST", "/audit/v1/emit-event"),
+		mtlstest.Deny("authorization", "GET", "/audit/v1/verify-chain"),
 		// it writes the reads of a recording before it serves them (ADR-0022)
 		mtlstest.Allow("command-recorder", "POST", "/audit/v1/emit-event"),
 		mtlstest.Allow("command-recorder", "POST", "/audit/v1/recording-checkpoints"),
@@ -81,6 +82,15 @@ func TestCallerRules(t *testing.T) {
 		mtlstest.Deny("authentication", "POST", "/audit/v1/me/activity"),
 		mtlstest.Deny("session-broker", "POST", "/audit/v1/me/activity"),
 		mtlstest.Deny("agent", "POST", "/audit/v1/me/activity"),
+		// The audit journal (ADR-0212): the Gateway alone, which checks the reader's permission.
+		mtlstest.Allow("api-gateway", "POST", "/audit/v1/journal/search"),
+		mtlstest.Allow("api-gateway", "POST", "/audit/v1/journal/event"),
+		mtlstest.Deny("api-gateway", "GET", "/audit/v1/journal/search"),
+		mtlstest.Deny("admin-cli", "POST", "/audit/v1/journal/search"),
+		mtlstest.Deny("admin-cli", "POST", "/audit/v1/journal/event"),
+		mtlstest.Deny("session-broker", "POST", "/audit/v1/journal/search"),
+		mtlstest.Deny("command-recorder", "POST", "/audit/v1/journal/event"),
+		mtlstest.Deny("agent", "POST", "/audit/v1/journal/search"),
 	})
 }
 
@@ -94,6 +104,8 @@ func TestEveryRegisteredRouteHasACaller(t *testing.T) {
 		{Method: "GET", Path: "/audit/v1/secret-injections"},
 		{Method: "POST", Path: "/audit/v1/reports/privileged-activity"},
 		{Method: "POST", Path: "/audit/v1/me/activity"},
+		{Method: "POST", Path: "/audit/v1/journal/search"},
+		{Method: "POST", Path: "/audit/v1/journal/event"},
 		{Method: "POST", Path: "/audit/v1/session-metadata/attestations"},
 		{Method: "GET", Path: "/audit/v1/session-metadata/head"},
 		{Method: "GET", Path: "/audit/v1/session-alerts"},

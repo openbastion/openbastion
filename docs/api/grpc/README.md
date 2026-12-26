@@ -83,6 +83,7 @@ message CreateSessionRequest {
   string privileged_account_id = 2;
   Protocol protocol = 3;
   string justification = 4;
+  // Session ordinaire : 1..480, 60 si absente ; hors bornes, INVALID_ARGUMENT (400).
   int32 duration_minutes = 5;
   // Dérogation d'urgence à l'enregistrement (ADR-0009). Exige une justification
   // d'au moins 10 caractères, une durée bornée par la plateforme et une politique
@@ -104,6 +105,11 @@ message Session {
   // à l'approbation il devient décision + durée demandée.
   string decided_by = 9;
   google.protobuf.Timestamp decided_at = 10;
+  bool approval_required = 11;  // la demande attend l'approbation d'une autre personne (ADR-0067)
+  string ticket = 12;           // référence de la demande, absente si aucun ticket accepté
+  // La personne pour qui un administrateur a ouvert la session (ADR-0207) ; vide sinon. Elle
+  // seule s'y connecte ; requested_by reste l'administrateur.
+  string on_behalf_of = 13;
 }
 
 message DecideBreakGlassRequest {
@@ -138,6 +144,8 @@ message TerminateSessionRequest {
 }
 ```
 
+**Durée d'une session ordinaire.** Le Broker tient les bornes du contrat REST : 60 minutes si la durée est absente, refus `400` hors de 1 à 480. Le refus vient après le contrôle d'accès ; il est enregistré comme session `denied` et audité (`session.create`, échec), sans conserver la durée demandée. Une demande en attente enregistrée auparavant hors de ces bornes ne peut plus être approuvée (`403`), seulement rejetée. Le break-glass garde sa propre limite (`BREAKGLASS_MAX_MINUTES`).
+
 **Double validation du break-glass (ADR-0011).** Sous la configuration par défaut (`BREAKGLASS_APPROVAL=required`), `CreateSession(break_glass=true)` qui passe les verrous d'ADR-0009 renvoie une session au statut `PENDING_APPROVAL` : pas de `session.create`, pas de scope, pas de ticket. `ApproveBreakGlass` la rend `ACTIVE` (la durée demandée court à partir de l'approbation) ; `RejectBreakGlass` la rend `DENIED`. Mise en œuvre HTTP/JSON dans le sandbox : `POST /sessions/{id}/approve|reject`, corps `{decidedBy, actorRoles}` **construit par le Gateway** à partir du jeton vérifié (le corps du client est écarté) ; réponses `200`, `403` (soi-même, politique `breakglass-approve:account:{id}` absente, dérogation coupée ou hors limite), `404`, `409` (déjà décidée, périmée, pas une demande break-glass), `503` (une dépendance ne répond pas : la décision n'est pas prise). La décision est auditée **avant** d'agir (`session.breakglass_approved` / `session.breakglass_rejected`) et passe par une comparaison-échange atomique : une seule décision par demande.
 
 **Découverte des demandes en attente et notification (ADR-0012).** `ListPendingApprovals` est ce que l'approbateur appelle pour voir ce qu'il peut décider ; mise en œuvre HTTP/JSON dans le sandbox : `GET /sessions?status=pending_approval&page=&pageSize=` (`docs/api/rest/openapi.yaml`), où le Gateway ne relaie que `status`, `page` et `pageSize` et pose `callerId` et `actorRoles` (rôles séparés par des virgules) d'après le jeton vérifié. Réponses : `200` (liste, vide pour qui n'a aucune autorité), `400` (autre statut que `pending_approval`), `403` (appelant non identifié), `503` (une dépendance ne répond pas : jamais de liste partielle). Le Broker interroge l'Authorization Service une fois par compte distinct. Côté sortie, le Broker déclare un port `ApprovalNotifier` — sans valeur de retour, appelé après coup (demande enregistrée ; décision gagnée) — dont l'adaptateur est un webhook `POST` JSON (`BREAKGLASS_NOTIFY_URL`, hors maillage mTLS) portant `event` (`breakglass.requested|approved|rejected`), `sessionId`, `accountId`, `requestedBy`, `decidedBy`, `durationMinutes`, `expiresAt`, `at` et `text` ; ni justification ni rien de la cible. Ce n'est pas un contrat gRPC : le Notification Service de la v0.0.1 remplacera l'adaptateur sans toucher le Broker.
@@ -145,6 +153,14 @@ message TerminateSessionRequest {
 **Plafond de demandes en attente et signature du webhook (ADR-0013).** Le port `SessionRepository` gagne deux méthodes : `CountPending(requestedBy, now)` (demandes en attente, non échues, de ce demandeur) et `SaveIfUnderPendingLimit(session, limit, now)` — compter et enregistrer **en une opération atomique** (verrou de la base : `pg_advisory_xact_lock` par demandeur en PostgreSQL ; un seul verrou en mémoire), de sorte que plusieurs réplicas du Broker ne dépassent jamais le plafond. Le Broker compte d'abord (après l'Authorization Service : seul qui peut demander apprend quelque chose), puis enregistre atomiquement ; la demande qui perd la course est enregistrée `denied` et son second événement d'audit `session.breakglass_requested` dit `success=false` (le dernier décide). Sur le HTTP/JSON du sandbox : `POST /sessions` répond `429` (plafond atteint, le corps le dit) ou `503` (décompte impossible — refus par défaut, cause dans le journal seulement). Le webhook, lui, porte deux en-têtes quand `BREAKGLASS_NOTIFY_SECRET` est fixé : `X-OpenBastion-Timestamp` (secondes Unix, à l'envoi) et `X-OpenBastion-Signature: v1=<hex HMAC-SHA256(secret, timestamp "." corps exact)>`. Origine, intégrité, fraîcheur ; ni confidentialité ni anti-rejeu dans la tolérance du récepteur.
 
 **Connexion réservée au demandeur (ADR-0011).** `POST /sessions/{id}/connect` (HTTP, `docs/api/rest/openapi.yaml` — hors de ce proto) porte désormais `{callerId}`, posé par le Gateway ; le Broker refuse (`403`) tout autre que `requested_by`, approbateur compris. Le Broker ne transmet la dérogation au proxy (`break_glass` de `EstablishSession`) que si la session a été approuvée, quand l'approbation est requise.
+
+**Demandeur et détenteur (ADR-0207).** Quand `on_behalf_of` est renseigné, `requested_by` est l'administrateur qui a ouvert la session et `on_behalf_of` la personne qui la détient. Partout où ce document dit « le demandeur » pour se connecter, obtenir un ticket ou un écran, saisir un secret, être observé ou pris en main, voir ses droits réévalués ou lister « ses » sessions, il s'agit alors du **détenteur seul**. Les deux peuvent la lire et la terminer ; aucun des deux ne la décide ni ne la revoit. Le plafond d'ADR-0013 reste celui de l'administrateur.
+
+**Ouvrir une session pour un tiers (ADR-0207).** `POST /sessions/on-behalf`, appelable par `api-gateway` seul, corps `{targetAccountId, protocol, onBehalfOf, justification, ticket, durationMinutes, requestedBy, actorRoles}` (64 Kio au plus, champ inconnu refusé). La Gateway pose les deux derniers d'après le jeton et refuse un corps client qui les porte. HTTP/JSON seulement, pas de RPC.
+- Ordre : forme (`400`) ; `session:create-on-behalf` sur `session-on-behalf:account:{id}` pour l'appelant (`403`) ; bénéficiaire connu, actif et titulaire de `session:create` sur le compte (`403`, même réponse pour les trois causes) ; compte (`404`, `409`) ; approbateur, si le compte en exige un (`409`) ; `session.admin_launch_started` (`503` s'il ne peut pas être écrit) ; création.
+- Les refus portent `{code, message}`. À partir du droit de l'appelant, chacun est aussi un événement d'audit, dont `reason_code` dit la cause. Aucun n'écrit de ligne : elle apparaîtrait dans « Mes sessions » du bénéficiaire.
+- `POST /sessions` refuse `onBehalfOf` (`400`), quelle que soit sa casse et même nul.
+- Le webhook d'ADR-0012 porte en plus `onBehalfOf` pour ces sessions.
 
 **Lecture d'une session : son demandeur, son décideur ou une politique de lecture (ADR-0019).** `GetSession` est implémenté en HTTP/JSON par `GET /sessions/{id}?callerId=&actorRoles=`, où `callerId` et `actorRoles` (rôles séparés par des virgules, **encodés**) sont **construits par le Gateway** à partir du jeton vérifié : la requête et le corps du client sont écartés, et la route n'est appelable que par le Gateway (ADR-0010 ; le Vault, le proxy, l'enregistreur et l'outil d'exploitation sont refusés à la porte). Le Broker sert le demandeur de la session et la personne qui l'a décidée (`DecidedBy`) sans consulter personne, et tout autre appelant seulement s'il détient une politique sur la ressource `session-read:account:{accountId}` (action `session:read`, refusée par défaut, préfixe distinct de `vault:`, `breakglass:`, `breakglass-approve:` et `session-terminate:`). Ordre : l'appelant vide (`403`), la session (`404`), l'appelant (`403`, quel que soit l'état), l'Authorization Service (`503`, échec fermé, pour un tiers seulement), l'audit (`503`, pour un tiers seulement, ADR-0021) ; une erreur du store qui n'est pas « introuvable » est un `503`, jamais un `404`. Le refus ne dit rien de la session (pas même la raison de l'Authorization Service, qui nomme le compte). **Une lecture servie à un titulaire de politique est enregistrée *avant* d'être servie (ADR-0021)** : événement `session.read`, `success=true`, ressource `session`, sous le nom de l'appelant que le Gateway a nommé, sans budget ; si l'événement ne peut pas être écrit la lecture n'est pas servie (`503`, la cause dans le journal du Broker) — c'est « enregistrer ou refuser » appliqué à ce qui divulgue. **Une lecture servie au demandeur ou au décideur n'écrit rien** et ne dépend pas de l'audit, et toute lecture reste hors du budget d'actions (ADR-0016) ; **un refus est audité, dans la limite d'un budget par identité (ADR-0020)** : événement `session.read`, `success=false`, ressource `session`, sous le nom de l'appelant que le Gateway a nommé (jamais le demandeur, jamais une valeur de la requête du client), au plus une rafale `SESSION_READ_AUDIT_BURST` (10) puis `SESSION_READ_AUDIT_RATE_PER_MINUTE` (6) par minute, par processus ; le refus est identique que l'événement soit écrit ou non, et une panne de l'audit n'en change pas la réponse (elle est dans le journal du Broker). Aucun changement de schéma ni de proto : `GetSessionRequest` portait déjà `RequestContext`. Réponses : `200`, `401`, `403`, `404`, `503`.
 
@@ -156,6 +172,8 @@ message TerminateSessionRequest {
 - Le Gateway ne relaie une page que si chaque session a pour demandeur l'utilisateur du jeton.
 
 **Fin de session : son demandeur ou une autorité déclarée (ADR-0017).** `TerminateSession` est implémenté en HTTP/JSON par `DELETE /sessions/{id}` avec un corps `{callerId, actorRoles}` **construit par le Gateway** à partir du jeton vérifié (le corps du client est écarté ; sans `callerId`, `403`). Le Broker accepte le demandeur de la session sans consulter personne, et tout autre appelant seulement s'il détient une politique sur la ressource `session-terminate:account:{accountId}` (refusé par défaut, préfixe distinct de `vault:`, `breakglass:` et `breakglass-approve:`). Ordre : la session (`404`), l'appelant (`403`, quel que soit l'état), l'état (`409`) ; Authorization injoignable : `503`, rien n'est terminé. Le refus est audité (`session.terminate`, échec) sous le nom **de l'appelant** ; le succès l'est, après l'action, sous le nom de celui qui a terminé. Le passage à `terminated` est une comparaison-échange (`SaveIfStatus`, depuis `active`) : de deux personnes simultanées, une réussit. Aucun changement de schéma ni de proto : `TerminateSessionRequest` portait déjà `RequestContext`. Réponses : `200`, `403`, `404`, `409`, `429` (budget d'actions, ADR-0016), `503`. **Terminer coupe (ADR-0018, voir §4) :** le Broker appelle la révocation du proxy **avant** de changer son enregistrement ; si le proxy ne confirme pas, rien n'est terminé (`503`).
+
+**Terminaison groupée (ADR-0224).** `POST /sessions/terminate`, appelable par `api-gateway` seul, corps `{sessionIds, reason, callerId, actorRoles}` construit par la Gateway à partir du jeton (64 Kio au plus, champ inconnu refusé). Réponse `{batchId, results: [{sessionId, outcome}]}`, dans l'ordre reçu ; `outcome` vaut `terminated`, `forbidden`, `not_found`, `not_active` ou `unavailable`. Chaque session suit `TerminateSession` ; 8 à la fois, 15 s par révocation, 60 s pour le lot. Lot hors bornes : `400` ; sans `callerId` : `403`. La cause d'un `unavailable` est dans le journal du Broker, pas dans la réponse. Pas de message proto : la route n'existe qu'en HTTP/JSON.
 
 ## 4. Session Broker → Proxy — `ProxyControl`
 
@@ -215,6 +233,18 @@ message EstablishSessionRequest {
   string account_id = 16;
   bool ssh_tunnel_allowed = 17;
   SSHTunnelPolicy ssh_tunnel_policy = 18;
+  // SSH seulement (ADR-0228) : politique de commande du compte, figée pour cette connexion. Absente : aucune.
+  CommandPolicy command_policy = 19;
+}
+
+message CommandPolicy {
+  repeated CommandRule rules = 1; // 64 au plus ; l'audit nomme une règle par son rang
+  string otherwise = 2;           // allow ou deny : commande qu'aucune règle ne nomme
+}
+
+message CommandRule {
+  string command = 1; // un programme et, si besoin, ses premiers mots
+  string outcome = 2; // allow, alert ou deny
 }
 
 message SSHTunnelPolicy {
@@ -229,6 +259,7 @@ message SSHTunnelDestination {
 message EstablishSessionResponse {
   string proxy_endpoint = 1;
   string connection_ticket = 2;    // jeton à usage unique, consommé à la connexion du client
+  string command_policy_sha256 = 3; // empreinte de la politique que le proxy appliquera (ADR-0228)
 }
 
 message TerminateSessionRequest {
@@ -253,6 +284,8 @@ message HealthStatus {
 **Droits SFTP navigateur (ADR-0202).** `browser_sftp_upload_enabled` et `browser_sftp_download_enabled` sont résolus par le Session Broker depuis la politique persistée du compte ; ils sont faux si la fonctionnalité ou la direction n'est pas explicitement activée. Le Broker les transmet à l'instance SSH Proxy sélectionnée dans `EstablishSessionRequest`. Seul le SSH Proxy les consomme pour ouvrir le canal SFTP navigateur et appliquer les contrôles de direction ; les autres proxies les ignorent. Ils ne contiennent ni chemin, ni nom d'utilisateur cible, ni secret et ne remplacent jamais le ticket à usage unique de session.
 
 **Transfert local SSH (ADR-0204).** `ssh_tunnel_allowed` est un droit lié à la session, vérifié par Authorization sur `ssh-tunnel:account:{id}` / `session:tunnel:open` lors de la création, signé avec les métadonnées de session et transmis par le Broker. `ssh_tunnel_policy` est la liste exacte des destinations `{host, port}` issue du Vault ; elle est vide par défaut et limitée à 32 entrées. `actor_id` et `account_id` sont injectés par le Broker mTLS, jamais par le client SSH. Le proxy n'accepte `direct-tcpip` que si le droit et l'entrée exacte sont présents. Il résout le DNS côté serveur, valide toutes les adresses et se connecte à une IP validée. Il acquitte `session.tunnel_opened` avant `Accept`, refuse si l'audit est indisponible, puis émet `session.tunnel_closed` avec octets et durée. Le contenu du tunnel n'est pas enregistré ni inspecté ; les canaux autres que `session` et `direct-tcpip` ainsi que le forwarding distant restent refusés. Un proxy SOCKS (`-D`) peut ouvrir des canaux `direct-tcpip`, mais chacun reste borné à la même allowlist exacte. Limite de protocole : `ProxyJump` vers un serveur SSH explicitement présent dans l'allowlist est techniquement possible ; le proxy ne peut distinguer ce flux TCP d'un flux applicatif sans inspecter le contenu. La politique de compte et le droit sont figés au moment où le ticket est émis ; les changements s'appliquent aux connexions suivantes, la révocation de session coupe les canaux existants.
+
+**Politique de commande SSH (ADR-0228).** À chaque connexion SSH, le Broker lit la politique du compte au Vault (`GET /vault/v1/accounts/{id}`, champ `commandPolicy`, toujours présent). Un champ absent ou invalide refuse la connexion (`503`) : un Vault trop ancien n'est pas pris pour un compte sans politique. Une politique qui refuse ou signale quelque chose est envoyée dans `command_policy` ; le proxy la valide, la fige avec le ticket et rend son empreinte SHA-256 dans `command_policy_sha256`. Le Broker compare ; une empreinte absente ou différente (proxy trop ancien) refuse la connexion. Le proxy répond `400` si la politique est invalide, si le protocole n'est pas `ssh` ou si l'acteur ou le compte manque, `503` s'il n'a pas de client d'audit. `rdp-vnc-proxy` ne reçoit jamais ce champ.
 
 **Révocation d'une session (ADR-0018).** `TerminateSession` est implémenté côté proxy SSH par une route HTTP interne, `POST /internal/v1/revoke-session`, **appelable par le seul Session Broker** (ADR-0010 : une règle par route ; Vault, Gateway et outil d'exploitation sont refusés à la porte). Corps : `{"session_id": "...", "ttl_seconds": N}` — `N` est le temps que la session avait encore, plus une marge d'une minute (`RevocationMargin`) : c'est la durée pendant laquelle le proxy se souvient de la révocation (plafonnée à 7 jours). Réponse `200` `{"tickets_revoked": n, "connections_cut": m}` **seulement quand plus aucune connexion de la session ne reste ouverte** ; `503` si une connexion ne s'est pas fermée dans les 5 secondes (ou si le proxy n'a pas de registre), `400` pour un corps invalide (identifiant vide, `ttl_seconds` nul ou négatif), `405` hors `POST`. Idempotente : une session inconnue du proxy est un `200` qui ne coupe rien. Dans cet ordre, le proxy se souvient de la révocation, signale l'arrêt à chaque connexion ouverte (cause `ErrSessionRevoked`), jette les tickets non utilisés (leur jeton de portée Vault avec eux), attend la fin des relais. Dès lors, `establish-session` répond `409` pour cette session, et `Serve` refuse d'enregistrer une connexion pour elle (`proxycore.LiveSessions`, partagé avec le pipeline). Le proxy audite `session.revoked` (succès) pour chaque connexion coupée, puis `session.terminate`. **Limites :** le proxy est en instance unique dans le MVP (tickets, connexions et mémoire des révocations sont en mémoire : avec plusieurs réplicas la révocation en atteindrait un) ; la mémoire est perdue au redémarrage (sans danger : le Broker n'émet plus de ticket pour une session terminée).
 
@@ -355,11 +388,12 @@ message AuthorizeScopeResponse {
 message FetchCredentialRequest {
   string scope_token = 1;          // émis par AuthorizeScope, à usage unique
   string calling_proxy_id = 2;     // dérivé du certificat mTLS, vérifié contre le scope ; en HTTP/JSON facultatif, et une discordance avec le certificat est un 403 (ADR-0010)
+  string ssh_public_key = 3;       // clé publique Ed25519 de la session, à signer pour un compte "certificate" ; ignorée sinon (ADR-0226)
 }
 
 message FetchCredentialResponse {
   bytes credential_material = 1;   // en mémoire uniquement côté appelant ; jamais journalisé
-  string credential_type = 2;      // ex. "ssh_private_key", "password"
+  string credential_type = 2;      // "password", ou "ssh-certificate" : un certificat pour ssh_public_key (ADR-0226)
   google.protobuf.Timestamp valid_until = 3;
   string target_host = 4;          // cible liée au secret (ADR-0039)
   string host_key = 5;             // clé SSH épinglée, utilisée seulement par le moteur SSH (ADR-0039)
@@ -382,6 +416,7 @@ message OnboardAccountRequest {
   string host_key = 9;             // obligatoire pour SSH ; vide pour VNC/RDP, où SetTLSPin est requis (ADR-0071)
   string reconciliation_account_id = 10; // ADR-0037 ; obligatoire pour "scheduled"
   int32 rotation_interval_days = 11;     // 1..365 pour "scheduled", 0 sinon (ADR-0040)
+  string ssh_authentication = 12;        // "password" (défaut) | "certificate" : aucun secret stocké (ADR-0226)
 }
 
 message GetAccountRequest {
@@ -507,7 +542,7 @@ message GetCommandRecordingResponse {
 }
 ```
 
-**Ce que `StreamCommandEntries` transporte réellement.** Ce que le proxy envoie est la commande telle que l'opérateur l'a *saisie* (édition de ligne appliquée : retour arrière, Ctrl-C/U/W), pas telle que le shell de la cible l'a exécutée — historique et complétion ne sont pas reconstitués. Une ligne saisie à un prompt de secret (sudo, su, ssh…) est remplacée côté proxy par le marqueur `[redacted: input at a secret prompt]` avant tout envoi ; un marqueur plutôt qu'un silence, pour qu'un faux prompt affiché par un initié reste visible dans le replay. **Enregistrer ou refuser (ADR-0008).** Par défaut (`RECORDING_POLICY=required`), l'enregistrement est une condition de la session, pas un canal parallèle :
+**Ce que `StreamCommandEntries` transporte réellement.** Ce que le proxy envoie est la commande telle que l'opérateur l'a *saisie* (édition de ligne appliquée : retour arrière, Ctrl-C/U/W), pas telle que le shell de la cible l'a exécutée — historique et complétion ne sont pas reconstitués ; une ligne validée après une touche que le proxy ne suit pas porte alors la marque `[keys the proxy cannot follow were used: the command run may differ]`, seule si rien n'a été tapé (ADR-0008, complément du 25 décembre 2026). Une ligne saisie à un prompt de secret (sudo, su, ssh…) est remplacée côté proxy par le marqueur `[redacted: input at a secret prompt]` avant tout envoi ; un marqueur plutôt qu'un silence, pour qu'un faux prompt affiché par un initié reste visible dans le replay. **Enregistrer ou refuser (ADR-0008).** Par défaut (`RECORDING_POLICY=required`), l'enregistrement est une condition de la session, pas un canal parallèle :
 
 - *Admission* — à `EstablishSession` (avant d'émettre le ticket) puis à nouveau à la connexion du client, avant de récupérer le credential, le proxy sonde la disponibilité du recorder (`GET /readyz` dans l'implémentation HTTP/JSON actuelle : le recorder répond `200` seulement s'il pourrait écrire, c'est-à-dire base joignable **et** inscriptible — un réplica en lecture seule est « non prêt »). Non prêt ⇒ `EstablishSession` est refusé (`UNAVAILABLE` ; `503 recording unavailable` en HTTP) et `session.recording_unavailable` est audité.
 - *Acquittement* — le proxy n'envoie une ligne de commande à la cible qu'**après** que le recorder a accepté le lot (tout ou rien). Un échec d'enregistrement ⇒ la commande n'est pas exécutée, la session est terminée, l'opérateur est prévenu, `session.recording_lost` est audité.
@@ -560,7 +595,7 @@ message EmitEventResponse {
 
 Les détails sont des métadonnées bornées (clé `a-z`, chiffres, `_` et `.` ; valeur UTF-8 sans contrôle, 256 octets au plus ; 16 entrées). Ils sont persistés et archivés avec l'événement. Leur première émission fait passer la chaîne au hash v4 ; les événements suivants restent en v4, tandis que les anciens hashes v1 à v3 restent vérifiables. Pour ADR-0067, le Broker y place la référence `ticket`, jamais un secret.
 
-**Alertes poussées (ADR-0045).** Le contrat d'`EmitEvent` ne change pas. Après l'écriture, un événement dont le couple (action, émetteur du certificat) est une alerte déclarée — aujourd'hui `vault.rotation_overdue` écrit par `password-vault` — est poussé par l'Audit Service vers `ALERT_NOTIFY_URL`, hors de la requête : la réponse n'attend pas le canal et n'en dit rien. Le même événement écrit par un autre émetteur est enregistré et n'est pas poussé. Le message sortant est décrit dans `docs/administration/notifications.md` ; ce n'est pas un contrat gRPC.
+**Alertes poussées (ADR-0045).** Le contrat d'`EmitEvent` ne change pas. Après l'écriture, un événement dont le couple (action, émetteur du certificat) est une alerte déclarée — aujourd'hui `vault.rotation_overdue` écrit par `password-vault`, `session.reevaluation_unavailable` écrit par `session-broker`, `auth.directory_resync_failed` écrit par `authentication` et `audit.export_failing` écrit par l'Audit Service lui-même — est poussé par l'Audit Service vers `ALERT_NOTIFY_URL`, hors de la requête : la réponse n'attend pas le canal et n'en dit rien. Le même événement écrit par un autre émetteur est enregistré et n'est pas poussé. Le message sortant est décrit dans `docs/administration/notifications.md` ; ce n'est pas un contrat gRPC.
 
 ## 8. Broker/Gateway/Workflow Service → Authorization Service — `Authorization`
 
@@ -586,7 +621,7 @@ message CheckAccessRequest {
 message CheckAccessResponse {
   bool allowed = 1;
   bool requires_approval = 2;     // réservé, toujours false ; ADR-0138 résout N+1 dans Workflow Service
-  string decision_reason = 3;
+  string decision_reason = 3;       // va à l'utilisateur refusé : ne nomme jamais une politique (ADR-0225)
 }
 
 // ADR-0131 : les capacités de l'Admin UI, demandées par la Gateway pour les rôles du jeton
@@ -612,6 +647,10 @@ message CapabilitiesResponse {
 `Capabilities` n'accorde rien : c'est une image des politiques qui façonne l'interface. Une question exacte suit `CheckAccess` ; une question par préfixe est un majorant (`AllowsSomeUnder` : un `deny` qui couvre tout le préfixe l'emporte). Liste vide ou au-delà de 32, champ inconnu, ressource ou action vide ou de plus de 256 octets : `400` ; magasin des politiques en panne : `503` sans détail.
 
 Depuis ADR-0138, le certificat mTLS `workflow-service` est également autorisé à appeler `CheckAccess` pour vérifier le candidat N+1 : `resource=session-approve:account:{account_id}`, `action=session:approve`, `context.actor_user_id` égal à l'approbateur candidat. Cette vérification est indépendante de la relation hiérarchique ; le service refuse si la politique n'autorise pas explicitement l'action.
+
+Depuis ADR-0225, trois routes de plus, HTTP/JSON sous mTLS, pour le certificat `api-gateway` **seul** : `POST /authz/v1/policies/list`, `/authz/v1/policies/explain` et `/authz/v1/policies/simulate`. Pas de RPC Protobuf. Leurs corps sont ceux des routes publiques (`docs/api/rest/openapi.yaml`), en camelCase, avec deux champs que seule la Gateway remplit, depuis le jeton vérifié : `actorId` et `actorRoles`. Pour `explain`, elle envoie aussi `userId` **et** les rôles actuels du compte, lus dans Authentication (jusqu'à 1 024, ou aucun) ; sans `userId`, 1 à 32 rôles. Authorization vérifie elle-même `authz:policy:read` et écrit l'audit avant de répondre. Champ inconnu ou valeur hors bornes : `400` ; droit absent : `403` ; politiques ou audit muets : `503`.
+
+Depuis ADR-0231, `POST /authz/v1/policies/{policy_id}/withdraw`, `api-gateway` **seul** aussi : `{actorId, actorRoles, reason, proof}`. `200` avec la politique retirée ; `428` avec `{challenge, expiresIn, factors, webauthn}` pour un `deny` ; refus en un mot, que la Gateway relaie. `simulate` prend `policy` **ou** `withdraw`. **Authorization appelle alors Authentication** (`AUTHENTICATION_URL`, certificat `authorization`) : `POST /auth/v1/internal/policy-proof`, § 27. **Depuis ADR-0232**, la création d'un `allow` (`POST /authz/v1/policies`, champ `proof`) fait de même et répond `428`, `403` et `429` dans les mêmes termes ; un `403 second_factor_unavailable`, que seule Authentication peut dire, la laisse passer et s'écrit à l'audit (`second_factor` : `none`).
 
 ## 9. Flux MVP annoté au niveau RPC
 
@@ -646,6 +685,10 @@ sequenceDiagram
     end
     PXY->>CRED: FetchCredential(scope_token, calling_proxy_id)
     CRED-->>PXY: credential_material, target_host, host_key (ADR-0039)
+    alt adresse de la cible refusée après résolution (ADR-0222)
+        PXY->>AUD: EmitEvent(action="session.target_refused", success=false)
+        Note over PXY,TGT: aucune connexion ; l'opérateur lit target_unreachable
+    end
     PXY->>TGT: Connexion SSH native — la clé d'hôte présentée doit être host_key
     alt clé d'hôte différente, ou target_host autre que celui du Broker
         PXY->>AUD: EmitEvent(action="session.host_key_mismatch", success=false)
@@ -684,7 +727,9 @@ Le service gRPC est défini dans `proto/recording/v1/recording.proto`. `StreamVi
 
 `RecordVideoEvent` est réservé à l'identité mTLS `rdp-vnc-proxy`. Il accepte deux sortes de marqueurs, sur les protocoles `vnc`/`rdp` : `secret_injection_started` avec `source=vault` (un secret du Vault, sans empreinte), et, depuis ADR-0133, `secret_paste_started` avec `source=operator` (un mot de passe de l'opérateur : `paste_bytes` de 1 à 512, `paste_salt` 32 hexadécimaux, `paste_sha256` = SHA-256(sel ‖ texte) en 64 hexadécimaux, jamais le texte). Une contrainte de la table refuse tout autre mélange (`003_video_paste_events.sql`). `event_id` est une clé d'idempotence ; `occurred_at` est attribué par le Video Recorder. L'acquittement n'est renvoyé qu'après insertion PostgreSQL. Le marqueur ne contient aucun contenu, longueur, empreinte ou extrait du secret et ne consomme aucune séquence image. `video_recording_events` est append-only et ne porte volontairement pas de clé étrangère vers `video_recordings` : un marqueur peut être persisté avant la première image ou l’ouverture du flux vidéo.
 
-`GetVideoEvents` est réservé à l'identité mTLS `api-gateway`. La Gateway transmet l'utilisateur et les rôles du jeton vérifié ; le Recorder vérifie `recording:session:read` sur `recording:session:{id}` puis écrit `recording.read` avant chaque page, même vide. Les pages sont triées par `(occurred_at, event_id)` et utilisent un curseur opaque lié à la session, avec une limite maximale de 100. Route publique : `GET /sessions/{sessionId}/recording/video/events`. Le marqueur prouve une tentative, pas le succès de l'injection ; l'audit `session.secret_injected`/`session.secret_injection_failed` reste l'autorité pour le résultat.
+`GetVideoEvents` est réservé à l'identité mTLS `api-gateway`. La Gateway transmet l'utilisateur et les rôles du jeton vérifié ; le Recorder vérifie `recording:session:read` sur `recording:session:{id}` puis écrit `recording.read` avant chaque page, même vide. Les pages sont triées par `(occurred_at, event_id)` et utilisent un curseur opaque lié à la session, avec une limite maximale de 100. Route publique : `GET /sessions/{sessionId}/recording/video/events`. Le marqueur prouve une tentative, pas le succès de l'injection ; l'audit `session.secret_injected`/`session.secret_injection_failed` reste l'autorité pour le résultat. `markers_only` laisse de côté les entrées `screen_input` (route publique : `?kind=markers`) ; la lecture est alors auditée avec `recording_kind=video_markers`.
+
+`GetVideoInputAuthors` (ADR-0206) est réservé à `api-gateway`, avec les mêmes contrôles et le même audit préalable (`recording_kind=video_input_authors`). Il rend les plages d'entrées consécutives d'un même auteur, sans jamais réunir deux auteurs, deux prises en main ou deux modes. Limites : 100 plages et 100 000 entrées lues par page ; une plage coupée reprend à la page suivante. Route publique : `GET /sessions/{sessionId}/recording/video/authors`.
 
 
 ## 13. Contrats gRPC des agents — exception limitée à ADR-0050
@@ -716,6 +761,8 @@ Contrat Protobuf source : `proto/authentication/v1/action_step_up.proto`. Transp
 | `POST /auth/v1/internal/action-step-up/consume` | `session-broker` seulement | même contexte complet + `grant` | `{"consumed": true}` si la consommation atomique réussit ; sinon refus |
 
 Les trois appels vérifient le même tuple utilisateur/session/compte/protocole/action. Le défi est aléatoire, conservé par SHA-256, valable 2 minutes et détruit après 5 échecs ou sa consommation. Le facteur autorisé dépend des facteurs enrôlés et des rôles stricts : TOTP est refusé pour un rôle strict, WebAuthn reste obligatoire. La réponse de vérification est un grant opaque à usage unique, non un JWT de connexion ; seule son empreinte est stockée et son usage doit être consommé atomiquement par le Broker. Les réponses portent `Cache-Control: no-store`.
+
+Le même défi prouve aussi un geste d'administration des comptes (§27, ADR-0229 §9) : il est alors lié à l'administrateur, au geste, au compte visé et au SHA-256 de tout ce qui est demandé, jamais à une session. Il ne passe pas par ces routes, et aucun grant n'est émis pour lui.
 
 **Frontière de confiance :** l'identité humaine du contexte provient du jeton vérifié par la Gateway ; le certificat mTLS prouve que l'appelant est le Session Broker. Le Gateway, le proxy et le navigateur ne peuvent pas appeler directement ces routes. Le client mTLS Broker → Authentication et l'orchestration Broker sont branchés. Les routes publiques passent exclusivement par les deux endpoints Gateway décrits au §16 ; le Broker dérive compte/protocole/action de la session persistée et ne retourne jamais le grant.
 
@@ -767,7 +814,8 @@ Contrat Protobuf : `proto/workflow/v1/approval_workflow.proto`. **Le transport r
 | `GET /internal/v1/approval-hierarchy/users/{manager_user_id}/reports` | `api-gateway` | `ListDirectReports` | `approval-hierarchy:read` contrôlé en façade |
 | `PUT /internal/v1/approval-hierarchy/users/{user_id}/manager` | `api-gateway` | `SetManager` | `approval-hierarchy:manage`, révision attendue |
 | `DELETE /internal/v1/approval-hierarchy/users/{user_id}/manager` | `api-gateway` | `DeleteManager` | `approval-hierarchy:manage`, révision attendue |
-| `POST /internal/v1/approval-requests` | `session-broker` | `CreateApprovalRequest` | Worker système ; demandeur recopié depuis la session Broker durable, idempotence par session |
+| `POST /internal/v1/approval-requests` | `session-broker` | `CreateApprovalRequest` | Worker système ; demandeur recopié depuis la session Broker durable, idempotence par session ; `initiator_user_id` si un administrateur a ouvert la session pour le demandeur (ADR-0207) : ni l'un ni l'autre ne décide |
+| `GET /internal/v1/approvers/{user_id}` | `session-broker` | `ResolveApprover` | Le supérieur qui déciderait une demande de cette personne, `404` sans supérieur (ADR-0207) ; ne promet rien, la création le relit |
 | `GET /internal/v1/approval-requests/{request_id}` | `session-broker` | `GetApprovalRequest` | Lecture de la demande référencée par la session |
 | `GET /internal/v1/approval-requests?actor_user_id=&actor_roles=&page=&page_size=` | `session-broker` | `ListPendingApprovals` | Acteur transmis dans le contexte HTTP ; rôles relus par Workflow dans Authentication |
 | `POST /internal/v1/approval-requests/{request_id}/approve` | `session-broker` | `ApproveRequest` | Approver snapshot + Authorization + audit préalable |
@@ -781,7 +829,7 @@ Les listes sont bornées à 100 éléments et ne renvoient que les demandes que 
 
 ## 18. Workflow Service → Authentication Service — `UserDirectory` (ADR-0138)
 
-Contrat Protobuf : `proto/authentication/v1/user_directory.proto`. Transport HTTP/JSON sous mTLS (ADR-0050), route `GET /auth/v1/internal/users/{user_id}/authorization-context`, appelable par le seul certificat `workflow-service`. La réponse porte `user_id`, `exists`, `active` et les rôles actuels. Elle ne contient aucun nom, profil, attribut d'annuaire ou secret. `active` est dérivé de `disabled_at IS NULL` ; les rôles sont transmis à Authorization dans le `RequestContext` du candidat. Le Workflow Service relit cet état à la création, à la liste et à la décision afin qu'un JWT ancien ou une relation hiérarchique ne suffise jamais à autoriser une action.
+Contrat Protobuf : `proto/authentication/v1/user_directory.proto`. Transport HTTP/JSON sous mTLS (ADR-0050), route `GET /auth/v1/internal/users/{user_id}/authorization-context`, appelable par les seuls certificats `workflow-service` et `session-broker` (ADR-0223). La réponse porte `user_id`, `exists`, `active` et les rôles actuels. Elle ne contient aucun nom, profil, attribut d'annuaire ou secret. `active` est dérivé de `disabled_at IS NULL` ; les rôles sont transmis à Authorization dans le `RequestContext` du candidat. Le Workflow Service relit cet état à la création, à la liste et à la décision afin qu'un JWT ancien ou une relation hiérarchique ne suffise jamais à autoriser une action.
 
 **État de livraison** : la migration Authentication 010 et `domain.User` exposent `disabled_at` ; la route `UserDirectory` retourne uniquement l'existence, l'état actif et les rôles actuels. Le certificat `workflow-service` est explicitement autorisé par `CallerRules()` d'Authentication, et les tests couvrent l'identité autorisée, les refus et les réponses bornées. Aucun accès SQL inter-service.
 
@@ -855,3 +903,51 @@ Transport HTTP/JSON sous mTLS, sans message Protobuf. Deux routes, appelables pa
 - **`POST /auth/v1/passkey/verify`** `{challenge, credential}` : `200` le jeton (`{accessToken, expiresIn}`, comme les autres étapes de connexion) ; `401` tout refus, toujours le même corps (`the passkey was refused`) : défi inconnu, expiré ou déjà pris, assertion qui ne vérifie pas (origine, `rpId`, signature, compteur), drapeaux UP ou UV absents, clé inconnue ou de genre `security-key`, `userHandle` d'un autre compte, clone, compte désactivé, compte OIDC, compte d'annuaire absent, désactivé ou sans groupe qui donne un rôle ; `503` audit indisponible (`auth.login_passkey` est écrit avant le jeton), base ou annuaire indisponible.
 
 La Gateway reconstruit les corps : rien pour `start`, `challenge` (chaîne) et `credential` (objet JSON) pour `verify` ; elle relaie la réponse telle quelle. Elle sert `POST /auth/passkey/start` et `POST /auth/passkey/verify` (`openapi.yaml`). Les deux étapes de l'enrôlement (`/auth/v1/mfa/enroll`, `/auth/v1/mfa/webauthn/keys/add`) lisent en plus `kind` (`security-key` par défaut, ou `passkey`), relayé par la Gateway.
+
+## 25. Authorization, Authentication, Password Vault → Session Broker — changement d'accès (ADR-0223 §4)
+
+Transport HTTP/JSON sous mTLS, sans message Protobuf. L'appel dit qu'un droit a peut-être disparu ; il ne porte aucune décision.
+
+- **`POST /internal/v1/reevaluate-sessions`** `{kind, subject, causeEventId}`, champ inconnu refusé, 4 Kio au plus :
+
+  | `kind` | Seul certificat admis | `subject` | Sessions concernées |
+  |---|---|---|---|
+  | `policy` | `authorization` | la politique `deny` ajoutée | toutes les actives |
+  | `user` | `authentication` | l'utilisateur dont les rôles ont changé | les siennes |
+  | `account` | `password-vault` | le compte désactivé | celles de ce compte |
+
+- `202` sans corps : enregistré, ou déjà connu (idempotent par `kind` et `causeEventId`). `400` corps invalide ; `403` `kind` d'un autre émetteur ; `503` base indisponible. L'émetteur représente tout ce qui n'est pas un `202`, toutes les 5 secondes pendant une heure.
+
+## 26. CLI d'administration → Authentication Service — comptes des utilisateurs (ADR-0229)
+
+HTTP/JSON sous mTLS, `POST`, certificat `admin-cli` seulement. Le compte est nommé par son nom (`alice`, `ldap:<id>`, `oidc:<sub>`). `reason` : 10 caractères à 256 octets, sans caractère de contrôle.
+
+| Route | Corps | Réponse |
+|---|---|---|
+| `/auth/v1/users/disable` | `{username, reason}` | `204`, y compris si le compte l'était déjà : tout est coupé de nouveau |
+| `/auth/v1/users/enable` | `{username, reason}` | `200` `{"enabled": bool}` ; `false` : il n'était pas désactivé, rien n'est fait ni écrit |
+| `/auth/v1/users/roles` | `{username, roles, reason}` ; `roles` obligatoire, liste complète, vide admise | `200` `{"added": [], "removed": []}` ; les deux vides : rien n'a changé |
+| `/auth/v1/users/activation-code` | `{username, reason}` | `200` `{"activation_code", "activation_code_expires_at"}`, montré une fois ; `409` compte non local ou désactivé |
+
+Refus communs : `400` motif, rôle ou corps invalide ; `404` compte inconnu ; `409` rôles venus d'un fournisseur, ou compte changé entre-temps ; `503` audit ou base muets, rien n'est fait. `disable`, et `roles` quand il ne fait que retirer, ne dépendent pas de l'audit. `POST /auth/v1/users` (création) répond aussi `503` sans audit.
+
+**`POST /auth/v1/verify`** (Gateway) relit le compte à chaque appel : `200` avec les rôles du jeton **encore** portés par le compte ; `401` jeton invalide, compte absent ou désactivé, jeton d'avant la dernière désactivation ; `503` si le compte ne peut pas être lu. La Gateway ne prend que `401` pour un refus du jeton ; toute autre réponse que `200` donne `503` à son client.
+
+## 27. API Gateway → Authentication Service — administration des comptes par l'API publique (ADR-0229)
+
+HTTP/JSON sous mTLS, certificat `api-gateway` seulement. La Gateway a vérifié le jeton, le droit du geste et celui de chaque rôle, contre le compte à la révision qu'elle envoie ; Authentication refuse l'acteur sur son propre compte, relit la révision, et demande le second facteur.
+
+| Route | Corps | Réponse `200` |
+|---|---|---|
+| `POST /auth/v1/internal/accounts/search` | `{text, state, page}` | `{page, page_size, total, accounts}` |
+| `GET /auth/v1/internal/accounts/{user_id}` | — | le compte |
+| `POST /auth/v1/internal/accounts` | `{actor_user_id, username, display_name, roles, reason, proof}` | `{account, activation_code, activation_code_expires_at}` |
+| `POST /auth/v1/internal/accounts/{user_id}/roles` | `{actor_user_id, revision, reason, roles, proof}` | le compte |
+| `POST /auth/v1/internal/accounts/{user_id}/disable`, `…/enable` | `{actor_user_id, revision, reason, proof}` | le compte |
+| `POST /auth/v1/internal/accounts/{user_id}/activation-code` | `{actor_user_id, revision, reason, proof}` | `{activation_code, activation_code_expires_at}` |
+
+- **Compte** : `{id, username, display_name, identity_source, identity_provider, roles, state, disabled_at, revision}`, jamais une empreinte de mot de passe.
+- **`428`** : un second facteur est demandé ; corps `{challenge, expires_in, factors, webauthn}`. L'appelant renvoie le même corps avec `proof` : `{challenge, factor, code}` ou `{challenge, factor, webauthn}`.
+- **Refus** : un mot en texte brut, le même que celui de l'API publique (`docs/api/rest/openapi.yaml`). La Gateway ne relaie que les mots qu'elle connaît, sous leur statut ; toute autre réponse, un `401` d'abord, devient `503`.
+- **`POST /auth/v1/internal/policy-proof`** (ADR-0231, ADR-0232), certificat **`authorization` seulement** : `{actor_user_id, policy_id, reason, proof}`. `204` : prouvé, une fois, pour cet auteur, cette politique et ce motif. Pour une création : `{actor_user_id, creates: {name, role, resource_pattern, action_pattern, effect}, proof}`, les cinq champs remplis et liés à la preuve ; `policy_id` et `creates` ensemble : `400`. `428`, `403` (`second_factor_*`) et `429` comme ci-dessus. La Gateway est refusée : elle ne peut ni répondre à la place d'Authentication, ni se passer de la preuve.
+- `POST /auth/v1/activate` `{username, code, password}` : relayée de `POST /auth/activate`, sans jeton. `204`, ou `400`, `401`, `429`, `503`.

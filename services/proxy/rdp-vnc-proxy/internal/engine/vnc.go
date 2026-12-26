@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/openbastion/openbastion/pkg/proxycore"
+	"github.com/openbastion/openbastion/pkg/rdp"
 	"github.com/openbastion/openbastion/pkg/screenstream"
 	"github.com/openbastion/openbastion/pkg/vnc"
 )
@@ -18,7 +19,9 @@ var ErrVNCConfiguration = errors.New("rdp-vnc-proxy: VNC target metadata is inco
 // loaded from explicit operator configuration; system roots are never implicit.
 // Missing Vault-issued identity or pin metadata refuses the session before dial.
 type VNCCodec struct {
-	TLSRoots    *x509.CertPool
+	TLSRoots *x509.CertPool
+	// Dial opens the connection to the target (ADR-0222); without it no session opens.
+	Dial        rdp.DialFunc
 	DialTimeout time.Duration
 	// FrameInterval is SCREEN_FRAME_INTERVAL_MS: the least time between two frames of a session.
 	FrameInterval time.Duration
@@ -39,6 +42,7 @@ func (c *VNCCodec) Open(ctx context.Context, cred *proxycore.Credential) (proxyc
 	}
 	client := &vnc.Client{Config: vnc.Config{
 		Address:        cred.TargetHost,
+		Dial:           c.Dial,
 		Username:       cred.TargetUser,
 		Password:       cred.Material(),
 		TLSFingerprint: cred.TLSCertificateSHA256,

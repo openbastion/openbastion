@@ -54,7 +54,7 @@ func TestDialHybridNegotiatesTLSOnlyAfterHybridSelection(t *testing.T) {
 		_ = tlsConn.Close()
 	}()
 
-	transport, err := DialHybrid(context.Background(), TransportConfig{
+	transport, err := DialHybrid(context.Background(), TransportConfig{Dial: plainDial,
 		Address: listener.Addr().String(), TLSFingerprint: pin, TLSRoots: roots,
 		TLSServerName: "rdp.test", DialTimeout: time.Second,
 	})
@@ -121,7 +121,7 @@ func TestDialHybridRejectsDowngradeBeforeTLS(t *testing.T) {
 				}
 				serverErr <- nil
 			}()
-			_, err = DialHybrid(context.Background(), TransportConfig{
+			_, err = DialHybrid(context.Background(), TransportConfig{Dial: plainDial,
 				Address: listener.Addr().String(), TLSFingerprint: strings.Repeat("0", 64),
 				TLSRoots: x509.NewCertPool(), TLSServerName: "rdp.test", DialTimeout: time.Second,
 			})
@@ -231,7 +231,7 @@ func TestDialHybridRejectsCertificatePinMismatch(t *testing.T) {
 		serverErr <- tlsConn.Handshake()
 		_ = tlsConn.Close()
 	}()
-	_, err = DialHybrid(context.Background(), TransportConfig{
+	_, err = DialHybrid(context.Background(), TransportConfig{Dial: plainDial,
 		Address: listener.Addr().String(), TLSFingerprint: impostorPin, TLSRoots: roots,
 		TLSServerName: "rdp.test", DialTimeout: time.Second,
 	})

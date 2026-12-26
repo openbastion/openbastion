@@ -64,7 +64,7 @@ describe("Admin UI — ADR-0205 Shadow observation", () => {
   it("never offers self-observation to the requester", () => {
     const { api } = fakeApi({});
     const { container } = renderObservation(api, session.requestedBy);
-    expect(container.querySelector(".shadow-observation")).toBeNull();
+    expect(container.querySelector('[aria-labelledby^="shadow-observation-"]')).toBeNull();
   });
 
   it("loads an approved request and attaches with same-origin cookie credentials", async () => {
@@ -80,8 +80,10 @@ describe("Admin UI — ADR-0205 Shadow observation", () => {
       send = vi.fn(); close = vi.fn(); constructor(_url: string, _protocol: string) {}
     }
     vi.stubGlobal("WebSocket", IdleWebSocket);
-    renderObservation(api);
+    const { container } = renderObservation(api);
     await screen.findByText("Demande approuvée");
+    // The selector the self-observation test relies on does find the section when it is rendered.
+    expect(container.querySelector('[aria-labelledby^="shadow-observation-"]')).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Ouvrir l'observation" }));
     await waitFor(() => expect(calls.some((call) => call.path.endsWith("/shadow-attach-ticket"))).toBe(true));
     const attach = calls.find((call) => call.path.endsWith("/shadow-attach-ticket"));

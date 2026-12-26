@@ -29,13 +29,13 @@ import (
 
 func TestRDPKerberosConfig_TheTicketIsForThePinnedName(t *testing.T) {
 	cred := rdpTestCredentialWith(t, proxycore.Fetched{TargetDomain: "desk.corp.example.com", KerberosRealm: "CORP.EXAMPLE.COM", KerberosKDCs: []string{"dc1.corp.example.com:88"}})
-	got, err := rdpKerberosConfig(cred, 7*time.Second)
+	got, err := rdpKerberosConfig(cred, 7*time.Second, plainDial)
 	if err != nil || got.Realm != "CORP.EXAMPLE.COM" || got.ServicePrincipal != "TERMSRV/desk.corp.example.com" || got.KDCs[0] != "dc1.corp.example.com:88" || got.Timeout != 7*time.Second {
 		t.Fatalf("%+v, %v", got, err)
 	}
 	for _, name := range []string{"", "10.0.0.5", "2001:db8::1"} {
 		cred := rdpTestCredentialWith(t, proxycore.Fetched{TargetDomain: name, KerberosRealm: "CORP.EXAMPLE.COM", KerberosKDCs: []string{"dc1:88"}})
-		if _, err := rdpKerberosConfig(cred, time.Second); !errors.Is(err, rdp.ErrRDPKerberos) {
+		if _, err := rdpKerberosConfig(cred, time.Second, plainDial); !errors.Is(err, rdp.ErrRDPKerberos) {
 			t.Errorf("a ticket for %q: %v", name, err)
 		}
 	}
@@ -68,7 +68,7 @@ func TestRDPCodec_AKerberosAccountNeverSendsNTLM(t *testing.T) {
 			address, pin, roots, received := fakeHybridTarget(t)
 			cred := rdpTestCredentialWith(t, proxycore.Fetched{TargetHost: address, TLSCertificateSHA256: pin, TargetDomain: "rdp.test",
 				KerberosRealm: realm, KerberosKDCs: []string{kdc}})
-			codec := &RDPCodec{TLSRoots: roots, DialTimeout: 2 * time.Second}
+			codec := &RDPCodec{Dial: plainDial, TLSRoots: roots, DialTimeout: 2 * time.Second}
 			_, err := codec.Open(context.Background(), cred)
 			if err == nil {
 				t.Fatal("the fake target cannot carry a session")

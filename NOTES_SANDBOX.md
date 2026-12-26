@@ -1,5 +1,28 @@
 # Notes sur les contraintes de cet environnement de build
 
+## 2026-12-24 — L'index des ADR est vérifié par `make adr-index-check`
+
+Les deux index de `docs/adr/README.md` sont tenus à la main, et ils dérivaient : la
+PR #449 les avait remis d'aplomb le 10 décembre, et `main` comptait de nouveau
+11 écarts (ADR-0218 dans aucune catégorie, cinq compteurs faux, deux « 9 » en
+section 8, une catégorie de l'index numérique écrite avec une autre apostrophe).
+
+- `scripts/check-adr-index.py` (Python 3, bibliothèque standard) compare les index
+  aux fichiers `NNNN-*.md` : chaque ADR rangé une seule fois, liens exacts, tableau
+  des catégories égal aux sections et compteurs égaux aux lignes, « Ordre » de 1 à n,
+  index numérique trié, complet et de même catégorie que la section, aucune ligne
+  égarée d'un index dans l'autre.
+- `scripts/test-check-adr-index.py` l'éprouve : l'index réel passe, 13 écarts
+  introduits un à un dans une copie sont refusés avec leur message. Contre-épreuve :
+  chacune des huit conditions du contrôle, neutralisée à tour de rôle, fait échouer le banc.
+- `make adr-index-check` lance les deux ; la CI le lance dans le job Documentation
+  (doc seule) et dans Containers (sinon), comme `make license-check`.
+- Index corrigé dans le même commit : ADR-0218 en « Enregistrement et relecture »,
+  avant ADR-0219, qui le cite ; compteurs et ordres recomptés.
+
+Validation : `make adr-index-check`, `make help-check` (55 cibles) et
+`make agent-tooling-test` passent.
+
 ## 2026-12-20 — Le schéma d'architecture globale boucle, discrètement
 
 À la demande du propriétaire, l'animation de `architecture-globale.svg` tourne en
@@ -585,7 +608,7 @@ rotation ou rotation planifiée échue. Lorsque le total dépasse la page charg�
 la couverture partielle est explicitement indiquée. Aucun score de risque,
 état de conformité ou agrégat extrapolé n'est produit.
 
-**Limite d'API constatée** : bien que `/audit/events` figure dans
+**Limite d'API constatée** *(fermée le 23 décembre 2026, ADR-0212)* : bien que `/audit/events` figure dans
 `docs/api/rest/openapi.yaml`, la Gateway n'enregistre actuellement aucune
 route publique correspondante. Le Centre de sécurité n'appelle donc ni cette
 route non implémentée, ni directement l'Audit Service ou sa base. Le flux
@@ -891,7 +914,7 @@ Avant de bâtir le Command Recorder (critère de sortie MVP : « le replay texte
 **Pourquoi un marqueur plutôt que de ne rien enregistrer.** Le texte du prompt vient de la cible, que l'opérateur contrôle : un initié peut afficher un faux prompt (`printf 'Password: '`) pour faire masquer UNE commande suivante. Avec un marqueur, la tentative reste visible dans le replay, juste après la commande qui a affiché le prompt ; en n'enregistrant rien, elle serait invisible.
 
 **Limites assumées, pas corrigées ici.**
-- La capture se fait au clavier, pas dans le shell : une commande rappelée de l'historique (↑, Ctrl-R), complétée par Tab ou modifiée après un déplacement du curseur est enregistrée telle que **saisie**, pas telle qu'exécutée. Combler l'écart demande une reconstruction côté cible ou côté sortie.
+- La capture se fait au clavier, pas dans le shell : une commande rappelée de l'historique (↑, Ctrl-R), complétée par Tab ou modifiée après un déplacement du curseur est enregistrée telle que **saisie**, pas telle qu'exécutée (depuis le 25 décembre 2026, avec une marque qui le dit ; une commande rappelée sans rien taper ne laissait aucune entrée). Combler l'écart demande une reconstruction côté cible ou côté sortie.
 - La détection de prompt est une heuristique sur du texte : un prompt dans une autre langue, ou sans mot-clé reconnu, laisse passer le secret en clair.
 
 `SSHServer` obtient son tap de `Listener.Recording` (au départ un `Recorder` injecté ; remplacé par la politique d'enregistrement, voir « Enregistrer ou refuser » plus bas), ce qui permet de tester l'enregistrement à travers la vraie pile SSH : `TestSSHProxy_InteractiveCommandsAreRecordedAndSecretPromptInputIsRedacted` joue un vrai `sudo` (prompt sans saut de ligne, saisie non répétée) et vérifie que le mot de passe n'apparaît nulle part.
@@ -6900,7 +6923,7 @@ Validation de l'incrément 65 :
 - **Constat** : depuis l'incrément 1, un break-glass accordé doit une revue, mais rien ne signalait une revue qui ne venait pas ; il fallait consulter la file.
 - **Livré** (ADR-0193 §7, `Accepté`) :
   - `BREAKGLASS_REVIEW_DUE_HOURS` (72 par défaut, de 1 à 720, pas de valeur « désactivé », hors bornes : arrêt au démarrage ; le délai est annoncé au démarrage) ;
-  - à chaque balayage (`SESSION_EXPIRY_SWEEP_SECONDS`), une réplique réclame l'alerte d'un break-glass terminé depuis plus longtemps que le délai et toujours sans revue (`FOR UPDATE SKIP LOCKED`), écrit `session.breakglass_review_overdue` (sans acteur ; `requestedBy`, `approvedBy` s'il existe, `dueHours`), la note, puis prévient le webhook (`breakglass.review_overdue`) ; une fois par session ;
+  - à chaque balayage (`SESSION_EXPIRY_SWEEP_SECONDS`), une réplique réclame l'alerte d'un break-glass terminé depuis plus longtemps que le délai et toujours sans revue (`FOR UPDATE SKIP LOCKED`), écrit `session.breakglass_review_overdue` (sans acteur ; `requested_by`, `approved_by` s'il existe, `due_hours` — ~~`requestedBy`, `approvedBy`, `dueHours`~~, refusées par l'Audit Service : corrigé le 23 décembre 2026), la note, puis prévient le webhook (`breakglass.review_overdue`) ; une fois par session ;
   - une alerte réclamée et pas écrite (audit indisponible, réplique arrêtée) est reprise au balayage suivant par la même réplique, ou après la grâce de 30 s par une autre ; personne n'est prévenu avant que l'alerte soit dans l'audit ;
   - la session est relue avant l'écriture : revue entre-temps ou invérifiable, rien n'est écrit ;
   - migration `011_breakglass_review_overdue.sql` : deux colonnes de comptabilité **hors du MAC**, comme `expiry_audited` ; une ligne invérifiable est réclamée sans rien à écrire, et journalisée.
@@ -6911,7 +6934,7 @@ Validation de l'incrément 65 :
   - vrai binaire : six valeurs hors bornes arrêtent le Broker en nommant la variable, le délai par défaut et un délai de 24 h sont annoncés ;
   - 28 mutations : 26 tuées d'emblée ; une survivait (une ligne falsifiée qui n'est plus réclamée) : test ajouté, tuée ; une était équivalente (garde redondante de `WithBreakGlassReviewDue`) : garde retirée.
 - **Limites** :
-  - l'alerte n'est pas éprouvée sur processus réels : le délai minimal est d'une heure et le Broker n'a pas d'horloge réglable ;
+  - ~~l'alerte n'est pas éprouvée sur processus réels : le délai minimal est d'une heure et le Broker n'a pas d'horloge réglable~~ — refermée le 23 décembre 2026 : le test écrit des sessions signées dont la fin est déjà passée ;
   - quelqu'un qui écrit en base peut faire taire une alerte (sa comptabilité n'est pas sous le MAC) ; la dette reste dans la file ;
   - l'alerte ne se répète pas ;
   - pas d'écran (incrément 3).
@@ -7812,3 +7835,612 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Garde** : `portal-surfaces.test.ts` exige cette grille et échoue sur l'ancienne valeur. Avec les trois tests de `portal-navigation.test.ts`, le portail passe de 22 fichiers / 335 tests à 23 / 339.
 - **Vérifié au clavier** (375 px, compte `operator`) : ouverture → focus sur « Accueil » (`aria-current="page"`), `role="dialog"`, `aria-modal="true"`, contenu `inert` ; Tab depuis « Se déconnecter » revient à « Accueil », Maj+Tab depuis « Accueil » va à « Se déconnecter », sur 10 contrôles ; Échap referme le tiroir et rend le focus au bouton de la barre, `aria-expanded="false"`.
 - `make ui-test ui-build` est vert : 550 tests pour l'Admin UI, 339 pour le portail.
+
+## 21 décembre 2026 — Revue des alertes npm dans le job de sécurité
+
+- Le job `157205389677` du run CI `50925697394` échouait parce que l'exception de l'avis picomatch avait expiré le 2 décembre. GitHub a retiré cet avis le 18 novembre ; le gate npm ne conserve plus d'exception et refuse tout avis présent dans le rapport.
+- L'audit actuel a révélé `GHSA-wp8c-jm64-5g84` : les lockfiles de l'Admin UI et du User Portal verrouillaient `parse5@8.1.0`, vulnérable à un arrêt du parseur sur deux low surrogates consécutifs. Ils sont mis à jour vers `8.1.1`, version corrigée ; le paquet d'icônes ne contient pas `parse5`.
+- `node --test scripts/npm-audit-gate.test.mjs` : 4 tests passent ; sur le gate antérieur, 2 tests échouent, dont celui qui prouve que l'avis picomatch était encore autorisé avant l'échéance.
+- `npm audit` et le gate strict passent sur les trois lockfiles ; `make ui-test ui-build` passe (Admin UI : 550 tests, portail : 339 ; builds et vérifications TypeScript inclus).
+- `make vuln` n'a pas pu terminer localement : après installation des outils Protobuf épinglés, le téléchargement de la base `vuln.go.dev` a échoué sur une erreur DNS. Les journaux du job lié montrent `govulncheck` sans vulnérabilité pour tous les modules avant l'échec npm.
+
+## 22 décembre 2026 — ADR-0206 : socle proxy et attribution, capacité toujours désactivée
+
+- **ADR-0206** impose les modes `shared`/`exclusive`, une échéance serveur maximale de 15 minutes, l'interdiction d'auto-prise-en-main, l'attribution demandeur/administrateur et une projection PostgreSQL signée liée à la session.
+- Le Session Broker conserve les contrats step-up, demande, décision, lecture et restitution ; PostgreSQL porte `session_takeover_requests` et lie la demande à `sessions.takeover_request_id`/`takeover_state_digest`. Le service applicatif et sa boucle d'expiration sont raccordés derrière `SESSION_TAKEOVER_ENABLED=false` par défaut ; dans cette configuration, les routes répondent 503 fail-closed.
+- Le proxy RDP/VNC dispose maintenant d'un canal WebSocket administrateur one-shot sur la session graphique existante, des modes partagé/exclusif, du filtrage clavier/pointeur, du rejet clipboard/paste/resize, d'une échéance locale et d'une barrière `release-all` avant restitution. Si cette barrière échoue, la session graphique entière est révoquée.
+- Chaque entrée admise porte l'acteur dérivé du ticket proxy, le compte, le type, la séquence et le SHA-256. Audit et Video Recorder doivent tous deux acquitter avant que l'entrée soit remise au moteur RDP/VNC ; aucun contenu clavier/pointeur brut n'est conservé. Le `release-all` synthétique est attribué au service proxy.
+- Le Gateway fournit le rattachement WebSocket admin avec ticket navigateur séparé et registre Redis isolé. L'Admin UI propose step-up/demande/démarrage/viewer/restitution ; le User Portal affiche une bannière non masquable, gère consentement explicite/accusé de notification et permet au demandeur de restituer le contrôle. Ces surfaces restent derrière `SESSION_TAKEOVER_ENABLED=false`, `VITE_SESSION_TAKEOVER_ENABLED=false` et `WEB_TAKEOVER_ATTACH_STORE=disabled`.
+- Le proxy garde `RDPVNC_TAKEOVER_ENABLED=false` et le Session Broker ne raccorde le service qu'avec `SESSION_TAKEOVER_ENABLED=true` ; à défaut, les routes restent 503 fail-closed. L'audit dédié des tentatives explicitement refusées et les preuves E2E PostgreSQL/vrais RDP-VNC/pannes Audit-Recorder/multi-réplica restent à livrer. Aucun parcours produit ne peut atteindre `active` ; ne pas activer les flags avant la validation complète.
+
+## 23 décembre 2026 — CI de la PR #587 : la purge des sessions en un seul endroit
+
+- **Cause** : `session_takeover_requests` (ADR-0206) référence `sessions`. Deux tests arrivés par `main`, `breakglass_review_overdue_test.go` et `session_reevaluation_outage_test.go`, purgeaient `sessions` sans la nommer : PostgreSQL refuse (`0A000`). Git fusionnait sans conflit. Le second test n'avait pas encore échoué en CI, qui s'arrêtait au premier.
+- **Corrigé** : `emptySessions` (`test/integration/session_reset_test.go`), avec `CASCADE`, sert aux trois tests d'intégration qui purgent la table. Les deux rouges ont été reproduits sur PostgreSQL 16 avant la correction.
+- **Corrigé au passage** : dans deux de ces tests, `defer db.Close()` passait avant `t.Cleanup` ; la purge finale échouait en silence et laissait des sessions signées sous une autre clé, qui faisaient échouer les tests du Broker lancés ensuite sur la même base.
+- **Non rejoué ici, faute de Docker** : les cinq tests d'annuaire (OpenLDAP, Samba).
+- **Windows RDP, non corrigé** : le job « 2022, 16 bpp, sans session, en-US » du run 51283845898 a échoué parce que Notepad n'apparaissait pas à l'écran. La PR ne touche ni `internal/engine` ni `pkg/rdp`, les quatre autres cibles RDP passent, et des jobs Windows échouent aussi sur d'autres branches. La cause côté Windows n'est pas établie.
+- **Windows RDP, passage suivant** (run 51377899403, 2 cibles sur 5 en échec) : `TestRDPWindows_Resize` (job 158739914248), détail au backlog ; sur fr-FR (job 158739914203), l'invité ne copie plus rien vers le partage dès 16:20:58, avant le premier test qui le lit.
+- **fr-FR, ce n'est pas le gel d'invité de l'instabilité B**, contrairement à ce que dit le message du test : le pouls continue jusqu'à la fin et l'export local tourne encore ; seule la copie vers le partage échoue. Même échec, six tests, sur le run 51386974604 (job 158772038535), avec le `TestRDPWindows_Clipboard` de 2022 32 bpp (job 158772038399). Les deux jobs passent à la relance, sur le même commit. Cause de la perte du partage inconnue ; `export-status.txt`, dans l'artefact du job, porte l'erreur de copie.
+- **Fusion de `main` après la PR #624 (ADR-0223, incrément b)** : les deux branches ajoutaient une migration 018 au Session Broker. Celle de `main` garde son numéro ; celle d'ADR-0206 devient `019_session_takeover_control.sql`. Une base de développement qui a déjà exécuté cette PR a noté 018 pour la prise en main et n'appliquerait pas `018_reevaluation_requests.sql` : la recréer. `session_reevaluation_events_test.go`, puis `user_disable_test.go` (PR #629), purgent par `emptySessions`, sinon `session_takeover_requests` les ferait échouer.
+
+## 22 décembre 2026 — La durée d'une session ordinaire est bornée par le Broker
+
+- **Ce qui était faux** : le contrat annonce `durationMinutes` de 480 au plus et 60 par défaut, mais rien ne le tenait côté serveur ; seules les deux interfaces le vérifiaient. La Gateway relaie le champ. Mesuré sur le Broker avant correction : `481`, `525600` (un an), `0` et `-5` étaient acceptés (`201`, `active`), et une durée absente donnait une session de 0 seconde.
+- **Correction** : `domain.ValidSessionMinutes` (1 à 480), lue à la création (`400`) et à l'approbation ordinaire (`403`, le rejet restant possible). Durée absente ou `null` : 60 ; `0` écrit par le client est refusé. Le contrôle suit celui de l'accès : qui n'a pas le droit reçoit le refus d'accès.
+- **Refus** : session `denied` et `session.create` en échec. La durée refusée n'est pas conservée ; la colonne est un `INTEGER`, une valeur énorme ferait échouer l'enregistrement du refus.
+- **Break-glass inchangé** : sa limite reste `BREAKGLASS_MAX_MINUTES` et il n'a pas de durée par défaut.
+- **Test existant modifié** : `TestGetSession_ReflectsExpiryWithoutMutatingStoredStatus` créait sa session expirée avec `-1` minute ; il avance maintenant l'horloge.
+- **Contre-épreuve** : 11 mutations, toutes tuées. La première passe en laissait vivre une (le défaut de 60 appliqué au break-glass) : le test avait une limite de plateforme de 30, qui refusait 60 de toute façon ; elle est maintenant de 120.
+- **Il reste** : une session déjà active, accordée au-delà de 480 minutes, n'est pas raccourcie (`docs/security/known-limitations.md`).
+
+## 22 décembre 2026 — Échecs CI de la PR #582
+
+- Dans le parcours PostgreSQL, l'assertion navigateur du profil attendait seulement le bouton « Actualiser », alors que la nouvelle page du profil ajoute « Gérer ma sécurité ». Le test vérifie maintenant les deux et suit le lien vers la page Sécurité.
+- Le correctif npm est également présent dans la branche mise à jour de la PR : l'exception picomatch retirée, le gate strict et `parse5@8.1.1`.
+- **Vérifié** : l'intégration `TestMeActivityAndProfile_EndToEnd_OnesOwnRecord_AsTheChainAndTheDirectoryHoldIt` passe avec PostgreSQL réel et Chromium (22,5 s, navigateur 15,8 s) ; les 4 tests du gate npm passent ; les audits npm des trois paquets sont propres ; `make ui-build` passe.
+- `make build vet` passe ; `make vuln` s'arrête avant l'audit npm car le runner local ne résout pas `vuln.go.dev` (erreur DNS).
+
+## 22 décembre 2026 — ADR-0222 et ADR-0223 proposés : garde d'adresse et réévaluation des sessions
+
+- **Documentation seulement** : aucun code ne change, GAP-013 et GAP-014 restent ouverts. Les deux ADR sont au statut `Proposé` et finissent par les questions qui reviennent au propriétaire.
+- **Numéros** : la série provisoire 0221–0229 de `docs/analysis/` passe à 0222–0230, ADR-0221 étant pris par la restauration vidéo (PR #583, ouverte ce jour).
+- **Relevé en lisant le code** : la rotation du Password Vault et les KDC Kerberos se connectent aussi sans garde d'adresse ; `connect` et l'approbation ne revérifient pas le droit du demandeur ; rien ne remplit `users.disabled_at` ; la désactivation d'un compte privilégié n'écrit pas d'événement d'audit.
+- **Mesuré** : `safeSSHTunnelIP`, exécutée sur 19 adresses, accepte les formes NAT64, 6to4 et IPv4-compatible d'adresses qu'elle refuse en IPv4. ADR-0222 §6 et §11 le ferment.
+- **Acceptés le même jour** par le propriétaire, qui retient les propositions : panne du control plane coupant les sessions ordinaires après 5 minutes (break-glass excepté), perte d'une capacité coupant la session, `100.64.0.0/10` refusé par défaut, Password Vault couvert dans le même incrément. Mise en œuvre non commencée : GAP-013 et GAP-014 restent ouverts.
+
+## 22 décembre 2026 — Garde d'adresse des cibles (ADR-0222, GAP-013 fermé)
+
+- **`pkg/targetdial`** : seule façon de se connecter à une cible, sans dépendance. L'adresse est jugée dans `net.Dialer.Control`, après le DNS. Huit chemins y passent : shell SSH, terminal web, SFTP du navigateur, tunnels, RDP, KDC, VNC, rotation du Vault. Un test de structure refuse tout `net.Dial` ailleurs dans ces arbres.
+- **Rupture** : boucle locale, lien local et `100.64.0.0/10` (Tailscale) sont refusés sans `TARGET_ALLOWED_CIDRS`. C'est écrit dans `docs/deployment/upgrades.md`. Les tests d'intégration la déclarent dans `buildEnv`.
+- **Écart avec le texte de l'ADR** : une exception peut contenir une adresse de métadonnées, qui reste refusée ; sinon `100.64.0.0/10` ne pouvait pas être déclarée.
+- **Fermé au passage** : une version de secret laissée en attente n'est plus jugée sur une cible qui n'a pas été jointe parce que son adresse est refusée.
+- **Vérifié** : 14 mutations détectées, parcours sur huit processus réels avec OpenSSH. Non rejoué ici, faute de Docker : Compose et les cibles FreeRDP et MIT Kerberos réelles.
+
+## 23 décembre 2026 — Réévaluation des sessions ouvertes (ADR-0223 incrément (a), GAP-014 fermé)
+
+- **Livré** : `entitlement.go` (les questions, `connect`, approbation), `session_reevaluation.go` (balayage, grâce, alerte, dettes d'audit), `session_reevaluations` (migration 017), client `authorization-context` ouvert au certificat `session-broker`, catalogue d'alertes de session `v2`.
+- **Rouge constaté avant** : `connect` à `200` avec un ticket, approbation à `200`, shell encore ouvert 12 s après le `deny`.
+- **Trouvé par les processus réels, pas par les tests unitaires** : l'Audit Service n'accepte que `a-z 0-9 _ .` dans le nom d'un détail ; l'alerte portait `graceSeconds` et était refusée (`400`). Corrigé en `grace_seconds`.
+- ~~**Même défaut, antérieur et non corrigé ici** : `session.breakglass_review_overdue` (ADR-0193) envoie `requestedBy` et `dueHours` ; vérifié sur un vrai Audit Service, `400`. L'alerte de revue en retard n'arrive donc jamais.~~ — corrigé le même jour, section suivante.
+- **Compose** : le Broker des deux fichiers n'avait pas d'`AUTHENTICATION_URL`. Ajoutée ; sans elle, chaque `connect` répond `503`.
+- **Tests d'intégration** : un Broker qui sert `connect` ou une approbation doit recevoir `AUTHENTICATION_URL` ; `everyoneIs(t, rôles…)` joue ce service pour un parcours sans connexion d'utilisateur.
+- **Mesuré** : balayage de 500 sessions en 0,31 s ; 42 mutations détectées. Non rejoué ici, faute de Docker : Compose et les annuaires OpenLDAP et Samba.
+
+## 23 décembre 2026 — L'alerte de revue en retard n'était jamais écrite (ADR-0193 §7)
+
+- **Ce qui était faux** : `session.breakglass_review_overdue` portait les clés `requestedBy`, `approvedBy` et `dueHours`. L'Audit Service n'admet que `a-z 0-9 _ .` (`checkName`, ADR-0025) et répondait `400`. L'alerte n'entrait jamais dans la chaîne, et le webhook, prévenu seulement après l'écriture, ne partait jamais. Les tests du Broker passaient : leur faux audit acceptait toute clé.
+- **Correction** : `requested_by`, `approved_by`, `due_hours`. Le JSON du webhook (`requestedBy`…) est un autre contrat, inchangé.
+- **À la mise à jour** : les alertes déjà réclamées et jamais écrites sont reprises au premier balayage, donc écrites et envoyées au webhook en une fois.
+- **Gardes** :
+  - `test/integration/breakglass_review_overdue_test.go` : Broker, Audit Service et PostgreSQL réels ; deux sessions en retard (avec et sans approbateur) et une dans le délai. Audit en panne : personne n'est prévenu. Audit revenu : une alerte par session en retard dans `audit_events`, puis un webhook. Rouge mesuré avant la correction.
+  - `journalAudit`, le faux audit des tests du Broker, refuse les clés que le vrai refuse : cinq tests rouges sur l'ancien code.
+- **Autres événements** : balayage de l'arbre syntaxique des 433 fichiers Go de production de `services/` et `pkg/` : aucune autre clé de détail d'audit hors de l'alphabet admis. Les autres clés en camelCase sont des réponses HTTP, des corps envoyés à d'autres services ou des noms de variables.
+- **Trouvé en écrivant le test, corrigé à part** : quand une session réclamée ne se vérifiait plus contre sa tête d'audit (ADR-0116 §6, ligne altérée ou ramenée en arrière), `writeOverdue` appelait une fonction de journal que rien n'initialisait. Le Broker paniquait, et recommençait après chaque redémarrage, la réclamation n'étant pas soldée. `NewSessionBrokerService` journalise maintenant par défaut ; un test rouge (panique) avant la correction.
+- **Limite** : les faux audits des autres services et ceux des autres tests du Broker acceptent toujours toute clé.
+- **Course du test Compose, corrigée ici** (venue avec ADR-0223, vue en CI sur cette branche) : au redémarrage de la pile, un Broker revenu avant Authentication écrit `session.reevaluation_unavailable`, et l'Audit Service ajoute `session.alert.detected` à son rythme, parfois après la lecture que le test attendait en dernier. Le test écarte cette alerte et sa détection, une de chaque au plus. Parcours Compose non rejoué ici, faute de Docker : la CI le fait.
+
+## 23 décembre 2026 — La suite d'intégration PostgreSQL a 25 minutes
+
+- **Constat** : la suite complète avec PostgreSQL prenait 842 s sur `main` et 878 s sur la PR 600, pour une limite de 900 s. Elle l'a dépassée sur la PR 601 (exécution 51262505690), sans test bloqué : celui en cours tournait depuis une seconde.
+- **Changé** : 1500 s dans `postgres.yml` et `make test-integration`. Le reste du job prend environ 9 minutes, sous sa limite de 45.
+- **Non fait** : la suite n'est pas raccourcie. Les parcours `TestPostgresFlow` et `TestScreenFlow` passent deux fois dans ce job, par `make test-postgres` puis par la suite complète (environ 5 minutes).
+
+## 23 décembre 2026 — Plus d'écran simulé en production (ADR-0195)
+
+- **Livré** : ADR-0195 accepté, ADR-0164 remplacé. Les sessions et les événements d'audit fictifs sont supprimés, sans construction de démonstration (choix du propriétaire). `npm run build` relit tout `dist/` et échoue s'il en trouve.
+- **Rouge constaté avant** : le script et les styles de production contenaient les données, les textes et les classes simulés.
+- **Corrigé au passage** : le journal d'audit, illisible, affirmait « Aucun événement(s) » en pied de tableau.
+- **Constat sur GAP-015** : la liste réelle des sessions actives existait déjà (ADR-0198). Il n'en reste que la terminaison groupée ; ~~l'ADR-0224 n'est qu'un paragraphe d'analyse, à écrire~~ : ADR-0224 rédigé et accepté le même jour ; partie serveur plus bas.
+- **Non rejoué ici** : les parcours Playwright contre une pile en marche, faute de Docker, et la construction de l'image, que la CI fait.
+
+## 23 décembre 2026 — Le journal d'audit se lit par l'API (ADR-0212, partie serveur de GAP-016)
+
+- **Livré** : `GET /audit/events` et `GET /audit/events/{eventId}`, sous `audit:journal:read` sur `audit:journal:all`. L'Audit Service vérifie la chaîne et les archives, écrit la lecture au nom du lecteur, puis répond. La limite d'API notée plus haut (« la Gateway n'enregistre aucune route correspondante ») est donc fermée.
+- **Contrat changé** : le schéma `AuditEvent` perd `details`, documenté mais jamais servi, et gagne `emitter` et `resourceWithheld`. Les identifiants ne sont pas des UUID (`evt_…`) : le contrat le disait à tort. `page` est borné à 1 000 000 sur cette route.
+- **Vérifié** :
+  - neuf processus réels en mTLS : la session SSH du parcours se lit dans le journal, page après page sans répétition ; un mot de passe tapé comme nom de connexion n'en sort pas ; moitié de droit, `403` ; chaque lecture est retrouvée dans la chaîne ;
+  - mois archivés sur PostgreSQL réel : archive retirée ou événement altéré, `503` sans aucun événement ;
+  - 70 mutations, toutes détectées.
+- **Mesuré** (conteneur cloud à 4 cœurs, PostgreSQL 16 local) : 0,39 à 0,51 s par lecture sur 100 000 événements, 9 lectures.
+- **Limites** : ~~l'Admin UI ne lit pas encore ce journal~~ (fermé, section suivante). Les refus `403` ne sont pas audités. Le nom saisi lors d'une connexion refusée n'est pas montré : un auditeur voit une force brute, pas l'identifiant visé. Le coût croît avec tout l'historique, pas avec la fenêtre.
+- **Non rejoué ici, faute de Docker** : la pile Compose et le seed du sandbox Base44.
+
+## 23 décembre 2026 — L'onglet Journal de l'Admin UI lit le vrai journal (ADR-0212, GAP-016 fermé)
+
+- **Livré** : l'onglet Journal d'Audit & conformité lit `GET /audit/events` (période, action, acteur, pages) et `GET /audit/events/{eventId}` (signature) pour qui a `audit:journal:read`. Une réponse qui n'a pas la forme du contrat n'est pas affichée.
+- **Vérifié** : 23 mutations de l'onglet, toutes détectées ; rendu contrôlé dans Chromium sur des réponses d'API fictives, en 1440 et 390 px.
+- **Retiré** : la recherche libre et l'export CSV, désactivés et sans contrat.
+- **Limites** : l'acteur est montré par son identifiant ; l'heure est en UTC ; changer d'onglet puis revenir relit une page, donc écrit un événement.
+- **Non rejoué ici, faute de Docker** : les parcours Playwright de `e2e/` contre une pile en marche, dont celui du compte `auditor`.
+
+## 23 décembre 2026 — Plusieurs sessions se terminent en un appel (ADR-0224, partie serveur de GAP-015)
+
+- **Livré** : `POST /sessions/terminate`, 1 à 50 sessions, motif obligatoire, un résultat par session. Le motif et le lot sont dans l'audit de chaque session et se lisent au détail du journal, dont la liste blanche passe en version 2.
+- **Vérifié** :
+  - processus réels, deux proxys SSH : shells coupés sur les deux, session sans droit gardée ouverte et refus audité, deux lots simultanés, client parti en cours de lot, audit arrêté, proxy arrêté puis revenu, budget épuisé ;
+  - 76 mutations, toutes détectées, dont une seulement après correction du test du corps trop grand.
+- **Mesuré** (conteneur cloud, magasins en mémoire, sans connexion ouverte) : 28 et 42 ms pour 50 sessions ; 30,0 s quand une instance du proxy est figée, et rien n'est terminé.
+- **Limites** : ~~pas encore d'écran dans l'Admin UI (point 9)~~ (fermé, section suivante). Pendant une mise à jour où la Gateway et l'Audit Service n'ont pas la même version, le journal répond `503`.
+- **Non rejoué ici, faute de Docker** : la pile Compose et le sandbox Base44.
+
+## 23 décembre 2026 — L'Admin UI termine les sessions cochées (ADR-0224, GAP-015 fermé)
+
+- **Livré** : cases à cocher sur la page affichée, confirmation avec motif, un résultat par session ; motif et lot au détail d'un événement du Journal. `AppConfirmDialog` (`@openbastion/ui`) accepte un contenu et un état « pas encore confirmable ».
+- **Corrigé au passage** : à 390 px, l'en-tête masqué « Inspection » de ce tableau élargissait la page de 474 px.
+- **Vérifié** : 37 mutations de l'écran, toutes détectées, dont 3 par le seul compilateur ; deux tests renforcés et deux lignes redondantes retirées grâce à elles ; rendu contrôlé dans Chromium sur des réponses d'API fictives, en 1440 et 390 px.
+- **Limite** : une case est cochable dès que l'appelant peut terminer sur un compte au moins ; un compte non couvert répond « Refusée » après l'envoi.
+- **Non rejoué ici, faute de Docker** : l'écran contre une pile en marche, et les parcours Playwright de `e2e/`.
+
+## 23 décembre 2026 — ADR-0230 accepté (GAP-005)
+
+- **Accepté le même jour, aucun code encore** : points de contrôle signés en Ed25519 par Transit et copiés, avec les archives d'audit, dans un bucket Object Lock Compliance ; vérifiables sans la clé de chaîne.
+- **Mesuré par une sonde non livrée** : tronquer ensemble la base et le fichier d'ancres, sans la clé, passe `verify-chain`, avant comme après un redémarrage. Tronquer la base seule est refusé.
+- ~~**Écart relevé, non corrigé** : la pile déploie SeaweedFS 4.57 depuis le 21 décembre 2026 (Dependabot), mais `test-video-recorder-worm.sh` éprouve encore l'image 4.56. ADR-0219 demande de tester la version réellement déployée : le verrou des vidéos n'est donc pas prouvé sur la 4.57.~~ : le banc lit désormais l'image dans `docker-compose.yml` (section suivante).
+
+## 23 décembre 2026 — Fondations d'ADR-0230 : signature Transit et client S3 commun
+
+- **Livré, sans effet visible** : `transit.Client.Sign` (Ed25519) et `pkg/objectlock`, le client S3 verrouillé extrait du Video Recorder, qui l'utilise. Aucun point de contrôle n'est encore publié, aucune archive copiée : la limite mesurée plus haut reste ouverte.
+- **Le banc de verrouillage suit la pile** : `test-video-recorder-worm.sh` lit l'image SeaweedFS dans `docker-compose.yml` et refuse s'il n'y en a pas exactement une, épinglée par empreinte.
+- **Trouvé en déplaçant le code** : le contrôle de l'identité du serveur S3 (`S3_TLS_SERVICE`) n'avait aucun test ; il en a un, sur TLS réel.
+- **Vérifié** : 33 mutations, toutes détectées.
+- **Joué en CI seulement, faute de Docker ici** : la signature et la rotation contre un vrai OpenBao, et le verrou sur SeaweedFS.
+
+## 23 décembre 2026 — ADR-0230 : la tête de la chaîne est signée et gardée hors de l'hôte
+
+- **Livré, désactivé par défaut** : points Ed25519 numérotés, signés par Transit, dans un bucket Object Lock ; relus par `verify-chain` et, sans secret, par `audit-service verify-checkpoints`.
+- **Fermé** : tronquer ensemble la base et le fichier d'ancres. Sur processus réels et PostgreSQL, `409` avant et après un redémarrage ; la même coupe sans les points passe encore, et le test le montre.
+- **Trouvé en route** : `pkg/objectlock` refusait un inventaire de plus de 100 000 versions, moins d'un an de points ; la limite passe à un million.
+- **Vérifié** : 58 mutations, 57 détectées ; la dernière est équivalente (elle retire un raccourci : la chaîne serait revérifiée pour rien).
+- **Mesuré** (conteneur de développement, en mémoire) : 6,8 s pour vérifier 105 120 points, soit un an.
+- **Limites** : ~~les archives ne sont ni copiées ni signées, et le service refuse de démarrer avec les deux fonctions~~ (fermé, section suivante) ; la pile Compose ne les propose pas (elle n'a pas de Transit pour l'Audit Service, et son SeaweedFS est sur le même hôte) ; ce qui suit le dernier point reste tronquable.
+- **Joué en CI seulement, faute de Docker ici** : le vrai SeaweedFS et le vrai OpenBao. **Non essayées** : les commandes `aws` et `bao` de la documentation.
+
+## 23 décembre 2026 — ADR-0230 : les archives d'audit sont copiées et signées avant de quitter la base (GAP-005)
+
+- **Livré, avec les points signés seulement** : un mois ne quitte la base qu'une fois son archive copiée dans le bucket verrouillé, relue par sa version et signée. Les archives déjà faites sont vérifiées puis signées au premier passage. `verify-checkpoints` vérifie aussi les octets de chaque archive, sans secret.
+- **Vérifié** : arrêt avant et après chacune des 12 étapes de deux archivages ; `SIGKILL` pendant la copie et la signature, sur processus réels et PostgreSQL ; S3 puis Transit arrêtés ; base et fichier d'ancres vidés ensemble (`409`). 79 mutations, toutes détectées, après l'ajout ou la correction des tests qui en laissaient passer 18, et une ligne inutile retirée.
+- **Mesuré** (conteneur de développement, S3 factice local) : 1,3 ms par point ; 254 Mio copiés et relus en 0,8 s, vérifiés hors ligne en 3,4 s.
+- **Limites** : un mois de plus de 256 Mio reste en base et arrête l'archivage ; qui tient les identifiants du bucket peut y déposer d'avance la même archive sous une rétention plus courte ; la pile Compose ne propose pas les points signés ; ce qui suit le dernier point reste tronquable.
+- **Joué en CI seulement, faute de Docker ici** : la copie d'une archive de 18 Mio sur le vrai SeaweedFS. **Non essayées** : les commandes `aws` et `bao` de la documentation.
+
+## 23 décembre 2026 — `TestRDPWindows_Clipboard` : le clic perdu ne passe plus pour un défaut du presse-papiers
+
+- **Constat** : deux échecs en CI Windows RDP, sans lien avec les PR, avec le même message (0 offre, `requested false`, `received map[1:1 3:1 7:1]`) : job 158699769576 (run 51366325391, 2022 16 bpp console) et job 158772038399 (run 51386974604, 2022 32 bpp).
+- **Vu sur les captures du premier job** : Notepad ouvert, titre grisé, texte vide, avant comme après les 30 s d'attente. Ni le clic ni la frappe ne sont arrivés, donc rien n'a été copié. ~~La charge de l'invité (MsMpEng, mscorsvw, CompatTelRunner) est une cause probable, **non prouvée**.~~ Démenti pour le job fr-FR ci-dessous : cause **non établie**.
+- **Deux échecs de plus le même jour**, run 51408966972, sur une autre branche sans ce correctif (captures et état de l'invité consultés). Job 158847889741 (2022 fr-FR) : 0 offre, Notepad inactif et vide, invité presque au repos pendant l'attente. Job 158847889780 (2022 16 bpp) : `clipkouvnixe` copié pour `obclipkouvnixe` attendu ; l'Entrée et les deux premières lettres sont perdues, le focus est donc arrivé pendant la frappe, plus d'une seconde après le clic. La lettre témoin couvre les deux : le marqueur ne part qu'une fois cette lettre vue.
+- **Non consulté** : la capture du second job ; le réseau de la session refuse l'hôte qui sert cet artefact.
+- **Fait** : après le clic, le test tape une lettre témoin et la cherche dans la zone de texte. Sans elle, il recommence le clic, 5 essais au plus, et l'échec dit combien. Une fois la lettre vue, rien n'est retenté : l'attente de l'offre reste de 30 s, et son échec dit à quel essai la frappe a été vue.
+- **Piège évité** : le curseur clignote dans la même zone. Une lettre compte à partir de 4 colonnes voisines changées, dans un carré de 64 pixels ; le curseur, le titre, la barre d'état et une fenêtre qui s'ouvre n'en sont pas.
+- **Déclenchement** : `rdp_clipboard_interop_test.go` manquait aux chemins de `windows-rdp.yml` ; le modifier seul ne lançait pas la matrice.
+- **Vérifié sans Windows** : tests hermétiques de la décision (`notepad_typing_test.go`), 22 mutations, toutes détectées, dont 4 seulement après ajout de cas. Sur les captures réelles : l'échec donne « rien tapé », et chacune des 14 lettres d'un passage réussi est reconnue.
+- **Limite** : un nouveau clic peut ne pas suffire si l'invité reste sourd ; le test échoue alors en le disant. Un essai manqué coûte environ 4,5 s (calculé) ; un passage normal, une lettre et une lecture d'écran.
+- **Joué en CI** (run 51402539589) : quatre cibles vertes (2019 ; 2022 en 16 bpp, en 32 bpp et en fr-FR), la frappe vue au premier essai sur chacune. Aucun clic perdu ne s'est présenté : le nouvel essai n'est prouvé que par les tests hermétiques. Sur 2022 console (job 158826265474), la machine n'a jamais été prête en 15 min et ce test n'a pas tourné ; cause non établie.
+- **Rejoué en CI** (run 51416070217) : les cinq cibles, console comprise, sont vertes, la frappe vue au premier essai partout. La cible 2022 16 bpp en-US n'a passé qu'à la seconde exécution : à la première (job 158873336804), Windows s'est éteint avant tout test, cause non établie.
+
+## 23 décembre 2026 — Un droit retiré coupe en une seconde (ADR-0223 incrément (b))
+
+- **Livré** : `pkg/accesschange` (outbox écrite dans la transaction du changement), émetteurs Authorization, Authentication et Password Vault, `POST /internal/v1/reevaluate-sessions` au Broker, `cause_event_id` à l'audit. `SESSION_BROKER_URL` ajoutée aux trois services dans les deux fichiers Compose.
+- **Mesuré** (4 processeurs, 500 sessions, intervalle de 60 s) : première coupure 0,88 s après le `deny`, les 500 en 1,64 s. Le balayage seul, à 10 s d'intervalle, mettait 7,8 et 8,5 s.
+- **Trouvé par la mesure, pas par les tests** : un flot d'événements mensongers retenait le balayage sur les mêmes sessions et pouvait donc retarder une vraie coupure. Corrigé, avec un test rouge avant (10 sessions interrogées sur 40).
+- **Vérifié** : scénario sur processus réels en mTLS avec deux Brokers, rouge sans les émetteurs ; 85 mutations, 83 détectées, les deux autres expliquées dans l'ADR.
+- **Limites** : un changement fait sans PostgreSQL n'est pas signalé ; aucune commande ne désactive un utilisateur (GAP-021) ; un émetteur compromis peut remplir `session_reevaluation_requests` pendant 30 jours ; la désactivation d'un compte n'écrit toujours pas d'événement d'audit.
+- **Vu une fois, non reproduit** : un échec de la suite `internal/infrastructure` du Broker à son tout premier passage (`-race`, paquets en parallèle), sortie non conservée ; plus d'une douzaine de passages ensuite, tous verts.
+- **Joué en CI seulement, faute de Docker ici** : la pile Compose.
+
+## 23 décembre 2026 — Observation Shadow : le HELLO ne se perd plus quand une image clé arrive tôt
+
+- **Défaut** : le HELLO était dans la file de l'observateur, que chaque image clé, révocation ou fin vide. Arrivée entre l'abonnement et la première écriture, l'une d'elles l'emportait ; la Gateway refuse un flux sans HELLO et fermait l'observation.
+- **Vu en CI** : `TestScreenFlow_VNCShadowObservationIsReadOnlyAndDoesNotOwnTheTarget`, `EOF` à la ligne 335, sur `main` (job 158801784460) et sur une PR sans rapport (job 158863235900).
+- **Fait** : l'abonnement tient le HELLO hors de la file (`ShadowSubscription.Hello`) et le proxy l'écrit en premier. Un HELLO publié avant cette écriture remplace le précédent. Un observateur révoqué avant son premier message reçoit le HELLO, sans pixels, puis la fin.
+- **Écarté** : remettre le HELLO dans la file après l'avoir vidée ; le lecteur peut prendre l'image suivante entre les deux gestes.
+- **Vérifié** : test HTTP rouge avant, qui publie pendant l'ouverture du WebSocket ; 10 mutations, toutes détectées, dont une après ajout d'un cas. Sur processus réels et PostgreSQL, avec une pause de 300 ms à cet endroit : l'ancien code échoue à la même ligne qu'en CI, le correctif passe.
+- **Limite** : un HELLO publié après que l'observateur a reçu le sien passe toujours par la file, et la Gateway refuse un second HELLO ; comportement inchangé.
+
+## 23 décembre 2026 — ADR-0229 rédigé et accepté (GAP-021), non commencé
+
+- **Trouvé en rédigeant** : un compte dont `disabled_at` est rempli se connecte encore par mot de passe, et `verify` accepte son jeton avec ses rôles. Prouvé par un essai jetable sur les magasins en mémoire, non livré ; pour LDAP et OIDC, lu dans le code. Aucune commande ne remplit cette colonne : le défaut n'atteint que qui l'a remplie en SQL.
+- **Trouvé aussi** : la création d'un utilisateur par la CLI n'est pas écrite à l'audit, et aucune route ne change un mot de passe.
+- **Corrigé dans l'analyse** : GAP-021 disait qu'aucun mapping de groupes n'existait ; `role_map_file` le fait depuis ADR-0035.
+- ~~**Rien n'est corrigé dans le code** : l'incrément (a) ferme le défaut.~~ : livré (section suivante).
+
+## 23 décembre 2026 — Un compte désactivé n'entre plus (ADR-0229 incrément (a))
+
+- **Livré** : refus à chaque connexion et à chaque étape ; compte relu à chaque requête authentifiée ; `openbastion-cli user disable`, `enable` et `set-roles`, avec motif et audit ; `user create` écrite à l'audit. Migration Authentication 019.
+- **Corrigé au passage** : une panne d'Authentication faisait répondre `401` à la Gateway, comme pour un mauvais jeton ; c'est `503`.
+- **Mesuré** (conteneur de développement, PostgreSQL local, 50 000 comptes) : la relecture ajoute 0,16 à 0,18 ms par requête en médiane ; environ 23 000 vérifications par seconde à 50 appels simultanés.
+- **Vérifié** : processus réels en mTLS avec l'Audit Service arrêté (session coupée en 0,2 s, événement reçu ensuite, une fois) ; 86 mutations, 85 détectées, la dernière équivalente.
+- **Limites** : la base d'Authentication sert à chaque requête ; ~~un groupe retiré dans l'annuaire n'agit qu'à la connexion suivante~~ (fermé, section suivante) ; ni route publique ni écran ((c) et (d)) ; aucune commande ne change un mot de passe.
+- **Relevé, non corrigé** : trois binaires sont commités (`openbastion-cli`, `openbastion-pki`, `db-pool-budget`), et un `go build ./...` dans leur module les réécrit ; `TestPostgresFlow_ALateBreakGlassReview…` vide des tables du Session Broker avant leur création et échoue sur une base vide.
+- **Joué en CI seulement, faute de Docker ici** : la pile Compose, OpenLDAP et Samba.
+
+## 23 décembre 2026 — Un départ dans l'annuaire agit ici en 15 minutes (ADR-0229 incrément (b))
+
+- **Livré** : comptes LDAP et Active Directory relus toutes les 15 minutes (`DIRECTORY_RESYNC_INTERVAL`), par une réplique à la fois ; rôles et jetons retirés à qui est parti ; alerte `auth.directory_resync_failed` ; garde contre un retrait massif. Migration Authentication 020.
+- **Trouvé en l'écrivant** : traiter tout verrou d'annuaire comme une désactivation aurait permis de couper un administrateur en se trompant de mot de passe à sa place. Seul le verrou permanent retire les rôles.
+- **Mesuré** (OpenLDAP local) : 4 s pour relire 5 000 comptes avec `entryUUID` indexé, 26 s sans.
+- **Vérifié** : processus réels, PostgreSQL, deux répliques et un vrai OpenLDAP 2.6 installé dans le conteneur (un script remplace Docker) ; 67 mutations, toutes détectées.
+- **Limites** : un compte OIDC n'est pas relu ; un compte illisible arrête la passe de son annuaire ; moins de 10 départs s'appliquent toujours ; ni route publique ni écran ((c) et (d)).
+- **Joué en CI seulement, faute de Docker ici** : Samba, l'image OpenLDAP et la pile Compose.
+
+## 24 décembre 2026 — Les comptes s'administrent par l'API publique (ADR-0229 incrément (c))
+
+- **Livré** : `/directory/users/search`, `/{id}`, création, rôles, désactivation, réactivation, code d'activation ; `POST /auth/activate` ; `openbastion-cli user activation-code`. Un droit par geste et un par rôle, nul n'agit sur soi, second facteur lié à toute la demande pour ce qui donne un accès. Migration Authentication 021.
+- **Corrigé au passage, défaut ancien** : sur PostgreSQL, le second facteur d'une observation Shadow échouait toujours, une contrainte refusant `session:observe`. Invisible aux tests, qui ne jouaient cette action qu'en mémoire.
+- **Trouvé en relisant** : une connexion commencée avec l'ancien mot de passe obtenait un jeton après son remplacement. Test rouge, puis corrigé dans `issueWith`.
+- **Mesuré** : 59 à 67 ms par recherche avec texte, sur 50 000 comptes et sans index dédié.
+- **Vérifié** : processus réels en mTLS et PostgreSQL ; 131 mutations, 130 détectées, la dernière ôte une garde doublée.
+- **Choix renversables** : `428` plutôt qu'une route pour démarrer la preuve ; mot de passe de 12 caractères au moins ; 32 rôles au plus par compte ; lectures et refus écrits à l'audit au mieux.
+- **Limites** : ~~pas d'écran ((d))~~ (livré, section suivante) ; qui intercepte un code d'activation prend le compte, sauf son second facteur ; un titulaire ne change pas seul son mot de passe ; une politique `allow` sur `*` couvre aussitôt ces droits.
+- **Joué en CI seulement, faute de Docker ici** : la pile Compose, Samba et l'image OpenLDAP.
+
+## 24 décembre 2026 — Prise en main (ADR-0206) : son second facteur était toujours refusé
+
+- **Cause** : Authentication ne connaissait pas l'action `session:takeover`, ni dans le domaine ni dans les contraintes SQL. Même `SESSION_TAKEOVER_ENABLED=true`, `takeover-step-up` répondait `503`. Les tests du Broker ne le voyaient pas : ils remplacent Authentication par un double.
+- **Corrigé** : action admise, migration Authentication 022. Les quatre flags restent éteints par défaut.
+- **Vérifié** : `test/integration/takeover_step_up_test.go`, processus réels, mTLS et PostgreSQL, par l'API publique, rouge avant, jusqu'à `pending_consent`. Une preuve donnée pour observer, pour une autre session ou déjà servie ne prend pas le contrôle. 5 mutations, toutes détectées.
+- **Vu, ~~non corrigé~~ corrigé par l'incrément (f)** : pour une observation comme pour une prise en main, un code faux reçoit `503` et non `403`, car le Broker confond « refusé » et « indisponible » (backlog).
+
+## 24 décembre 2026 — Les utilisateurs s'administrent à l'écran (ADR-0229 incrément (d))
+
+- **Livré** : onglet `Utilisateurs` d'`Accès privilégiés` ; sept capacités `users.*` dans `/auth/me/capabilities` ; `J'ai un code d'activation` sur la page de connexion de l'Admin UI et du portail. ADR-0229 est complet.
+- **Trouvé dans le navigateur, pas par les tests** : `/access` ouvrait toujours sur `Ressources` et refusait la page à qui n'avait droit qu'à un autre onglet, `Politiques` compris. Corrigé, avec un test.
+- **Vérifié** : Chromium contre les vrais services en mTLS et PostgreSQL, de la création à la désactivation ; 614 tests de l'Admin UI, 361 du portail ; 63 mutations (42 dans les écrans, 21 dans le catalogue de la Gateway), toutes détectées, dont deux après un test ajouté ou resserré.
+- **Choix renversables** : l'onglet à côté de la hiérarchie ; l'activation dans les deux applications ; les rôles saisis à la main.
+- **Limites** : aucune route ne liste les rôles ; la clé de sécurité n'est éprouvée ici qu'avec une clé simulée.
+
+## 24 décembre 2026 — Les frappes se relisaient dans l'audit (ADR-0206)
+
+- **Défaut, dans `main` depuis `91d2fbc` (PR #587)** : `relayScreen` journalise chaque entrée de toute session RDP/VNC, prise en main active ou non, avec un SHA-256 nu. **Mesuré** : un mot de passe de 16 caractères retrouvé depuis ses empreintes en 46 ms.
+- **Corrigé** : HMAC-SHA-256 du numéro d'ordre et de l'entrée, clé de 32 octets tirée par session, jamais écrite. Même forme (64 hexadécimaux) : ni contrat ni migration ne changent.
+- **Prouvé** : `TestServeScreen_WhatWasTypedCannotBeReadBackFromTheFingerprints`, rouge avant ; deux mutations tuées (clé constante, numéro d'ordre retiré).
+- **Il reste, à trancher par le propriétaire** : chaque entrée de chaque session, mouvements de souris compris, écrit un événement d'audit et un marqueur vidéo, attendus avant la frappe. Le volume et la latence ne sont pas mesurés. Les lignes déjà écrites gardent leur SHA-256 nu (`docs/deployment/upgrades.md`).
+
+## 24 décembre 2026 — Les entrées refusées pendant une prise en main sont auditées (ADR-0206 incrément (b))
+
+- **Livré** : `session.takeover_input_refused`, écrit par la Gateway (qui filtre la première) et par le proxy (canal administrateur, demandeur suspendu en mode exclusif, relais d'écran). Rien de l'entrée n'est écrit. Contrat : `docs/architecture/session-takeover-control.md`, section 4.
+- **Trois défauts trouvés en chemin, avec `RDPVNC_TAKEOVER_ENABLED=true` seulement** :
+  - `ReceiveAttributedInput` lançait un lecteur par appel ; les anciens avalaient les saisies suivantes du demandeur, prise en main ou non. Test rouge sur l'ancien code : la deuxième saisie reçue était la quatrième envoyée. Un seul lecteur par session désormais.
+  - La restitution attendait que l'administrateur réponde à la fermeture du WebSocket, jusqu'à l'épuisement de son délai de 5 s ; un client muet faisait couper la session du demandeur. Elle n'attend plus.
+  - La cause `audit_unavailable` existait dans les contrats sans que rien ne l'émette ; un refus que le proxy ne peut pas auditer termine maintenant la prise en main.
+- **Prouvé** : tests d'attaque sur WebSocket réel (texte, collage trop grand, redimensionnement, message tronqué) à la Gateway et au proxy ; 22 mutations, toutes tuées ; `-race` propre.
+- **Choix renversables** : une écriture par type d'entrée puis une par minute ; la Gateway audite elle-même ses refus au lieu de les transmettre au proxy.
+- **Non prouvé** : aucun parcours avec un vrai serveur RDP ou VNC ni un vrai Audit Service (incrément (e)). Les quatre drapeaux restent désactivés.
+
+## 24 décembre 2026 — ADR-0227 rédigé puis accepté (GAP-019)
+
+- **Accepté le même jour, aucun code encore** : le journal d'audit part en continu vers un collecteur SIEM, en HTTPS, dans l'ordre, avec le numéro et le hash de la chaîne sur chaque ligne.
+- **Mesuré par une sonde non livrée** : sur TLS local, un récepteur qui se fige puis meurt après 100 messages en laisse perdre environ 430 sans aucune erreur chez l'émetteur (5 essais). Syslog TLS ne peut donc pas tenir « au moins une fois », contrairement à ce que disait l'analyse.
+- **Écarts avec l'analyse** : un curseur au lieu d'une outbox, pas de route `/audit/sinks`, ni CEF ni OCSF.
+- **Les cinq propositions** de fin d'ADR sont retenues. Suite : incrément (a).
+
+## 24 décembre 2026 — Le journal d'audit part vers un SIEM (ADR-0227 incrément (a))
+
+- **Livré, désactivé par défaut** : curseur `audit_export_cursor` (migration 008), lots NDJSON en HTTPS, événements vérifiés avant l'envoi, reprise aux mêmes octets, battement toutes les 60 s, archivage qui attend la livraison, quatre actions `audit.export_*`, alerte par le webhook d'ADR-0045, trois métriques. Aucune dépendance nouvelle : `pkg/webhook` gagne TLS, jeton et type de contenu.
+- **Prouvé** : tests unitaires, et quatre parcours sur processus réels en mTLS avec PostgreSQL (`audit_export_flow_test.go`) : huit pannes du collecteur, neuf `SIGKILL`, base réécrite, mois retenu. 71 mutations : 69 tuées, 2 sans effet possible (un second contrôle refuse la même configuration).
+- **Mesuré** (collecteur factice, même machine) : livraison en 0,54 s (médiane), 1,0 s au plus ; 100 000 événements rattrapés en 2,3 s ; aucun surcoût visible sur l'écriture.
+- **Choix renversables** : code `cursor_moved` en plus des trois de l'ADR ; `chain_mismatch` dit aussitôt ; la reprise après un arrêt n'est pas poussée par le webhook.
+- **Limites** : l'hôte et le code de panne ne se lisent ni à l'écran `Journal` ni dans le SIEM ; aucun collecteur réel éprouvé (incrément (c)) ; rien ne compare encore le SIEM à la base (incrément (b)).
+
+## 24 décembre 2026 — La restauration vidéo exercée en laboratoire (ADR-0221, issue #595)
+
+- **Livré** : `make test-video-restore`. Un vrai Video Recorder enregistre, PostgreSQL et SeaweedFS sont sauvegardés séparément, leur site est détruit, les deux sont restaurés ailleurs, puis le test du validateur s'exécute entre deux inventaires. Joué aussi en CI (`postgres-worm`).
+- **Manquait** : le test du validateur ne gardait aucun rapport signé. `RESTORE_EVIDENCE_DIR` les conserve, sans clé privée ; `TestRestoreEvidence_…` relit les dossiers du dépôt à chaque passage des tests unitaires.
+- **Prouvé** : un cas valide et les quatre refus de l'issue, plus un objet abîmé d'un bit ; PostgreSQL, versions S3, verrous et clé Transit identiques avant et après ; les écritures tentées avec les identités du validateur sont refusées. Rouge avant (cinq rapports absents) ; 8 mutations et 6 altérations du dossier de preuves, toutes détectées.
+- **Trouvé par la CI** : `weed filer.meta.tail` imprime deux fois les événements qu'il regroupe ; compter ses lignes donnait un journal qui bouge sans écriture. L'exercice compte les événements distincts.
+- **Corrigé dans le runbook** : `pg_monitor` n'est pas nécessaire au rôle du validateur.
+- **Choix renversables** : preuves dans le dépôt (`docs/deployment/evidence/`) ; exercice en CI ; niveau nommé « P2+ », et non P3.
+- **Limites** : une seule machine, enregistrements synthétiques, OpenBao en mode développement, manifeste signé par l'exercice lui-même. Preuves relues et acceptées par le propriétaire du projet le 24 décembre 2026, qui retient ce laboratoire comme restauration indépendante pour l'issue #595. Aucune réouverture n'est approuvée ; le vrai site de reprise est suivi par l'issue #646.
+
+## 24 décembre 2026 — La relecture dit qui a saisi (ADR-0206 incrément (c))
+
+- **Livré** : `GET /sessions/{id}/recording/video/authors`, panneau `Auteurs des saisies` sous la relecture, export CSV.
+- **Défaut corrigé, dans `main` depuis la PR #587, prise en main désactivée comprise** : dès que l'opérateur avait touché le clavier ou la souris, la relecture n'affichait plus aucune injection de secret (« marqueurs pas disponibles »). Test rouge avant. La relecture demande maintenant les marqueurs seuls (`kind=markers`).
+- **Mesuré**, PostgreSQL 16 local, session d'un million d'entrées : 100 000 entrées lues en 66 ms ; les marqueurs seuls en 0,1 ms avec l'index 009, 82 ms sans ; index créé en 0,13 s.
+- **Prouvé** : 43 mutations ; 9 n'ont été tuées qu'après un test ajouté ou resserré, une ne changeait rien et le code redondant est parti ; `-race` propre sur le Video Recorder et la Gateway ; 625 tests de l'Admin UI.
+- **Choix renversables** : plages calculées à la lecture ; 1 000 plages affichées au plus, 20 000 exportées ; CSV côté navigateur, avec les identifiants et non les noms.
+- **Limites** : heure des entrées (base) et des images (proxy) différentes ; l'export n'a pas d'événement d'audit à lui ; aucun parcours avec un vrai serveur RDP ou VNC (incrément (e)). Les quatre drapeaux restent désactivés.
+
+## 24 décembre 2026 — Une prise en main plus courte selon le compte (ADR-0206 incrément (d))
+
+- **Livré** : `takeoverMaxMinutes` (1 à 15, 15 par défaut) dans la politique `shadow-policy` du compte, migration Vault 015. Une demande plus longue est refusée (`400`) sans consommer la preuve MFA ; sans durée, elle vaut le maximum du compte ; une politique abaissée avant l'ouverture raccourcit la prise en main. L'Admin UI propose le maximum du compte et laisse choisir moins ; elle envoyait toujours 15.
+- **Prouvé** : parcours sur vrais processus et PostgreSQL (`takeover_step_up_test.go` : 6 minutes refusées sur un compte à 5, puis la même preuve sert) ; 33 mutations, toutes tuées, dont une après un test ajouté ; une 34e a montré un contrôle redondant, retiré. Les tests ont été écrits avec le code, pas avant : les mutations tiennent lieu de rouge.
+- **Choix renversables** : le champ à côté de la politique d'observation ; refuser plutôt que raccourcir en silence ; absent du `PUT`, il garde sa valeur, pour qu'un ancien client ne la relève pas.
+- **Limites** : l'abaisser n'écourte pas une prise en main déjà ouverte ; il se règle par l'API seulement, comme le reste de cette politique ; aucun parcours avec un vrai serveur RDP ou VNC (incrément (e)). Les quatre drapeaux restent désactivés.
+
+## 24 décembre 2026 — Ce que le SIEM a gardé se vérifie hors ligne (ADR-0227 incrément (b))
+
+- **Livré** : `audit-service verify-export`, sans la clé de chaîne. Il vérifie les numéros, les liens et les battements des lignes rendues par le SIEM ; avec `DATABASE_URL`, il compare chaque ligne à la base, champ par champ, en lecture seule.
+- **Prouvé** avec le vrai binaire, un vrai Audit Service et PostgreSQL : tous les événements réécrits avec la vraie clé sont acceptés par `verify-chain` et refusés par `verify-export`, avec un rôle qui ne peut pas lire les détails. 40 mutations : 38 tuées, 2 sans effet possible.
+- **Mesuré** : 100 000 lignes en 1,6 à 2,1 s sans la base, 1,5 à 2,4 s avec elle.
+- **Choix renversables** : comparer tous les champs et pas seulement le hash ; accepter un début absent de la base s'il a la forme d'un archivage, avec un `WARNING`.
+- **Limites** : rien ne lance l'outil seul ; les mois archivés ne sont pas comparés ; aucun vrai SIEM n'a rendu ces lignes (incrément (c)).
+
+## 24 décembre 2026 — Un vrai collecteur, et les règles du SIEM (ADR-0227 incrément (c))
+
+- **Livré** : `deploy/siem/vector.yaml`, `deploy/siem/rules.sql` (cinq règles), guide `docs/administration/siem-export.md`. ADR-0227 est mis en œuvre.
+- **Trouvé** : sans `acknowledgements`, Vector répond `200` à ce qu'il n'a pas écrit, et la ligne est perdue. La configuration livrée l'active, et un test perd une ligne exprès quand on le retire.
+- **Prouvé** (`siem_vector_flow_test.go`, `siem_rules_test.go`) : Vector tué trois fois pendant l'envoi, disque qui ne s'écrit plus, certificat absent ou étranger ; 19 mutations, toutes tuées.
+- **Sans Docker**, `OPENBASTION_VECTOR_BIN=<binaire>` lance le même test. C'est ainsi qu'il a tourné ici ; la version Docker ne tourne qu'en CI (job PostgreSQL).
+- **Limites** : Vector n'appelle pas `fsync` avant de répondre ; l'envoi vers un vrai SIEM n'est pas éprouvé ; les règles sont à traduire.
+
+## 24 décembre 2026 — Une session SSH s'ouvre avec un certificat, sans mot de passe stocké (ADR-0226 incrément (a))
+
+- **Livré, sans effet tant que `SSH_CA_*` n'est pas posé** : `sshAuthentication: certificate` à la création d'un compte (migration Vault 016), signature par le moteur SSH d'OpenBao, `vault.ssh_certificate_issued` avant la livraison, paire Ed25519 du proxy, `sshAuthorityLine` à copier. Aucune dépendance nouvelle.
+- **Prouvé** (`ssh_certificate_flow_test.go`) avec un vrai OpenBao, de vrais `sshd` et les huit services : la cible du compte s'ouvre et son journal nomme la session ; le certificat d'un autre compte est refusé ; un identifiant à virgule est refusé (`400`) ; OpenBao arrêté, aucune session, puis reprise ; six configurations fausses empêchent le Vault de démarrer. 36 mutations, toutes tuées, dont trois après un test ajouté ; `-race` propre sur le Vault, le proxy et les paquets communs.
+- **Sans Docker**, `OPENBASTION_OPENBAO_BIN=<binaire>` lance les tests qui demandent OpenBao. C'est ainsi qu'ils ont tourné ici ; la version Docker ne tourne qu'en CI.
+- **Choix renversables** : l'autorité est une clé Ed25519 seulement ; injecter un secret dans une telle session répond `409`, avec un message qui le dit ; la signature d'essai du démarrage porte le nom `openbastion-startup-probe`.
+- **Limites** : par l'API seulement, écran et guide à l'incrément (b) ; un compte existant ne se convertit pas encore (c) ; `source-address` éprouvé en unitaire, pas à travers le parcours complet ; `deploy/docker-compose` ne passe pas `TRANSIT_*` au Vault, donc pas `SSH_CA_*` non plus.
+
+## 24 décembre 2026 — L'écran et le guide des sessions SSH par certificat (ADR-0226 incrément (b))
+
+- **Livré** : dans l'Admin UI, `Ouverture de la cible` à l'enregistrement d'un compte SSH (ni secret, ni rotation, ni réconciliation pour un certificat), la ligne à installer montrée aussitôt puis par `Ligne à installer`, et plus de `Renouveler le secret` pour ces comptes. Guide : `docs/administration/ssh-certificates.md`. Aucun changement d'API, aucune dépendance.
+- **Prouvé** : 6 tests d'écran, 14 mutations, toutes tuées ; écran regardé dans Chromium (1280 et 390 px) sur une API simulée. Les commandes du guide ont tourné sur un vrai OpenBao 2.7.2 et un vrai `sshd` : deux autorités à la fois, l'ancienne refusée une fois sa ligne retirée, clé ajoutée dans `~/.ssh` et mot de passe refusés, et les messages de `sshd` cités relevés dans son journal.
+- **Choix renversables** : un secret déjà tapé est effacé quand le mode change ; la ligne est lue par un `GET` du compte après sa création.
+- **Limites** : la conversion d'un compte existant reste à faire (c) ; la page d'une session propose encore l'injection d'un secret, que le serveur refuse (`409`, avec la raison), car une session ne dit pas comment son compte s'ouvre ; `systemctl reload` et le parcours écran contre un vrai Vault n'ont pas été essayés.
+
+## 24 décembre 2026 — La prise en main éprouvée sur de vrais processus (ADR-0206 incrément (e))
+
+- **Constat** : avant cet incrément, aucune prise en main ne pouvait aboutir, drapeaux allumés compris. Les tests unitaires étaient verts : ils appelaient chaque morceau directement.
+- **Défauts corrigés, tous désactivés par défaut** : la Gateway ne routait ni `/attach` ni `/notification-ack` ; elle coupait le flux à la première image ; l'Admin UI faisait jeter par le navigateur le cookie à usage unique ; le Broker refusait la lecture de l'état (`405`), donc ni consentement ni bannière ; une décision sur deux environ était jugée falsifiée, PostgreSQL arrondissant les heures que l'empreinte tronquait ; un proxy mort laissait la prise en main active sans fin ; une ligne illisible bloquait toutes les expirations ; un Audit figé suspendait l'ouverture sans délai. L'Admin UI ne disait pas non plus l'issue d'une demande.
+- **Prouvé** : 15 scénarios VNC (deux Gateways, deux Brokers, deux proxies, pannes, deux navigateurs), joués sur TigerVNC réel ; 2 scénarios RDP sur FreeRDP 3 réel. 25 mutations, toutes tuées, dont 9 après des tests ajoutés. `-race` propre sur la Gateway et le Broker.
+- **Mesuré** : une rafale de 3 000 événements clavier arrive entière à la cible, et les 3 000 sont au registre ; environ 230 s de plus pour la suite d'intégration.
+- **Choix renversables** : 30 s de grâce avant de conclure à la perte du proxy ; 10 s au plus pour ouvrir ou restituer ; OpenAPI décrit `/attach` et `/takeover` au lieu de `/start`, que la Gateway n'a jamais servie.
+- **Windows** : ~~non prouvé~~ `TestTakeoverFlow_RDPWindows` ne tourne qu'en CI ; premier passage vert sur Windows Server 2022 en 102,6 s (PR 652). L'image FreeRDP locale venait d'Ubuntu et non de Debian, que ce réseau refuse.
+- **Limites** : la perte de l'Audit ou du Recorder termine toute la session ; un rapport de fin perdu laisse l'état actif jusqu'à l'échéance plus 30 s ; ~~un code MFA faux reçoit encore `503`~~ (corrigé, incrément (f)). Les quatre drapeaux restent désactivés.
+
+## 24 décembre 2026 — Un compte SSH à mot de passe passe en certificat (ADR-0226 incrément (c))
+
+- **Livré** : `PUT /vault/accounts/{id}/ssh-authentication` et le bouton `Passer en certificat` de l'Admin UI. Le mot de passe stocké et toutes ses versions sont **effacés pour de bon**, sur accord explicite (`eraseStoredPassword: true`). ADR-0226 est mis en œuvre. Aucune migration, aucune dépendance.
+- **Ordre** : droit, contrôles, certificat d'essai, `vault.ssh_authentication_set`, puis le changement et l'effacement dans une seule transaction. Une rotation qui avait lu le compte avant ne peut plus y remettre un secret.
+- **Prouvé** : parcours réel avec OpenBao, `sshd` et les huit services (refus sans droit, sans accord, sans audit et sans autorité, puis conversion et session ouverte) ; course avec une rotation sur PostgreSQL ; 35 mutations Go et 14 d'écran, toutes tuées, dont deux après un test ajouté ; écran regardé dans Chromium (1280 et 390 px) sur une API simulée.
+- **Permission nouvelle** : `vault:account:ssh-authentication`, capacité `accounts.sshAuthentication`. Le seed Base44 la crée ; **ailleurs, elle est à ajouter** aux politiques limitées à une action.
+- **Changé depuis (a)** : `sshAuthorityLine` est rendue aussi pour un compte SSH à mot de passe, car la ligne doit être sur la cible avant la conversion.
+- **Choix renversables** : permission distincte de l'enregistrement d'un compte ; `409` pour une rotation non réglée et pour un compte de réconciliation encore utile, plutôt qu'un effacement ; `200` sans événement pour un compte déjà converti ; l'événement d'audit est écrit pendant que la ligne du compte est verrouillée.
+- **Limites** : le Vault ne vérifie pas que la ligne est sur la cible ; le mot de passe reste valable sur la cible, et chiffré dans les sauvegardes d'avant ; une rotation qu'aucun des deux mots de passe ne règle bloque la conversion (il faut un nouveau compte).
+
+## 24 décembre 2026 — Le créneau « currently busy » : l'ordre du job tenu par un test (ADR-0071)
+
+- **Relu** (le « reste » du backlog) : 0 événement 36 sur EvLogon dans 19 journaux `LocalSessionManager` (4 runs des 23 et 24 décembre). 0 « trying again » de `Reactivation` dans 16 jobs, dont 11 sur 2019.
+- **Mesuré** : les clones « none », 2019 comme 2022, démarrent sans session, et le premier logon est celui de `Reactivation`. Les connexions brèves de `MouseX*`, qui ne lisent pas le flux après la Finalization, n'ont jamais déclenché de logon : 38 connexions, jusqu'à 6,69 s.
+- **Essayé, puis retiré** : faire attendre la notification de logon aux tests brefs. La CI de #650 l'a réfuté (run 51606028910, 2022 en 16 bpp) :
+  - lire le flux déclenche le logon ;
+  - la notification arrive avec l'événement 21, avant le shell (22) ;
+  - fermer à ce moment fait fermer la session par Windows (23) ;
+  - `Reactivation` reprend ensuite une session à moitié ouverte, que Windows ferme (0xC).
+  Leçon : la notification de logon ne dit pas que le logon est fini.
+- **Livré** : `test/integration/windows_rdp_session_order_test.go` tient l'ordre du job : l'isolation juste après la disponibilité, la déconnexion destructive en dernier. Test rouge d'abord ; 7 ordres refusés ; 4 mutations rouges.
+- **Corrigé dans cette PR** : une mesure fausse de mon premier commit. Mon outil ne lisait pas le format `Event[n]` sans deux-points, et j'en avais conclu que les clones 2022 démarraient avec une session ouverte.
+- **Limites** : `ExtendedMouseButtons` (#519) attend la même notification puis ferme ; sur une session neuve, il pourrait fermer avant le shell. L'étape « What Windows logged » a disparu avec la migration. Les artefacts de 7 des 11 runs relus sont sur des hôtes de stockage que ce sandbox n'atteint pas.
+
+## 24 décembre 2026 — La prise en main se met en service (ADR-0206 incrément (f))
+
+- **Livré** : Docker Compose sait allumer la prise en main, qui reste **désactivée par défaut** : `SESSION_TAKEOVER_ENABLED=true` (Broker, proxy et interfaces ensemble), `WEB_TAKEOVER_ATTACH_STORE=redis`, et le second facteur. Guide : `docs/administration/session-takeover.md`.
+- **Trouvé en l'écrivant** : Compose ne transmettait ni `MFA_REQUIRED_ROLES` ni `MFA_SECRET_KEY_HEX` à Authentication. Sans second facteur, ni l'observation (ADR-0205) ni la prise en main n'y étaient possibles. La Gateway acceptait aussi le même mot de passe Redis pour la prise en main que pour un autre registre. Corrigés.
+- **Corrigé** : un second facteur refusé répond `403` avec sa raison, au lieu de `503`, pour l'observation et la prise en main. OpenAPI annonçait `401` pour l'observation, jamais servi : corrigé en `403`.
+- **Prouvé sur les vraies images** : `TestCompose_AVNCSessionOnTheRealStackWithItsProfiles` enrôle un administrateur par la CLI, prend la main par le registre Redis, saisit, rend le contrôle et relit l'audit ; `TestCompose_TheTakeoverIsOffUnlessAsked` vérifie le défaut et une installation sans les nouveaux secrets. 28 mutations, toutes tuées, dont une après un cas ajouté.
+- **Mesuré** : la suite Compose passe en 283 s ici. Le job PostgreSQL de la PR 652 avait pris 1 333 s sur 1 500 : sa limite passe à 1 800 s, sans retirer de test.
+- **Choix renversables** : un seul réglage pour trois composants ; les secrets Redis ne sont pas exigés tant que la fonction est éteinte.
+- **Limites** : en local, l'image PostgreSQL est construite sans la mise à jour Debian (`deb.debian.org` refusé par ce réseau) ; la CI joue la vraie. La pile Compose est éprouvée en VNC sur une cible simulée ; les cibles réelles le sont par l'incrément (e). La politique du compte se règle par l'API seulement.
+
+## 24 décembre 2026 — Une identité écrite autrement par le client n'est plus suivie
+
+- **Faille corrigée** : la Gateway écrasait `requestedBy`, `actorRoles` et `createdBy` à l'orthographe exacte. `encoding/json` lit sans tenir compte de la casse et la dernière clé gagne : `actorroles` l'emportait. Une personne connectée sans aucun droit pouvait créer une politique, enregistrer un compte ou ouvrir une session au nom d'une autre.
+- **Correctif** : `bodyWithIdentity` retire tout champ que le service derrière pourrait lire comme l'un de ceux-là, puis pose l'identité vérifiée. Les trois routes qui recopient le corps du client y passent.
+- **Prouvé** (`identity_injection_flow_test.go`) sur vrais processus : sept orthographes sur trois routes, toutes refusées ; sans le correctif, le test échoue.
+- **À savoir** : l'audit ne permet pas d'écarter après coup un usage de la faille, l'identité écrite pouvant être fausse. Que contrôler : `docs/deployment/upgrades.md`.
+
+## 24 décembre 2026 — Une session a un détenteur, qui n'est pas toujours son demandeur (ADR-0207 incrément (a))
+
+- **Livré, sans effet visible** : le bénéficiaire (`on_behalf_of`, migration Broker 020) est distinct de l'administrateur (`requested_by`). Lui seul se connecte, saisit un secret, est observé et voit ses droits réévalués ; les deux lisent et terminent ; aucun ne décide. Aucune route n'ouvre encore une telle session.
+- **Prouvé** (`on_behalf_flow_test.go`) sur vrais processus et PostgreSQL, en SSH et pour le rattachement d'un écran, avec des lignes signées écrites par le test. Une session ordinaire garde la même signature, octet pour octet. 71 mutations sur les tests unitaires et de base : 69 tuées, dont sept après un test ajouté, et 2 sans effet possible (code jamais atteint). `-race` propre sur le Broker et la Gateway.
+- **Trouvé** : l'Admin UI compare `requestedBy` à la personne connectée dans sept écrans, à reprendre avant d'ouvrir la route.
+- **Choix renversables** : la base refuse un bénéficiaire égal au demandeur ; la recherche de sessions trouve aussi par le nom du bénéficiaire ; un approbateur assigné par Workflow qui serait l'un des deux est refusé (`503`).
+- **Limites** : ni tunnel ni auteurs de la vidéo éprouvés sur une vraie cible ; pas de Docker ici, donc aucun vrai serveur RDP ; désactivation d'un compte prouvée en unitaire, retrait d'un droit sur vrais processus.
+
+## 24 décembre 2026 — CI Windows : la mise à jour d'Edge n'était pas coupée (ADR-0173)
+
+- **Constat** : le correctif du 21 novembre (« cas B ») coupe les services, les tâches et la politique d'Edge. `edge-update.txt` le confirme dans les six artefacts lus, et pourtant l'outil de mise à jour tourne. Dans les artefacts de 2022 dont le journal couvre le démarrage, il part 2 à 4 minutes après ; les autres journaux commencent plus tard et ne disent rien. Il tournait déjà pendant la construction de l'image, une minute après la coupure.
+- **Non établi** : ce qui le relance. L'accès au journal du Planificateur de tâches manque.
+- **Correctif** : `Disable-EdgeUpdate` (`oem/rdp-setup.ps1`) refuse le programme lui-même par le registre (`Image File Execution Options`), puis arrête ce qui tourne, installeur compris.
+- **Contrôle** : une étape de `windows-rdp.yml` échoue si le pouls de l'invité montre Edge, ou s'il est trop court pour le dire. Elle est rouge sur deux vrais journaux du jour. 10 mutations, toutes tuées. Le pouls ne montre que ce qui prend au moins 5 % d'un cœur.
+- **Ce que cela n'explique pas** : le gel du job 159601293689 survient trois minutes après la fin visible de la mise à jour, l'invité presque au repos. Les échecs « Notepad n'apparaît pas » ne lui sont pas attribués non plus.
+- **Images** : `rdp-setup.ps1` est figé dans les cinq images de `openbastion/iso-windows`. Elles sont reconstruites depuis `29dae19` et ré-épinglées (`runtime-image.ref`). Leurs journaux de construction ne montrent pas Edge, mais leur pouls est trop court ou incomplet pour conclure.
+- **Prouvé en CI** (PR #660, commit `56ea296`) : aucune mise à jour d'Edge dans les cinq jobs RDP génériques, sur 166 à 465 relevés de 5 s chacun. Kerberos et RDSH ont la même coupure, sans ce contrôle.
+
+## 24 décembre 2026 — La création d'une politique est auditée et n'enferme plus son auteur (ADR-0225 incrément (a))
+
+- **Livré** : `authz.policy_created` à chaque création et à chaque refus faute de droit ; `409` pour un `deny` qui retirerait à son auteur le droit de créer des politiques ; `400` pour un effet inconnu (c'était un `503`) et pour un texte que l'audit refuserait ; un refus ne nomme plus la politique. Migration Authorization 005. Aucune dépendance.
+- **Audit arrêté** : un `allow` n'est pas créé (`503`) ; un `deny` l'est, et son événement part au retour de l'audit.
+- **Prouvé** (`policy_audit_test.go`, mTLS et PostgreSQL réels, Audit Service tué puis relancé) ; 30 mutations, toutes tuées, dont deux après un test ajouté ; `-race` propre sur Authorization.
+- **À faire lors d'une mise à jour** : `AUDIT_URL` pour l'Authorization Service (posé dans les deux fichiers compose), et l'Audit Service avant lui, sinon aucun `allow` ne se crée.
+- **Choix renversables** : l'« évaluation unique » du découpage passe à (b), où l'explication l'emploie ; la politique d'amorçage est due à l'audit, sans l'attendre ; l'événement d'un `allow` est écrit pendant que sa transaction est ouverte (5 s au plus), pour qu'un doublon ne laisse pas de faux événement ; 256 octets par texte.
+- **Limites** : la Gateway répond un `503` générique (ADR-0043) : la cause se lit dans le journal d'Authorization ; un `deny` peut encore fermer la porte aux collègues ; une politique ne se retire toujours que par SQL.
+
+## 24 décembre 2026 — Une décision d'accès s'explique, une politique s'essaie (ADR-0225 incrément (b))
+
+- **Livré** : `GET /policies`, `POST /policies/explain`, `POST /policies/simulate`, capacité `policies.read`. Une seule règle d'accès, `domain.Evaluate`, pour décider, expliquer et essayer. Aucune migration, aucune dépendance.
+- **Permission nouvelle** : `authz:policy:read` sur `authz:policy-admin`. La politique d'amorçage ne la donne pas ; le seed Base44, si. **Ailleurs, elle est à ajouter** (commande dans `docs/administration/access-policies.md`).
+- **Prouvé** : parcours réel (`policy_explain_test.go`, mTLS et PostgreSQL) où chaque explication est comparée à `check-access`, où l'essai n'écrit rien et où l'audit tué ferme les trois lectures ; règle et comparaisons de motifs éprouvées contre une seconde écriture, sur 20 000 tirages et sur toutes les paires d'un petit monde ; 65 mutations, toutes tuées, dont trois après un test ajouté et une sur une base en locale `en-US`.
+- **Choix renversables** : `simulate` pèse aussi une politique que l'appelant n'a pas le droit de créer, avec le motif du refus à côté ; un compte sans rôle, ou avec plus de 32 rôles (1 024 au plus), s'explique ; l'ordre de la liste est celui des octets, majuscules d'abord ; l'audit d'une explication cite autant de rôles entiers que 256 octets en tiennent, avec leur nombre.
+- **Limites** : l'explication parle des politiques, pas de la session, et de maintenant ; `simulate` ne compte ni utilisateurs ni sessions touchés, et charge toutes les politiques en mémoire.
+
+## 24 décembre 2026 — Les politiques se lisent, s'expliquent et s'essaient à l'écran (ADR-0225 incrément (c))
+
+- **Livré**, Admin UI, `Accès privilégiés` > `Politiques` : liste filtrée et paginée, « Pourquoi cet accès ? » pour des rôles ou un utilisateur, `Essayer sans créer` à côté de `Créer`. ADR-0225 est mis en œuvre. Aucune dépendance.
+- **L'écran prévient** : une politique ne se retire pas ; un refus coupe les sessions ouvertes qu'il atteint ; « autorisé » ne veut pas dire que la session s'ouvrira.
+- **Prouvé** : 19 tests d'écran, 36 mutations, toutes tuées, dont deux après un test ajouté ; écran regardé dans Chromium (1280 et 390 px) sur une API simulée. Les tests ont trouvé un défaut avant livraison : `Essayer` ne faisait rien.
+- **Choix renversables** : l'onglet s'ouvre aussi à qui peut seulement lire, avec un formulaire qui essaie sans créer ; un utilisateur se désigne par son nom exact, jamais deviné ; la carte « Politiques actives » ne compte pas, car compter serait une lecture auditée à chaque ouverture de page.
+- **Limites** : un essai à l'écran vérifie un seul accès (l'API en prend 100) ; un nom exact au-delà des 50 premiers résultats de la recherche n'est pas trouvé ; le parcours écran contre les vrais services n'a pas été joué.
+
+## 24 décembre 2026 — Un administrateur ouvre une session pour un tiers, par l'API (ADR-0207 incrément (b))
+
+- **Livré** : `POST /sessions/on-behalf`, avec un droit à part (`session:create-on-behalf`). Le bénéficiaire doit déjà avoir accès au compte, et lui seul se connecte. Son supérieur décide si le compte exige une approbation. Migration Workflow 003, journal d'audit en version 3, et les sept écrans de l'Admin UI qui comparaient `requestedBy` à la personne connectée sont repris. Aucun formulaire encore : c'est (c).
+- **Prouvé** (`on_behalf_open_flow_test.go`) sur dix vrais processus et PostgreSQL : corps qui nomme un demandeur ou des rôles, trois causes d'inéligibilité indiscernables, audit arrêté, approbation refusée aux deux à la Gateway comme au Workflow Service, administrateur désactivé pendant une session active et pendant une demande en attente.
+- **Mutations** : 113 sur le Go, 112 tuées dont 10 après un test ajouté, et 1 sans effet possible (un événement sur une autre session pendant une ouverture : aucun chemin n'en écrit). 15 sur l'Admin UI, toutes tuées, dont 4 après un test ajouté. `-race` propre sur le Broker, le Workflow Service et les routes touchées de la Gateway.
+- **Trouvé** : l'événement d'expiration d'une demande, écrit par le stockage du Workflow Service, ne portait pas les deux identités. Le Broker les ajoute désormais en un seul endroit (`AuditWithParties`), et refuse un événement dont il ne peut pas lire les identités.
+- **Trouvé par la CI** : `make test-postgres` vidait `approval_hierarchy_state`, dont l'unique ligne vient d'une migration ; le Workflow Service répondait ensuite `503`. Ce parcours est le premier à s'en servir après la purge. La table n'est plus purgée. La suite `TestPostgresFlow` durait 276 s en CI avant ce parcours, qui en ajoute 23 : sa limite passe de 300 à 450 s.
+- **Choix renversables** : `409` `no_approver` si le bénéficiaire n'a pas de supérieur ; la notification nomme le bénéficiaire ; un refus n'écrit pas de ligne `denied`.
+- **Ordre de mise à jour** : Workflow Service avant Broker ; Gateway et Audit Service ensemble (journal en version 3).
+- **Limites** : ni tunnel ni auteurs de la vidéo éprouvés sur une vraie cible ; pas de Docker ici.
+
+## 24 décembre 2026 — Le formulaire et le badge d'une session ouverte pour un tiers (ADR-0207 incrément (c))
+
+- **Livré** : « Session pour : Une autre personne » dans le formulaire de l'Admin UI, avec la recherche d'annuaire d'ADR-0229 ou un identifiant saisi. Badge « Ouverte par un administrateur » et personne concernée dans les listes, le détail et les décisions. Le portail dit qui a ouvert la session, et à qui une demande à décider est destinée.
+- **Mutations** : 53, toutes tuées, dont 15 après un test ajouté. Un premier passage « 53 tuées » a été jeté : un test échouait déjà sans mutation. Le script exige désormais un passage vert avant de commencer.
+- **Trouvé à l'écran** : le bouton de recherche s'étirait en grand rectangle sur un écran large ; aucun test ne le voyait. Corrigé.
+- **Choix renversables** : qui n'a que `session:create-on-behalf` peut ouvrir le formulaire, sans l'option « Moi » ; les retours à la ligne de la justification deviennent des espaces, car le Broker refuse les caractères de contrôle.
+- **Limites** : vu dans Chromium sur des réponses simulées, pas sur une pile complète. Le portail montre l'identifiant de l'administrateur, pas son nom.
+
+## 24 décembre 2026 — Une politique se retire, et retirer un refus demande un second facteur (ADR-0231)
+
+- **Livré** : `POST /policies/{policyId}/withdraw`, l'essai du retrait (`simulate` avec `withdraw`), la capacité `policies.withdraw` et le bouton `Retirer` de l'Admin UI. ADR-0231 est mis en œuvre. Migrations Authorization 006 et Authentication 023. Aucune dépendance.
+- **Retirer un `allow`** n'attend rien : l'événement est dû, le Broker est prévenu. Mesuré dans `TestSessionReevaluation_AChangeOfAccessIsToldToTheBroker_OverMutualTLS` : la session ouverte est coupée 1 s après. **Retirer un `deny`** demande un second facteur lié à la politique et au motif, puis l'accord de l'audit.
+- **Corrigé en passant** : deux administrateurs qui se refusaient l'un l'autre le droit au même instant y arrivaient tous les deux, et plus personne ne pouvait créer de politique. Un verrou de transaction, commun aux créations de `deny` et aux retraits, n'en laisse passer qu'un (15 courses de chaque sorte sur PostgreSQL).
+- **Prouvé** : parcours réel (`policy_withdraw_test.go`, mTLS, PostgreSQL, Audit Service tué puis relancé, TOTP) ; 52 mutations Go et 27 d'écran, toutes tuées ; écran regardé dans Chromium (1280 et 390 px) sur une API simulée.
+- **À faire lors d'une mise à jour** : `AUTHENTICATION_URL` pour l'Authorization Service (posé dans les deux fichiers compose), et la politique `authz:policy:withdraw`, que l'amorçage ne donne pas ; le seed Base44 la crée.
+- **Choix renversables** : un droit distinct de la création ; une table à part plutôt qu'une colonne ; un motif de 10 caractères ; aucune commande de secours pour retirer un `deny` sans second facteur.
+- **Limites** : créer une politique ne demande toujours pas de second facteur ; aucune route ne liste les politiques retirées ; le parcours écran contre les vrais services n'a pas été joué ; la prévisualisation Base44, sans second facteur, ne retire que des autorisations.
+- **CI, exercice de restauration vidéo** : il lisait le journal de SeaweedFS pendant 3 s à partir du lancement de la commande, et 0 changement au lieu de 28 sur deux jobs du jour (PR 657, puis 159771954608 de la PR 662). Il lit maintenant jusqu'à 3 s de silence, une minute au plus, recommence si la commande sort sans rien écrire et montre son erreur (`readUntilQuiet`, éprouvé seul, 5 mutations tuées). Que la lenteur du démarrage soit bien la cause reste une déduction : sans Docker ici, seule la CI joue l'exercice entier.
+- **Export du journal vers le SIEM : un redémarrage pouvait l'arrêter** (ADR-0227, trouvé par un échec de CI sur la PR 662, job 159776559549). Un Audit Service tué pendant que PostgreSQL validait encore l'avance du curseur laissait son successeur lire la position d'avant : chacune de ses propres avances était ensuite refusée (`cursor_moved`), et l'export restait arrêté jusqu'au redémarrage suivant. Aucun événement perdu, arrêt écrit au journal. Le curseur est maintenant lu `FOR UPDATE`, donc après l'écriture en cours. `TestPostgresFlow_AuditExport_ARestartWaitsForTheCursorBeingWritten` (processus réel, écriture retenue 2 s) échoue sans ce verrou. Le job n'affichait pas le journal du service : que ce soit bien sa cause est une déduction ; les tests d'export l'affichent désormais en cas d'échec. **Reste** : un service qui perd sa connexion juste après la validation du curseur se croit encore à l'ancienne position, et demande toujours un redémarrage. **Test corrigé aussi** : un récepteur figé peut faire attendre 60 s (les événements, puis le battement de cœur), le test n'en accordait que 40 ; 2 échecs reproduits ici sous charge.
+- **CI, reprise vidéo après un arrêt brutal** : `TestCrashAfterS3PutBeforePostgresAppendLeavesDiscoverableVersion` a lu un marqueur vide (job 159816710258, PR 662). Le parent tuait l'enfant dès que le fichier existait, parfois avant son contenu. Il est maintenant écrit à côté puis renommé ; `TestWriteCrashMarker_IsNeverSeenIncomplete` échoue sans le renommage. Le produit n'est pas en cause.
+
+## 25 décembre 2026 — Tunnel et auteurs de la vidéo d'une session ouverte pour un tiers, sur de vraies cibles (ADR-0207)
+
+- **Prouvé** : tunnel avec OpenSSH aux deux bouts (`on_behalf_tunnel_test.go`), vidéo sur TigerVNC (`screen_takeover_flow_test.go`), dans le cas où celui qui a ouvert la session en prend ensuite la main. Tout nomme le bénéficiaire ; l'administrateur n'est nommé que pour ses propres frappes. Compte du bénéficiaire désactivé : son shell est coupé, sur vrais processus. Aucun code du produit n'a changé.
+- **Mutations** : trois, toutes vues. L'identité de l'administrateur remise aux proxys fait mentir l'audit du tunnel, et la prise en main est refusée avant la vidéo. Le droit de tunnel lu dans les rôles de l'administrateur est arrêté à la connexion. Ses frappes attribuées au bénéficiaire se voient à la relecture.
+- **Pour rejouer le tunnel** : `sshd`, `ssh` et une adresse IPv4 qu'un tunnel accepte. Ce bac à sable n'a que `192.0.2.2`, une plage de documentation refusée à raison (ADR-0222) : une adresse privée ajoutée à `lo` suffit. Sans eux, le scénario est sauté sur un poste et échoue en CI.
+- **Limite** : la vidéo d'une telle session n'est pas rejouée sur une cible RDP (pas de Docker ici).
+
+## 25 décembre 2026 — L'écran noir des jobs Windows 2022 : une connexion fermée trop tôt (ADR-0233)
+
+- **Cause démontrée** : une connexion RDP fermée avant que Windows annonce la session ouverte peut laisser cette session noire jusqu'à sa fermeture. Mesuré sur huit invités Windows Server 2022 : 198 noires sur 1 118 fermées avant l'annonce, 0 sur 1 457 après. `TestRDPWindows_Resize` fermait à ce moment-là.
+- **L'hypothèse de départ était incomplète** : le redimensionnement en cours ne suffit pas (0 sur 450 une fois la session annoncée) et n'est pas nécessaire (25 sur 457 sans lui). Il rend la panne plus fréquente : 121 sur 451.
+- **Un opérateur pouvait la provoquer** en fermant ou rechargeant l'onglet juste après l'ouverture. Corrigé dans le proxy : au départ de l'opérateur, la connexion attend l'annonce, au plus jusqu'à 5 s après l'ouverture ; deux connexions au même compte Windows s'ouvrent l'une après l'autre.
+- **Prouvé** : sur vrai Windows, 0 noire sur 382 départs simples et 0 sur 165 onglets rechargés (run 51736818646), les coupures brutes en laissant toujours. Les sept jobs Windows habituels passent sur la branche (run 51746281973) ; seul, ce passage ne prouverait rien, la panne ne touchant que 9 jobs 2022 sur 151. 35 mutations du proxy, toutes tuées, dont une après un test ajouté (le message du commit `998148e` en annonce 18 pour sa part, il y en a 17). `TestRDPWindows_Resize` garde ses assertions et quitte la session comme le produit.
+- **Trouvé en mesurant** : le premier correctif ne couvrait pas l'onglet rechargé (52 noires sur 217). Deux premières mesures ont été jetées, en tout ou partie, parce que la sonde se trompait elle-même.
+- **Un invité s'est arrêté** pendant la dernière mesure (job 159938362631, 06:43 UTC, « Shutdown completed! ») : le job est rouge pour cela, pas pour un écran noir. Cause inconnue, les artefacts étant hors de portée du réseau de la session.
+- **Diagnostic** : les tests disent désormais si l'écran est noir ou si Notepad manque. L'écran noir n'est pas l'invité figé (instabilité « B », pouls arrêté), qui reste à traiter.
+- **Choix renversables** : 5 s d'attente depuis l'ouverture ; 10 s au plus pour la connexion suivante ; une file par processus, sans réglage.
+- **Limites** : une révocation ou une expiration dans les premiers instants coupe toujours aussitôt et peut laisser l'écran noir ; deux répliques du proxy ne se coordonnent pas ; une première ouverture de session plus lente que 5 s n'est pas mesurée. `pkg/proxycore/screen.go` n'est pas dans les chemins qui lancent `windows-rdp.yml` sur une PR. ADR-0233 est accepté et mis en œuvre ; les commits et runs du jour le citent sous le numéro 0232, pris depuis par un autre ADR.
+
+## 25 décembre 2026 — Créer une politique qui donne un accès demande un second facteur (ADR-0232)
+
+- **Livré** : là où l'installation a un second facteur, `POST /policies` répond `428` à un `allow` ; la même demande avec `proof` le crée. L'Admin UI montre la politique envoyée et demande la preuve. ADR-0232 est mis en œuvre. Migration Authentication 024. Aucune dépendance, aucune route nouvelle.
+- **Un jeton volé, ou une Gateway compromise, n'y suffit plus** : l'Authorization Service fait vérifier la preuve lui-même par Authentication, liée à l'auteur et à la politique entière, une seule fois. Un `deny` n'attend rien. Une installation sans second facteur crée comme avant, et l'audit porte `second_factor` à `none`.
+- **Prouvé** : parcours réel (`policy_withdraw_test.go`, mTLS, PostgreSQL, TOTP, Audit Service puis Authentication arrêtés) : preuve d'une autre politique, preuve rejouée, administrateur non enrôlé, sans droit, doublon ; la preuve d'un autre auteur ou d'un retrait est refusée en test unitaire (`TestProvePolicyCreation_IsForOnePolicy_Once`). 36 mutations Go et 18 d'écran, toutes tuées. 702 et 370 tests d'interface passent. Écran regardé dans Chromium (1280 et 390 px) sur une API simulée.
+- **Lors d'une mise à jour** : `AUTHENTICATION_URL` devient nécessaire à l'Authorization Service pour créer un `allow`, même sans second facteur. Authentication d'abord, puis Authorization, puis la Gateway et l'Admin UI.
+- **Tests d'intégration** : une Authorization lancée sans `AUTHENTICATION_URL` reçoit un bouchon qui répond « pas de second facteur » ; les scénarios d'écran, dont l'administrateur n'est pas enrôlé, en ont un sous le certificat `authentication`. Trois scénarios écrivent leurs politiques en base. Le parcours d'ADR-0232, lui, n'a aucun bouchon.
+- **Limites** : un administrateur OIDC ne crée pas d'`allow` là où un second facteur existe ; pas de création par lot, soit une politique par code TOTP ; une Gateway compromise peut encore montrer une politique et en soumettre une autre. Les parcours RDP et `docker compose` n'ont pas été joués ici (pas de Docker) : la CI les joue.
+- **Trouvé, non corrigé** : `TestTakeoverFlow_VNC_OutagesEndIt` a compté une fois deux `session.takeover_ended` pour une seule fin (185 autres tests passent dans ce même lancement). `TakeoverService.end` écrit à l’audit avant de changer la ligne, sans la réserver : deux Brokers peuvent l’écrire tous les deux. Déduit du code, pas encore reproduit volontairement ; antérieur à ADR-0232. Corrigé le même jour : section suivante sur la prise en main.
+
+## 25 décembre 2026 — La fin d'une prise en main est auditée une seule fois (ADR-0206)
+
+- **Défaut** : deux Brokers qui terminaient la même prise en main écrivaient chacun `session.takeover_ended`, car l'événement partait avant la transition. Vu une fois dans `TestTakeoverFlow_VNC_OutagesEndIt` (« 2 end(s) audited, want 1 »). La restitution, le rappel du proxy et l'échéance se croisaient de la même façon, avec deux causes différentes au journal et un `503` pour le perdant.
+- **Corrigé** : l'événement est dû dans la transaction qui termine la prise en main (`session_shadow_audit_outbox`, sans migration), et le port `EndTakeover` ne permet plus de terminer sans lui. `RestoreTakeoverControl`, jamais appelé et qui terminait sans audit, est retiré.
+- **Prouvé** : `takeover_end_race_test.go`, deux services sur un même PostgreSQL, qui ont tous deux lu la prise en main active avant d'y mettre fin. Sur l'ancien code, 25 cas sur 25 échouent ; corrigé, 150 sur 150 passent avec `-race`. Un Broker mort ou un Audit arrêté ne perd aucune fin ; sans outbox, la prise en main reste active. 11 mutations, 11 tuées. Les parcours `TestTakeoverFlow_VNC_OutagesEndIt` et `_AcrossTwoReplicas` passent sur vrais processus, cible VNC simulée.
+- **Tests changés** : les parcours comptaient l'événement aussitôt la fin écrite ; il la suit maintenant de 2 s au plus. Ils l'attendent, vérifient que plus rien n'est dû, puis en exigent un seul.
+- **Aussi** : `session_shadow_audit_outbox` manquait aux purges des bases de test (`Makefile`, CI, `.agents/`).
+- **Choix renversable** : partager la table et la livraison de l'observation, malgré leur nom, plutôt qu'en créer d'autres ; un Broker de l'ancienne version sait déjà les vider.
+- **Limites** : livraison « au moins une fois », une répétition porte le même `outbox_event_id`. Pendant une mise à jour, un Broker de l'ancienne version peut encore écrire une fin en double. Les décisions et accusés de notification ont le même ordre d'écriture, et une lecture pendant une transition peut être refusée à tort : backlog, §2.1. Non rejoué ici : TigerVNC réel, RDP et Compose.
+
+## 25 décembre 2026 — La réponse du titulaire est auditée une seule fois (ADR-0205, ADR-0206)
+
+- **Défaut** : accepter et refuser au même instant une prise en main ou une observation, ou afficher sa bannière dans deux onglets, écrivait deux événements alors qu'un seul comptait. Le journal pouvait dire « accepté » pour une demande refusée.
+- **Corrigé** : l'événement est dû dans la transaction qui enregistre la réponse (`session_shadow_audit_outbox`, sans migration). `StartTakeover` et `StartObservation` font d'abord écrire tout ce qui est dû pour la session, attendent un autre Broker qui l'écrit (5 s au plus), ou refusent en `503`, avant de toucher au proxy ou au budget.
+- **Comportement changé** : Audit arrêté, une réponse est acceptée (c'était `503`), mais rien ne s'ouvre. Une bannière d'observation déjà confirmée rend `changed: false` au lieu de `409` quand deux onglets se croisent. `session.takeover_decided` porte aussi `protocol`.
+- **Prouvé** : `consent_race_test.go`, deux services sur un même PostgreSQL. Ancien code : 20 cas sur 20 échouent ; corrigé : 180 sur 180 passent avec `-race`, dont l'Audit arrêté, un Broker figé et l'outbox absente. 12 mutations, 12 tuées. Sur vrais processus, cible VNC simulée : `TestTakeoverFlow_VNC_AcrossTwoReplicas` (qui exige maintenant l'accord au journal dès l'ouverture), `_OutagesEndIt` et l'observation VNC passent.
+- **Choix renversable** : attendre 5 s un Broker figé, alors que son bail en dure 30 : l'ouverture échoue alors et se réessaie.
+- **Limites** : livraison « au moins une fois », une répétition porte le même `outbox_event_id`. Pendant une mise à jour, un Broker de l'ancienne version peut encore écrire un double, et ouvrir sans attendre ce que le nouveau doit. Une lecture pendant une transition pouvait être refusée à tort : corrigé, section suivante. Non rejoué ici : TigerVNC réel, RDP et Compose.
+
+## 25 décembre 2026 — Une lecture pendant une transition n'est plus prise pour une altération (ADR-0116)
+
+- **Défaut** : lire une session, une prise en main ou une observation pendant qu'un autre Broker la changeait pouvait rendre « altérée » (`ErrMetadataIntegrity`), et le journal du Broker dire « rolled back » sans attaque. Quatre causes : ligne et tête d'audit lues à deux instants ; attestation dépassée par une plus récente ; deux changements dont les attestations sont en route ; demande et session lues par deux requêtes.
+- **Corrigé** : `PostgresStore.read` relit une ligne que sa tête refuse. Inchangée, elle est refusée ; changée, elle est comparée à son tour, six fois au plus (plafond corrigé, section suivante). La demande est lue dans le même instantané que la session. Aucune règle n'est assouplie : seule une lecture entière valide est rendue.
+- **Aussi** : une prise en main remplacée par une autre est introuvable (`404`) et non « altérée », comme une observation.
+- **Prouvé** : `read_during_transition_test.go`. Ancien code : 8 scénarios sur 8 échouent, ainsi que le test où quatre lecteurs lisent pendant qu'un Broker travaille ; corrigé, 20 passages sur 20 avec `-race`. Un retour en arrière est refusé après une seule tête lue ; deux anciennes lignes posées tour à tour sont refusées. 10 mutations, 10 tuées. Sur vrais processus : retour en arrière refusé par un vrai Broker face à un vrai Audit Service, prise en main sur deux réplicas et observation VNC (cible simulée).
+- **Choix renversables** : six lectures, 20 ms entre deux lectures d'une ligne en avance.
+- **Limites** : une ligne réellement en avance de deux révisions est refusée en 100 ms environ au lieu d'aussitôt. Lire une demande ouvre une transaction de lecture ; son coût n'est pas mesuré. Deux *écritures* concurrentes pouvaient encore se dire altérées : corrigé, section suivante. Non rejoué ici : TigerVNC réel, RDP et Compose.
+
+## 25 décembre 2026 — Deux écritures concurrentes ne se disent plus altérées (ADR-0116)
+
+- **Défaut** : quand deux Brokers changeaient la même session l'un après l'autre, leurs attestations pouvaient arriver dans le désordre. L'un recevait `ErrMetadataIntegrity` pour un changement pourtant écrit. Si le premier Broker mourait avant d'attester, la session restait refusée après le changement suivant.
+- **Corrigé, trop tôt** : le Broker atteste d'abord la ligne d'où part son changement, puis le sien.
+- **Corrigé, trop tard** : l'Audit dit dans son `409` (`attested`) s'il a attesté cette révision exacte, en recalculant l'événement signé. Le Broker ne confirme que si, en plus, la ligne actuelle est celle de sa tête.
+- **Aussi** : une ligne est attestée sous la clé qui l'a signée. Pendant une rotation de clé, un Broker déjà passé à la nouvelle clé faisait refuser le changement de l'autre.
+- **Trouvé par la CI de la PR 672** : la lecture s'arrêtait après six lectures, même si la session avait avancé à chaque fois, et la disait altérée. Le plafond de six ne vaut plus que pour une même révision en avance ; une session qui change à chaque lecture est lue jusqu'à cent fois, puis dite indisponible (`ErrUnavailable`).
+- **Prouvé** : `write_during_transition_test.go`. Ancien code : 7 scénarios sur 7 échouent, cinq fois de suite ; corrigé, 20 passages sur 20 avec `-race`. Une ancienne ligne remise en place, puis changée à l'identique ou autrement, reste refusée. 16 mutations, 16 tuées (une survivait : un scénario ajouté). Après la correction trouvée par la CI : 40 passages sur 40 avec `-race`, sur 1 et 4 cœurs, puis 96 sur 96 des essais concurrents avec 12 exécutions simultanées sur 4 cœurs. Sur vrais processus : prise en main sur deux réplicas, observation VNC (cible simulée), retour en arrière refusé, break-glass.
+- **Compatibilité** : contrat interne étendu d'un champ. Un Broker ancien l'ignore et refuse comme avant ; face à un Audit Service ancien, un Broker nouveau refuse la révision dépassée comme avant.
+- **Limites** : deux changements écrits pendant que l'Audit est arrêté laissent toujours la ligne deux révisions en avance, donc refusée. Une attestation déjà archivée n'est plus reconnue. Non rejoué ici : TigerVNC réel, RDP et Compose.
+
+## 25 décembre 2026 — Une session changée pendant une panne de l'Audit se répare (ADR-0234)
+
+- **Mesuré avant** : cinq sessions actives expirées pendant l'arrêt de l'Audit, cinq refusées (`500`) après son retour, revue de break-glass impossible. L'expiration puis la notification au Vault font deux révisions non attestées : une simple expiration pendant une panne suffisait.
+- **Livré** : le Broker garde chaque révision, signée, jusqu'à son attestation (migration `021`). Au retour de l'Audit, il atteste la suite complète, dans l'ordre : à la lecture, au changement suivant, ou par un balayage qui prend les entrées de plus d'une minute. L'Audit Service ne change pas.
+- **Prouvé** : `session_metadata_outage_test.go` sur processus réels, rouge avec l'ancien Broker, vert avec le nouveau ; `unattested_store_test.go` (attaques, rotation de clé, arrêt entre deux attestations, huit lecteurs ensemble), dix passages avec `-race` sur un cœur et sur quatre ; 24 mutations sur 24 vues.
+- **Coût** : médiane d'un changement de 3,4–3,6 ms à 3,9–4,9 ms (même machine, mTLS).
+- **Écart avec le texte accepté, renversable** : une ligne en avance d'une seule révision et sans aucune entrée se répare encore comme avant, sinon une mise à jour progressive bloquerait des sessions.
+- **Limites** : les sessions bloquées avant cette version le restent. Une ligne remise à sa dernière version attestée pendant la panne est toujours acceptée. Un ancien réplica n'écrit pas d'entrée. La durée du rattrapage après une très longue panne n'est pas mesurée.
+
+## 25 décembre 2026 — Les écrans prennent le ticket du terminal, et le terminal ses onglets (ADR-0201)
+
+- **Livré** : les écrans RDP et VNC se rattachent comme le terminal SSH (cookie `ob_session_attach`, ticket à usage unique, premier message). Le portail a un onglet par session SSH, jusqu'à quatre volets, un collage confirmé et « Terminer ». Avec cela, l'ADR-0201 n'a plus d'incrément en attente.
+- **Rupture** : le cookie `ob_screen_attach` n'existe plus. Un client tiers qui ouvre `/screen` avec le cookie seul est fermé en cinq secondes ; aucun repli n'est gardé.
+- **Trouvé par le navigateur réel**, et déjà sur `main` : le terminal du portail ne s'ouvrait pas contre une vraie Gateway (champ `channel` refusé), son texte était illisible sous `style-src 'self'`, et deux redimensionnements rapprochés le coupaient. Les tests unitaires ne voyaient rien : leur faux serveur répondait encore l'ancien contrat.
+- **Prouvé** : `TestSSHWebTerminal_TabsAndPanesInAHeadlessBrowser_AcrossRealProcesses` (huit processus, Chromium, cible SSH) ; parcours VNC public, observation, prise en main à deux navigateurs, à deux réplicas et sous pannes ; parcours SSH, SFTP et mTLS existants. 28 mutations, 28 tuées, dont quatre après un test ajouté. Deux autres, écartées, sont sans effet possible : le cas est déjà interdit plus haut (`Register`, `TerminalPane.end`).
+- **Choix renversables** : huit onglets, aperçu d'un collage à 2 000 caractères, 1,5 s entre deux redimensionnements.
+- **Limites** : le registre des écrans reste en mémoire (affinité entre réplicas) ; OSC 52 désactivé. ~~L'ADR-0215 est toujours `Proposé` alors que son code est livré.~~ Accepté le même jour par le propriétaire du projet. Exécutés en CI seulement : RDP et Kerberos sous Windows, FreeRDP, Compose. Jamais rejoué : base44.
+
+## 25 décembre 2026 — ADR-0167, famille 45 : l'observation Shadow, et la fin de la migration
+
+- **Constat** : depuis la PR des teintes, `main` a reçu plus de cent PR. Une autre session a migré `portal.css` vers Tailwind (`8f52fc0a`). L'observation Shadow en lecture seule (`5c78ddb8`, `2df749c2`) avait écrit six règles de classes dans la feuille d'entrée de l'Admin UI (`web/admin-ui/src/app/tailwind.css`) : `.shadow-observation`, `.shadow-observation-form`, `.shadow-observation-state`, `.shadow-viewer`, `.shadow-viewer-heading` (et ses `h3` et `p`) et `.shadow-viewer-canvas`. Posées sans couche, après les utilitaires, elles l'emportaient par l'ordre sur le `gap` de `panelClass`. Aucune garde ne lisait cette feuille.
+- **Changement** :
+  - Les six règles deviennent des utilitaires sur les tokens, dans `web/admin-ui/src/pages/sessions/shadow-classes.ts`.
+  - Les deux sections composent `cn(surfaceClass, panelClass, …)` : `gap-3` écarte `gap-[0.9rem]`, comme le faisait la cascade.
+  - Les `h3` et `p` de l'en-tête deviennent des variantes de descendant (`[&_h3]:m-0`), au même poids (0,1,1) que la règle qu'elles remplacent.
+  - Le canevas garde `[user-select:none]`, sans le préfixe que `select-none` ajouterait.
+- **Garde** : `styles-after-utilities.test.ts` vérifie que les feuilles d'entrée Tailwind des deux applications ne portent que des `@import` et des `@source`. Contre-épreuve : sur la feuille de `main`, elle échoue et nomme les six règles.
+- **Test non affaibli** : `ShadowObservation.test.tsx` cherchait `.shadow-observation` pour prouver que la section est absente devant le demandeur. Ce sélecteur, devenu vide, aurait gardé le test vert sans plus rien prouver. Le test cherche désormais la section par son `aria-labelledby`, et le test de la demande approuvée vérifie que ce même sélecteur la trouve quand elle est rendue.
+- **Mesures** :
+  - Banc d'équivalence sur le balisage des deux composants avec leurs vraies classes, dans 8 modes (clair, sombre, couleurs forcées, cinq largeurs), au repos et sous `:hover`, `:focus-visible` et `:active` forcés : **0 écart sur 1 372 relevés**. Le banc est construit sur les dépendances actuelles du dépôt.
+  - Contre-épreuve : sans les utilitaires Shadow, le banc trouve 7 350 écarts.
+- **Fin de la migration** : aucune classe `ob-*` ne reste dans les sources (la seule occurrence est le commentaire qui raconte la disparition de `ob-muted`). Aucune feuille ne porte de règle de classe applicative. `styles.css` garde ses quatre règles de page. La ligne ADR-0166 du backlog est close.
+- Corrigés au passage :
+  - l'en-tête de `foundation.css`, qui décrivait encore des primitives `.ob-*` et des « motifs applicatifs » dans `styles.css` ;
+  - la règle 10 du frontend, qui citait `portal.css`.
+- `make ui-test ui-build` est vert : 703 tests pour l'Admin UI, 370 pour le portail. `tsc` est vert dans les deux applications.
+
+## 25 décembre 2026 — Toute commande validée en SSH laisse une entrée (ADR-0008)
+
+- **Défaut** : trouvé en rédigeant ADR-0228. Le proxy n'enregistrait rien quand une commande était rappelée de l'historique, recollée, validée par Ctrl-O (bash, zsh) ou Alt-A (zsh), validée par Échap puis Entrée en mode vi, ouverte dans l'éditeur par Ctrl-X Ctrl-E, ou gardée par un shell qui ignore Ctrl-C. La commande s'exécutait, même avec le recorder arrêté.
+- **Corrigé** (`pkg/proxycore/recording_tap.go`) : ces touches terminent une ligne, acquittée avant d'être transmise. Une ligne passée par une touche non suivie porte `[keys the proxy cannot follow were used: the command run may differ]`, seule si rien n'a été tapé. La marque tient toujours dans les 8 Kio gardés par le recorder.
+- **Prouvé** : `recording_shell_linux_test.go` tape dans de vrais bash 5.2 et zsh 5.9 : ancien code, 10 scénarios sur 12 s'exécutent sans entrée ; corrigé, aucun, 8 passages avec `-race`, puis 3 sur un seul cœur. La CI a bash ; les 3 scénarios zsh y sont sautés s'il est absent. 31 mutations, 31 tuées.
+- **Changement visible** : les lignes complétées par Tab portent aussi la marque, et des entrées réduites à la marque apparaissent (historique, `vi`, `less`). La recherche trouve toujours le texte tapé.
+- **Choix renversables** : le texte de la marque ; Échap puis `a` compte comme une validation, à cause de zsh, donc ajoute des entrées pendant une édition dans `vi`.
+- **Limites** : le texte exécuté reste inconnu. Restent possibles sans trace : une touche redéfinie dans le shell, l'éditeur ouvert par `v` en mode vi, une ligne remise à l'écran par le shell (`push-line` de zsh). Les enregistrements antérieurs ne sont pas complétés.
+
+## 25 décembre 2026 — Les politiques de commande SSH, incrément (a) (ADR-0228)
+
+- **Livré** : une politique par compte SSH (`allow`, `alert`, `deny` ; `review` refusée à l'enregistrement), posée par `PUT /vault/accounts/{id}/command-policy`. Le Broker la lit à chaque connexion et la remet au proxy, qui en confirme l'empreinte. Le proxy juge chaque ligne avant de transmettre l'Entrée, pour le client SSH comme pour le terminal du portail. Trois actions d'audit de session, deux règles d'alerte.
+- **Trouvé avec de vrais shells**, et corrigé avant livraison :
+  - bash 5.2 perd le premier caractère de la ligne qui suit un Ctrl-C : `xreboot`, permis, s'exécutait comme `reboot` ;
+  - une ligne refusée, tapée d'avance pendant qu'une commande tourne, s'exécutait à l'Entrée suivante dans bash et zsh : l'effacer ne suffit pas, elle est maintenant jetée par Ctrl-Z. Le premier signe était un échec sur 24 suites de touches zsh, sous charge ;
+  - la même chose arrivait à une ligne corrigée (`reboot`, Ctrl-U, Entrée) : elle est jetée puis retapée quand la politique ne permet pas ce que la cible a pu garder.
+- **Prouvé** : vrais bash 5.2, zsh 5.9 et dash : 24 suites de touches par shell, quatre passages avec `-race` sous charge. La commande interdite s'exécute dans 24 suites sur 24 sans garde-fou, jamais avec, et la commande permise continue de passer. `command_policy_flow_test.go` rejoue le parcours sur processus réels avec un vrai bash. 180 mutations, 176 tuées ; les quatre autres sont sans effet possible, le cas étant déjà traité ailleurs. Suite d'intégration, lancée avant la dernière correction du garde-fou (le parcours de la politique et les contrats ont été rejoués après) : 9 échecs, dont 8 faute de Docker ici et un connu sur une base neuve (`ALateBreakGlassReview`).
+- **Choix renversables** : le champ `otherwise` ; `otherwise: deny` non appliqué à une invite de mot de passe ; le programme tapé jamais écrit dans l'audit ; un mot placé après une option inconnue lu des deux façons ; 100 ms d'attente après un Ctrl-C ; 1 024 touches et 64 états examinés pour une ligne corrigée ; sévérités haute (`alert`) et moyenne (refus) ; un Vault trop ancien fait refuser toute connexion SSH.
+- **Limites** : un garde-fou, pas une frontière. Un refus pendant qu'un programme tourne le suspend (`fg` le reprend). zsh peut rester bloqué si ce Ctrl-Z tombe à l'instant où il lance un programme : vu dans des suites de touches sans pause, sous charge ; plus rien ne s'y exécute, il faut rouvrir une session. Avec `stty noflsh` ou sur un équipement réseau, Ctrl-Z ne jette rien. Ni l'écran d'administration (b) ni `review` (c) n'existent. Non exécutés ici : navigateur, RDP, VNC et Compose, laissés à la CI.
+
+## 25 décembre 2026 — L'écran des politiques de commande et l'essai d'une ligne, incrément (b) (ADR-0228)
+
+- **Livré** : « Commandes SSH » sur un compte SSH de l'Admin UI édite la politique et essaie jusqu'à 20 lignes avant d'enregistrer. L'essai est rendu par le Vault (`POST /vault/accounts/{id}/command-policy/trial`) avec le paquet que le proxy exécute ; la décision est une seule fonction, appelée par les deux.
+- **Prouvé** : `TestGuard_DoesWhatATrialSays` tape 20 lignes sous trois politiques dans le garde-fou du proxy et compare avec l'essai. `command_policy_flow_test.go` essaie, puis tape les mêmes commandes dans un vrai bash sur processus réels. Admin UI : 711 tests. 38 mutations, 37 tuées, dont une après un test ajouté ; la dernière est sans effet possible (politique normalisée ou non, même lecture). Écran vu dans Chromium à 1 200 et 390 px, avec des réponses simulées.
+- **Choix renversables** : l'essai demande le droit de modifier la politique, n'est pas audité et ne consomme pas le budget de modification des comptes.
+- **Limites** : l'essai ne couvre ni une invite de mot de passe, ni une ligne complétée ou rappelée. `review` (c) n'existe pas.
+
+## 25 décembre 2026 — Politiques de commande SSH : cinq formes que le juge ne voyait pas (ADR-0228)
+
+- **Trouvé** en jouant sur ce juge les tests d'une seconde mise en œuvre d'ADR-0228 (PR 678, fermée au profit de la 677). Une commande interdite passait sans être vue, ou sans être dite illisible, dans : `trap 'reboot' EXIT`, `fc -s reb`, `xargs -I{} {}`, `find . -exec {} \;`, `coproc 2>&1 reboot`. Deux autres du même ordre : `bash -c + 'reboot'` et `su root -- -c reboot`.
+- **Corrigé** : le texte de `trap` est jugé ; les autres sont lues, ou illisibles, donc refusées sous une politique qui refuse et signalées sous `alert`. Un mot où `xargs -I` ou `find` insère un nom n'est plus tenu pour connu.
+- **Effet visible** : `find . -exec sh -c '… {}' \;` est refusé sous une politique qui refuse, car le nom du fichier devient du code du shell. `coproc` suivi d'une redirection l'est aussi, à cause de l'analyseur.
+- **Prouvé** : trente cas ajoutés à `judge_test.go`, tous rouges avant la correction ; formes vérifiées dans un vrai bash. 22 mutations, 21 tuées ; la dernière retire une copie défensive sans effet sur le verdict.
+- **Vu une fois, non reproduit** : après un refus dans une construction puis Ctrl-C, bash a perdu la première lettre d'une commande permise (`echo` lu `cho`) malgré l'espace ajouté devant. Aucune commande interdite n'est partie en 1 200 essais de la même suite.

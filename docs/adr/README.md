@@ -4,7 +4,7 @@ Les décisions structurantes d'OpenBastion, une par fichier. Un ADR `Accepté` n
 
 ## Format retenu
 
-Chaque ADR suit un gabarit léger (inspiré de Michael Nygard / MADR) : **Contexte, Décision, Conséquences, Alternatives envisagées**. Statuts possibles : `Proposé`, `Accepté`, `Déprécié`, `Remplacé par ADR-NNNN`. Chaque ADR est un fichier `NNNN-titre-kebab-case.md` de ce dossier ; un nouvel ADR part de [`template.md`](template.md), prend le numéro suivant et ajoute sa ligne aux **deux** index ci-dessous : dans sa catégorie, à sa place dans l'ordre de mise en œuvre, et à la fin de l'index numérique.
+Chaque ADR suit un gabarit léger (inspiré de Michael Nygard / MADR) : **Contexte, Décision, Conséquences, Alternatives envisagées**. Statuts possibles : `Proposé`, `Accepté`, `Déprécié`, `Remplacé par ADR-NNNN`. Chaque ADR est un fichier `NNNN-titre-kebab-case.md` de ce dossier ; un nouvel ADR part de [`template.md`](template.md), prend le numéro suivant et ajoute sa ligne aux **deux** index ci-dessous : dans sa catégorie, à sa place dans l'ordre de mise en œuvre, et à la fin de l'index numérique. Le compteur de sa catégorie, dans le tableau ci-dessous, se recompte. `make adr-index-check` (`scripts/check-adr-index.py`) refuse tout écart entre ces index et les fichiers : un ADR absent ou rangé deux fois, un compteur faux, un ordre qui ne va pas de 1 à n, un index numérique non trié ou dont la catégorie diffère de la section ; la CI le lance.
 
 ## Index par catégorie
 
@@ -14,22 +14,22 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 |---|---|---|
 | 1 | [Fondations du code](#1-fondations-du-code) | 7 |
 | 2 | [Communication entre services](#2-communication-entre-services) | 4 |
-| 3 | [Invariants de sécurité transverses](#3-invariants-de-sécurité-transverses) | 6 |
-| 4 | [Identité et authentification](#4-identité-et-authentification) | 19 |
-| 5 | [Coffre, secrets et confiance dans les cibles](#5-coffre-secrets-et-confiance-dans-les-cibles) | 13 |
-| 6 | [Sessions : cycle de vie et contrôle](#6-sessions--cycle-de-vie-et-contrôle) | 13 |
+| 3 | [Invariants de sécurité transverses](#3-invariants-de-sécurité-transverses) | 9 |
+| 4 | [Identité et authentification](#4-identité-et-authentification) | 20 |
+| 5 | [Coffre, secrets et confiance dans les cibles](#5-coffre-secrets-et-confiance-dans-les-cibles) | 15 |
+| 6 | [Sessions : cycle de vie et contrôle](#6-sessions--cycle-de-vie-et-contrôle) | 16 |
 | 7 | [Break-glass](#7-break-glass) | 6 |
-| 8 | [Proxy SSH](#8-proxy-ssh) | 12 |
-| 9 | [Proxy écran RDP et VNC](#9-proxy-écran-rdp-et-vnc) | 40 |
+| 8 | [Proxy SSH](#8-proxy-ssh) | 13 |
+| 9 | [Proxy écran RDP et VNC](#9-proxy-écran-rdp-et-vnc) | 41 |
 | 10 | [Proxy base de données](#10-proxy-base-de-données) | 2 |
-| 11 | [Chaîne d'audit](#11-chaîne-daudit) | 14 |
+| 11 | [Chaîne d'audit](#11-chaîne-daudit) | 16 |
 | 12 | [Lectures auditées](#12-lectures-auditées) | 6 |
-| 13 | [Enregistrement et relecture](#13-enregistrement-et-relecture) | 9 |
-| 14 | [Interfaces et notifications](#14-interfaces-et-notifications) | 18 |
-| 15 | [Déploiement, CI et chaîne d'approvisionnement](#15-déploiement-ci-et-chaîne-dapprovisionnement) | 13 |
+| 13 | [Enregistrement et relecture](#13-enregistrement-et-relecture) | 11 |
+| 14 | [Interfaces et notifications](#14-interfaces-et-notifications) | 19 |
+| 15 | [Déploiement, CI et chaîne d'approvisionnement](#15-déploiement-ci-et-chaîne-dapprovisionnement) | 14 |
 | 16 | [Agents distribués](#16-agents-distribués) | 9 |
 | 17 | [Posture de sécurité](#17-posture-de-sécurité) | 3 |
-| 18 | [Alignement UI, contrats et roadmap](#18-alignement-ui-contrats-et-roadmap) | 21 |
+| 18 | [Alignement UI, contrats et roadmap](#18-alignement-ui-contrats-et-roadmap) | 22 |
 | 19 | [Gouvernance et workflows](#19-gouvernance-et-workflows) | 1 |
 
 ### 1. Fondations du code
@@ -69,6 +69,9 @@ Les règles que tout le reste respecte : secrets, enregistrement, refus.
 | 4 | [ADR-0043](0043-aucune-route-publique-ne-rend-le-texte-d-une-erreur-interne.md) | Aucune route publique ne rend le texte d'une erreur interne ; une session ne se crée que sur un compte qui existe et dont la clé est épinglée | Accepté |
 | 5 | [ADR-0114](0114-les-politiques-authorization-portent-sur-la-ressource-et-l-action.md) | Les politiques Authorization portent sur la ressource et l’action | Accepté |
 | 6 | [ADR-0115](0115-reduire-la-vie-des-secrets-en-memoire-et-interdire-les-core-dumps.md) | Réduire la durée de vie des secrets en mémoire et interdire les core dumps | Accepté |
+| 7 | [ADR-0225](0225-une-decision-s-explique-et-une-politique-s-essaie-avant-d-etre-creee.md) | Une décision d'accès s'explique, et une politique s'essaie avant d'être créée | Accepté, mis en œuvre |
+| 8 | [ADR-0231](0231-une-politique-se-retire-et-retirer-un-refus-demande-un-second-facteur.md) | Une politique se retire par l'API et l'écran ; retirer un refus demande un second facteur | Accepté, mis en œuvre |
+| 9 | [ADR-0232](0232-creer-une-politique-qui-donne-un-acces-demande-un-second-facteur.md) | Créer une politique qui donne un accès demande un second facteur | Accepté, mis en œuvre |
 
 ### 4. Identité et authentification
 
@@ -95,6 +98,7 @@ Qui se connecte, par quel fournisseur, avec quel second facteur ; l'audit des co
 | 17 | [ADR-0181](0181-le-serveur-verrouille-un-identifiant-apres-trop-d-echecs-le-client-affiche-la-duree.md) | Le serveur verrouille un identifiant après trop d'échecs ; le client n'en affiche que la durée | Accepté |
 | 18 | [ADR-0186](0186-les-refus-d-une-connexion-federee-sont-ecrits-a-l-audit.md) | Les refus d'une connexion fédérée sont écrits à l'audit, sous un nom que l'attaquant ne choisit pas | Accepté |
 | 19 | [ADR-0200](0200-l-enrolement-webauthn-se-fait-en-quatre-etapes.md) | L'enrôlement WebAuthn se fait en quatre étapes, avec le contrat existant | Accepté |
+| 20 | [ADR-0229](0229-un-utilisateur-se-desactive-et-ses-roles-se-reverifient-tant-que-son-jeton-vit.md) | Un utilisateur se crée, change de rôles et se désactive par l'API publique ; un compte désactivé n'entre plus, et ses rôles se revérifient tant que son jeton vit | Accepté, mis en œuvre |
 
 ### 5. Coffre, secrets et confiance dans les cibles
 
@@ -115,6 +119,8 @@ Où vivent les secrets, comment la cible est reconnue, comment les secrets tourn
 | 11 | [ADR-0056](0056-un-jeton-transit-remplace-sur-disque-est-pris-sans-redemarrer.md) | Un jeton Transit remplacé sur disque est pris sans redémarrer, après avoir été vérifié auprès de Transit | Accepté |
 | 12 | [ADR-0058](0058-le-vault-et-le-recorder-se-connectent-a-transit-par-approle.md) | Le Vault et le Recorder peuvent se connecter à Transit par AppRole, et reprennent un jeton neuf quand le leur atteint sa fin | Accepté |
 | 13 | [ADR-0055](0055-ce-que-la-cle-locale-protege-encore-est-rescelle-sous-transit.md) | Ce que la clé locale protège encore est rescellé sous la clé courante, en tâche de fond, jusqu'à ce que la clé locale puisse partir | Accepté |
+| 14 | [ADR-0222](0222-toute-connexion-vers-une-cible-passe-par-une-garde-d-adresse-commune.md) | Toute connexion vers une cible passe par une garde d'adresse commune, appliquée après la résolution | Accepté, mis en œuvre |
+| 15 | [ADR-0226](0226-une-session-ssh-s-ouvre-avec-un-certificat-ephemere-propre-au-compte.md) | Une session SSH peut s'ouvrir avec un certificat éphémère, propre au compte, à la place d'un mot de passe | Accepté |
 
 ### 6. Sessions : cycle de vie et contrôle
 
@@ -131,11 +137,14 @@ Créer, approuver, borner, lire, terminer une session ; limiter les demandes.
 | 7 | [ADR-0034](0034-une-session-ou-une-demande-arrivee-a-echeance-est-marquee.md) | Une session ou une demande arrivée à échéance est marquée expirée, une fois, et l'expiration est écrite dans la trace | Accepté |
 | 8 | [ADR-0019](0019-qui-peut-lire-une-session-son-demandeur-celui-qui-l-a.md) | Qui peut lire une session : son demandeur, celui qui l'a décidée, ou le titulaire d'une politique `session-read` — et une lecture n'écrit rien | Accepté (règle 6 amendée par ADR-0020) |
 | 9 | [ADR-0116](0116-attester-les-metadonnees-de-session-hors-de-postgresql.md) | Attester les métadonnées de session hors de PostgreSQL | Accepté |
-
 | 10 | [ADR-0117](0117-les-alertes-de-session-sont-durables-autorisees-et-acquittees-dans-la-chaine.md) | Les alertes de session sont durables, autorisées et acquittées dans la chaîne d’audit | Accepté |
 | 11 | [ADR-0205](0205-une-session-s-observe-en-lecture-seule-par-le-proxy.md) | Une session s'observe en lecture seule, par le proxy, avec audit avant la première image | Accepté |
-| 12 | [ADR-0206](0206-la-prise-en-main-d-une-session-est-explicite-visible-et-bornee.md) | La prise en main d'une session est explicite, visible, attribuée et bornée | Proposé |
-| 13 | [ADR-0207](0207-une-session-ouverte-par-un-administrateur-pour-un-tiers-garde-les-deux-identites.md) | Une session ouverte par un administrateur pour un tiers garde les deux identités | Proposé |
+| 12 | [ADR-0206](0206-la-prise-en-main-d-une-session-est-explicite-visible-et-bornee.md) | La prise en main d'une session est explicite, visible, attribuée et bornée | Accepté |
+| 13 | [ADR-0207](0207-une-session-ouverte-par-un-administrateur-pour-un-tiers-garde-les-deux-identites.md) | Une session ouverte par un administrateur pour un tiers garde les deux identités | Accepté, mis en œuvre |
+| 14 | [ADR-0223](0223-une-session-ouverte-est-reevaluee-et-coupee-quand-son-droit-disparait.md) | Une session ouverte est réévaluée, et coupée quand le droit qui l'a ouverte disparaît | Accepté, mis en œuvre |
+| 15 | [ADR-0224](0224-plusieurs-sessions-actives-se-terminent-en-un-geste-avec-un-motif.md) | Plusieurs sessions actives se terminent en un geste, avec un motif et un résultat par session | Accepté, mis en œuvre |
+| 16 | [ADR-0234](0234-une-session-changee-pendant-une-panne-de-l-audit-se-repare-par-ses-revisions-signees.md) | Une session changée pendant une panne de l'Audit se répare par ses révisions signées | Accepté, mis en œuvre |
+
 ### 7. Break-glass
 
 La dérogation d'urgence à « enregistrer ou refuser », bornée et validée.
@@ -162,11 +171,12 @@ Le pipeline proxy partagé, les transferts, la mise à l'échelle et la biblioth
 | 5 | [ADR-0082](0082-rsync-distant-passe-par-le-proxy-ssh-sans-shell-arbitraire.md) | rsync distant passe par le proxy SSH, sans shell arbitraire | Accepté |
 | 6 | [ADR-0134](0134-client-ssh-standard-et-mfa-lie-a-la-session.md) | Le client SSH standard ouvre une session à ticket ; le step-up MFA reste lié à l’action dans l’Admin UI | Accepté |
 | 7 | [ADR-0172](0172-le-proxy-ssh-borne-le-debit-de-chaque-session.md) | Le proxy SSH borne le débit de chaque session, dans chaque sens, si l'installation le demande | Accepté |
-| 8 | [ADR-0201](0201-le-terminal-web-ssh-passe-par-la-gateway.md) | Le terminal web SSH passe par la Gateway et le proxy SSH, avec le même enregistrement | Proposé |
-| 9 | [ADR-0215](0215-le-registre-des-rattachements-ssh-web-est-partage-et-les-revocations-sont-diffusees.md) | Le registre des rattachements SSH Web est partagé et les révocations sont diffusées entre réplicas Gateway | Proposé |
-| 9 | [ADR-0202](0202-l-explorateur-sftp-du-navigateur-passe-par-le-proxy-et-s-audite.md) | L'explorateur SFTP du navigateur passe par le proxy SSH, et chaque fichier s'enregistre | Accepté |
-| 10 | [ADR-0203](0203-les-snippets-sont-gardes-cote-serveur-et-ne-s-executent-jamais-seuls.md) | Les snippets sont gardés côté serveur et ne s'exécutent jamais seuls | Accepté |
-| 11 | [ADR-0204](0204-les-tunnels-ssh-locaux-sont-bornes-par-une-politique-de-compte.md) | Un tunnel SSH ne s'ouvre que par politique de compte, et le bastion reste le seul saut | Accepté |
+| 8 | [ADR-0201](0201-le-terminal-web-ssh-passe-par-la-gateway.md) | Le terminal web SSH passe par la Gateway et le proxy SSH, avec le même enregistrement | Accepté |
+| 9 | [ADR-0215](0215-le-registre-des-rattachements-ssh-web-est-partage-et-les-revocations-sont-diffusees.md) | Le registre des rattachements SSH Web est partagé et les révocations sont diffusées entre réplicas Gateway | Accepté |
+| 10 | [ADR-0202](0202-l-explorateur-sftp-du-navigateur-passe-par-le-proxy-et-s-audite.md) | L'explorateur SFTP du navigateur passe par le proxy SSH, et chaque fichier s'enregistre | Accepté |
+| 11 | [ADR-0203](0203-les-snippets-sont-gardes-cote-serveur-et-ne-s-executent-jamais-seuls.md) | Les snippets sont gardés côté serveur et ne s'exécutent jamais seuls | Accepté |
+| 12 | [ADR-0204](0204-les-tunnels-ssh-locaux-sont-bornes-par-une-politique-de-compte.md) | Un tunnel SSH ne s'ouvre que par politique de compte, et le bastion reste le seul saut | Accepté |
+| 13 | [ADR-0228](0228-les-politiques-de-commande-ssh-sont-un-garde-fou-applique-par-le-proxy.md) | Les politiques de commande SSH sont un garde-fou appliqué par le proxy ; une ligne qu'il ne sait pas lire est refusée | Accepté, incréments (a) et (b) mis en œuvre |
 
 ### 9. Proxy écran RDP et VNC
 
@@ -214,6 +224,7 @@ Terminer la cible graphique, servir un flux acquitté, ouvrir RDP, puis l'étend
 | 38 | [ADR-0208](0208-la-latence-de-l-ecran-se-mesure-par-un-message-du-protocole.md) | La latence de l'écran se mesure par un message du protocole, du navigateur au proxy | Proposé |
 | 39 | [ADR-0209](0209-chaque-redirection-rdp-est-fermee-par-defaut-et-s-ouvre-par-son-propre-adr.md) | Chaque redirection RDP est fermée par défaut et s'ouvre par son propre ADR | Proposé |
 | 40 | [ADR-0210](0210-le-multi-ecran-rdp-porte-une-disposition-de-moniteurs-bornee.md) | Le multi-écran RDP porte une disposition de moniteurs bornée, dans un seul enregistrement | Proposé |
+| 41 | [ADR-0233](0233-une-connexion-rdp-ne-se-ferme-qu-une-fois-la-session-windows-ouverte.md) | Une connexion RDP que l'opérateur quitte ne se ferme qu'une fois la session Windows ouverte | Accepté, mis en œuvre |
 
 ### 10. Proxy base de données
 
@@ -244,6 +255,8 @@ La trace : ce qu'elle accepte, comment elle est chaînée, ancrée, archivée, e
 | 12 | [ADR-0136](0136-provenance-des-evenements-par-identite-de-lappelant-mtls.md) | Attribuer l’émetteur d’un événement à l’appelant mTLS immédiat | Accepté |
 | 13 | [ADR-0160](0160-le-premier-rapport-d-activite-privilegiee-est-calcule-sur-la-chaine-d-audit-verifiee.md) | Le premier rapport d'activité privilégiée est calculé sur la chaîne d'audit vérifiée | Accepté |
 | 14 | [ADR-0192](0192-une-archive-d-audit-se-verifie-hors-ligne-avec-la-cle-le-fichier-d-ancres-et-rien-d-autre.md) | Une archive d'audit se vérifie hors ligne, avec la clé, le fichier d'ancres et rien d'autre | Accepté |
+| 15 | [ADR-0230](0230-les-points-de-controle-et-les-archives-d-audit-sont-signes-et-copies-dans-un-stockage-verrouille.md) | Les points de contrôle et les archives d'audit sont signés par Transit et copiés dans un stockage verrouillé | Accepté |
+| 16 | [ADR-0227](0227-le-journal-d-audit-s-exporte-vers-un-siem-dans-l-ordre-et-une-perte-s-y-voit.md) | Le journal d'audit s'exporte en continu vers un collecteur SIEM, dans l'ordre, et une perte s'y voit | Accepté, mis en œuvre |
 
 ### 12. Lectures auditées
 
@@ -256,7 +269,7 @@ Toute lecture servie (session, enregistrement, demandes) est écrite avant d'êt
 | 3 | [ADR-0022](0022-chaque-page-d-un-enregistrement-servie-s-enregistre-avant-d.md) | Chaque page d'un enregistrement du Command Recorder servie s'enregistre avant d'être servie, au nom de celui que le Gateway a vérifié — et sans enregistrement, elle n'est pas servie | Accepté (règle 6 amendée par ADR-0024) |
 | 4 | [ADR-0023](0023-chaque-demande-servie-par-la-liste-des-demandes-en-attente-s.md) | Chaque demande servie par la liste des demandes en attente s'enregistre avant d'être servie — et sans enregistrement, la liste n'est pas servie | Accepté |
 | 5 | [ADR-0024](0024-auditer-les-refus-de-lecture-d-un-enregistrement-dans-un.md) | Auditer les refus de lecture d'un enregistrement, dans un budget par identité — et un seul seau à jetons, partagé (`pkg/refusalbudget`) | Accepté |
-| 6 | [ADR-0212](0212-le-journal-d-audit-se-lit-par-la-gateway.md) | Le journal d'audit se lit par la Gateway, vérifié, borné et lui-même audité | Proposé |
+| 6 | [ADR-0212](0212-le-journal-d-audit-se-lit-par-la-gateway.md) | Le journal d'audit se lit par la Gateway, vérifié, borné et lui-même audité | Accepté, mis en œuvre |
 
 ### 13. Enregistrement et relecture
 
@@ -271,8 +284,10 @@ Le stockage des sessions enregistrées, leur relecture et leur recherche.
 | 5 | [ADR-0080](0080-la-recherche-plein-texte-dechiffre-a-la-volee-dans-une-fenetre-bornee.md) | La recherche plein texte déchiffre à la volée, dans une fenêtre bornée, sans index en clair | Accepté, mise en œuvre en cours |
 | 6 | [ADR-0187](0187-seaweedfs-n-expose-que-s3-et-le-video-recorder-n-a-de-droits-que-sur-son-bucket.md) | SeaweedFS n'expose que S3 au réseau, et le Video Recorder n'a de droits que sur les objets de son bucket | Accepté |
 | 7 | [ADR-0188](0188-postgresql-cree-lui-meme-le-role-du-video-recorder-sans-transmettre-le-mot-de-passe-superutilisateur.md) | PostgreSQL crée lui-même le rôle du Video Recorder ; le mot de passe superutilisateur ne quitte pas son conteneur | Accepté |
-| 8 | [ADR-0219](0219-le-video-recorder-ecrit-dans-un-bucket-s3-verrouille-en-compliance.md) | Le Video Recorder écrit dans un bucket S3 verrouillé en mode Compliance | Accepté |
-| 9 | [ADR-0220](0220-les-segments-video-sont-prepares-par-une-intention-durable-avant-ecriture-s3.md) | Les segments vidéo sont préparés par une intention durable avant écriture S3 | Accepté |
+| 8 | [ADR-0218](0218-integrite-cryptographique-et-checkpoints-des-enregistrements.md) | L’intégrité cryptographique des enregistrements est vérifiée par checkpoints externes avant restitution | Accepté |
+| 9 | [ADR-0219](0219-le-video-recorder-ecrit-dans-un-bucket-s3-verrouille-en-compliance.md) | Le Video Recorder écrit dans un bucket S3 verrouillé en mode Compliance | Accepté |
+| 10 | [ADR-0220](0220-les-segments-video-sont-prepares-par-une-intention-durable-avant-ecriture-s3.md) | Les segments vidéo sont préparés par une intention durable avant écriture S3 | Accepté |
+| 11 | [ADR-0221](0221-la-restauration-video-verifie-la-coherence-postgresql-et-des-versions-s3.md) | La restauration vidéo vérifie la cohérence PostgreSQL et des versions S3 | Accepté |
 
 ### 14. Interfaces et notifications
 
@@ -365,9 +380,9 @@ Traçabilité des écrans, supervision, workflow, secrets dynamiques, alertes et
 | 10 | [ADR-0130](0130-connecteurs-protocoles.md) | Les connecteurs et protocoles ne sont visibles qu’après preuve de disponibilité | Proposé |
 | 11 | [ADR-0131](0131-admin-ui-capacites-appelant.md) | L'Admin UI s'adapte aux capacités que les politiques ouvrent à l'appelant | Accepté |
 | 12 | [ADR-0132](0132-profil-ecran-rdp-par-compte-et-choix-operateur.md) | Le profil d'écran RDP se règle par compte, et l'opérateur choisit dans ses limites | Accepté |
-| 13 | [ADR-0164](0164-les-elements-de-maquette-sans-contrat-d-api-sont-simules-et-signales.md) | Les éléments de maquette sans contrat d'API sont simulés, signalés et isolés | Proposé |
+| 13 | [ADR-0164](0164-les-elements-de-maquette-sans-contrat-d-api-sont-simules-et-signales.md) | Les éléments de maquette sans contrat d'API sont simulés, signalés et isolés | Remplacé par ADR-0195 |
 | 14 | [ADR-0194](0194-la-palette-et-les-polices-des-ecrans-de-reference-deviennent-les-tokens.md) | La palette et les polices des écrans de référence deviennent les tokens | Proposé |
-| 15 | [ADR-0195](0195-la-construction-de-production-ne-contient-aucun-ecran-simule.md) | La construction de production ne contient aucun écran simulé | Proposé |
+| 15 | [ADR-0195](0195-la-construction-de-production-ne-contient-aucun-ecran-simule.md) | La construction de production ne contient aucun écran simulé | Accepté, mis en œuvre |
 | 16 | [ADR-0196](0196-le-portail-accueille-par-les-ressources-les-favoris-locaux-et-la-reprise.md) | Le portail accueille par la reprise de session, les ressources et des favoris locaux | Proposé |
 | 17 | [ADR-0197](0197-l-ecran-distant-a-un-hud-et-jusqu-a-quatre-sessions-ouvertes.md) | L'écran distant a une barre flottante, garde le clavier et accepte jusqu'à quatre sessions ouvertes | Accepté |
 | 18 | [ADR-0198](0198-les-sessions-actives-se-lisent-dans-la-recherche-et-s-inspectent-dans-un-tiroir.md) | Les sessions actives se lisent dans la recherche auditée et s'inspectent dans un tiroir | Proposé |
@@ -553,7 +568,7 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0161](0161-le-self-service-d-un-operateur-repose-sur-deux-lectures-ses-comptes-utilisables-et-ses-sessions.md) | Le self-service d'un opérateur repose sur deux lectures : ses comptes utilisables et ses propres sessions | Accepté | Interfaces et notifications |
 | [ADR-0162](0162-le-visualiseur-d-ecran-est-un-paquet-partage-entre-l-admin-ui-et-le-user-portal.md) | Le visualiseur d'écran est un paquet partagé entre l'Admin UI et le User Portal | Accepté | Interfaces et notifications |
 | [ADR-0163](0163-l-activite-et-le-profil-d-un-utilisateur-sont-deux-lectures-de-ses-propres-donnees.md) | L'activité et le profil d'un utilisateur sont deux lectures de ses propres données | Accepté | Interfaces et notifications |
-| [ADR-0164](0164-les-elements-de-maquette-sans-contrat-d-api-sont-simules-et-signales.md) | Les éléments de maquette sans contrat d'API sont simulés, signalés et isolés | Proposé | Alignement UI, contrats et roadmap |
+| [ADR-0164](0164-les-elements-de-maquette-sans-contrat-d-api-sont-simules-et-signales.md) | Les éléments de maquette sans contrat d'API sont simulés, signalés et isolés | Remplacé par ADR-0195 | Alignement UI, contrats et roadmap |
 | [ADR-0165](0165-les-parcours-d-authentification-web-partagent-les-ceremonies-webauthn.md) | La connexion web est un paquet partagé : formulaire, second facteur et enrôlement WebAuthn, sur le contrat public | Proposé | Interfaces et notifications |
 | [ADR-0166](0166-postcss-et-tailwind-pour-les-styles-web-partages.md) | Tailwind, par PostCSS, sert les styles web ; son thème est exclusivement celui des design tokens | Accepté | Interfaces et notifications |
 | [ADR-0167](0167-la-migration-des-classes-ob-vers-tailwind-garde-le-rendu-a-l-identique.md) | La migration des classes `ob-*` vers Tailwind garde le rendu à l'identique : ordre des feuilles, `data-slot`, `tailwind-merge` et banc d'équivalence | Accepté | Interfaces et notifications |
@@ -584,29 +599,43 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0192](0192-une-archive-d-audit-se-verifie-hors-ligne-avec-la-cle-le-fichier-d-ancres-et-rien-d-autre.md) | Une archive d'audit se vérifie hors ligne, avec la clé, le fichier d'ancres et rien d'autre | Accepté | Chaîne d'audit |
 | [ADR-0193](0193-un-break-glass-accorde-doit-une-revue-faite-par-une-troisieme-personne.md) | Un break-glass accordé doit une revue, faite par une troisième personne | Accepté | Break-glass |
 | [ADR-0194](0194-la-palette-et-les-polices-des-ecrans-de-reference-deviennent-les-tokens.md) | La palette et les polices des écrans de référence deviennent les tokens | Proposé | Alignement UI, contrats et roadmap |
-| [ADR-0195](0195-la-construction-de-production-ne-contient-aucun-ecran-simule.md) | La construction de production ne contient aucun écran simulé | Proposé | Alignement UI, contrats et roadmap |
+| [ADR-0195](0195-la-construction-de-production-ne-contient-aucun-ecran-simule.md) | La construction de production ne contient aucun écran simulé | Accepté, mis en œuvre | Alignement UI, contrats et roadmap |
 | [ADR-0196](0196-le-portail-accueille-par-les-ressources-les-favoris-locaux-et-la-reprise.md) | Le portail accueille par la reprise de session, les ressources, les favoris locaux et les profils natifs (ADR-0213) | Accepté | Alignement UI, contrats et roadmap |
 | [ADR-0197](0197-l-ecran-distant-a-un-hud-et-jusqu-a-quatre-sessions-ouvertes.md) | L'écran distant a une barre flottante, garde le clavier et accepte jusqu'à quatre sessions ouvertes | Accepté | Alignement UI, contrats et roadmap |
 | [ADR-0198](0198-les-sessions-actives-se-lisent-dans-la-recherche-et-s-inspectent-dans-un-tiroir.md) | Les sessions actives se lisent dans la recherche auditée et s'inspectent dans un tiroir | Proposé | Alignement UI, contrats et roadmap |
 | [ADR-0199](0199-l-admin-ui-demande-une-session-depuis-une-ressource-ticket-et-break-glass-compris.md) | L'Admin UI demande une session depuis une ressource, ticket SSH et Break-Glass compris | Accepté | Alignement UI, contrats et roadmap |
 | [ADR-0200](0200-l-enrolement-webauthn-se-fait-en-quatre-etapes.md) | L'enrôlement WebAuthn se fait en quatre étapes, avec le contrat existant | Accepté | Identité et authentification |
-| [ADR-0201](0201-le-terminal-web-ssh-passe-par-la-gateway.md) | Le terminal web SSH passe par la Gateway et le proxy SSH, avec le même enregistrement | Proposé | Proxy SSH |
+| [ADR-0201](0201-le-terminal-web-ssh-passe-par-la-gateway.md) | Le terminal web SSH passe par la Gateway et le proxy SSH, avec le même enregistrement | Accepté | Proxy SSH |
 | [ADR-0202](0202-l-explorateur-sftp-du-navigateur-passe-par-le-proxy-et-s-audite.md) | L'explorateur SFTP du navigateur passe par le proxy SSH, et chaque fichier s'enregistre | Accepté | Proxy SSH |
 | [ADR-0203](0203-les-snippets-sont-gardes-cote-serveur-et-ne-s-executent-jamais-seuls.md) | Les snippets sont gardés côté serveur et ne s'exécutent jamais seuls | Accepté | Proxy SSH |
 | [ADR-0204](0204-les-tunnels-ssh-locaux-sont-bornes-par-une-politique-de-compte.md) | Les tunnels SSH locaux sont bornés par une politique de compte | Accepté | Proxy SSH |
 | [ADR-0205](0205-une-session-s-observe-en-lecture-seule-par-le-proxy.md) | Une session s'observe en lecture seule, par le proxy, avec audit avant la première image | Accepté | Sessions : cycle de vie et contrôle |
-| [ADR-0206](0206-la-prise-en-main-d-une-session-est-explicite-visible-et-bornee.md) | La prise en main d'une session est explicite, visible, attribuée et bornée | Proposé | Sessions : cycle de vie et contrôle |
-| [ADR-0207](0207-une-session-ouverte-par-un-administrateur-pour-un-tiers-garde-les-deux-identites.md) | Une session ouverte par un administrateur pour un tiers garde les deux identités | Proposé | Sessions : cycle de vie et contrôle |
+| [ADR-0206](0206-la-prise-en-main-d-une-session-est-explicite-visible-et-bornee.md) | La prise en main d'une session est explicite, visible, attribuée et bornée | Accepté | Sessions : cycle de vie et contrôle |
+| [ADR-0207](0207-une-session-ouverte-par-un-administrateur-pour-un-tiers-garde-les-deux-identites.md) | Une session ouverte par un administrateur pour un tiers garde les deux identités | Accepté, mis en œuvre | Sessions : cycle de vie et contrôle |
 | [ADR-0208](0208-la-latence-de-l-ecran-se-mesure-par-un-message-du-protocole.md) | La latence de l'écran se mesure par un message du protocole, du navigateur au proxy | Proposé | Proxy écran RDP et VNC |
 | [ADR-0209](0209-chaque-redirection-rdp-est-fermee-par-defaut-et-s-ouvre-par-son-propre-adr.md) | Chaque redirection RDP est fermée par défaut et s'ouvre par son propre ADR | Proposé | Proxy écran RDP et VNC |
 | [ADR-0210](0210-le-multi-ecran-rdp-porte-une-disposition-de-moniteurs-bornee.md) | Le multi-écran RDP porte une disposition de moniteurs bornée, dans un seul enregistrement | Proposé | Proxy écran RDP et VNC |
 | [ADR-0211](0211-le-catalogue-porte-l-etat-et-les-tags-des-cibles-mesures-cote-serveur.md) | Le catalogue porte l'état et les tags des cibles, mesurés et déclarés côté serveur | Proposé | Alignement UI, contrats et roadmap |
-| [ADR-0212](0212-le-journal-d-audit-se-lit-par-la-gateway.md) | Le journal d'audit se lit par la Gateway, vérifié, borné et lui-même audité | Proposé | Lectures auditées |
+| [ADR-0212](0212-le-journal-d-audit-se-lit-par-la-gateway.md) | Le journal d'audit se lit par la Gateway, vérifié, borné et lui-même audité | Accepté, mis en œuvre | Lectures auditées |
 | [ADR-0213](0213-profils-de-connexion-natifs-et-lancement-securise-des-sessions.md) | Les profils de connexion natifs ne contiennent aucun ticket et le lancement réutilise le Broker | Proposé | Interfaces et notifications |
 | [ADR-0214](0214-les-demandeurs-de-session-sont-resolus-par-une-lecture-d-annuaire-bornee-et-auditee.md) | Les demandeurs de session sont résolus par une lecture d'annuaire bornée et auditée | Proposé | Alignement UI, contrats et roadmap |
-| [ADR-0215](0215-le-registre-des-rattachements-ssh-web-est-partage-et-les-revocations-sont-diffusees.md) | Le registre des rattachements SSH Web est partagé et les révocations sont diffusées entre réplicas Gateway | Proposé | Proxy SSH |
+| [ADR-0215](0215-le-registre-des-rattachements-ssh-web-est-partage-et-les-revocations-sont-diffusees.md) | Le registre des rattachements SSH Web est partagé et les révocations sont diffusées entre réplicas Gateway | Accepté | Proxy SSH |
 | [ADR-0216](0216-les-fichiers-de-marque-et-les-icones-des-applications-viennent-du-paquet-de-tokens.md) | Les fichiers de marque et les icônes des applications viennent du paquet de tokens | Accepté | Alignement UI, contrats et roadmap |
-| [ADR-0217](0217-images-windows-preinstallees-services-github-actions.md) | Les images Windows préinstallées s’exécutent comme services GitHub Actions, épinglées par digest | Accepté | Déploiement, CI et chaîne d’approvisionnement |
-| [ADR-0218](0218-integrite-cryptographique-et-checkpoints-des-enregistrements.md) | L’intégrité cryptographique des enregistrements est vérifiée par checkpoints externes avant restitution | Accepté | Enregistrement et audit |
+| [ADR-0217](0217-images-windows-preinstallees-services-github-actions.md) | Les images Windows préinstallées s’exécutent comme services GitHub Actions, épinglées par digest | Accepté | Déploiement, CI et chaîne d'approvisionnement |
+| [ADR-0218](0218-integrite-cryptographique-et-checkpoints-des-enregistrements.md) | L’intégrité cryptographique des enregistrements est vérifiée par checkpoints externes avant restitution | Accepté | Enregistrement et relecture |
 | [ADR-0219](0219-le-video-recorder-ecrit-dans-un-bucket-s3-verrouille-en-compliance.md) | Le Video Recorder écrit dans un bucket S3 verrouillé en mode Compliance | Accepté | Enregistrement et relecture |
 | [ADR-0220](0220-les-segments-video-sont-prepares-par-une-intention-durable-avant-ecriture-s3.md) | Les segments vidéo sont préparés par une intention durable avant écriture S3 | Accepté | Enregistrement et relecture |
+| [ADR-0221](0221-la-restauration-video-verifie-la-coherence-postgresql-et-des-versions-s3.md) | La restauration vidéo vérifie la cohérence PostgreSQL et des versions S3 | Accepté | Enregistrement et relecture |
+| [ADR-0222](0222-toute-connexion-vers-une-cible-passe-par-une-garde-d-adresse-commune.md) | Toute connexion vers une cible passe par une garde d'adresse commune, appliquée après la résolution | Accepté, mis en œuvre | Coffre, secrets et confiance dans les cibles |
+| [ADR-0223](0223-une-session-ouverte-est-reevaluee-et-coupee-quand-son-droit-disparait.md) | Une session ouverte est réévaluée, et coupée quand le droit qui l'a ouverte disparaît | Accepté, mis en œuvre | Sessions : cycle de vie et contrôle |
+| [ADR-0224](0224-plusieurs-sessions-actives-se-terminent-en-un-geste-avec-un-motif.md) | Plusieurs sessions actives se terminent en un geste, avec un motif et un résultat par session | Accepté, mis en œuvre | Sessions : cycle de vie et contrôle |
+| [ADR-0225](0225-une-decision-s-explique-et-une-politique-s-essaie-avant-d-etre-creee.md) | Une décision d'accès s'explique, et une politique s'essaie avant d'être créée | Accepté, mis en œuvre | Invariants de sécurité transverses |
+| [ADR-0226](0226-une-session-ssh-s-ouvre-avec-un-certificat-ephemere-propre-au-compte.md) | Une session SSH peut s'ouvrir avec un certificat éphémère, propre au compte, à la place d'un mot de passe | Accepté | Coffre, secrets et confiance dans les cibles |
+| [ADR-0227](0227-le-journal-d-audit-s-exporte-vers-un-siem-dans-l-ordre-et-une-perte-s-y-voit.md) | Le journal d'audit s'exporte en continu vers un collecteur SIEM, dans l'ordre, et une perte s'y voit | Accepté, mis en œuvre | Chaîne d'audit |
+| [ADR-0228](0228-les-politiques-de-commande-ssh-sont-un-garde-fou-applique-par-le-proxy.md) | Les politiques de commande SSH sont un garde-fou appliqué par le proxy ; une ligne qu'il ne sait pas lire est refusée | Accepté, incréments (a) et (b) mis en œuvre | Proxy SSH |
+| [ADR-0229](0229-un-utilisateur-se-desactive-et-ses-roles-se-reverifient-tant-que-son-jeton-vit.md) | Un utilisateur se crée, change de rôles et se désactive par l'API publique ; un compte désactivé n'entre plus, et ses rôles se revérifient tant que son jeton vit | Accepté, mis en œuvre | Identité et authentification |
+| [ADR-0230](0230-les-points-de-controle-et-les-archives-d-audit-sont-signes-et-copies-dans-un-stockage-verrouille.md) | Les points de contrôle et les archives d'audit sont signés par Transit et copiés dans un stockage verrouillé | Accepté | Chaîne d'audit |
+| [ADR-0231](0231-une-politique-se-retire-et-retirer-un-refus-demande-un-second-facteur.md) | Une politique se retire par l'API et l'écran ; retirer un refus demande un second facteur | Accepté, mis en œuvre | Invariants de sécurité transverses |
+| [ADR-0232](0232-creer-une-politique-qui-donne-un-acces-demande-un-second-facteur.md) | Créer une politique qui donne un accès demande un second facteur | Accepté, mis en œuvre | Invariants de sécurité transverses |
+| [ADR-0233](0233-une-connexion-rdp-ne-se-ferme-qu-une-fois-la-session-windows-ouverte.md) | Une connexion RDP que l'opérateur quitte ne se ferme qu'une fois la session Windows ouverte | Accepté, mis en œuvre | Proxy écran RDP et VNC |
+| [ADR-0234](0234-une-session-changee-pendant-une-panne-de-l-audit-se-repare-par-ses-revisions-signees.md) | Une session changée pendant une panne de l'Audit se répare par ses révisions signées | Accepté, mis en œuvre | Sessions : cycle de vie et contrôle |

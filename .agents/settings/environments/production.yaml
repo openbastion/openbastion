@@ -9,5 +9,5 @@ production:
   network: gateway et proxy SSH liés à 127.0.0.1 derrière un reverse proxy qui termine le TLS ; TRUSTED_PROXY_CIDRS réglé
   ssh_proxy: une ou plusieurs instances, toutes dans SSH_PROXY_URLS du Broker, chacune avec son SSH_PUBLIC_ENDPOINT, sans équilibreur devant les ports SSH (ADR-0046)
   host_keys: chaque compte privilégié épinglé à la clé relevée sur sa cible (ADR-0039)
-  audit: AUDIT_CHAIN_KEY_HEX et AUDIT_ANCHOR_FILE obligatoires avec une base ; rétention optionnelle (ADR-0032)
+  audit: AUDIT_CHAIN_KEY_HEX et AUDIT_ANCHOR_FILE obligatoires avec une base ; rétention optionnelle (ADR-0032) ; points de contrôle signés dans un bucket verrouillé, sur une autre machine (ADR-0230), qui reçoit aussi les archives
   guides: [docs/deployment/, docs/administration/, docs/security/, docs/deployment/high-availability.md]

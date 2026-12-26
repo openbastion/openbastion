@@ -172,11 +172,11 @@ func TestReadOverHTTP_ADependencyFailureIsA503_WithoutItsMessage(t *testing.T) {
 	t.Cleanup(func() { log.SetOutput(previous) })
 
 	store := infrastructure.NewInMemoryStore()
-	good := application.NewSessionBrokerService(store, allowAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{})
+	good := application.NewSessionBrokerService(store, allowAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{}, everyoneActive{})
 	id := openOverHTTP(t, good)
 
 	t.Run("the Authorization Service is down", func(t *testing.T) {
-		down := application.NewSessionBrokerService(store, downAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{})
+		down := application.NewSessionBrokerService(store, downAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{}, everyoneActive{})
 		assertUnavailableWithoutLeak(t, send(down, http.MethodGet, "/sessions/"+id+"?callerId=mallory&actorRoles=dba", ""))
 		// What the client is not told, the operator is: which session, and why.
 		if !strings.Contains(logged.String(), "reading session "+id+" not done") || !strings.Contains(logged.String(), leak) {
@@ -189,7 +189,7 @@ func TestReadOverHTTP_ADependencyFailureIsA503_WithoutItsMessage(t *testing.T) {
 	})
 	t.Run("the store does not answer", func(t *testing.T) {
 		logged.Reset()
-		broken := application.NewSessionBrokerService(readsFail{store}, allowAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{})
+		broken := application.NewSessionBrokerService(readsFail{store}, allowAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{}, everyoneActive{})
 		rec := send(broken, http.MethodGet, "/sessions/"+id+"?callerId=alice&actorRoles=dba", "")
 		assertUnavailableWithoutLeak(t, rec)
 		if strings.Contains(rec.Body.String(), "not found") {

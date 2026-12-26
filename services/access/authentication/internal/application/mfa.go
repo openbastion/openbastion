@@ -90,6 +90,9 @@ func (s *AuthenticationService) tokenOrChallenge(ctx context.Context, u *domain.
 }
 
 func (s *AuthenticationService) tokenOrChallengeWithTrustedDevice(ctx context.Context, u *domain.User, roles []string, source, loginName, trustedCookie string) (string, time.Duration, error) {
+	if u.DisabledAt != nil { // no challenge, no trusted device used, for an account disabled (ADR-0229 §1)
+		return "", 0, ErrAccountDisabled
+	}
 	if s.mfa == nil || !s.mfaRequired(roles) {
 		token, ttl, err := s.issue(ctx, u, roles, ActionLogin)
 		if err == nil {
@@ -180,8 +183,20 @@ func (s *AuthenticationService) issue(ctx context.Context, u *domain.User, roles
 	return s.issueWith(ctx, u, roles, action, nil)
 }
 
-// issueWith is issue, its audit event carrying extra details too.
+// issueWith is issue, its audit event carrying extra details too. Every token is issued here: the
+// account is read again, so that one disabled at any step before gets none (ErrAccountDisabled), and
+// the token carries the epoch of that reading (ADR-0229).
 func (s *AuthenticationService) issueWith(ctx context.Context, u *domain.User, roles []string, action string, extra map[string]string) (string, time.Duration, error) {
+	current, err := s.activeUser(ctx, u.ID)
+	if err != nil {
+		return "", 0, err
+	}
+	if current == nil {
+		return "", 0, ErrAccountDisabled
+	}
+	if current.PasswordHash != u.PasswordHash { // replaced (ADR-0229 §8) since u's was verified
+		return "", 0, ErrInvalidCredentials
+	}
 	details := s.loginDetails(u.IdentitySource, u.IdentityProvider)
 	for k, v := range extra {
 		details[k] = v
@@ -189,7 +204,7 @@ func (s *AuthenticationService) issueWith(ctx context.Context, u *domain.User, r
 	if err := s.recordWith(ctx, u.ID, action, "account", u.Username, details); err != nil {
 		return "", 0, err
 	}
-	token, err := s.tokens.Issue(u.ID, u.Username, roles, s.clock().Add(s.ttl))
+	token, err := s.tokens.Issue(u.ID, u.Username, roles, current.TokenEpoch, s.clock().Add(s.ttl))
 	if err != nil {
 		return "", 0, err
 	}
@@ -227,6 +242,14 @@ func (s *AuthenticationService) liveChallenge(ctx context.Context, value, kind s
 	// nothing is tried while the lock holds (ADR-0181 §4).
 	if err := s.checkLock(ctx, c.LoginSource, c.LoginName); err != nil {
 		return c, err
+	}
+	// Disabled since: its challenges went with it (ADR-0229 §6), but for one saved at that instant.
+	u, err := s.activeUser(ctx, c.UserID)
+	if err != nil {
+		return c, err
+	}
+	if u == nil {
+		return c, s.challengeOfDisabled(ctx, c)
 	}
 	return c, nil
 }
@@ -294,6 +317,9 @@ func (s *AuthenticationService) finishWith(ctx context.Context, c domain.MFAChal
 		return "", 0, err
 	}
 	token, ttl, err := s.issueWith(ctx, u, c.Roles, action, extra)
+	if errors.Is(err, ErrAccountDisabled) {
+		return "", 0, s.challengeOfDisabled(ctx, c)
+	}
 	if err == nil {
 		s.clearFailures(ctx, c.LoginSource, c.LoginName)
 	}

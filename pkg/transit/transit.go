@@ -10,6 +10,7 @@ package transit
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
@@ -23,6 +24,7 @@ import (
 	"os"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -256,6 +258,82 @@ func (c *Client) Decrypt(ctx context.Context, ciphertext string, aad []byte) ([]
 		return nil, errors.New("transit decrypt: the answer holds no plaintext")
 	}
 	return p, nil
+}
+
+// Sign signs message with the key, which must be an ed25519 key of Transit (ADR-0230), and
+// returns the signature and the version of the key that made it. The caller verifies it with a
+// public key it got some other way: this answer alone proves nothing.
+func (c *Client) Sign(ctx context.Context, message []byte) (signature []byte, version uint64, err error) {
+	if len(message) == 0 {
+		return nil, 0, errors.New("transit sign: nothing to sign")
+	}
+	var out struct {
+		Data struct {
+			Signature string `json:"signature"`
+		} `json:"data"`
+	}
+	if err := c.call(ctx, "sign", map[string]string{"input": base64.StdEncoding.EncodeToString(message)}, &out); err != nil {
+		return nil, 0, err
+	}
+	version, err = CiphertextVersion(out.Data.Signature) // the same vault:v<version>: prefix
+	if err != nil {
+		return nil, 0, errors.New("transit sign: the answer holds no signature")
+	}
+	signature, err = base64.StdEncoding.DecodeString(out.Data.Signature[strings.LastIndexByte(out.Data.Signature, ':')+1:])
+	if err != nil || len(signature) != ed25519.SignatureSize {
+		return nil, 0, errors.New("transit sign: the answer is not an Ed25519 signature — the key must be of type ed25519")
+	}
+	return signature, version, nil
+}
+
+// CiphertextVersion extracts the immutable key version embedded in a Transit ciphertext.
+// It rejects non-canonical or malformed prefixes rather than guessing a current version.
+func CiphertextVersion(ciphertext string) (uint64, error) {
+	const prefix = "vault:v"
+	if !strings.HasPrefix(ciphertext, prefix) {
+		return 0, errors.New("transit: invalid ciphertext version prefix")
+	}
+	rest := strings.TrimPrefix(ciphertext, prefix)
+	separator := strings.IndexByte(rest, ':')
+	if separator <= 0 || separator == len(rest)-1 {
+		return 0, errors.New("transit: invalid ciphertext version")
+	}
+	version, err := strconv.ParseUint(rest[:separator], 10, 64)
+	if err != nil || version == 0 {
+		return 0, errors.New("transit: invalid ciphertext version")
+	}
+	return version, nil
+}
+
+// ErrKeyVersionUnavailable means Transit no longer retains the requested historical
+// key version for decryption.
+var ErrKeyVersionUnavailable = errors.New("transit: historical key version is unavailable")
+
+// KeyVersionAvailable reads Transit key metadata and verifies that the exact historical
+// version exists and is not below min_decryption_version. It never encrypts or rotates keys.
+func (c *Client) KeyVersionAvailable(ctx context.Context, version uint64) error {
+	if version == 0 {
+		return ErrKeyVersionUnavailable
+	}
+	var out struct {
+		Data struct {
+			LatestVersion        uint64                     `json:"latest_version"`
+			MinDecryptionVersion uint64                     `json:"min_decryption_version"`
+			Keys                 map[string]json.RawMessage `json:"keys"`
+		} `json:"data"`
+	}
+	path := "/v1/" + c.mount + "/keys/" + c.key
+	if err := c.do(ctx, "read-key-metadata", http.MethodGet, path, nil, &out); err != nil {
+		return err
+	}
+	versionKey := strconv.FormatUint(version, 10)
+	if version < out.Data.MinDecryptionVersion || version > out.Data.LatestVersion {
+		return ErrKeyVersionUnavailable
+	}
+	if _, exists := out.Data.Keys[versionKey]; !exists {
+		return ErrKeyVersionUnavailable
+	}
+	return nil
 }
 
 // Probe wraps and unwraps a test value: the key exists, the token may use it both ways.

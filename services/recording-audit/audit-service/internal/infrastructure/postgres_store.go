@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strconv"
 	"time"
 
 	_ "github.com/lib/pq"
@@ -188,6 +189,51 @@ func (s *PostgresStore) Last(ctx context.Context) (*domain.Event, error) {
 	return e, nil
 }
 
+// HashOf returns the hash of one event, nil if the chain does not hold it (ADR-0230).
+func (s *PostgresStore) HashOf(ctx context.Context, id string) ([]byte, error) {
+	return hashOf(ctx, s.db, id)
+}
+
+func hashOf(ctx context.Context, q interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}, id string) ([]byte, error) {
+	var hash []byte
+	err := q.QueryRowContext(ctx, `SELECT hash FROM audit_events WHERE id = $1`, id).Scan(&hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return hash, err
+}
+
+// EventReader reads the hashes of the chain in one read-only transaction, for the offline verifier
+// (ADR-0230): it applies no migration, and a role that only has SELECT on audit_events is enough.
+type EventReader struct {
+	db *sql.DB
+	tx *sql.Tx
+}
+
+func OpenEventReader(ctx context.Context, dsn string) (*EventReader, error) {
+	db, err := sql.Open("postgres", dsn)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &EventReader{db: db, tx: tx}, nil
+}
+
+func (r *EventReader) HashOf(ctx context.Context, id string) ([]byte, error) {
+	return hashOf(ctx, r.tx, id)
+}
+
+func (r *EventReader) Close() error {
+	_ = r.tx.Rollback()
+	return r.db.Close()
+}
+
 // All returns every event in insertion order (`seq` ascending) — the
 // order VerifyChain depends on to re-derive the chain correctly.
 func (s *PostgresStore) All(ctx context.Context) ([]*domain.Event, error) {
@@ -326,6 +372,20 @@ func (s *PostgresStore) MetadataHead(ctx context.Context, sessionID string) (*do
 	h.Revision = uint64(revision)
 	h.EventTime = h.EventTime.UTC()
 	return &h, nil
+}
+
+// AttestationEvent is application.MetadataHeadStore.AttestationEvent: the latest first, for it is asked
+// about a revision the head has just left behind (idx_audit_events_resource).
+func (s *PostgresStore) AttestationEvent(ctx context.Context, sessionID string, revision uint64) (*domain.Event, error) {
+	e, err := scanEvent(s.db.QueryRowContext(ctx, `
+		SELECT id, ts, actor_id, action, resource_type, resource_id, details, success, prev_hash, hash, hash_version, emitter, chain_key_id
+		FROM audit_events
+		WHERE resource_type = 'session' AND resource_id = $1 AND action = $2 AND details->>'revision' = $3
+		ORDER BY ts DESC LIMIT 1`, sessionID, domain.ActionMetadataAttested, strconv.FormatUint(revision, 10)))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return e, err
 }
 
 // PendingDetections returns due work in deterministic FIFO order.

@@ -35,9 +35,10 @@ type secretInjectionOutcomeUnknownResponse struct {
 }
 
 type HTTPServer struct {
-	svc     *application.SessionBrokerService
-	shadow  ShadowApplication
-	metrics http.Handler
+	svc      *application.SessionBrokerService
+	shadow   ShadowApplication
+	takeover TakeoverApplication
+	metrics  http.Handler
 }
 
 // WithMetrics installs the internal PostgreSQL pool metrics handler (ADR-0135).
@@ -57,14 +58,25 @@ func (s *HTTPServer) WithShadowService(service ShadowApplication) *HTTPServer {
 	return s
 }
 
+// WithTakeoverService installs the ADR-0206 application port. Routes remain unavailable
+// without the durable PostgreSQL takeover repository.
+func (s *HTTPServer) WithTakeoverService(service TakeoverApplication) *HTTPServer {
+	s.takeover = service
+	return s
+}
+
 func (s *HTTPServer) Routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/sessions", s.handleSessionsCollection)
-	mux.HandleFunc("/sessions/search", s.handleSearch) // ADR-0080; more specific than /sessions/
-	mux.HandleFunc("/sessions/mine", s.handleMine)     // ADR-0161; more specific than /sessions/
-	mux.HandleFunc("/sessions/", s.handleSessionItem)  // /sessions/{id}, /sessions/{id}/connect
+	mux.HandleFunc("/sessions/search", s.handleSearch)            // ADR-0080; more specific than /sessions/
+	mux.HandleFunc("/sessions/terminate", s.handleTerminateBatch) // ADR-0224; more specific than /sessions/
+	mux.HandleFunc("/sessions/on-behalf", s.handleOnBehalf)       // ADR-0207; more specific than /sessions/
+	mux.HandleFunc("/sessions/mine", s.handleMine)                // ADR-0161; more specific than /sessions/
+	mux.HandleFunc("/sessions/", s.handleSessionItem)             // /sessions/{id}, /sessions/{id}/connect
 	mux.HandleFunc("/healthz", s.handleHealthz)
 	mux.HandleFunc("/internal/v1/shadow-ended", s.handleShadowEnded)
+	mux.HandleFunc("/internal/v1/takeover-ended", s.handleTakeoverProxyEnded)
+	mux.HandleFunc(reevaluatePath, s.handleReevaluateSessions)
 	if s.metrics != nil {
 		mux.Handle("/metrics", s.metrics)
 	} else {
@@ -91,7 +103,9 @@ type createSessionRequest struct {
 	PrivilegedAccountID string   `json:"targetAccountId"`
 	Protocol            string   `json:"protocol"`
 	Justification       string   `json:"justification"`
-	DurationMinutes     int      `json:"durationMinutes"`
+	// DurationMinutes is nil when the field is absent or null: an ordinary session then takes the
+	// contract's default, which an explicit 0 does not.
+	DurationMinutes *int `json:"durationMinutes"`
 
 	// BreakGlass asks for the right to run while the Command Recorder is down
 	// (ADR-0009). It is a request: it needs a justification, a bounded duration and
@@ -101,6 +115,10 @@ type createSessionRequest struct {
 	// Ticket is the reference an account that requires approval asks for (ADR-0067), in
 	// the declared format; ignored on any other account.
 	Ticket json.RawMessage `json:"ticket"`
+
+	// OnBehalfOf has its own route (ADR-0207 §4): here it is refused rather than ignored, which would
+	// open the session to the caller.
+	OnBehalfOf json.RawMessage `json:"onBehalfOf"`
 }
 
 type sessionResponse struct {
@@ -108,6 +126,7 @@ type sessionResponse struct {
 	Status              string `json:"status"`
 	Protocol            string `json:"protocol"`
 	RequestedBy         string `json:"requestedBy"`
+	OnBehalfOf          string `json:"onBehalfOf,omitempty"` // the holder, when it is not the requester (ADR-0207)
 	PrivilegedAccountID string `json:"privilegedAccountId"`
 	Justification       string `json:"justification"`
 	BreakGlass          bool   `json:"breakGlass"`
@@ -142,7 +161,7 @@ type breakGlassReviewResponse struct {
 func toSessionResponse(s *domain.Session) sessionResponse {
 	r := sessionResponse{
 		ID: s.ID, Status: string(s.Status), Protocol: s.Protocol,
-		RequestedBy: s.RequestedBy, PrivilegedAccountID: s.PrivilegedAccountID,
+		RequestedBy: s.RequesterID, OnBehalfOf: s.OnBehalfOf, PrivilegedAccountID: s.PrivilegedAccountID,
 		Justification: s.Justification, BreakGlass: s.BreakGlass,
 		CreatedAt:        s.CreatedAt.UTC().Format(time.RFC3339Nano),
 		ApprovalRequired: s.ApprovalRequired, Ticket: s.Ticket,
@@ -175,21 +194,35 @@ func (s *HTTPServer) handleSessionsCollection(w http.ResponseWriter, r *http.Req
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if req.OnBehalfOf != nil {
+		http.Error(w, "a session for somebody else is POST /sessions/on-behalf", http.StatusBadRequest)
+		return
+	}
 	var sess *domain.Session
 	var err error
+	minutes := 0
+	switch {
+	case req.DurationMinutes != nil:
+		minutes = *req.DurationMinutes
+	case !req.BreakGlass: // a break-glass names its length: absent, it is refused
+		minutes = domain.DefaultSessionMinutes
+	}
 	if req.BreakGlass {
-		sess, err = s.svc.CreateBreakGlassSession(r.Context(), req.RequestedBy, req.ActorRoles, req.PrivilegedAccountID, req.Protocol, req.Justification, req.DurationMinutes)
+		sess, err = s.svc.CreateBreakGlassSession(r.Context(), req.RequestedBy, req.ActorRoles, req.PrivilegedAccountID, req.Protocol, req.Justification, minutes)
 	} else {
 		ticket := application.ApprovalTicketInput{IsString: len(req.Ticket) == 0}
 		if len(req.Ticket) > 0 && req.Ticket[0] == '"' {
 			ticket.IsString = json.Unmarshal(req.Ticket, &ticket.Value) == nil
 		}
-		sess, err = s.svc.CreateSessionWithTicketInput(r.Context(), req.RequestedBy, req.ActorRoles, req.PrivilegedAccountID, req.Protocol, req.Justification, ticket, req.DurationMinutes)
+		sess, err = s.svc.CreateSessionWithTicketInput(r.Context(), req.RequestedBy, req.ActorRoles, req.PrivilegedAccountID, req.Protocol, req.Justification, ticket, minutes)
 	}
 	switch {
 	case err == nil:
 	case errors.Is(err, domain.ErrInvalidTicket):
 		http.Error(w, domain.ErrInvalidTicket.Error(), http.StatusBadRequest)
+		return
+	case errors.Is(err, domain.ErrInvalidDuration):
+		http.Error(w, domain.ErrInvalidDuration.Error(), http.StatusBadRequest)
 		return
 	case errors.Is(err, domain.ErrUnsupportedProtocol):
 		http.Error(w, domain.ErrUnsupportedProtocol.Error(), http.StatusConflict)
@@ -298,6 +331,43 @@ func (s *HTTPServer) handleSessionItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if sessionID, tail, ok := strings.Cut(rest, "/takeover-requests/"); ok && strings.HasSuffix(tail, "/notification-ack") {
+		requestID, valid := strings.CutSuffix(tail, "/notification-ack")
+		if !valid || sessionID == "" || requestID == "" || r.Method != http.MethodPost {
+			http.Error(w, "invalid takeover notification route", http.StatusBadRequest)
+			return
+		}
+		s.handleTakeoverNotificationAck(w, r, sessionID, requestID)
+		return
+	}
+	if sessionID, tail, ok := strings.Cut(rest, "/takeover-requests/"); ok && strings.HasSuffix(tail, "/start") {
+		requestID, valid := strings.CutSuffix(tail, "/start")
+		if !valid || sessionID == "" || requestID == "" || r.Method != http.MethodPost {
+			http.Error(w, "invalid takeover start route", http.StatusBadRequest)
+			return
+		}
+		s.handleTakeoverStart(w, r, sessionID, requestID)
+		return
+	}
+	if sessionID, tail, ok := strings.Cut(rest, "/takeover-requests/"); ok && strings.HasSuffix(tail, "/restore") {
+		requestID, valid := strings.CutSuffix(tail, "/restore")
+		if !valid || sessionID == "" || requestID == "" || r.Method != http.MethodPost {
+			http.Error(w, "invalid takeover restore route", http.StatusBadRequest)
+			return
+		}
+		s.handleTakeoverRestore(w, r, sessionID, requestID)
+		return
+	}
+	if sessionID, tail, ok := strings.Cut(rest, "/takeover-requests/"); ok && strings.HasSuffix(tail, "/decision") {
+		requestID, valid := strings.CutSuffix(tail, "/decision")
+		if !valid || sessionID == "" || requestID == "" || r.Method != http.MethodPost {
+			http.Error(w, "invalid takeover decision route", http.StatusBadRequest)
+			return
+		}
+		s.handleTakeoverDecision(w, r, sessionID, requestID)
+		return
+	}
+
 	if sessionID, tail, ok := strings.Cut(rest, "/shadow-requests/"); ok && strings.HasSuffix(tail, "/end") {
 		requestID, valid := strings.CutSuffix(tail, "/end")
 		if !valid || sessionID == "" || requestID == "" || r.Method != http.MethodPost {
@@ -343,13 +413,16 @@ func (s *HTTPServer) handleSessionItem(w http.ResponseWriter, r *http.Request) {
 		"/shadow-step-up":           s.handleShadowStepUp,
 		"/shadow-requests":          s.handleShadowRequest,
 		"/shadow-attach-ticket":     s.handleShadowAttachTicket,
+		"/takeover-step-up":         s.handleTakeoverStepUp,
+		"/takeover-requests":        s.handleTakeoverRequest,
 	} {
 		if id, ok := strings.CutSuffix(rest, suffix); ok {
 			if suffix == "/shadow-requests" && r.Method == http.MethodGet {
 				s.handleShadowCurrentRequest(w, r, id)
 				return
 			}
-			if r.Method != http.MethodPost {
+			// handleTakeoverRequest reads the current takeover too: the requester's banner is that read.
+			if r.Method != http.MethodPost && (suffix != "/takeover-requests" || r.Method != http.MethodGet) {
 				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 				return
 			}
@@ -685,6 +758,8 @@ func writeSecretActionError(w http.ResponseWriter, err error) {
 		http.Error(w, "secret injection is not authorized or MFA verification failed", http.StatusForbidden)
 	case errors.Is(err, domain.ErrNotFound):
 		http.Error(w, "session not found", http.StatusNotFound)
+	case errors.Is(err, domain.ErrNoStoredSecret):
+		http.Error(w, domain.ErrNoStoredSecret.Error(), http.StatusConflict)
 	case errors.Is(err, domain.ErrConflict):
 		http.Error(w, "secret injection requires an active session", http.StatusConflict)
 	case errors.Is(err, domain.ErrUnsupportedProtocol):

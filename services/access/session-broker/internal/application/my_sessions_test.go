@@ -21,6 +21,8 @@ type tamperedStore struct {
 	legacy  string // this session is read as never attested
 	fail    error  // the search fails with this
 	foreign bool   // the store hands back another requester's session too
+	// foreignOnBehalfOf is who that session is for, when not its requester (ADR-0207).
+	foreignOnBehalfOf string
 }
 
 func (s *tamperedStore) SearchSessions(ctx context.Context, q domain.SessionSearch, limit int) ([]*domain.Session, error) {
@@ -34,7 +36,7 @@ func (s *tamperedStore) SearchSessions(ctx context.Context, q domain.SessionSear
 		}
 	}
 	if s.foreign {
-		out = append(out, &domain.Session{ID: "theirs", RequestedBy: "u_bob", Integrity: domain.IntegrityAttested, CreatedAt: time.Unix(1, 0)})
+		out = append(out, &domain.Session{ID: "theirs", RequesterID: "u_bob", OnBehalfOf: s.foreignOnBehalfOf, Integrity: domain.IntegrityAttested, CreatedAt: time.Unix(1, 0)})
 	}
 	return out, err
 }
@@ -43,12 +45,12 @@ func mineFixture(t *testing.T) (*searchFixture, *tamperedStore) {
 	t.Helper()
 	f := newSearchFixture()
 	store := &tamperedStore{InMemoryStore: f.store}
-	f.broker = application.NewSessionBrokerService(store, f.authz, &fakeVaultAuthorizer{}, f.audit, &fakeAccountLookup{}, &fakeProxyClient{}).
+	f.broker = application.NewSessionBrokerService(store, f.authz, &fakeVaultAuthorizer{}, f.audit, &fakeAccountLookup{}, &fakeProxyClient{}, everyoneActive{}).
 		WithClock(func() time.Time { return f.now })
-	f.save(t, domain.Session{ID: "a_old", RequestedBy: "u_alice", PrivilegedAccountID: "acct-db", CreatedAt: f.now.Add(-48 * time.Hour)})
-	f.save(t, domain.Session{ID: "a_live", RequestedBy: "u_alice", PrivilegedAccountID: "acct-db", Status: domain.StatusActive, CreatedAt: f.now.Add(-time.Hour), ExpiresAt: f.now.Add(time.Hour)})
-	f.save(t, domain.Session{ID: "a_lapsed", RequestedBy: "u_alice", PrivilegedAccountID: "acct-web", Status: domain.StatusActive, CreatedAt: f.now.Add(-3 * time.Hour), ExpiresAt: f.now.Add(-2 * time.Hour)})
-	f.save(t, domain.Session{ID: "b_other", RequestedBy: "u_bob", DecidedBy: "u_alice", PrivilegedAccountID: "acct-db", CreatedAt: f.now.Add(-2 * time.Hour)})
+	f.save(t, domain.Session{ID: "a_old", RequesterID: "u_alice", PrivilegedAccountID: "acct-db", CreatedAt: f.now.Add(-48 * time.Hour)})
+	f.save(t, domain.Session{ID: "a_live", RequesterID: "u_alice", PrivilegedAccountID: "acct-db", Status: domain.StatusActive, CreatedAt: f.now.Add(-time.Hour), ExpiresAt: f.now.Add(time.Hour)})
+	f.save(t, domain.Session{ID: "a_lapsed", RequesterID: "u_alice", PrivilegedAccountID: "acct-web", Status: domain.StatusActive, CreatedAt: f.now.Add(-3 * time.Hour), ExpiresAt: f.now.Add(-2 * time.Hour)})
+	f.save(t, domain.Session{ID: "b_other", RequesterID: "u_bob", DecidedBy: "u_alice", PrivilegedAccountID: "acct-db", CreatedAt: f.now.Add(-2 * time.Hour)})
 	return f, store
 }
 

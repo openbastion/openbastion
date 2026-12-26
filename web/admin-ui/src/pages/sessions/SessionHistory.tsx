@@ -5,6 +5,7 @@ import { useAppTranslation } from "../../shared/i18n";
 import { Notice } from "../../shared/Notice";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { Badge, Button, Form, Input, Label, Select, cn, emptyStateClass, surfaceClass, visuallyHiddenClass } from "@openbastion/ui";
+import { OnBehalfNote } from "./OnBehalf";
 import { toolbarDateClass } from "./sessions-classes";
 import { referenceAddressClass, referenceCellMutedClass, referenceCellNoteClass, referenceIdentifierClass, referenceMockTableBadgesClass, referenceMockTableClass, referencePagerClass, referencePanelClass, referencePanelHeadingClass, referencePillClass, referenceSearchClass, referenceSelectClass, referenceTableClass, referenceTableFooterClass, referenceTableRangeClass, referenceTableToolbarClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
 import { ChevronDown, Search } from "@openbastion/icons";
@@ -181,6 +182,7 @@ export function SessionHistory() {
                 <td>
                   <span className={referenceIdentifierClass}>{session.requestedBy}</span>
                   <span className={referenceCellNoteClass}><code>{session.id}</code></span>
+                  <OnBehalfNote session={session} />
                 </td>
                 <td><span className={referenceAddressClass}>{session.privilegedAccountId}</span></td>
                 <td><Badge className={referencePillClass}>{session.protocol.toUpperCase()}</Badge></td>

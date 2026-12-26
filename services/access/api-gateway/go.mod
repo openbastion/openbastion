@@ -63,3 +63,8 @@ replace github.com/openbastion/openbastion/pkg/dbpool => ../../../pkg/dbpool
 replace github.com/openbastion/openbastion/pkg/migrate => ../../../pkg/migrate
 
 replace github.com/openbastion/openbastion/pkg/sshtunnel => ../../../pkg/sshtunnel
+
+// The command policy of an account (ADR-0228). A local replace, as for pkg/mtls.
+require github.com/openbastion/openbastion/pkg/cmdpolicy v0.0.0
+
+replace github.com/openbastion/openbastion/pkg/cmdpolicy => ../../../pkg/cmdpolicy

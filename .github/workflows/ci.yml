@@ -35,6 +35,8 @@ jobs:
         run: bash .github/scripts/test-sync-windows-service-share.sh
       - name: Test Windows runtime image provenance guard
         run: bash .github/scripts/test-check-windows-runtime-image-ref.sh
+      - name: Test the check on Microsoft Edge's updates in the Windows guest
+        run: bash .github/scripts/test-check-windows-edge-update.sh
       - name: Test Windows base image unpack layout compatibility
         run: bash .github/scripts/test-windows-image-unpack.sh
       # The agents' tooling (ADR-0182): the scope hook's and the sbx worktrees' benches, an
@@ -42,6 +44,8 @@ jobs:
       # no network), so it runs here, on every change.
       - name: Agent tooling
         run: make agent-tooling-test
+      - name: Test ADR-0221 offline restore preflight
+        run: python3 -m unittest discover -s scripts -p 'test_video_restore_preflight.py' -v
       - name: Classify the change
         id: scope
         env:
@@ -50,9 +54,9 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bash .github/scripts/ci-scope.sh >>"$GITHUB_OUTPUT"
-  # The one check that reads documentation (the licence metadata of the OpenAPI contract, the
-  # project settings and the skills' provenance): it runs on a documentation-only change, where
-  # Containers, which runs it otherwise, is skipped.
+  # The checks that read documentation (the licence metadata of the OpenAPI contract, the
+  # project settings and the skills' provenance; the ADR index against docs/adr): they run on a
+  # documentation-only change, where Containers, which runs them otherwise, is skipped.
   docs:
     name: Documentation
     needs: changes
@@ -65,6 +69,8 @@ jobs:
           persist-credentials: false
       - name: Licence metadata and third-party notices
         run: make license-check
+      - name: ADR index consistent with docs/adr
+        run: make adr-index-check
   go:
     name: Go
     needs: changes

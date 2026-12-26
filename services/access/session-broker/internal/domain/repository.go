@@ -3,6 +3,7 @@ package domain
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -19,9 +20,12 @@ var ErrRecordingUnavailable = errors.New("recording unavailable")
 // reason, safe to show a client. A dependency's own error never travels with
 // ErrUnavailable to the client.
 var (
-	ErrForbidden           = errors.New("forbidden")
-	ErrUnsupportedProtocol = errors.New("unsupported session protocol")
-	ErrProtocolMismatch    = errors.New("session protocol does not match the privileged account")
+	ErrForbidden = errors.New("forbidden")
+	// Authentication's answers about an action's second factor (ADR-0205, ADR-0206): refusals, not outages.
+	ErrSecondFactorRefused  = fmt.Errorf("%w: the second factor was refused", ErrForbidden)
+	ErrSecondFactorRequired = fmt.Errorf("%w: an eligible second factor is required", ErrForbidden)
+	ErrUnsupportedProtocol  = errors.New("unsupported session protocol")
+	ErrProtocolMismatch     = errors.New("session protocol does not match the privileged account")
 	// ErrBreakGlassNotForScreens: a graphical session's recording cannot be waived (ADR-0069
 	// rule 5, ADR-0071 §8), so an RDP or VNC account has no break-glass.
 	ErrBreakGlassNotForScreens = errors.New("break-glass is not available for RDP and VNC sessions: their recording cannot be waived")
@@ -47,11 +51,20 @@ var (
 	// ticket, or one that does not follow the format the platform declared.
 	ErrInvalidTicket     = errors.New("this account requires approval: a ticket in the declared format is required")
 	ErrWorkflowPermanent = errors.New("Workflow permanently refused the approval request")
+
+	// ErrInvalidDuration: an ordinary session asked for less than MinSessionMinutes or more than
+	// MaxSessionMinutes.
+	ErrInvalidDuration = errors.New("durationMinutes must be between 1 and 480")
 )
 
 type SessionRepository interface {
 	Save(ctx context.Context, s *Session) error
 	Get(ctx context.Context, id string) (*Session, error)
+
+	// SessionParties returns who asked for session id and, when that is somebody else, for whom
+	// (ADR-0207), or ErrNotFound. It is for the events of the session: both are fixed at creation, so
+	// the row is not compared with its head (ADR-0116 §6), and a row nobody attested names nobody.
+	SessionParties(ctx context.Context, id string) (requestedBy, onBehalfOf string, err error)
 
 	// SaveIfStatus replaces the stored session with s only if the stored one still
 	// has status expected, and says whether it did — an atomic compare-and-swap.
@@ -160,6 +173,9 @@ type ShadowRepository interface {
 	CreateShadowRequest(ctx context.Context, request *ShadowRequest) error
 	GetShadowRequest(ctx context.Context, sessionID, requestID string) (*ShadowRequest, *ShadowBudget, error)
 	CurrentShadowRequest(ctx context.Context, sessionID string) (*ShadowRequest, *ShadowBudget, error)
+	// DecideShadowRequest and MarkShadowNotificationDelivered owe the journal their event in the
+	// transaction that records the answer: of several answers one counts, and one event is owed. The
+	// banner shown again is false, without an error.
 	DecideShadowRequest(ctx context.Context, sessionID, requestID, requesterID, decision string, at time.Time) (bool, error)
 	MarkShadowNotificationDelivered(ctx context.Context, sessionID, requestID string, at time.Time) (bool, error)
 	ReserveShadowBudget(ctx context.Context, sessionID, requestID string, seconds int, at time.Time) (*ShadowBudget, error)
@@ -167,6 +183,23 @@ type ShadowRepository interface {
 	ListActiveShadowLeases(ctx context.Context, afterSessionID, afterRequestID string, limit int) ([]ShadowLeaseRef, error)
 	EndShadowObservation(ctx context.Context, sessionID, requestID, terminalStatus, reasonCode string, at time.Time) (ShadowEndResult, bool, error)
 	ReleaseShadowReservation(ctx context.Context, sessionID, requestID string) (bool, error)
+}
+
+// TakeoverRepository persists the current explicit-control request. It binds the request to
+// the signed Session row and serves no target credential or proxy input capability.
+type TakeoverRepository interface {
+	CreateTakeoverRequest(ctx context.Context, request *TakeoverRequest) error
+	GetTakeoverRequest(ctx context.Context, sessionID, requestID string) (*TakeoverRequest, error)
+	CurrentTakeoverRequest(ctx context.Context, sessionID string) (*TakeoverRequest, error)
+	// DecideTakeoverRequest and MarkTakeoverNotificationDelivered: as for an observation, above.
+	DecideTakeoverRequest(ctx context.Context, sessionID, requestID, requesterID, decision string, at time.Time) (bool, error)
+	MarkTakeoverNotificationDelivered(ctx context.Context, sessionID, requestID string, at time.Time) (bool, error)
+	StartTakeover(ctx context.Context, sessionID, requestID, leaseID string, takeoverDeadline, at time.Time) (bool, error)
+	// EndTakeover ends it and owes the journal its session.takeover_ended, in one transaction: of
+	// several Brokers ending the same takeover, one changes it and one event is owed (ADR-0206).
+	// false: it was over already, however it ended.
+	EndTakeover(ctx context.Context, sessionID, requestID string, end TakeoverEnd) (TakeoverEndResult, bool, error)
+	ListDueTakeovers(ctx context.Context, at time.Time, limit int) ([]*TakeoverRequest, error)
 }
 
 // AfterUseNotice is what the Vault is told when a session ends (ADR-0044).
@@ -182,7 +215,8 @@ type SessionSearch struct {
 	Text                string
 	From, To            time.Time
 	Protocol            string // empty: any
-	RequestedBy         string // empty: any
+	RequestedBy         string // who asked; empty: any
+	Holder              string // whose session it is (Session.Holder); empty: any
 	PrivilegedAccountID string // empty: any
 	BreakGlass          *bool  // nil: either
 	// After is where the previous page stopped: only sessions strictly before it are returned.
@@ -196,7 +230,7 @@ type SearchCursor struct {
 }
 
 // ShadowAuditOutboxEvent is a signed-audit delivery obligation committed atomically with
-// the Shadow state transition that produced it. It contains metadata only, never credentials
+// the Shadow or takeover state transition that produced it. It contains metadata only, never credentials
 // or frame content.
 type ShadowObservationRef struct {
 	SessionID string
@@ -225,6 +259,9 @@ type ShadowAuditOutboxRepository interface {
 	EndShadowObservationWithAudit(ctx context.Context, sessionID, requestID, actorID, terminalStatus, reasonCode string, at time.Time, eventID string) (ShadowEndResult, bool, error)
 	ListDueShadowObservations(ctx context.Context, now time.Time, limit int) ([]ShadowObservationRef, error)
 	ClaimShadowAuditEvents(ctx context.Context, now time.Time, lease time.Duration, limit int) ([]ShadowAuditOutboxEvent, error)
+	// ClaimSessionAuditEvents leases what is owed about one session, due or not, in the order it was
+	// owed, and says how many more another Broker is writing now.
+	ClaimSessionAuditEvents(ctx context.Context, sessionID string, now time.Time, lease time.Duration) (claimed []ShadowAuditOutboxEvent, elsewhere int, err error)
 	CompleteShadowAuditEvent(ctx context.Context, eventID, leaseToken string) error
 	RetryShadowAuditEvent(ctx context.Context, eventID, leaseToken string, dueAt time.Time) error
 }

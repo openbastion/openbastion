@@ -13,7 +13,8 @@ require (
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/spf13/cobra v1.10.2 // indirect
 	github.com/spf13/pflag v1.0.9 // indirect
-	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
+	mvdan.cc/sh/v3 v3.15.0 // indirect
 )
 
 // Transport mTLS interne (ADR-0010). Un replace local explicite, comme pour
@@ -31,7 +32,7 @@ replace github.com/openbastion/openbastion/pkg/migrate => ../../../pkg/migrate
 
 // Rotation sur la cible (ADR-0037) : le Vault se connecte en SSH avec le compte de
 // réconciliation. Même version et même miroir que le proxy SSH (NOTES_SANDBOX.md).
-require golang.org/x/crypto v0.60.0
+require golang.org/x/crypto v0.62.0
 
 // Reconnaître une cible : clé épinglée ou autorité de certificats (ADR-0039, ADR-0048).
 // Un replace local explicite, comme pour pkg/mtls.
@@ -63,3 +64,18 @@ replace github.com/openbastion/openbastion/pkg/tlspin => ../../../pkg/tlspin
 replace github.com/openbastion/openbastion/pkg/dbpool => ../../../pkg/dbpool
 
 replace github.com/openbastion/openbastion/pkg/sshtunnel => ../../../pkg/sshtunnel
+
+// The one way to connect to a target (ADR-0222). A local replace, as for pkg/mtls.
+require github.com/openbastion/openbastion/pkg/targetdial v0.0.0
+
+replace github.com/openbastion/openbastion/pkg/targetdial => ../../../pkg/targetdial
+
+// Les changements d'accès signalés au Session Broker (ADR-0223). Un replace local, comme pour pkg/mtls.
+require github.com/openbastion/openbastion/pkg/accesschange v0.0.0
+
+replace github.com/openbastion/openbastion/pkg/accesschange => ../../../pkg/accesschange
+
+// The command policy of an account (ADR-0228). A local replace, as for pkg/mtls.
+require github.com/openbastion/openbastion/pkg/cmdpolicy v0.0.0
+
+replace github.com/openbastion/openbastion/pkg/cmdpolicy => ../../../pkg/cmdpolicy

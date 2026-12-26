@@ -38,9 +38,13 @@ var capabilityCatalogue = []struct {
 	{"accounts.screenProfile", []capabilityCheck{{"vault:account-admin:", "vault:account:screen-profile", true}}},          // ADR-0132
 	{"accounts.browserSFTPPolicy", []capabilityCheck{{"vault:account-admin:", "vault:account:browser-sftp-policy", true}}}, // ADR-0202
 	{"accounts.sshTunnelPolicy", []capabilityCheck{{"vault:account-admin:", "vault:account:ssh-tunnel-policy", true}}},     // ADR-0204
+	{"accounts.commandPolicy", []capabilityCheck{{"vault:account-admin:", "vault:account:command-policy", true}}},          // ADR-0228
 	{"accounts.kerberos", []capabilityCheck{{"vault:account-admin:", "vault:account:kerberos", true}}},                     // ADR-0100
+	{"accounts.sshAuthentication", []capabilityCheck{{"vault:account-admin:", "vault:account:ssh-authentication", true}}},  // ADR-0226
 	// Authorization (requirePolicyAdmin).
 	{"policies.create", []capabilityCheck{{"authz:policy-admin", "authz:policy:create", false}}},
+	{"policies.read", []capabilityCheck{{"authz:policy-admin", "authz:policy:read", false}}},                                                               // ADR-0225
+	{"policies.withdraw", []capabilityCheck{{"authz:policy-admin", "authz:policy:withdraw", false}, {"authz:policy-admin", "authz:policy:create", false}}}, // ADR-0231
 	// ADR-0138 — the UI uses these only to expose relevant controls; every targeted route
 	// still checks the exact user or manager resource independently.
 	{"approvalHierarchy.read", []capabilityCheck{{"approval-hierarchy:user:", "approval-hierarchy:read", true}, {"approval-hierarchy:all", "approval-hierarchy:read", false}}},
@@ -48,6 +52,7 @@ var capabilityCatalogue = []struct {
 	{"approvalHierarchy.reports", []capabilityCheck{{"approval-hierarchy:reports:", "approval-hierarchy:read", true}, {"approval-hierarchy:all", "approval-hierarchy:read", false}}},
 	// Session Broker.
 	{"sessions.create", []capabilityCheck{{"vault:account:", "session:create", true}}},
+	{"sessions.createOnBehalf", []capabilityCheck{{"session-on-behalf:account:", "session:create-on-behalf", true}}}, // ADR-0207
 	{"sessions.breakglass", []capabilityCheck{{"breakglass:account:", "session:breakglass", true}}},
 	{"sessions.approve", []capabilityCheck{
 		{"session-approve:account:", "session:approve", true},
@@ -66,6 +71,17 @@ var capabilityCatalogue = []struct {
 	{"audit.secretInjections", []capabilityCheck{{secretInjectionAuditResource, secretInjectionAuditAction, false}}},
 	// Gateway (handlePrivilegedActivityReport, ADR-0160).
 	{"audit.activityReport", []capabilityCheck{{activityReportResource, activityReportAction, false}}},
+	// Gateway (handleAuditEvents, ADR-0212).
+	{"audit.journal", []capabilityCheck{{auditJournalResource, auditJournalAction, false}}},
+	// Gateway (handleUserAccounts, handleCreateUser, ADR-0229).
+	{"users.read", []capabilityCheck{{userAdminResource, userAdminRead, false}}},
+	{"users.create", []capabilityCheck{{userAdminResource, userAdminCreate, false}}},
+	{"users.update", []capabilityCheck{{userAdminResource, userGestures["roles"].action, false}}},
+	{"users.disable", []capabilityCheck{{userAdminResource, userGestures["disable"].action, false}}},
+	{"users.enable", []capabilityCheck{{userAdminResource, userGestures["enable"].action, false}}},
+	{"users.reset", []capabilityCheck{{userAdminResource, userGestures["activation-code"].action, false}}},
+	// At least one role: which ones is asked for each gesture.
+	{"users.assignRoles", []capabilityCheck{{roleAssignResource, roleAssignAction, true}}},
 }
 
 type capabilityQueryJSON struct {

@@ -111,6 +111,7 @@ func runService() {
 
 	// Months older than the retention leave the database, verified, archived and checkpointed
 	// (ADR-0032). Off unless both variables are set: nothing is ever taken out by default.
+	retentionMonths := 0
 	archiveDir, retention := os.Getenv("AUDIT_ARCHIVE_DIR"), os.Getenv("AUDIT_RETENTION_MONTHS")
 	switch {
 	case archiveDir == "" && retention == "":
@@ -129,18 +130,34 @@ func runService() {
 			log.Fatalf("audit-service: AUDIT_ARCHIVE_DIR: %v — refusing to start", err)
 		}
 		svc.WithArchive(archiver, months)
-		go archiveEvery(svc, time.Hour)
+		retentionMonths = months
 		log.Printf("audit-service: months older than %d are archived to %s, hourly (verified first; a checkpoint is kept with the anchors)", months, archiveDir)
 	}
 
+	remote := configureRemotePoints(svc, rt.Credentials(), retentionMonths)
 	configureAlerts(svc, rt.Enabled(), alertQueue)
+	exported := configureExport(svc)
+	if retentionMonths > 0 {
+		// Once it is known whether archives are signed first, and what waits to be exported.
+		go archiveEvery(svc, time.Hour)
+	}
+	if exported {
+		go exportLoop(svc)
+	}
 	go detectSessionAlertsEvery(svc, time.Second)
 
 	srv := interfaces.NewHTTPServer(svc)
 
 	log.Printf("audit-service listening on :%s (HTTP/JSON — see /NOTES_SANDBOX.md)", port)
 	if poolDB != nil {
-		srv.WithMetrics(dbpool.MetricsHandler("audit-service", poolDB, poolConfig))
+		metrics := dbpool.MetricsHandler("audit-service", poolDB, poolConfig)
+		if remote {
+			metrics = withRemotePointMetrics(metrics, svc)
+		}
+		if exported {
+			metrics = withExportMetrics(metrics, svc)
+		}
+		srv.WithMetrics(metrics)
 		log.Printf("audit-service: PostgreSQL pool max_open=%d max_idle=%d", poolConfig.MaxOpenConns, poolConfig.MaxIdleConns)
 	}
 	routes := srv.Routes()
@@ -271,7 +288,9 @@ func main() {
 	root.AddCommand(command.NewProbeCommand(func(ctx context.Context, port int, path string) error {
 		return mtls.ProbeSelf(ctx, mtls.AuditService, port, path)
 	}))
-	root.AddCommand(newVerifyArchiveCommand()) // ADR-0192
+	root.AddCommand(newVerifyArchiveCommand())     // ADR-0192
+	root.AddCommand(newVerifyCheckpointsCommand()) // ADR-0230
+	root.AddCommand(newVerifyExportCommand())      // ADR-0227
 	if err := root.Execute(); err != nil {
 		log.Fatalf("audit-service: %v", err)
 	}

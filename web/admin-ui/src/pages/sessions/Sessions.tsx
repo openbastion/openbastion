@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, Page, ScreenChoice, Session, SessionAlertSummary, SshTicket, sessionPath, validSshTicket } from "../../shared/api";
+import { ApiError, Page, ScreenChoice, Session, SessionAlertSummary, SshTicket, sessionPath, validSshTicket, isSessionParty } from "../../shared/api";
 import {
   alertTabBadgeClass, decisionActionsClass, detailClass, detailHeadingClass, emptyClass, emptyIconClass, itemAccountClass, itemClass,
   itemMetaClass, itemTopClass, listClass, listStateClass, panelHeadingClass, queueClass, searchClass, searchRowClass, sessionTabsClass,
@@ -11,6 +11,7 @@ import { AdminPage } from "../../shared/ui/AdminPage";
 import { ScreenViewer } from "../screen/ScreenViewer";
 import { AttachedScreen, SessionDetail } from "./SessionDetail";
 import { SessionRequest } from "./SessionRequest";
+import { OnBehalfNote, requestOutcome, requesterText } from "./OnBehalf";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { AppConfirmDialog, Badge, Button, Form, Input, Label, Tabs, TabsContent, TabsList, TabsTrigger, hintClass } from "@openbastion/ui";
 import { Download, Search } from "@openbastion/icons";
@@ -28,7 +29,6 @@ import { RecordingPanel } from "../audit/Recording";
 import { useRoutedView } from "../../shared/useRoutedView";
 import { useAppTranslation } from "../../shared/i18n";
 import { useCapabilities } from "../../shared/capabilities";
-import { SimulatedSessions } from "../mockup/SimulatedSessions";
 import { GatedButton } from "../../shared/ui/GatedButton";
 import { referenceMetricsClass, referencePillClass, referenceTabCountClass, referenceTabsClass } from "../../shared/ui/reference-classes";
 
@@ -71,7 +71,7 @@ export function Sessions({
   const { api, who } = useSignedIn();
   const [pending, setPending] = useState<Page<Session>>();
   // The requesters of the queue, by name where the directory allows it (ADR-0214), else by ID.
-  const pendingRequester = useDirectoryDisplayNames(pending?.items.map((session) => session.requestedBy) ?? []);
+  const pendingRequester = useDirectoryDisplayNames(pending?.items.flatMap((session) => [session.requestedBy, session.onBehalfOf ?? ""]) ?? []);
   const [alertSummary, setAlertSummary] = useState<SessionAlertSummary>();
   const [pendingLoading, setPendingLoading] = useState(true);
   const [decision, setDecision] = useState<{ kind: "approve" | "reject" | "terminate"; session: Session }>();
@@ -88,7 +88,7 @@ export function Sessions({
     sshTicketGeneration.current += 1;
     setSshTicket(undefined);
   }, []);
-  const { visible } = useCapabilities();
+  const { can, visible } = useCapabilities();
   // ADR-0131: the recordings tab is for those who may replay; the others stay on the live view.
   const recordingsShown = visible("recordings.read");
   // ADR-0193: the review queue is for those who hold a review policy; nobody else has one to see.
@@ -250,8 +250,8 @@ export function Sessions({
     setOk(undefined);
     setScreen(undefined);
     try {
-      const { attach } = await api.connectScreen(sessionId, choice);
-      setScreen((previous) => ({ sessionId, attach, key: (previous?.key ?? 0) + 1, choice }));
+      const { attach, attachId } = await api.connectScreen(sessionId, choice);
+      setScreen((previous) => ({ sessionId, attach, attachId, key: (previous?.key ?? 0) + 1, choice }));
     } catch (err) {
       setError(err);
       void refreshAfterConflict(sessionId, err);
@@ -323,7 +323,7 @@ export function Sessions({
         view === "live" ? (
           <>
             {exportAction}
-            <GatedButton capability="sessions.create" variant="primary" onClick={() => { setView("live"); setRequestFormOpen(true); }}>{t("sessions.live.newRequest")}</GatedButton>
+            <GatedButton capability="sessions.create" extraAllowed={can("sessions.createOnBehalf")} variant="primary" onClick={() => { setView("live"); setRequestFormOpen(true); }}>{t("sessions.live.newRequest")}</GatedButton>
           </>
         ) : exportAction
       }
@@ -421,6 +421,7 @@ export function Sessions({
                       <Badge className={referencePillClass}>{session.protocol.toUpperCase()}</Badge>
                     </span>
                     <span className={itemAccountClass}>{session.privilegedAccountId}</span>
+                    <OnBehalfNote session={session} person={pendingRequester} />
                     <span className={itemMetaClass}>
                       <code>{session.id}</code>
                       <time dateTime={session.expiresAt}>{formatExpiry(session.expiresAt, i18n.language)}</time>
@@ -438,17 +439,19 @@ export function Sessions({
                     <div>
                       <h3 id="sessions-live-detail-title">{found.privilegedAccountId}</h3>
                       <p>{found.requestedBy} <span aria-hidden="true">/</span> {found.protocol.toUpperCase()} <span aria-hidden="true">/</span> <code>{found.id}</code></p>
+                      <OnBehalfNote session={found} />
                     </div>
                     <StatusBadge status={found.status} />
                   </header>
                   <SessionDetail session={found} onOpenScreen={openScreen} onConnectSsh={openSshTicket} connectingSsh={sshTicketBusy} sshTicket={sshTicket} onHideSshTicket={discardSshTicket} onTerminate={askDecision.bind(null, "terminate")} onConflict={(err) => void refreshAfterConflict(found.id, err)} />
                   {found.status === "pending_approval" ? (
-                    // The Broker's rule (decide): the requester never approves their own request,
+                    // The Broker's rule (decide): neither the requester nor the person the session is for
+                    // approves the request (ADR-0207),
                     // and may only withdraw a break-glass one. The page offers what the caller may
                     // do and nothing else; an unknown caller sees both, and the Broker decides.
-                    who?.sub && who.sub === found.requestedBy ? (
+                    isSessionParty(found, who?.sub) ? (
                       <div className={decisionActionsClass}>
-                        <p data-slot="hint" className={hintClass}>{t("sessions.pending.ownRequest")}</p>
+                        <p data-slot="hint" className={hintClass}>{t(found.requestedBy === who?.sub ? "sessions.pending.ownRequest" : "sessions.pending.partyRequest")}</p>
                         {found.breakGlass ? (
                           <Button variant="danger" aria-label={t("sessions.pending.withdrawAria", { id: found.id })} onClick={() => askDecision("reject", found)}>{t("sessions.pending.withdraw")}</Button>
                         ) : null}
@@ -464,6 +467,7 @@ export function Sessions({
                     <ScreenViewer
                       key={screen.key}
                       attach={screen.attach}
+                      requestTicket={() => api.screenAttachTicket(screen.sessionId, screen.attachId)}
                       onReconnect={() => openScreen(screen.sessionId, screen.choice)}
                       onClose={() => setScreen(undefined)}
                       hud={found.protocol === "rdp" || found.protocol === "vnc" ? {
@@ -499,13 +503,10 @@ export function Sessions({
               setFound(session);
               setScreen(undefined);
               setRequestFormOpen(false);
-              setOk(session.status === "pending_approval"
-                ? t("sessions.request.pendingApproval", { id: session.id, expiresAt: session.expiresAt })
-                : t("sessions.request.status", { id: session.id, status: session.status }));
+              setOk(requestOutcome(session, t));
               load();
             }} onCancel={() => setRequestFormOpen(false)} />
           </Modal>
-          <SimulatedSessions />
         </TabsContent>
         {/* ADR-0161: a session opened from one's own list is shown where every session is acted on. */}
         <TabsContent value="mine"><MySessions onOpen={(id) => { setView("live"); void findById(id); }} /></TabsContent>
@@ -549,7 +550,7 @@ export function Sessions({
             : t("sessions.confirm.decideBody", {
               kind: decision.session.breakGlass ? t("sessions.confirm.emergency") : t("sessions.confirm.access"),
               id: decision.session.id,
-              requester: decision.session.requestedBy,
+              requester: requesterText(decision.session, t),
               account: decision.session.privilegedAccountId,
               justification: decision.session.justification,
               ticket: decision.session.ticket ?? t("sessions.confirm.none"),

@@ -46,7 +46,7 @@ func TestRsyncInterop_TheProxyBoundsEachSessionsRate(t *testing.T) {
 	startServiceWithExtraPort(t, root, bins["proxy"], "19715", "19716", "VAULT_URL="+vault.baseURL, "AUDIT_URL="+audit.baseURL,
 		"PROXY_SERVICE_ID=ssh-proxy", "RECORDER_URL=http://127.0.0.1:19719", "RECORDING_POLICY=required",
 		fmt.Sprintf("SSH_SESSION_MAX_BYTES_PER_SECOND=%d", rate))
-	broker := startService(t, root, bins["broker"], "19714", "AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL="+vault.baseURL,
+	broker := startService(t, root, bins["broker"], "19714", "AUTHENTICATION_URL="+authn.baseURL, "AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL="+vault.baseURL,
 		"AUDIT_URL="+audit.baseURL, "SSH_PROXY_URL=http://127.0.0.1:19715")
 	gateway := startService(t, root, bins["gateway"], "19718", "AUTHENTICATION_URL="+authn.baseURL, "SESSION_BROKER_URL="+broker.baseURL,
 		"COMMAND_RECORDER_URL=http://127.0.0.1:19719", "VAULT_URL="+vault.baseURL, "AUTHORIZATION_URL="+authz.baseURL,

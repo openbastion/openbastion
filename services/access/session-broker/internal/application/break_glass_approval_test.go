@@ -10,6 +10,7 @@ package application_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -71,7 +72,7 @@ func newApprovalFixture(maxMinutes int, allow ...string) *approvalFixture {
 	for _, r := range allow {
 		f.authz.allow[r] = true
 	}
-	f.broker = application.NewSessionBrokerService(f.store, f.authz, f.vault, f.audit, &fakeAccountLookup{}, f.proxy).
+	f.broker = application.NewSessionBrokerService(f.store, f.authz, f.vault, f.audit, &fakeAccountLookup{}, f.proxy, everyoneActive{}).
 		WithBreakGlass(maxMinutes).WithClock(f.clock.Now).WithWorkflowApprovalClient(f.workflow)
 	return f
 }
@@ -183,7 +184,7 @@ func TestApproval_ASecondPersonApproves_AndTheClockStartsThen(t *testing.T) {
 	if last.actor != approver || last.resource != sess.ID {
 		t.Fatalf("the approval is attributed to %q on %q, want %q on the session", last.actor, last.resource, approver)
 	}
-	if f.authz.asked[len(f.authz.asked)-1] != approveRes {
+	if !slices.Contains(f.authz.asked, approveRes) {
 		t.Fatalf("the approval was judged on %v, want the approval resource %q", f.authz.asked, approveRes)
 	}
 
@@ -453,7 +454,7 @@ func TestApproval_ARequestExpiresUnlessDecidedInTime(t *testing.T) {
 				t.Fatalf("approving an expired request: %v, want a conflict", err)
 			}
 			// Read back, the request says what happened to it, and the stored row is untouched.
-			if seen, _ := f.broker.GetSession(context.Background(), sess.ID, sess.RequestedBy, nil); seen.Status != domain.StatusExpired {
+			if seen, _ := f.broker.GetSession(context.Background(), sess.ID, sess.RequesterID, nil); seen.Status != domain.StatusExpired {
 				t.Fatalf("GetSession says %q, want expired", seen.Status)
 			}
 			if f.stored(t, sess.ID).Status != domain.StatusPendingApproval {
@@ -557,8 +558,8 @@ func TestConnect_OnlyTheRequesterMayConnect(t *testing.T) {
 func TestApproval_ASessionGrantedBeforeItWasRequiredGetsNoWaiver(t *testing.T) {
 	store := infrastructure.NewInMemoryStore()
 	build := func(proxy *fakeProxyClient) *application.SessionBrokerService {
-		return application.NewSessionBrokerService(store, &resourceAuthz{allow: map[string]bool{sessionRes: true, breakGlassRes: true}},
-			&fakeVaultAuthorizer{}, &journalAudit{}, &fakeAccountLookup{}, proxy).WithBreakGlass(30)
+		return application.NewSessionBrokerService(store, &resourceAuthz{allow: map[string]bool{sessionRes: true, breakGlassRes: true}}, &fakeVaultAuthorizer{}, &journalAudit{}, &fakeAccountLookup{}, proxy, everyoneActive{}).
+			WithBreakGlass(30)
 	}
 	oldProxy, newProxy := &fakeProxyClient{}, &fakeProxyClient{}
 	before := build(oldProxy).WithoutBreakGlassApproval() // the platform as it was

@@ -53,7 +53,7 @@ func TestReadyReportsTheRecorderDependencyUsedBySessionAdmission(t *testing.T) {
 func TestEstablishSessionIssuesOneUseVNCOnlyTicket(t *testing.T) {
 	s := testHTTPServer(readyGate{})
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(`{"session_id":"s1","vault_scope_token":"scope-secret","protocol":"vnc","ttl_seconds":60}`))
+	r := httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(`{"actor_id":"requester","account_id":"account-1","session_id":"s1","vault_scope_token":"scope-secret","protocol":"vnc","ttl_seconds":60}`))
 	s.establish(w, r)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
@@ -79,13 +79,13 @@ func TestEstablishSessionIssuesOneUseVNCOnlyTicket(t *testing.T) {
 func TestEstablishSessionRefusesRDPAndRecorderOutageBeforeTicket(t *testing.T) {
 	s := testHTTPServer(readyGate{})
 	w := httptest.NewRecorder()
-	s.establish(w, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(`{"session_id":"s1","vault_scope_token":"scope","protocol":"rdp","ttl_seconds":60}`)))
+	s.establish(w, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(`{"actor_id":"requester","account_id":"account-1","session_id":"s1","vault_scope_token":"scope","protocol":"rdp","ttl_seconds":60}`)))
 	if w.Code != http.StatusConflict {
 		t.Fatalf("RDP status=%d body=%s", w.Code, w.Body.String())
 	}
 	w = httptest.NewRecorder()
 	s.gate = readyGate{err: context.DeadlineExceeded}
-	s.establish(w, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(`{"session_id":"s2","vault_scope_token":"scope","protocol":"vnc","ttl_seconds":60}`)))
+	s.establish(w, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(`{"actor_id":"requester","account_id":"account-1","session_id":"s2","vault_scope_token":"scope","protocol":"vnc","ttl_seconds":60}`)))
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("recorder outage status=%d body=%s", w.Code, w.Body.String())
 	}
@@ -97,9 +97,9 @@ func TestEstablishSessionRefusesRDPAndRecorderOutageBeforeTicket(t *testing.T) {
 // RDP on (ADR-0088): the ticket carries the RDP protocol, which the screen route reads to pick the
 // codec; the request's protocol never picks it.
 func TestEstablishSessionIssuesAnRDPTicketWhenRDPIsOn(t *testing.T) {
-	s := testHTTPServer(readyGate{}).WithRDP(&engine.RDPCodec{TLSRoots: x509.NewCertPool()})
+	s := testHTTPServer(readyGate{}).WithRDP(&engine.RDPCodec{Dial: plainDial, TLSRoots: x509.NewCertPool()})
 	w := httptest.NewRecorder()
-	s.establish(w, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(`{"session_id":"r1","vault_scope_token":"scope","protocol":"rdp","ttl_seconds":60}`)))
+	s.establish(w, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(`{"actor_id":"requester","account_id":"account-1","session_id":"r1","vault_scope_token":"scope","protocol":"rdp","ttl_seconds":60}`)))
 	if w.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}
@@ -112,7 +112,7 @@ func TestEstablishSessionIssuesAnRDPTicketWhenRDPIsOn(t *testing.T) {
 		t.Fatalf("pending=%#v err=%v", pending, err)
 	}
 	w = httptest.NewRecorder()
-	s.establish(w, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(`{"session_id":"r2","vault_scope_token":"scope","protocol":"spice","ttl_seconds":60}`)))
+	s.establish(w, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(`{"actor_id":"requester","account_id":"account-1","session_id":"r2","vault_scope_token":"scope","protocol":"spice","ttl_seconds":60}`)))
 	if w.Code != http.StatusConflict {
 		t.Fatalf("an unknown protocol: status=%d", w.Code)
 	}
@@ -122,7 +122,7 @@ func TestEstablishSessionIssuesAnRDPTicketWhenRDPIsOn(t *testing.T) {
 // before any target is dialed.
 func TestScreenRefusesAnRDPTicketWithoutTheRDPCodec(t *testing.T) {
 	s := testHTTPServer(readyGate{})
-	s.codec = &engine.VNCCodec{TLSRoots: x509.NewCertPool()}
+	s.codec = &engine.VNCCodec{Dial: plainDial, TLSRoots: x509.NewCertPool()}
 	s.recorder = &infrastructure.VideoRecorderClient{}
 	ticket, err := s.pending.Register(infrastructure.PendingScreenSession{SessionID: "r1", ScopeToken: "scope", Protocol: screenstream.ProtocolRDP, ExpiresAt: time.Now().Add(time.Minute)})
 	if err != nil {
@@ -150,7 +150,7 @@ func TestScreenRefusesAnRDPTicketWithoutTheRDPCodec(t *testing.T) {
 
 func TestScreenRejectsInvalidProxyTicketWithStableEndCode(t *testing.T) {
 	s := testHTTPServer(readyGate{})
-	s.codec = &engine.VNCCodec{TLSRoots: x509.NewCertPool()}
+	s.codec = &engine.VNCCodec{Dial: plainDial, TLSRoots: x509.NewCertPool()}
 	s.recorder = &infrastructure.VideoRecorderClient{}
 	server := httptest.NewServer(http.HandlerFunc(s.screen))
 	defer server.Close()

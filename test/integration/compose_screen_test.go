@@ -11,12 +11,15 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"image/png"
+	"io"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -35,6 +38,17 @@ func TestCompose_AVNCSessionOnTheRealStackWithItsProfiles(t *testing.T) {
 	if out, err := exec.Command("sh", filepath.Join(root, "deploy/docker-compose/init.sh"), envFile).CombinedOutput(); err != nil {
 		t.Fatalf("init.sh: %v\n%s", err, out)
 	}
+	// The takeover (ADR-0206), turned on as docs/administration/session-takeover.md says.
+	settings, err := os.OpenFile(envFile, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fmt.Fprintf(settings, "SESSION_TAKEOVER_ENABLED=true\nWEB_TAKEOVER_ATTACH_STORE=redis\nMFA_REQUIRED_ROLES=takeover-admin\nMFA_SECRET_KEY_HEX=%s\n", strings.Repeat("a7", 32)); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	const secret = "the-vault-secret-of-the-target"
 	target := newFakeRFBTarget(t, "vnc-target.test", secret, fakeRFBBehavior{listen: "0.0.0.0:0"})
@@ -48,7 +62,7 @@ func TestCompose_AVNCSessionOnTheRealStackWithItsProfiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	override := filepath.Join(dir, "override.yml")
-	if err := os.WriteFile(override, []byte("services:\n  video-recorder:\n    environment:\n      VIDEO_RECORDER_KMS_KEY_HEX: "+strings.Repeat("cd", 32)+"\n      TRANSIT_TOKEN_FILE: \"\"\n      TRANSIT_CA_FILE: \"\"\n"), 0o600); err != nil {
+	if err := os.WriteFile(override, []byte("services:\n  video-recorder:\n    environment:\n      VIDEO_RECORDER_KMS_KEY_HEX: "+strings.Repeat("cd", 32)+"\n      TRANSIT_TOKEN_FILE: \"\"\n      TRANSIT_CA_FILE: \"\"\n  api-gateway:\n    environment:\n      CLIENT_LOGIN_BURST: \"20\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -186,9 +200,13 @@ echo "head-own-after $(s3 -I https://seaweedfs:8333/openbastion-recordings)"
 		{"vault-admins", "vault-admin", "vault:account-admin:*"},
 		{"operators", "screen-ops", "vault:account:*"},
 		{"auditors", "session-auditor", "recording:session:*"},
+		{"journal", "session-auditor", "audit:journal:all"},
+		{"takeover", "takeover-admin", "session-takeover:account:acc_screen"},
 	} {
-		if status := gatewayCreatePolicy(t, gatewayURL, adminToken, pol.name, pol.role, pol.resource, "allow", "ignored"); status != http.StatusCreated {
-			t.Fatalf("policy %s: %d", pol.name, status)
+		// This installation has a second factor, and its administrator none: they could create no allow (ADR-0232).
+		sql := fmt.Sprintf("INSERT INTO policies (id, name, role, resource_pattern, action_pattern, effect) VALUES ('%[1]s', '%[1]s', '%[2]s', '%[3]s', '*', 'allow')", pol.name, pol.role, pol.resource)
+		if out, err := compose("exec", "-T", "postgres", "psql", "-U", "openbastion", "-d", "authorization", "-v", "ON_ERROR_STOP=1", "-c", sql).CombinedOutput(); err != nil {
+			t.Fatalf("policy %s: %v %s", pol.name, err, out)
 		}
 	}
 
@@ -210,7 +228,7 @@ echo "head-own-after $(s3 -I https://seaweedfs:8333/openbastion-recordings)"
 	session := jsonField(t, body, "id")
 
 	attach := api.connect(operatorToken, session)
-	conn := dialScreen(t, gatewayURL, attach.path, attach.cookie)
+	conn := dialScreen(t, gatewayURL, attach)
 	defer conn.Close(websocket.StatusNormalClosure, "")
 	if hello := readScreen(t, conn); hello.kind != 2 || hello.helloProtocol != 2 || hello.helloSession != session {
 		t.Fatalf("first message: %+v", hello)
@@ -226,6 +244,56 @@ echo "head-own-after $(s3 -I https://seaweedfs:8333/openbastion-recordings)"
 	writeScreen(t, conn, inputKey(0x61, true))
 	writeScreen(t, conn, inputKey(0x61, false))
 	waitUntil(t, 10*time.Second, "the key to reach the target", func() bool { return target.sawKey(0x61) })
+
+	// ADR-0206: an administrator types in the operator's session, with their consent, through the shared
+	// registry of the stack's Redis. The image's interfaces carry the controls of it.
+	t.Run("an administrator takes the session over and gives it back", func(t *testing.T) {
+		if !servesTakeoverControls(t, gatewayURL) {
+			t.Fatal("the image was built without the takeover's controls")
+		}
+		cliUser("helper", "helper-password-123", "takeover-admin")
+		b := &takeoverBench{account: account, protocol: "vnc", target: takeoverTarget{keys: target.keySequence}, rdpScreenStack: &rdpScreenStack{
+			gatewayURL: gatewayURL, haGatewayURL: gatewayURL, api: api, haAPI: api, stepUpToken: operatorToken, auditorToken: auditorToken}}
+		admin := &takeoverAdmin{}
+		admin.token, admin.secret, admin.step = enrollSecondFactor(t, gatewayURL, "helper", "helper-password-123", func() string {
+			out := run(t, "", "run", "--rm", "-T", "cli", "mfa", "enrollment-code", "-authn", "https://authentication:8086", "-local", "helper")
+			code := enrollmentCodeIn.FindStringSubmatch(out)
+			if code == nil {
+				t.Fatalf("no enrollment code: %s", out)
+			}
+			return code[1]
+		})
+		// The account has not been opened to it yet: having the right is not enough.
+		if status, body := api.in(t).call(admin.token, http.MethodPost, "/sessions/"+session+"/takeover-step-up", nil); status != http.StatusForbidden {
+			t.Fatalf("takeover on an account that does not allow it: %d %s", status, body)
+		}
+		if status, body := api.in(t).call(adminToken, http.MethodPut, "/vault/accounts/"+account+"/shadow-policy",
+			map[string]any{"enabled": true, "consentRequired": true, "defaultDurationMinutes": 5, "takeoverMaxMinutes": 5}); status != http.StatusOK {
+			t.Fatalf("policy of the account: %d %s", status, body)
+		}
+		request := b.approved(t, admin, session, "shared", 5)
+		ticket, status, body := b.ticket(t, admin, session, request)
+		if status != http.StatusCreated {
+			t.Fatalf("attach: %d %s", status, body)
+		}
+		screen := b.dial(t, ticket)
+		screen.opened(t)
+		screen.key(t, 0x7a)
+		b.reached(t, "the administrator", 0x7a)
+		if status, body := api.in(t).call(operatorToken, http.MethodPost, "/sessions/"+session+"/takeover-requests/"+request+"/restore", map[string]any{}); status != http.StatusOK {
+			t.Fatalf("the operator takes the control back: %d %s", status, body)
+		}
+		screen.waitClosed(t, 10*time.Second, "after the restitution")
+		writeScreen(t, conn, inputKey(0x62, true))
+		writeScreen(t, conn, inputKey(0x62, false))
+		b.reached(t, "the operator", 0x62)
+		for _, action := range []string{"session.takeover_requested", "session.takeover_started"} {
+			if n := b.audited(t, action, session); n != 1 {
+				t.Errorf("%s: %d event(s), want 1", action, n)
+			}
+		}
+		b.endedOnce(t, session)
+	})
 
 	target.change()
 	if status, body := api.call(operatorToken, http.MethodDelete, "/sessions/"+session, nil); status/100 != 2 {
@@ -290,4 +358,100 @@ echo "head-own-after $(s3 -I https://seaweedfs:8333/openbastion-recordings)"
 			t.Fatal("the target's secret is in the logs of the stack")
 		}
 	})
+}
+
+// enrollmentCodeIn is the code of `openbastion-cli mfa enrollment-code`, printed once.
+var enrollmentCodeIn = regexp.MustCompile(`\(shown once\):\n(\S+)`)
+
+// servesTakeoverControls reads the scripts of the Admin UI and the User Portal, as a browser would.
+// Both have the controls, or neither.
+func servesTakeoverControls(t *testing.T, gatewayURL string) bool {
+	t.Helper()
+	get := func(path string) string {
+		resp, err := http.Get(gatewayURL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, err := io.ReadAll(resp.Body)
+		if err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s: %d %v", path, resp.StatusCode, err)
+		}
+		return string(raw)
+	}
+	has := map[string]bool{}
+	for app, control := range map[string]string{"/ui/": "/takeover-step-up", "/portal/": "data-takeover-status"} {
+		scripts := regexp.MustCompile(`src="([^"]+\.js)"`).FindAllStringSubmatch(get(app), -1)
+		if len(scripts) == 0 {
+			t.Fatalf("%s loads no script", app)
+		}
+		for _, script := range scripts {
+			has[app] = has[app] || strings.Contains(get(script[1]), control)
+		}
+	}
+	if has["/ui/"] != has["/portal/"] {
+		t.Fatalf("one interface has the takeover's controls and not the other: %v", has)
+	}
+	return has["/ui/"]
+}
+
+// ADR-0206: nothing of the takeover is on in an installation that did not ask for it, one setting turns
+// on the interfaces, the Broker and the proxy together, and an installation older than its Redis
+// secrets still starts.
+func TestCompose_TheTakeoverIsOffUnlessAsked(t *testing.T) {
+	if os.Getenv("COMPOSE_TEST") == "" {
+		t.Skip("COMPOSE_TEST not set — skipping the docker-compose test")
+	}
+	root := repoRoot(t)
+	envFile := filepath.Join(t.TempDir(), ".env")
+	if out, err := exec.Command("sh", filepath.Join(root, "deploy/docker-compose/init.sh"), envFile).CombinedOutput(); err != nil {
+		t.Fatalf("init.sh: %v\n%s", err, out)
+	}
+	drawn, err := os.ReadFile(envFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	older := regexp.MustCompile(`(?m)^TAKEOVER_.*\n`).ReplaceAllString(string(drawn), "")
+	if older == string(drawn) {
+		t.Fatal("init.sh drew no secret for the takeover")
+	}
+	for name, c := range map[string]struct{ env, enabled, store string }{
+		"a new installation":           {string(drawn), "false", "disabled"},
+		"one older than the takeover":  {older, "false", "disabled"},
+		"one that asks for a takeover": {string(drawn) + "SESSION_TAKEOVER_ENABLED=true\nWEB_TAKEOVER_ATTACH_STORE=redis\n", "true", "redis"},
+	} {
+		if err := os.WriteFile(envFile, []byte(c.env), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("docker", "compose", "-f", filepath.Join(root, "deploy/docker-compose/docker-compose.yml"), "--env-file", envFile,
+			"--profile", "recording", "--profile", "rdp-vnc", "config", "--format", "json")
+		var stderr strings.Builder
+		cmd.Stderr = &stderr
+		raw, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("%s: docker compose config: %v\n%s", name, err, stderr.String())
+		}
+		var config struct {
+			Services map[string]struct {
+				Environment map[string]any
+				Build       struct{ Args map[string]any }
+			}
+		}
+		if err := json.Unmarshal(raw, &config); err != nil {
+			t.Fatal(err)
+		}
+		s := config.Services
+		for what, got := range map[string]any{
+			"the Broker":     s["session-broker"].Environment["SESSION_TAKEOVER_ENABLED"],
+			"the proxy":      s["rdp-vnc-proxy"].Environment["RDPVNC_TAKEOVER_ENABLED"],
+			"the interfaces": s["authentication"].Build.Args["VITE_SESSION_TAKEOVER_ENABLED"],
+		} {
+			if got != c.enabled {
+				t.Errorf("%s: %s: %v, want %s", name, what, got, c.enabled)
+			}
+		}
+		if got := s["api-gateway"].Environment["WEB_TAKEOVER_ATTACH_STORE"]; got != c.store {
+			t.Errorf("%s: the Gateway's registry: %v, want %s", name, got, c.store)
+		}
+	}
 }

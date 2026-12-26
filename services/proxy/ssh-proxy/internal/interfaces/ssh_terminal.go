@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -176,10 +175,8 @@ func (s *SSHServer) serveWebTerminal(ctx context.Context, ws *websocket.Conn, pe
 		_ = ws.Close(websocket.StatusPolicyViolation, "recording unavailable")
 		return
 	}
-	dialer := net.Dialer{Timeout: 10 * time.Second}
-	target, err := dialer.DialContext(ctx, "tcp", pending.TargetHost)
+	target, err := s.dialTarget(ctx, pending)
 	if err != nil {
-		log.Printf("ssh-proxy: web terminal target unavailable for session %s: %v", pending.SessionID, err)
 		_ = ws.Close(websocket.StatusPolicyViolation, "target unavailable")
 		return
 	}
@@ -187,7 +184,7 @@ func (s *SSHServer) serveWebTerminal(ctx context.Context, ws *websocket.Conn, pe
 	stream := newSSHTerminalStream(ctx, ws)
 	ready := make(chan struct{})
 	var readyOnce sync.Once
-	codec := &sshcodec.Codec{TargetUser: pending.TargetUser, SessionID: pending.SessionID, SecretInputRecorder: tap, SecretTyperReady: s.SecretTyperReady, Recorder: tap, OutputObserver: tap.Output(), DialTimeout: s.DialTimeout, TargetHost: pending.TargetHost, MaxBytesPerSecond: s.WebTerminalMaxBytesPerSecond, Events: tap, OnReady: func() {
+	codec := &sshcodec.Codec{TargetUser: pending.TargetUser, AccountID: pending.AccountID, SessionID: pending.SessionID, SecretInputRecorder: tap, SecretTyperReady: s.SecretTyperReady, Recorder: tap, OutputObserver: tap.Output(), DialTimeout: s.DialTimeout, TargetHost: pending.TargetHost, MaxBytesPerSecond: s.WebTerminalMaxBytesPerSecond, Events: tap, Commands: s.commandPolicy(pending), OnReady: func() {
 		log.Printf("ssh-proxy: web terminal session %s target shell ready", pending.SessionID)
 		readyOnce.Do(func() { close(ready) })
 	}}

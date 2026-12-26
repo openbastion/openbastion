@@ -89,3 +89,7 @@ func TestSetTLSPinHTTPAndFetchCredentialExposePinnedTargetMetadata(t *testing.T)
 		t.Fatalf("delivered metadata mismatch: %+v", delivered)
 	}
 }
+
+func (tlsPinAudit) EmitEventWithDetails(context.Context, string, string, string, string, map[string]string, bool) error {
+	return nil
+}

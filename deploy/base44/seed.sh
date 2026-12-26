@@ -95,10 +95,21 @@ seed_auditor() {
   # The privileged-activity report (ADR-0160): the same auditor reads it, nobody else by default.
   step 'activity report policy' POST /policies \
     '{"name":"session-auditor-activity-report","role":"session-auditor","resourcePattern":"audit:activity-report:all","actionPattern":"audit:activity-report:read","effect":"allow"}'
+  # The audit journal (ADR-0212): likewise.
+  step 'audit journal policy' POST /policies \
+    '{"name":"session-auditor-journal","role":"session-auditor","resourcePattern":"audit:journal:all","actionPattern":"audit:journal:read","effect":"allow"}'
 }
 
 seed_vault_admin_policies() {
   token=$1
+  # Creating policies is not reading them (ADR-0225): the bootstrap policy gives the first only.
+  step 'policy read policy' POST /policies \
+    '{"name":"platform-admin-policy-read","role":"platform-admin","resourcePattern":"authz:policy-admin","actionPattern":"authz:policy:read","effect":"allow"}'
+  # Neither is withdrawing one (ADR-0231). Withdrawing a denial also takes a second factor, which this
+  # preview does not have: only authorizations can be withdrawn here. For the same reason the policies
+  # below are created without a proof, which the audit says (ADR-0232).
+  step 'policy withdraw policy' POST /policies \
+    '{"name":"platform-admin-policy-withdraw","role":"platform-admin","resourcePattern":"authz:policy-admin","actionPattern":"authz:policy:withdraw","effect":"allow"}'
   for action in \
     vault:account:list \
     vault:account:onboard \
@@ -108,8 +119,9 @@ seed_vault_admin_policies() {
     vault:account:approval \
     vault:account:screen-profile \
     vault:account:kerberos \
+    vault:account:ssh-authentication \
     vault:account:browser-sftp-policy \
-    vault:account:ssh-tunnel-policy; do
+    vault:account:ssh-tunnel-policy vault:account:command-policy; do
     suffix=${action##*:}
     step "vault-admin ${suffix} policy" POST /policies \
       "{\"name\":\"vault-admin-${suffix}\",\"role\":\"vault-admin\",\"resourcePattern\":\"vault:account-admin:*\",\"actionPattern\":\"${action}\",\"effect\":\"allow\"}"

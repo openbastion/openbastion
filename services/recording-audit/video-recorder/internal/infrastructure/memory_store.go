@@ -140,7 +140,7 @@ func (s *MemoryStore) RecordVideoEvent(_ context.Context, event domain.VideoReco
 		s.events[event.SessionID] = events
 	}
 	if existing, ok := events[event.EventID]; ok {
-		if existing.SessionID != event.SessionID || existing.EventType != event.EventType || existing.Protocol != event.Protocol || existing.Source != event.Source || existing.AccountID != event.AccountID || !existing.SamePaste(event) {
+		if existing.SessionID != event.SessionID || existing.EventType != event.EventType || existing.Protocol != event.Protocol || existing.Source != event.Source || existing.AccountID != event.AccountID || !existing.SameEvidence(event) {
 			return domain.VideoRecordingEvent{}, domain.ErrEventConflict
 		}
 		return existing, nil
@@ -151,6 +151,35 @@ func (s *MemoryStore) RecordVideoEvent(_ context.Context, event domain.VideoReco
 }
 
 func (s *MemoryStore) GetVideoEvents(_ context.Context, sessionID string, after domain.EventCursor, limit int) ([]domain.VideoRecordingEvent, error) {
+	return s.videoEvents(sessionID, after, limit, false)
+}
+
+func (s *MemoryStore) GetVideoMarkers(_ context.Context, sessionID string, after domain.EventCursor, limit int) ([]domain.VideoRecordingEvent, error) {
+	return s.videoEvents(sessionID, after, limit, true)
+}
+
+func (s *MemoryStore) ScanVideoInputs(_ context.Context, sessionID string, after uint64, limit int, visit func(domain.VideoRecordingEvent) bool) error {
+	if sessionID == "" || limit < 1 {
+		return domain.ErrInvalidSegment
+	}
+	s.mu.Lock()
+	inputs := make([]domain.VideoRecordingEvent, 0)
+	for _, event := range s.events[sessionID] {
+		if event.EventType == "screen_input" && event.InputSequence > after {
+			inputs = append(inputs, event)
+		}
+	}
+	s.mu.Unlock()
+	sort.Slice(inputs, func(i, j int) bool { return inputs[i].InputSequence < inputs[j].InputSequence })
+	for i, event := range inputs {
+		if i == limit || !visit(event) {
+			break
+		}
+	}
+	return nil
+}
+
+func (s *MemoryStore) videoEvents(sessionID string, after domain.EventCursor, limit int, markersOnly bool) ([]domain.VideoRecordingEvent, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	events := s.events[sessionID]
@@ -159,6 +188,9 @@ func (s *MemoryStore) GetVideoEvents(_ context.Context, sessionID string, after 
 	}
 	out := make([]domain.VideoRecordingEvent, 0, len(events))
 	for _, event := range events {
+		if markersOnly && event.EventType == "screen_input" {
+			continue
+		}
 		if !after.OccurredAt.IsZero() && (event.OccurredAt.Before(after.OccurredAt) || (event.OccurredAt.Equal(after.OccurredAt) && event.EventID <= after.EventID)) {
 			continue
 		}

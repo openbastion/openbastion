@@ -12,10 +12,10 @@ AGENTS.md                        point d'entrée des agents IA
   architecture/ personas/ policies/ rules/ settings/ tasks/ skills/<nom>/SKILL.md
 pkg/
   proxycore/                     pipeline proxy commun (listener, credential fetcher, tap, terminator) — ADR-0006
-  rdp/                           transport X.224 + HYBRID/TLS épinglé, CredSSP NTLM v5/v6 avec authInfo scellé, codecs MCS/GCC Basic Settings Exchange stricts ; Channel Connection, capacités et affichage restent à implémenter — ADR-0071
+  rdp/                           transport X.224 + HYBRID/TLS épinglé, CredSSP NTLM v5/v6 avec authInfo scellé, MCS/GCC, licences, capacités, affichage, saisie et canaux d'une liste fermée — ADR-0071
   mtls/                          identité par certificat, Guard, rechargement, PKI de dev — ADR-0010
   migrate/                       migrations de schéma versionnées, sous verrou, une fois, checksum figé (sept magasins PostgreSQL) — ADR-0030 ; stdlib seulement
-  refusalbudget/                 seau à jetons par identité des refus écrits dans l'audit (Broker, Recorder) — ADR-0020, ADR-0024 ; stdlib seulement
+  refusalbudget/                 seau à jetons par identité des refus écrits dans l'audit (Broker, Recorder, proxy RDP/VNC) — ADR-0020, ADR-0024, ADR-0206 ; stdlib seulement
     pki/  mtlstest/  cmd/openbastion-pki/
 services/
   access/
@@ -25,13 +25,14 @@ services/
     session-broker/              orchestrateur ; ne voit jamais un secret
     workflow-service/            hiérarchie N+1 et approbations ; propriétaire des relations et snapshots
   proxy/ssh-proxy/               premier proxy réel (golang.org/x/crypto/ssh) ; sshcodec/
+  proxy/rdp-vnc-proxy/           proxy écran VNC et RDP (RDP ouvert par défaut, ADR-0088) ; internal/engine/
   vault/password-vault/          comptes, secrets (chiffrés), scopes à usage unique
   recording-audit/
     audit-service/               journal chaîné par hash, signé
     command-recorder/            replay texte, chiffrement enveloppe AES-256-GCM
     video-recorder/              segments PNG chiffrés, S3-compatible + PostgreSQL, replay audité (ADR-0070)
 proto/                           contrats Protobuf (`docs/api/grpc/README.md`) — la forme des messages
-cli/openbastion-cli/             outil d'exploitation sous l'identité admin-cli : user create, audit verify-chain (ADR-0033) ; stdlib + pkg/mtls
+cli/openbastion-cli/             outil d'exploitation sous l'identité admin-cli : user create, disable, enable, set-roles, audit verify-chain (ADR-0033) ; stdlib + pkg/mtls
 web/admin-ui/                    Admin UI React + TypeScript + Vite, servie par la Gateway sous /ui/ (ADMIN_UI_DIR) ; API publique seulement ; jeton en mémoire — ADR-0036
 web/user-portal/                 User Portal (self-service), servi par la Gateway sous /portal/ (USER_PORTAL_DIR), même politique que /ui/ ; n'importe rien de l'Admin UI — ADR-0075
 web/packages/screen/             client du protocole d'écran (@openbastion/screen) partagé par les deux applications ; sans route, jeton, stockage ni texte propre ; ses tests vivent dans l'Admin UI — ADR-0162
@@ -44,7 +45,7 @@ docs/                            plan et table « ancien nom → nouveau fichier
   api/                           conventions.md, rest/openapi.yaml (API publique), grpc/README.md (contrats internes)
   security/                      modèle de menace, une page par domaine, known-limitations.md (les limites du MVP)
   development/ deployment/ administration/ user-guide/   un sujet par fichier ; operations/ et compliance/ : index seulement
-deploy/                          base44 (prévisualisation), docker-compose (ADR-0033)
+deploy/                          base44 (prévisualisation), docker-compose (ADR-0033), siem (Vector et règles SIEM, ADR-0227)
 kits/                            kits sbx des agents : openbastion-backend/, openbastion-frontend/ (mixins v3, descripteur et recette) — ADR-0182
 tools/sbx/                       worktree et microVM sbx par agent (sbx-env.sh, sbx.mk inclus par le Makefile), contrôle des versions des kits — ADR-0182
 .claude/                         settings.json et hooks/check-scope.sh : le hook de périmètre des agents (CLAUDE_ALLOWED_PATHS) ; le reste est ignoré — ADR-0182
@@ -52,4 +53,7 @@ tools/sbx/                       worktree et microVM sbx par agent (sbx-env.sh, 
 
 Une page de la documentation n'existe que si son contenu est réel ; ce qui est prévu est listé dans le `README.md` de la section, avec le point de la feuille de route qui le couvre.
 
+- `pkg/cmdpolicy` : politique de commande SSH (ADR-0228), partagée par le Vault, la Gateway, le Broker et le SSH Proxy ; `judge` lit une ligne et est le seul paquet à importer `mvdan.cc/sh/v3`.
+- `pkg/accesschange` : outbox des changements d'accès signalés au Session Broker (Authorization, Authentication, Password Vault) — ADR-0223 §4 ; stdlib seulement.
+- `pkg/objectlock` : client S3 d'un bucket verrouillé (ADR-0219, ADR-0230), utilisé par le Video Recorder et l'Audit Service ; seul paquet qui importe `minio-go`, hors tests.
 - `pkg/tlspin` : primitives de pinning TLS des cibles ; la configuration pin-only est disponible uniquement dans les builds `development`.

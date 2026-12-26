@@ -62,4 +62,8 @@ func TestHTTP_VerifyRecordingCheckpointIsFailClosed(t *testing.T) {
 	if rec := post("/audit/v1/recording-checkpoints/verify", truncated); rec.Code != http.StatusConflict {
 		t.Fatalf("truncated head: %d %q", rec.Code, rec.Body)
 	}
+	missing := strings.Replace(verify, "verify-session", "missing-session", 1)
+	if rec := post("/audit/v1/recording-checkpoints/verify", missing); rec.Code != http.StatusNotFound {
+		t.Fatalf("missing checkpoint: %d %q", rec.Code, rec.Body)
+	}
 }

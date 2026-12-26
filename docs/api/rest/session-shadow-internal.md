@@ -115,11 +115,12 @@ Réutiliser le contrat action-step-up existant (`/auth/v1/internal/action-step-u
   "enabled": false,
   "consent_required": true,
   "default_duration_minutes": 30,
-  "max_duration_minutes": 60
+  "max_duration_minutes": 60,
+  "takeover_max_minutes": 15
 }
 ```
 
-Le Vault possède la politique de compte. L'administrateur la lit et la modifie via `GET/PUT /vault/v1/accounts/{account_id}/shadow-policy` via Gateway, sous `vault:account-admin:{account_id}` et l’action `vault:account:shadow-policy` ; GET est Gateway-only et le Vault émet `vault.shadow_policy_set` avant persistance lors d’un PUT. Le Broker reste l'autorité sur le droit d'observer et le cycle de vie. Politique absente = valeurs strictes (`enabled=false`, `consent_required=true`, `default_duration_minutes=30`, plafond 60). Toute durée invalide ou supérieure à 60 est une erreur de dépendance et bloque la demande.
+Le Vault possède la politique de compte. L'administrateur la lit et la modifie via `GET/PUT /vault/v1/accounts/{account_id}/shadow-policy` via Gateway, sous `vault:account-admin:{account_id}` et l’action `vault:account:shadow-policy` ; GET est Gateway-only et le Vault émet `vault.shadow_policy_set` avant persistance lors d’un PUT. Le Broker reste l'autorité sur le droit d'observer et le cycle de vie. Politique absente = valeurs strictes (`enabled=false`, `consent_required=true`, `default_duration_minutes=30`, plafond 60). Toute durée invalide ou supérieure à 60 est une erreur de dépendance et bloque la demande. `takeover_max_minutes` (1 à 15, ADR-0206) borne une prise en main ; absent, il bloque toute prise en main sans gêner l'observation.
 
 ### RDP/VNC Proxy
 
@@ -210,7 +211,7 @@ type ShadowAuditor interface {
 1. L'observateur demande le step-up ; Broker relit et atteste la session, vérifie protocole et propriétaire, puis Authorization et MFA binding.
 2. L'observateur soumet MFA + justification + ticket + durée ; Broker vérifie/consomme le grant, lit la politique Vault, réserve le budget et écrit `shadow_requested` avant de créer l'état en attente/autorisé.
 3. En mode consentement, le proxy publie une demande non masquable sur le canal de la session existante ; le demandeur approuve/refuse depuis le portail. En mode notification seule, la bannière est publiée avant l'attachement.
-4. À l'approbation, Broker écrit `shadow_decision` avant le CAS d'état. Le Gateway demande une capacité one-shot au Broker et la garde côté serveur.
+4. À l'approbation, la transaction qui change l'état doit `shadow_decision` au journal (`session_shadow_audit_outbox`) : de deux réponses simultanées, une seule compte et une seule est écrite. Avant toute capacité, le Broker fait écrire tout ce qui est dû pour la session, ou refuse (`503`). Le Gateway demande une capacité one-shot au Broker et la garde côté serveur.
 5. Le Gateway ouvre le WebSocket privé vers le proxy. Le proxy consomme la capacité, réserve le slot d'observation, acquitte `shadow_started`, puis seulement envoie HELLO et les frames déjà acquittées par le Recorder.
 6. Expiration, révocation, fin de session, perte du flux/recorder ou fermeture de socket terminent l'observation. Le proxy ferme l'abonné avant d'écrire/mettre en dette `shadow_ended`; la session du demandeur reste active sauf sa propre fin ou perte du pipeline d'enregistrement normal.
 
@@ -268,4 +269,4 @@ Le callback n'est pas l'unique mécanisme de terminaison : un réconciliateur du
 
 ## Mode notification-only
 
-Quand la politique du compte autorise explicitement `consent_required=false`, la demande reste `notification_required`. Le User Portal lit la demande courante via GET `/sessions/{session_id}/shadow-requests` et affiche une bannière persistante non dismissible au demandeur. Après rendu, le portail appelle POST `/sessions/{session_id}/shadow-requests/{request_id}/notification-ack` ; la Gateway injecte le callerId depuis le JWT vérifié, et le Broker vérifie que l'appelant est le demandeur, que la politique autorise toujours ce mode et que la demande est encore `notification_required`. L'audit `session.shadow_notification_acknowledged` est acquitté avant la transition signée vers `approved`. Cette confirmation prouve le rendu de la bannière, elle ne constitue pas un consentement explicite. Le démarrage de l'observation reste impossible avant cet acquittement.
+Quand la politique du compte autorise explicitement `consent_required=false`, la demande reste `notification_required`. Le User Portal lit la demande courante via GET `/sessions/{session_id}/shadow-requests` et affiche une bannière persistante non dismissible au demandeur. Après rendu, le portail appelle POST `/sessions/{session_id}/shadow-requests/{request_id}/notification-ack` ; la Gateway injecte le callerId depuis le JWT vérifié, et le Broker vérifie que l'appelant est le demandeur, que la politique autorise toujours ce mode et que la demande est encore `notification_required`. La transition signée vers `approved` doit l'événement `session.shadow_notification_acknowledged` au journal, dans la même transaction ; une bannière déjà confirmée rend `changed: false`, sans second événement. Cette confirmation prouve le rendu de la bannière, elle ne constitue pas un consentement explicite. Le démarrage de l'observation reste impossible avant cet accusé, et tant que l'Audit ne l'a pas écrit.

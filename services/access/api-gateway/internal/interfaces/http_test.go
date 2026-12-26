@@ -114,7 +114,7 @@ func newCapturingVault(t *testing.T) *capturingVault {
 		})
 	})
 	mux.HandleFunc("/vault/v1/accounts/", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPut {
+		if r.Method == http.MethodPut || r.Method == http.MethodPost {
 			c.pinCalls++
 			c.lastPinPath = r.URL.Path
 			_ = json.NewDecoder(r.Body).Decode(&c.lastPin)
@@ -211,6 +211,48 @@ func TestHandleSessionsCollection_InjectsVerifiedIdentityOverridingClientClaims(
 	roles, _ := broker.lastBody["actorRoles"].([]any)
 	if len(roles) != 1 || roles[0] != "dba" {
 		t.Fatalf("expected actorRoles to be overridden to the verified ['dba'], got %v — client-claimed admin role leaked through", roles)
+	}
+}
+
+// A field the service behind reads as the verified one is removed whatever its spelling: decoded as the
+// Broker decodes it, the body holds the token's identity and nothing of the client's claim.
+func TestHandleSessionsCollection_NoSpellingOfAClaimedIdentityIsForwarded(t *testing.T) {
+	const validToken = "tok-real-user"
+	authSrv := newFakeTokenVerifierServer(t, validToken, "user_real", "realuser", []string{"dba"})
+	defer authSrv.Close()
+	for _, claim := range []string{
+		`"requestedby":"victim","actorroles":["platform-admin"]`,
+		`"REQUESTEDBY":"victim","ACTORROLES":["platform-admin"]`,
+		`"reque\u017ftedBy":"victim","actorRole\u017f":["platform-admin"]`,
+		`"requested_by":"victim","actor-roles":["platform-admin"]`,
+	} {
+		broker := newCapturingSessionBroker(t)
+		gw := newTestGateway(t, authSrv.URL, broker.srv.URL)
+		req := httptest.NewRequest(http.MethodPost, "/sessions", strings.NewReader(`{"targetAccountId":"acc1",`+claim+`}`))
+		req.Header.Set("Authorization", "Bearer "+validToken)
+		rec := httptest.NewRecorder()
+		gw.Routes().ServeHTTP(rec, req)
+		if rec.Code != http.StatusCreated || len(broker.lastBody) != 3 || broker.lastBody["requestedBy"] != "user_real" || broker.lastBody["targetAccountId"] != "acc1" {
+			t.Errorf("%s: %d, the Broker was sent %v", claim, rec.Code, broker.lastBody)
+		}
+		broker.srv.Close()
+	}
+}
+
+func TestHandleSessionsCollection_ABodyThatIsNoObjectIsRefused(t *testing.T) {
+	authSrv := newFakeTokenVerifierServer(t, "tok", "user_real", "realuser", nil)
+	defer authSrv.Close()
+	broker := newCapturingSessionBroker(t)
+	defer broker.srv.Close()
+	gw := newTestGateway(t, authSrv.URL, broker.srv.URL)
+	for _, body := range []string{"null", "[]", `"x"`, ""} {
+		req := httptest.NewRequest(http.MethodPost, "/sessions", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer tok")
+		rec := httptest.NewRecorder()
+		gw.Routes().ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest || broker.lastBody != nil {
+			t.Errorf("%q: %d, the Broker was sent %v", body, rec.Code, broker.lastBody)
+		}
 	}
 }
 
@@ -677,8 +719,10 @@ func TestHandlePoliciesCollection_InjectsVerifiedUsernameAsCreatedByOverridingCl
 
 	body, _ := json.Marshal(map[string]any{
 		"name": "dba-prod-db", "role": "dba", "resourcePattern": "vault:account:prod-*",
-		"effect": "allow", "createdBy": "someone-else-entirely",
+		"effect": "allow", "createdBy": "someone-else-entirely", "actorId": "user_somebody",
 		"actorRoles": []string{"super-admin-i-am-not"},
+		"actorid":    "user_somebody", "createdby": "someone-else-entirely", // read as the same fields behind
+		"proof": map[string]any{"challenge": "c", "factor": "totp", "code": "1"}, // ADR-0232: only passes
 	})
 	req := httptest.NewRequest(http.MethodPost, "/policies", bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+validToken)
@@ -697,6 +741,15 @@ func TestHandlePoliciesCollection_InjectsVerifiedUsernameAsCreatedByOverridingCl
 	}
 	if authz.lastBody["createdBy"] != "real-admin" {
 		t.Fatalf("expected createdBy to be overridden to the verified username 'real-admin', got %v", authz.lastBody["createdBy"])
+	}
+	if authz.lastBody["actorId"] != "user_admin" {
+		t.Fatalf("expected actorId to be overridden to the verified user, got %v", authz.lastBody["actorId"])
+	}
+	if proof, _ := authz.lastBody["proof"].(map[string]any); len(proof) != 3 || proof["code"] != "1" {
+		t.Fatalf("the proof did not reach the Authorization Service: %v", authz.lastBody["proof"])
+	}
+	if len(authz.lastBody) != 8 {
+		t.Fatalf("another spelling of the identity was forwarded: %v", authz.lastBody)
 	}
 }
 
@@ -974,6 +1027,95 @@ func TestHandleVaultAccountItem_SetKerberosTakesOnlyTheRealmAndKDCsFromTheClient
 	}
 }
 
+// ADR-0228: only the policy is the client's; who sets it is the verified token's.
+func TestHandleVaultAccountItem_SetCommandPolicyTakesOnlyThePolicy(t *testing.T) {
+	const validToken = "tok-admin"
+	authSrv := newFakeTokenVerifierServer(t, validToken, "user_admin", "admin1", []string{"operator"})
+	defer authSrv.Close()
+	broker := newCapturingSessionBroker(t)
+	defer broker.srv.Close()
+	vault := newCapturingVault(t)
+	defer vault.srv.Close()
+	gw := newTestGateway(t, authSrv.URL, broker.srv.URL, vault.srv.URL, "")
+	put := func(path, token, body string) int {
+		req := httptest.NewRequest(http.MethodPut, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		gw.Routes().ServeHTTP(rec, req)
+		return rec.Code
+	}
+	const path, policy = "/vault/accounts/acc1/command-policy", `{"rules":[{"command":"systemctl stop","outcome":"deny"}],"otherwise":"allow"}`
+	for _, tc := range []struct {
+		name, path, token, body string
+		want                    int
+	}{
+		{"no policy", path, validToken, `{}`, http.StatusBadRequest},
+		{"no rules", path, validToken, `{"commandPolicy":{"otherwise":"deny"}}`, http.StatusBadRequest},
+		{"no otherwise", path, validToken, `{"commandPolicy":{"rules":[]}}`, http.StatusBadRequest},
+		{"an identity", path, validToken, `{"commandPolicy":` + policy + `,"actorId":"root","actorRoles":["vault-admin"]}`, http.StatusBadRequest},
+		{"nested path", "/vault/accounts/a/b/command-policy", validToken, `{"commandPolicy":` + policy + `}`, http.StatusNotFound},
+		{"unknown token", path, "other", `{"commandPolicy":` + policy + `}`, http.StatusUnauthorized},
+	} {
+		if got := put(tc.path, tc.token, tc.body); got != tc.want || vault.lastPinPath != "" {
+			t.Errorf("%s: %d, forwarded to %q", tc.name, got, vault.lastPinPath)
+		}
+	}
+	if got := put(path, validToken, `{"commandPolicy":`+policy+`}`); got != http.StatusOK || vault.lastPinPath != "/vault/v1/accounts/acc1/command-policy" {
+		t.Fatalf("%d, forwarded to %q", got, vault.lastPinPath)
+	}
+	sent, _ := json.Marshal(vault.lastPin)
+	if want := `{"actorId":"user_admin","actorRoles":["operator"],"commandPolicy":{"otherwise":"allow","rules":[{"command":"systemctl stop","outcome":"deny"}]}}`; string(sent) != want {
+		t.Fatalf("forwarded %s", sent)
+	}
+}
+
+// ADR-0228: a trial takes the policy and the lines from the client, the roles from the token, and
+// spends nothing of the budget of the account changes.
+func TestHandleVaultAccountItem_ATrialOfACommandPolicy(t *testing.T) {
+	const validToken = "tok-admin"
+	authSrv := newFakeTokenVerifierServer(t, validToken, "user_admin", "admin1", []string{"operator"})
+	defer authSrv.Close()
+	broker := newCapturingSessionBroker(t)
+	defer broker.srv.Close()
+	vault := newCapturingVault(t)
+	defer vault.srv.Close()
+	gw := newTestGateway(t, authSrv.URL, broker.srv.URL, vault.srv.URL, "").
+		WithVaultAccountActionLimiter(application.NewVaultAccountActionLimiter(1, 1))
+	call := func(method, path, body string) int {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+validToken)
+		rec := httptest.NewRecorder()
+		gw.Routes().ServeHTTP(rec, req)
+		return rec.Code
+	}
+	const path, policy = "/vault/accounts/acc1/command-policy/trial", `{"rules":[{"command":"reboot","outcome":"deny"}],"otherwise":"allow"}`
+	for _, tc := range []struct {
+		name, method, path, body string
+		want                     int
+	}{
+		{"no line", http.MethodPost, path, `{"commandPolicy":` + policy + `,"lines":[]}`, http.StatusBadRequest},
+		{"no policy", http.MethodPost, path, `{"lines":["ls"]}`, http.StatusBadRequest},
+		{"no rules", http.MethodPost, path, `{"commandPolicy":{"otherwise":"deny"},"lines":["ls"]}`, http.StatusBadRequest},
+		{"no otherwise", http.MethodPost, path, `{"commandPolicy":{"rules":[]},"lines":["ls"]}`, http.StatusBadRequest},
+		{"roles", http.MethodPost, path, `{"commandPolicy":` + policy + `,"lines":["ls"],"actorRoles":["vault-admin"]}`, http.StatusBadRequest},
+		{"nested path", http.MethodPost, "/vault/accounts/a/b/command-policy/trial", `{"commandPolicy":` + policy + `,"lines":["ls"]}`, http.StatusNotFound},
+		{"PUT", http.MethodPut, path, `{"commandPolicy":` + policy + `,"lines":["ls"]}`, http.StatusMethodNotAllowed},
+	} {
+		if got := call(tc.method, tc.path, tc.body); got != tc.want || vault.lastPinPath != "" {
+			t.Errorf("%s: %d, forwarded to %q", tc.name, got, vault.lastPinPath)
+		}
+	}
+	for range 3 {
+		if got := call(http.MethodPost, path, `{"commandPolicy":`+policy+`,"lines":["ls"]}`); got != http.StatusOK || vault.lastPinPath != "/vault/v1/accounts/acc1/command-policy/trial" {
+			t.Fatalf("%d, forwarded to %q", got, vault.lastPinPath)
+		}
+	}
+	sent, _ := json.Marshal(vault.lastPin)
+	if want := `{"actorRoles":["operator"],"commandPolicy":{"otherwise":"allow","rules":[{"command":"reboot","outcome":"deny"}]},"lines":["ls"]}`; string(sent) != want {
+		t.Fatalf("forwarded %s", sent)
+	}
+}
+
 // ADR-0204: the Gateway accepts only an explicit destination list and supplies the actor from the
 // verified token. Clients cannot choose the audit identity or authorization roles.
 func TestHandleVaultAccountItem_SetSSHTunnelPolicyTakesOnlyDestinationList(t *testing.T) {
@@ -1016,6 +1158,51 @@ func TestHandleVaultAccountItem_SetSSHTunnelPolicyTakesOnlyDestinationList(t *te
 	}
 }
 
+// ADR-0226: the conversion erases a password; the Gateway passes the two words of the client as they
+// are, never one it did not say, with the identity of the token.
+func TestHandleVaultAccountItem_ConversionPassesTheConfirmationAndTheVerifiedIdentity(t *testing.T) {
+	const validToken = "tok-admin"
+	authSrv := newFakeTokenVerifierServer(t, validToken, "user_admin", "admin1", []string{"operator"})
+	defer authSrv.Close()
+	broker := newCapturingSessionBroker(t)
+	defer broker.srv.Close()
+	vault := newCapturingVault(t)
+	defer vault.srv.Close()
+	gw := newTestGateway(t, authSrv.URL, broker.srv.URL, vault.srv.URL, "")
+	send := func(method, path, token, body string) int {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		gw.Routes().ServeHTTP(rec, req)
+		return rec.Code
+	}
+	const path, yes = "/vault/accounts/acc1/ssh-authentication", `{"sshAuthentication":"certificate","eraseStoredPassword":true}`
+	for name, c := range map[string]struct {
+		method, path, token, body string
+		want                      int
+	}{
+		"no token":         {http.MethodPut, path, "nope", yes, http.StatusUnauthorized},
+		"another method":   {http.MethodPost, path, validToken, yes, http.StatusMethodNotAllowed},
+		"a nested path":    {http.MethodPut, "/vault/accounts/a/b/ssh-authentication", validToken, yes, http.StatusNotFound},
+		"nothing asked":    {http.MethodPut, path, validToken, `{}`, http.StatusBadRequest},
+		"a chosen actor":   {http.MethodPut, path, validToken, `{"sshAuthentication":"certificate","eraseStoredPassword":true,"actorRoles":["vault-admin"]}`, http.StatusBadRequest},
+		"a word not a yes": {http.MethodPut, path, validToken, `{"sshAuthentication":"certificate","eraseStoredPassword":1}`, http.StatusBadRequest},
+	} {
+		if got := send(c.method, c.path, c.token, c.body); got != c.want || vault.lastPinPath != "" {
+			t.Fatalf("%s: %d, want %d; forwarded %q", name, got, c.want, vault.lastPinPath)
+		}
+	}
+	for body, erase := range map[string]bool{`{"sshAuthentication":"certificate"}`: false, yes: true} {
+		if got := send(http.MethodPut, path, validToken, body); got != http.StatusOK || vault.lastPinPath != "/vault/v1/accounts/acc1/ssh-authentication" {
+			t.Fatalf("%d forwarded to %q", got, vault.lastPinPath)
+		}
+		roles, _ := vault.lastPin["actorRoles"].([]any)
+		if vault.lastPin["eraseStoredPassword"] != erase || vault.lastPin["sshAuthentication"] != "certificate" || vault.lastPin["actorId"] != "user_admin" || len(roles) != 1 || roles[0] != "operator" {
+			t.Fatalf("forwarded %v", vault.lastPin)
+		}
+	}
+}
+
 func TestHandleVaultAccountItem_ShadowPolicyInjectsVerifiedIdentity(t *testing.T) {
 	const validToken = "tok-admin"
 	authSrv := newFakeTokenVerifierServer(t, validToken, "user_admin", "admin1", []string{"vault-admin"})
@@ -1051,5 +1238,12 @@ func TestHandleVaultAccountItem_ShadowPolicyInjectsVerifiedIdentity(t *testing.T
 	}
 	if vault.lastPin["actorId"] != "user_admin" || vault.lastPin["enabled"] != true || vault.lastPin["consentRequired"] != true || vault.lastPin["defaultDurationMinutes"] != float64(30) {
 		t.Fatalf("unexpected forwarded policy: %+v", vault.lastPin)
+	}
+	if _, named := vault.lastPin["takeoverMaxMinutes"]; named {
+		t.Fatalf("a maximum the client did not send was forwarded: %+v", vault.lastPin)
+	}
+	rec = send(http.MethodPut, "/vault/accounts/acc1/shadow-policy", `{"enabled":true,"consentRequired":true,"defaultDurationMinutes":30,"takeoverMaxMinutes":0}`)
+	if rec.Code != http.StatusOK || vault.lastPin["takeoverMaxMinutes"] != float64(0) {
+		t.Fatalf("the takeover maximum was not forwarded as sent: %d %+v", rec.Code, vault.lastPin)
 	}
 }

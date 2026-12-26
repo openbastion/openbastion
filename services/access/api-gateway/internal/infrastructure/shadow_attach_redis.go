@@ -220,3 +220,43 @@ func NewShadowAttachRedisClient(ctx context.Context, cfg SSHTerminalRedisConfig)
 
 var _ ShadowAttachStore = (*ShadowAttachRedisStore)(nil)
 var _ ShadowAttachStore = (*ShadowAttachRegistry)(nil)
+
+// LoadTakeoverAttachRedisConfig maps an independent ACL identity, namespace and AES-256 key
+// onto the shared strict Redis TLS parser. It may not reuse Shadow or SSH terminal credentials.
+func LoadTakeoverAttachRedisConfig(lookup func(string) string) (SSHTerminalRedisConfig, error) {
+	if lookup == nil {
+		return SSHTerminalRedisConfig{}, errors.New("takeover Redis configuration lookup is required")
+	}
+	mapping := map[string]string{"SSH_TERMINAL_REDIS_ADDR": "TAKEOVER_ATTACH_REDIS_ADDR", "SSH_TERMINAL_REDIS_USERNAME": "TAKEOVER_ATTACH_REDIS_USERNAME", "SSH_TERMINAL_REDIS_PASSWORD": "TAKEOVER_ATTACH_REDIS_PASSWORD", "SSH_TERMINAL_REDIS_NAMESPACE": "TAKEOVER_ATTACH_REDIS_NAMESPACE", "SSH_TERMINAL_REDIS_TLS_SERVER_NAME": "TAKEOVER_ATTACH_REDIS_TLS_SERVER_NAME", "SSH_TERMINAL_REDIS_TLS_CA_FILE": "TAKEOVER_ATTACH_REDIS_TLS_CA_FILE", "SSH_TERMINAL_REDIS_TLS_CERT_FILE": "TAKEOVER_ATTACH_REDIS_TLS_CERT_FILE", "SSH_TERMINAL_REDIS_TLS_KEY_FILE": "TAKEOVER_ATTACH_REDIS_TLS_KEY_FILE", "SSH_TERMINAL_REDIS_ENCRYPTION_KEY": "TAKEOVER_ATTACH_REDIS_ENCRYPTION_KEY"}
+	cfg, err := LoadSSHTerminalRedisConfig(func(k string) string {
+		if mapped, ok := mapping[k]; ok {
+			return lookup(mapped)
+		}
+		return ""
+	})
+	if err != nil {
+		return SSHTerminalRedisConfig{}, errors.New("takeover Redis configuration is incomplete or invalid")
+	}
+	if cfg.Namespace == strings.TrimSpace(lookup("SHADOW_ATTACH_REDIS_NAMESPACE")) || cfg.Username == strings.TrimSpace(lookup("SHADOW_ATTACH_REDIS_USERNAME")) {
+		return SSHTerminalRedisConfig{}, errors.New("takeover Redis ACL identity and namespace must be isolated from Shadow")
+	}
+	if raw := strings.TrimSpace(lookup("SHADOW_ATTACH_REDIS_ENCRYPTION_KEY")); raw != "" {
+		if key, decodeErr := base64.StdEncoding.DecodeString(raw); decodeErr == nil && len(key) == len(cfg.EncryptionKey) && subtle.ConstantTimeCompare(key, cfg.EncryptionKey[:]) == 1 {
+			return SSHTerminalRedisConfig{}, errors.New("takeover Redis AES-256 key must be independent from Shadow")
+		}
+	}
+	if cfg.Namespace == strings.TrimSpace(lookup("SSH_TERMINAL_REDIS_NAMESPACE")) || cfg.Username == strings.TrimSpace(lookup("SSH_TERMINAL_REDIS_USERNAME")) {
+		return SSHTerminalRedisConfig{}, errors.New("takeover Redis ACL identity and namespace must be isolated from SSH terminal")
+	}
+	for _, other := range []string{lookup("SSH_TERMINAL_REDIS_PASSWORD"), lookup("SHADOW_ATTACH_REDIS_PASSWORD")} {
+		if subtle.ConstantTimeCompare([]byte(cfg.Password), []byte(other)) == 1 {
+			return SSHTerminalRedisConfig{}, errors.New("takeover Redis password must be independent from SSH terminal and Shadow")
+		}
+	}
+	if raw := strings.TrimSpace(lookup("SSH_TERMINAL_REDIS_ENCRYPTION_KEY")); raw != "" {
+		if key, decodeErr := base64.StdEncoding.DecodeString(raw); decodeErr == nil && len(key) == len(cfg.EncryptionKey) && subtle.ConstantTimeCompare(key, cfg.EncryptionKey[:]) == 1 {
+			return SSHTerminalRedisConfig{}, errors.New("takeover Redis AES-256 key must be independent from SSH terminal")
+		}
+	}
+	return cfg, nil
+}

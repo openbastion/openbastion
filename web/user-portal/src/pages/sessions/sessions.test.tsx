@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Api } from "../../shared/api";
 import { App } from "../../app/App";
-import { validPage, validTicket, validShadowRequestNotice } from "./sessions";
+import { loadOwnSession, validPage, validTicket, validShadowRequestNotice } from "./sessions";
 
 // UP-04 (ADR-0075): the caller's sessions from GET /me/sessions (ADR-0161), connecting an SSH
 // session (POST /sessions/{id}/connect: a one-time ticket, shown and never kept) and terminating
@@ -66,6 +66,30 @@ const rows = () => screen.queryAllByRole("row").slice(1);
 const sessionCalls = (calls: Call[]) => calls.filter((c) => c.path.startsWith("/me/sessions") && !c.path.includes("limit=100"));
 
 describe("User Portal — UP-04, sessions", () => {
+  // ADR-0207: a session an administrator opened for the caller is the caller's, to end as well.
+  it("lists and ends a session opened for the caller by an administrator", async () => {
+    const launched = session("s1", { requestedBy: "u_admin", onBehalfOf: me });
+    const { calls } = await openSessions({
+      "GET /me/sessions": { body: { sessions: [launched], next: "" } },
+      "DELETE /sessions/s1": { body: { ...launched, status: "terminated" } },
+    });
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    expect(within(rows()[0]).getByText("Ouverte par un administrateur")).toBeTruthy();
+    expect(within(rows()[0]).getByText(/Ouverte pour vous par/).textContent).toContain("u_admin");
+    const reads = sessionCalls(calls).length;
+    fireEvent.click(within(rows()[0]).getByRole("button", { name: /Terminer/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Confirmer|Terminer la session/ }));
+    await waitFor(() => expect(within(rows()[0]).getByText("Terminée")).toBeTruthy());
+    expect(sessionCalls(calls)).toHaveLength(reads); // the server's answer was the caller's: no second read
+  });
+
+  it("reads one session opened for the caller, and none they opened for somebody else", async () => {
+    const read = (over: Record<string, unknown>) =>
+      loadOwnSession(fakeApi({ "GET /sessions/s1": { body: session("s1", over) } }).api, me, "s1", new AbortController().signal);
+    expect(await read({ requestedBy: "u_admin", onBehalfOf: me })).toMatchObject({ id: "s1", requestedBy: "u_admin", onBehalfOf: me });
+    expect(await read({ requestedBy: me, onBehalfOf: "u_bob" })).toBe("missing");
+  });
+
   it("lists the caller's sessions, filters them by state, and pages back", async () => {
     const { calls } = await openSessions({
       "GET /me/sessions": [
@@ -76,6 +100,7 @@ describe("User Portal — UP-04, sessions", () => {
       ],
     });
     await waitFor(() => expect(rows()).toHaveLength(3));
+    expect(screen.queryByText("Ouverte par un administrateur")).toBeNull();
     const [active, pending, ended] = rows();
     expect(within(active).getByText("Base de prod")).toBeTruthy(); // the catalogue's name, as a label
     expect(within(active).getByText("Active")).toBeTruthy();
@@ -83,10 +108,11 @@ describe("User Portal — UP-04, sessions", () => {
     expect(within(active).getByRole("button", { name: "Se connecter à la session sur Base de prod" })).toBeTruthy();
     expect(within(pending).getByText("En attente d'approbation")).toBeTruthy();
     expect(within(pending).getByText("Sur approbation")).toBeTruthy();
-    expect(within(pending).queryAllByRole("button")).toHaveLength(0);
+    // Its identifier opens the session's own page; the actions a session allows are absent.
+    expect(within(pending).queryByRole("button", { name: /Se connecter|Terminer la session/ })).toBeNull();
     expect(within(ended).getByText("Terminée")).toBeTruthy();
     expect(within(ended).getByText("Urgence")).toBeTruthy();
-    expect(within(ended).queryAllByRole("button")).toHaveLength(0);
+    expect(within(ended).queryByRole("button", { name: /Se connecter|Terminer la session/ })).toBeNull();
     expect(active.querySelector("time")?.getAttribute("dateTime")).toBe(inAnHour);
 
     fireEvent.click(screen.getByRole("button", { name: "Afficher les sessions plus anciennes" }));
@@ -116,6 +142,8 @@ describe("User Portal — UP-04, sessions", () => {
 
   it.each([
     ["a session of another requester", { sessions: [session("s1"), session("s2", { requestedBy: "u_bob" })], next: "" }],
+    ["a session the caller opened for somebody else", { sessions: [session("s1", { onBehalfOf: "u_bob" })], next: "" }],
+    ["a beneficiary that is not a name", { sessions: [session("s1", { onBehalfOf: "" })], next: "" }],
     ["a state the contract does not have", { sessions: [session("s1", { status: "paused" })], next: "" }],
     ["the same session twice", { sessions: [session("s1"), session("s1")], next: "" }],
     ["a session without a deadline", { sessions: [{ ...session("s1"), expiresAt: undefined }], next: "" }],
@@ -221,7 +249,7 @@ describe("User Portal — UP-04, sessions", () => {
   });
 
   it.each([
-    ["a screen attach", { protocol: "rdp", attach: "/sessions/s1/screen", expiresAt: inAnHour }],
+    ["a screen attach", { protocol: "rdp", attach: "/sessions/s1/screen", attachId: "a".repeat(32), expiresAt: inAnHour }],
     ["an endpoint that is not host:port", { proxyEndpoint: "https://evil.example/x", ticket: "t", expiresAt: inAnHour }],
     ["a port out of range", { proxyEndpoint: "localhost:70000", ticket: "t", expiresAt: inAnHour }],
     ["no ticket", { proxyEndpoint: "localhost:2222", expiresAt: inAnHour }],
@@ -277,7 +305,7 @@ describe("User Portal — UP-04, sessions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Terminer la session" }));
     expect(await screen.findByText("La session s1 est terminée.")).toBeTruthy();
     expect(within(rows()[0]).getByText("Terminée")).toBeTruthy();
-    expect(within(rows()[0]).queryAllByRole("button")).toHaveLength(0);
+    expect(within(rows()[0]).queryByRole("button", { name: /Se connecter|Terminer la session/ })).toBeNull();
     expect(screen.queryByText("tkt-s1")).toBeNull();
     expect(calls.filter((c) => c.method === "DELETE").map((c) => c.path)).toEqual(["/sessions/s1"]);
   });

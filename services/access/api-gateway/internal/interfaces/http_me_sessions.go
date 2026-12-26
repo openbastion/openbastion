@@ -98,6 +98,7 @@ func (g *GatewayServer) handleMeSessions(w http.ResponseWriter, r *http.Request,
 	var page struct {
 		Sessions []struct {
 			RequestedBy string `json:"requestedBy"`
+			OnBehalfOf  string `json:"onBehalfOf"`
 		} `json:"sessions"`
 		Next *string `json:"next"`
 	}
@@ -106,8 +107,12 @@ func (g *GatewayServer) handleMeSessions(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	for _, s := range page.Sessions {
-		if s.RequestedBy != id.UserID {
-			// Never another requester's session, whatever the Broker answered.
+		holder := s.OnBehalfOf // the person an administrator opened it for (ADR-0207)
+		if holder == "" {
+			holder = s.RequestedBy
+		}
+		if holder != id.UserID {
+			// Never a session that is not the caller's, whatever the Broker answered.
 			http.Error(w, "sessions unavailable", http.StatusServiceUnavailable)
 			return
 		}

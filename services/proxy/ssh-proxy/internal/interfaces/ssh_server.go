@@ -16,6 +16,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/openbastion/openbastion/pkg/proxycore"
+	"github.com/openbastion/openbastion/pkg/targetdial"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/infrastructure"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/sshcodec"
 )
@@ -43,8 +44,15 @@ type SSHServer struct {
 	TunnelAudit    SSHTunnelAuditor
 	TunnelResolver SSHTunnelResolver
 	TunnelDialer   SSHTunnelDialer
-	tunnelMu       sync.Mutex
-	tunnelStates   map[string]*sessionTunnelState
+	// CommandAudit is mandatory for a session under a command policy (ADR-0228).
+	CommandAudit sshcodec.CommandAuditor
+	// Targets opens every connection to a target, and holds the policy the tunnels follow without
+	// its exceptions (ADR-0222). Nil is the strict default.
+	Targets *targetdial.Dialer
+	// TargetAudit writes session.target_refused.
+	TargetAudit  TargetRefusalAuditor
+	tunnelMu     sync.Mutex
+	tunnelStates map[string]*sessionTunnelState
 
 	// SecretTyperReady registers the active SSH target input stream for the
 	// authenticated session-control path (ADR-0097). It is deliberately a
@@ -66,6 +74,11 @@ const sessionExpiredMessage = "\r\nopenbastion: session ended because its time l
 // sessionRevokedMessage is what the operator reads when the session is ended while
 // they are connected (ADR-0018). It does not say who ended it.
 const sessionRevokedMessage = "\r\nopenbastion: session ended because it was terminated.\r\n"
+
+// targetUnreachableMessage is all the operator reads when the target could not be connected to,
+// refused address included (ADR-0222): the network's own words would tell a closed port from a
+// filtered one. The cause is in the proxy's log, a refusal in the audit.
+const targetUnreachableMessage = "\r\nopenbastion: target_unreachable: the target could not be reached. Report this to an administrator.\r\n"
 
 // hostKeyMismatchMessage is what the operator reads when the target is not the one pinned
 // (ADR-0039): the secret was not sent. The fingerprints are in the proxy's log and the audit.
@@ -144,10 +157,14 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 		return
 	}
 
-	targetAddr := resolved.TargetHost
-	targetConn, err := net.Dial("tcp", targetAddr)
+	// A client that leaves does not leave a connection being opened behind it.
+	go func() {
+		_ = sshConn.Wait()
+		cancelConn()
+	}()
+	targetConn, err := s.dialTarget(connCtx, resolved)
 	if err != nil {
-		tell(clientChannel, shellRequested, fmt.Sprintf("openbastion: cannot reach target %s: %v\r\n", targetAddr, err))
+		tell(clientChannel, shellRequested, targetUnreachableMessage)
 		return
 	}
 	defer targetConn.Close()
@@ -191,6 +208,7 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 	}
 	codec := &sshcodec.Codec{
 		TargetUser:          resolved.TargetUser,
+		AccountID:           resolved.AccountID,
 		SessionID:           resolved.SessionID,
 		SecretInputRecorder: recordingTap,
 		SecretTyperReady:    s.SecretTyperReady,
@@ -210,6 +228,8 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 		// rsync: recorded before the target starts it, and when it ends (ADR-0082).
 		Rsync:  started.rsync,
 		Events: recordingTap,
+		// What the operator types, judged before it runs (ADR-0228).
+		Commands: s.commandPolicy(resolved),
 	}
 
 	if err := s.Listener.Serve(ctx, meta, codec, clientChannel, targetConn); err != nil {
@@ -225,6 +245,11 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 			tell(clientChannel, shellRequested, hostKeyMismatchMessage)
 		}
 	}
+}
+
+// commandPolicy is the command policy of a session, as its ticket froze it (ADR-0228).
+func (s *SSHServer) commandPolicy(pending *infrastructure.PendingSession) sshcodec.CommandPolicy {
+	return sshcodec.CommandPolicy{Policy: pending.CommandPolicy, Audit: s.CommandAudit, ActorID: pending.ActorID}
 }
 
 // tell writes a message to the operator, once they have asked for a shell.

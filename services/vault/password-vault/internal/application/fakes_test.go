@@ -16,6 +16,7 @@ type fakeTarget struct {
 	setFails  bool              // the target refuses the change
 	verifyBad bool              // the change is made, the new password does not open the target
 	sets      int
+	refuses   error // the address of the target is refused: it is not connected to
 }
 
 func newFakeTarget() *fakeTarget { return &fakeTarget{passwords: map[string]string{}} }
@@ -23,6 +24,9 @@ func newFakeTarget() *fakeTarget { return &fakeTarget{passwords: map[string]stri
 func (f *fakeTarget) SetPassword(_ context.Context, host, hostKey, admin string, adminSecret []byte, user string, newSecret []byte) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.refuses != nil {
+		return f.refuses
+	}
 	if hostKey != testHostKey {
 		return errors.New("the target is not the one pinned")
 	}
@@ -40,6 +44,9 @@ func (f *fakeTarget) SetPassword(_ context.Context, host, hostKey, admin string,
 func (f *fakeTarget) Verify(_ context.Context, host, hostKey, user string, secret []byte) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.refuses != nil {
+		return f.refuses
+	}
 	if hostKey != testHostKey {
 		return errors.New("the target is not the one pinned")
 	}
@@ -101,6 +108,6 @@ func onboardTest(svc *application.VaultService, ctx context.Context, roles []str
 
 // fetchMaterial is the secret FetchCredential delivers.
 func fetchMaterial(svc *application.VaultService, ctx context.Context, token, proxy string) ([]byte, error) {
-	d, err := svc.FetchCredential(ctx, token, proxy)
+	d, err := svc.FetchCredential(ctx, token, proxy, "")
 	return d.Material, err
 }

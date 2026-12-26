@@ -15,9 +15,11 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/pkg/mtls/pki"
 	"github.com/openbastion/openbastion/pkg/proxycore"
+	"github.com/openbastion/openbastion/pkg/targetdial"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/infrastructure"
 	"golang.org/x/crypto/ssh"
 )
@@ -222,7 +224,11 @@ func TestSSHTerminalEndpointUsesRealMTLSIdentityAndConsumesTicketOnce(t *testing
 	fetcher := proxycore.NewCredentialFetcher(terminalTestVault{scope: scopeToken, password: targetPassword, target: targetAddr, hostKey: targetHostKey}, mtls.SSHProxy)
 	listener := proxycore.NewListener(fetcher, proxycore.NewTerminator(terminalTestAudit{}))
 	listener.Recording = proxycore.RecordingConfig{Policy: proxycore.RecordingBestEffort}
-	ssh := &SSHServer{Pending: pending, Listener: listener, WebTerminalMaxBytesPerSecond: 1 << 20}
+	loopback, err := targetdial.ParsePolicy("127.0.0.0/8", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ssh := &SSHServer{Pending: pending, Listener: listener, WebTerminalMaxBytesPerSecond: 1 << 20, Targets: &targetdial.Dialer{Policy: loopback}}
 	proxyHTTP := NewHTTPServer(pending, "")
 	proxyHTTP.SSH, proxyHTTP.Live = ssh, listener.Live
 
@@ -285,6 +291,45 @@ func TestSSHTerminalEndpointUsesRealMTLSIdentityAndConsumesTicketOnce(t *testing
 	_ = conn.Close(websocket.StatusNormalClosure, "test complete")
 	if _, err := pending.Consume(ticket); !errors.Is(err, infrastructure.ErrInvalidTicket) {
 		t.Fatalf("ticket was not consumed exactly once: %v", err)
+	}
+
+	// ADR-0228: the browser's terminal is under the command policy of the account too.
+	audit := &tunnelTestAudit{}
+	ssh.CommandAudit = audit
+	policyTicket := pending.Register(&infrastructure.PendingSession{SessionID: "session-policy", TargetHost: targetAddr, TargetUser: "operator", ScopeToken: scopeToken, ExpiresAt: time.Now().Add(time.Minute),
+		ActorID: "operator-17", AccountID: "acc", CommandPolicy: cmdpolicy.Policy{Rules: []cmdpolicy.Rule{{Command: "reboot", Outcome: cmdpolicy.Deny}}, Otherwise: cmdpolicy.Allow}})
+	policyHeaders := make(http.Header)
+	policyHeaders.Set("Authorization", "Bearer "+policyTicket)
+	ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	conn, _, err = websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPClient: gatewayClient, Subprotocols: []string{sshTerminalSubprotocol}, HTTPHeader: policyHeaders})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var said strings.Builder
+	readUntil := func(text string) {
+		t.Helper()
+		for !strings.Contains(said.String(), text) {
+			_, data, err := conn.Read(ctx)
+			if err != nil {
+				t.Fatalf("waiting for %q: %v, read %q", text, err, said.String())
+			}
+			said.Write(data)
+		}
+	}
+	readUntil(`"type":"ready"`)
+	if err := conn.Write(ctx, websocket.MessageBinary, []byte("reboot\n")); err != nil {
+		t.Fatal(err)
+	}
+	readUntil("refused, nothing was run")
+	time.Sleep(300 * time.Millisecond) // the pause that ends what follows a refusal
+	if err := conn.Write(ctx, websocket.MessageBinary, []byte("whoami\n")); err != nil {
+		t.Fatal(err)
+	}
+	readUntil("whoami")
+	_ = conn.CloseNow()
+	if got := audit.snapshot(); strings.Contains(said.String(), "echo:reboot") || len(got) != 1 || got[0].action != "session.command_refused" || got[0].actorID != "operator-17" || got[0].resourceID != "session-policy" {
+		t.Fatalf("said %q, audited %+v", said.String(), got)
 	}
 
 	// A different, valid service identity is authenticated but not authorized by CallerRules.

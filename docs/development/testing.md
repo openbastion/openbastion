@@ -32,8 +32,8 @@ Le test vérifie aussi le snapshot immuable de l'approbateur après changement d
 
 Le workflow `.github/workflows/postgres.yml` répartit les validations PostgreSQL sur trois runners indépendants :
 
-- **Cœur sans TigerVNC** : `make test`, `make test-postgres`, puis la suite complète `test/integration/...` avec PostgreSQL, Chromium et les deux frontends construits. Les parcours VNC utilisent la cible RFB factice.
-- **VNC réel** : uniquement les deux parcours qui exigent TigerVNC (`TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses` et `TestScreenFlow_VNCInAHeadlessBrowser`), avec le vrai serveur et l'oracle X11.
+- **Cœur sans TigerVNC** : `make test`, `make test-postgres`, puis la suite complète `test/integration/...` avec PostgreSQL, Chromium et les deux frontends construits. Les parcours VNC utilisent la cible RFB factice. Le parcours navigateur du terminal SSH (`TestSSHWebTerminal_TabsAndPanes…`) exige en plus `make ui-build-terminal` et `OPENBASTION_TERMINAL_UI_DIR`.
+- **VNC réel** : uniquement les parcours qui exigent TigerVNC (`TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses`, `TestScreenFlow_VNCInAHeadlessBrowser` et la prise en main `TestTakeoverFlow_VNC…`, dont le parcours navigateur exige `make ui-build-takeover` et `OPENBASTION_TAKEOVER_UI_DIR`), avec le vrai serveur et l'oracle X11.
 - **Enregistrement RDP** : `make test-rdp-recording`, avec son serveur FreeRDP en Docker et PostgreSQL, sans installer TigerVNC.
 
 Chaque runner démarre sa propre instance PostgreSQL 16 durcie : les tests dédiés et les tests d'intégration purgent des tables et ne doivent donc pas partager une base mutable entre jobs. Le bootstrap commun est l'action composite `.github/actions/setup-postgres-test`. Les jobs réutilisent les caches déjà centralisés : modules et build cache Go via `setup-go`, outils Protobuf via `setup-proto-tools`, et paquets npm via `setup-node`. La porte `PostgreSQL 16 — unit, dedicated, integration` conserve son nom de check et échoue si l'une des trois suites parallèles échoue, est annulée ou est ignorée.
@@ -53,5 +53,7 @@ go test ./pkg/vnc/ -run TestRealTarget -count=1 -v
 Le sous-test SI-02 ajoute un relais TCP de test qui transmet des tranches de 64 octets jusqu'à ce que `xev` observe les premières frappes, retient les octets TLS restants, puis attend la fermeture du flux par le proxy. Il vérifie que la cible a reçu un préfixe réel, que le Broker acquitte la révocation après fermeture du relais et qu'aucun nouvel événement X11 n'arrive pendant la fenêtre d'observation post-acquittement. Les octets retenus par le relais sont chiffrés ; le test ne déchiffre ni n'enregistre le secret.
 
 `TestCompose_AVNCSession…` (`test/integration/compose_screen_test.go`, lancé par `make test-compose`, Docker requis) fait le même parcours sur la pile `deploy/docker-compose` avec ses profils `recording` et `rdp-vnc` : vraies images, vrai SeaweedFS. La cible factice reste sur l'hôte, jointe par la passerelle du réseau Compose. Le Video Recorder y utilise une clé locale (override du test), pas Transit, couvert par `transit_flow_test.go`.
+
+**OpenBao sans Docker** : `OPENBASTION_OPENBAO_BIN=<binaire bao>` lance les mêmes tests (`transit_flow_test.go`, `ssh_certificate_flow_test.go`) avec ce binaire. Le second demande aussi `sshd` et `ssh`.
 
 Sans `OPENBASTION_VNC_TARGET`, `TestRealTarget` se saute. Il complète les serveurs factices, il ne les remplace pas.

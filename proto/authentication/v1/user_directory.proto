@@ -6,7 +6,7 @@ import "common/v1/common.proto";
 option go_package = "github.com/openbastion/openbastion/proto/authentication/v1;authenticationv1";
 
 // UserDirectory exposes only the current authorization context of one identity
-// to the Workflow Service. It never returns profile or credential material.
+// to the Workflow Service and the Session Broker (ADR-0223). It never returns profile or credential material.
 // Transport HTTP/JSON under mTLS (ADR-0050), not gRPC.
 service UserDirectory {
   rpc GetAuthorizationContext(GetAuthorizationContextRequest) returns (UserAuthorizationContext);

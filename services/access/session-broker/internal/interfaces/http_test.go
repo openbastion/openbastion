@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/application"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
@@ -66,6 +67,9 @@ func (browserSFTPAccount) GetScreenProfile(context.Context, string) (*domain.Scr
 func (a browserSFTPAccount) GetBrowserSFTPPolicy(context.Context, string) (domain.BrowserSFTPPolicy, error) {
 	return a.policy, nil
 }
+func (browserSFTPAccount) GetCommandPolicy(context.Context, string) (cmdpolicy.Policy, error) {
+	return cmdpolicy.Policy{}, nil
+}
 func (browserSFTPAccount) GetSSHTunnelPolicy(context.Context, string) (sshtunnel.Policy, error) {
 	return sshtunnel.Policy{}, nil
 }
@@ -86,7 +90,7 @@ func (p *browserSFTPProxy) EstablishSessionWithBrowserSFTPPolicy(_ context.Conte
 	return "ssh-proxy:2222", "opaque-ticket", nil
 }
 func (p *browserSFTPProxy) SupportsSSHTunnelPolicy(string) bool { return true }
-func (p *browserSFTPProxy) EstablishSessionWithSSHTunnelPolicy(_ context.Context, _, _, _, _, _ string, _ time.Duration, _ bool, _ domain.ClipboardRights, _ domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, _, _ string, _ bool, _ sshtunnel.Policy) (string, string, error) {
+func (p *browserSFTPProxy) EstablishSessionWithSSHTunnelPolicy(_ context.Context, _, _, _, _, _ string, _ time.Duration, _ bool, _ domain.ClipboardRights, _ domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, _, _ string, _ bool, _ sshtunnel.Policy, _ cmdpolicy.Policy) (string, string, error) {
 	p.policy = browserSFTP
 	return "ssh-proxy:2222", "opaque-ticket", nil
 }
@@ -106,6 +110,9 @@ func (oneAccount) GetScreenProfile(context.Context, string) (*domain.ScreenProfi
 func (oneAccount) GetBrowserSFTPPolicy(context.Context, string) (domain.BrowserSFTPPolicy, error) {
 	return domain.BrowserSFTPPolicy{}, nil
 }
+func (oneAccount) GetCommandPolicy(context.Context, string) (cmdpolicy.Policy, error) {
+	return cmdpolicy.Policy{}, nil
+}
 func (oneAccount) GetSSHTunnelPolicy(context.Context, string) (sshtunnel.Policy, error) {
 	return sshtunnel.Policy{}, nil
 }
@@ -124,7 +131,7 @@ func (p failingProxy) EstablishSession(context.Context, string, string, string, 
 	return "", "", p.err
 }
 func (p failingProxy) SupportsSSHTunnelPolicy(string) bool { return true }
-func (p failingProxy) EstablishSessionWithSSHTunnelPolicy(context.Context, string, string, string, string, string, time.Duration, bool, domain.ClipboardRights, domain.ScreenChoice, domain.BrowserSFTPPolicy, string, string, bool, sshtunnel.Policy) (string, string, error) {
+func (p failingProxy) EstablishSessionWithSSHTunnelPolicy(context.Context, string, string, string, string, string, time.Duration, bool, domain.ClipboardRights, domain.ScreenChoice, domain.BrowserSFTPPolicy, string, string, bool, sshtunnel.Policy, cmdpolicy.Policy) (string, string, error) {
 	return "", "", p.err
 }
 
@@ -133,7 +140,7 @@ func (p failingProxy) RevokeSession(context.Context, string, string, time.Durati
 
 func connect(t *testing.T, proxyErr error) *httptest.ResponseRecorder {
 	t.Helper()
-	svc := application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), allowAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{err: proxyErr})
+	svc := application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), allowAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{err: proxyErr}, everyoneActive{})
 	sess, err := svc.CreateSession(context.Background(), "alice", []string{"dba"}, "acc1", "ssh", "incident", "", 60)
 	if err != nil {
 		t.Fatalf("CreateSession: %v", err)
@@ -178,7 +185,7 @@ func (pinlessVault) AuthorizeScope(context.Context, string, string, string, time
 
 // The Vault's reason reaches the operator as what to do (ADR-0042, ADR-0039).
 func TestConnect_AnUnpinnedAccountIsA409_ThatSaysWhatToDo(t *testing.T) {
-	svc := application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), allowAuthz{}, pinlessVault{}, quietAudit{}, oneAccount{}, failingProxy{})
+	svc := application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), allowAuthz{}, pinlessVault{}, quietAudit{}, oneAccount{}, failingProxy{}, everyoneActive{})
 	sess, err := svc.CreateSession(context.Background(), "alice", []string{"dba"}, "acc1", "ssh", "incident", "", 60)
 	if err != nil {
 		t.Fatal(err)
@@ -191,7 +198,7 @@ func TestConnect_AnUnpinnedAccountIsA409_ThatSaysWhatToDo(t *testing.T) {
 }
 
 func TestConnect_UnknownSessionIs404_AndAStateIs409(t *testing.T) {
-	svc := application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), allowAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{})
+	svc := application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), allowAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{}, everyoneActive{})
 	srv := interfaces.NewHTTPServer(svc).Routes()
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/sessions/session_nope/connect", strings.NewReader(`{"callerId":"alice"}`)))
@@ -223,8 +230,8 @@ func (failingAudit) EmitEventWithDetails(context.Context, string, string, string
 // stays a 403 (ADR-0042).
 func TestCreateSession_ADependencyDownIsA503_WithoutItsCause(t *testing.T) {
 	for name, svc := range map[string]*application.SessionBrokerService{
-		"authorization down": application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), downAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{}),
-		"audit down":         application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), allowAuthz{}, okVault{}, failingAudit{}, oneAccount{}, failingProxy{}),
+		"authorization down": application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), downAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{}, everyoneActive{}),
+		"audit down":         application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), allowAuthz{}, okVault{}, failingAudit{}, oneAccount{}, failingProxy{}, everyoneActive{}),
 	} {
 		rec := postSession(t, svc, `{"requestedBy":"alice","actorRoles":["dba"],"targetAccountId":"acc1","protocol":"ssh","justification":"incident","durationMinutes":60}`)
 		if rec.Code != http.StatusServiceUnavailable || strings.Contains(rec.Body.String(), "10.9.8.") || strings.Contains(rec.Body.String(), leak) {
@@ -232,7 +239,7 @@ func TestCreateSession_ADependencyDownIsA503_WithoutItsCause(t *testing.T) {
 		}
 	}
 	// Counter-proof: a refusal is a 403 that says why.
-	rec := postSession(t, application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), denyAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{}),
+	rec := postSession(t, application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), denyAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{}, everyoneActive{}),
 		`{"requestedBy":"alice","actorRoles":["dba"],"targetAccountId":"acc1","protocol":"ssh","justification":"incident","durationMinutes":60}`)
 	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "access denied") {
 		t.Fatalf("a refusal: %d %q", rec.Code, rec.Body.String())
@@ -255,7 +262,7 @@ func postSession(t *testing.T, svc *application.SessionBrokerService, body strin
 }
 
 func newBreakGlassService(maxMinutes int) *application.SessionBrokerService {
-	return application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), allowAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{}).WithBreakGlass(maxMinutes).WithoutBreakGlassApproval() // ADR-0009 tests: approval has its own
+	return application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), allowAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{}, everyoneActive{}).WithBreakGlass(maxMinutes).WithoutBreakGlassApproval() // ADR-0009 tests: approval has its own
 }
 
 const bgBody = `{"requestedBy":"oncall","actorRoles":["sre"],"targetAccountId":"acc1","protocol":"ssh","justification":"recorder down, P1 incident","durationMinutes":15%s}`
@@ -321,7 +328,7 @@ func TestCreateSession_TheAccountIsCheckedFirst_OverHTTP(t *testing.T) {
 		"unpinned graphical target": {domain.ErrAccountTLSNotPinned, http.StatusConflict, "no pinned TLS certificate"},
 		"Vault down":                {fmt.Errorf("Get \"http://10.9.8.4:8081/vault/v1/accounts/acc1\": %s", leak), http.StatusServiceUnavailable, "try again shortly"},
 	} {
-		svc := application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), allowAuthz{}, okVault{}, quietAudit{}, checkedAccount{err: c.err}, failingProxy{})
+		svc := application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), allowAuthz{}, okVault{}, quietAudit{}, checkedAccount{err: c.err}, failingProxy{}, everyoneActive{})
 		rec := postSession(t, svc, body)
 		if rec.Code != c.status || !strings.Contains(rec.Body.String(), c.says) || strings.Contains(rec.Body.String(), "10.9.8.") {
 			t.Fatalf("%s: %d %q", name, rec.Code, rec.Body.String())
@@ -332,7 +339,7 @@ func TestCreateSession_TheAccountIsCheckedFirst_OverHTTP(t *testing.T) {
 // ADR-0043: the Authorization Service unreachable while a break-glass is asked is a 503 that
 // names nothing of it (it was a 403 with its address).
 func TestCreateBreakGlass_AuthorizationDownIsA503_ThatNamesNothing(t *testing.T) {
-	svc := application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), breakGlassDownAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{}).WithBreakGlass(60)
+	svc := application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), breakGlassDownAuthz{}, okVault{}, quietAudit{}, oneAccount{}, failingProxy{}, everyoneActive{}).WithBreakGlass(60)
 	rec := postSession(t, svc, `{"requestedBy":"alice","actorRoles":["dba"],"targetAccountId":"acc1","protocol":"ssh","justification":"the database is down, incident 42","durationMinutes":30,"breakGlass":true}`)
 	if rec.Code != http.StatusServiceUnavailable || strings.Contains(rec.Body.String(), "10.9.8.") || strings.Contains(rec.Body.String(), "dial tcp") {
 		t.Fatalf("got %d %q", rec.Code, rec.Body.String())
@@ -360,7 +367,7 @@ func (gatedAccount) CheckAccount(context.Context, string) (bool, string, error) 
 // with one out of format, is a 400 that says so; with one, it is a 201 pending_approval that
 // carries the ticket back.
 func TestCreateSession_AnAccountThatRequiresApproval_TakesATicket_OverHTTP(t *testing.T) {
-	svc := application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), allowAuthz{}, okVault{}, quietAudit{}, gatedAccount{}, failingProxy{}).WithWorkflowApprovalClient(newTestWorkflow())
+	svc := application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), allowAuthz{}, okVault{}, quietAudit{}, gatedAccount{}, failingProxy{}, everyoneActive{}).WithWorkflowApprovalClient(newTestWorkflow())
 	base := `{"requestedBy":"alice","actorRoles":["dba"],"targetAccountId":"acc1","protocol":"ssh","justification":"patch","durationMinutes":45`
 	for _, body := range []string{base + `}`, base + `,"ticket":"INC 1; drop"}`} {
 		rec := postSession(t, svc, body)
@@ -383,7 +390,7 @@ func TestCreateSession_AnAccountThatRequiresApproval_TakesATicket_OverHTTP(t *te
 
 func TestCreateSession_NonStringTicketIsAuditedAsARefusal(t *testing.T) {
 	audit := &approvalAudit{}
-	svc := application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), allowAuthz{}, okVault{}, audit, gatedAccount{}, failingProxy{}).WithWorkflowApprovalClient(newTestWorkflow())
+	svc := application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), allowAuthz{}, okVault{}, audit, gatedAccount{}, failingProxy{}, everyoneActive{}).WithWorkflowApprovalClient(newTestWorkflow())
 	body := `{"requestedBy":"alice","actorRoles":["dba"],"targetAccountId":"acc1","protocol":"ssh","justification":"patch","durationMinutes":45,"ticket":42}`
 	rec := postSession(t, svc, body)
 	if rec.Code != http.StatusBadRequest || len(audit.events) != 1 {
@@ -403,6 +410,9 @@ func (vncAccount) GetScreenProfile(context.Context, string) (*domain.ScreenProfi
 func (vncAccount) GetBrowserSFTPPolicy(context.Context, string) (domain.BrowserSFTPPolicy, error) {
 	return domain.BrowserSFTPPolicy{}, nil
 }
+func (vncAccount) GetCommandPolicy(context.Context, string) (cmdpolicy.Policy, error) {
+	return cmdpolicy.Policy{}, nil
+}
 func (vncAccount) GetSSHTunnelPolicy(context.Context, string) (sshtunnel.Policy, error) {
 	return sshtunnel.Policy{}, nil
 }
@@ -418,7 +428,7 @@ func (vncAccount) GetAccount(context.Context, string) (string, string, error) {
 // A break-glass request on a screen is a 409 that says why (ADR-0071 §8): its recording cannot be
 // waived, whatever the platform's break-glass settings.
 func TestCreateSession_ABreakGlassOnAScreenIsA409(t *testing.T) {
-	svc := application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), allowAuthz{}, pinlessVault{}, quietAudit{}, vncAccount{}, failingProxy{}).WithBreakGlass(60)
+	svc := application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), allowAuthz{}, pinlessVault{}, quietAudit{}, vncAccount{}, failingProxy{}, everyoneActive{}).WithBreakGlass(60)
 	rec := httptest.NewRecorder()
 	body := `{"requestedBy":"alice","actorRoles":["dba"],"targetAccountId":"acc1","protocol":"vnc","justification":"incident 42","durationMinutes":30,"breakGlass":true}`
 	interfaces.NewHTTPServer(svc).Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/sessions", strings.NewReader(body)))
@@ -438,7 +448,7 @@ func TestConnectWebSFTPRequiresAccountPolicyAndReturnsGrantedDirections(t *testi
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			proxy := &browserSFTPProxy{}
-			svc := application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), allowAuthz{}, okVault{}, quietAudit{}, browserSFTPAccount{policy: tc.policy}, proxy)
+			svc := application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), allowAuthz{}, okVault{}, quietAudit{}, browserSFTPAccount{policy: tc.policy}, proxy, everyoneActive{})
 			sess, err := svc.CreateSession(context.Background(), "alice", []string{"dba"}, "acc1", "ssh", "incident", "", 60)
 			if err != nil {
 				t.Fatal(err)

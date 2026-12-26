@@ -27,8 +27,12 @@ if [[ ! $expected_image =~ ^ghcr\.io/openbastion/iso-windows/windows-server-(201
   exit 1
 fi
 expected_version=${BASH_REMATCH[1]}
-if [[ ! $expected_profile =~ ^(en-US|fr-FR)$ ]]; then
-  echo "::error::unsupported Windows keyboard profile: $expected_profile" >&2
+if [[ ! $expected_profile =~ ^(en-US|fr-FR|kerberos|rdsh)$ ]]; then
+  echo "::error::unsupported Windows runtime profile: $expected_profile" >&2
+  exit 1
+fi
+if [[ ( $expected_profile == kerberos || $expected_profile == rdsh ) && $expected_version != 2022 ]]; then
+  echo "::error::the $expected_profile runtime profile is supported only on Windows Server 2022" >&2
   exit 1
 fi
 read -r version profile image source_sha extra <<< "$matches"
@@ -58,6 +62,20 @@ paths=(
   test/integration/testdata/rdp/windows/oem/rdp-video.ps1
   test/integration/testdata/rdp/windows/oem/rdp-video.vbs
 )
+if [[ $expected_profile == kerberos ]]; then
+  paths+=(
+    test/integration/testdata/rdp/windows/oem/kerberos-dc.ps1
+    test/integration/testdata/rdp/windows/oem/kerberos-ready.ps1
+    test/integration/testdata/rdp/windows/oem/kerberos-clone-setup.ps1
+  )
+fi
+if [[ $expected_profile == rdsh ]]; then
+  paths+=(
+    test/integration/testdata/rdp/windows/oem/rdsh-setup.ps1
+    test/integration/testdata/rdp/windows/oem/rdsh-ready.ps1
+    test/integration/testdata/rdp/windows/docker-compose.rdsh.yml
+  )
+fi
 if ! git diff --quiet "$source_sha" "$checkout_sha" -- "${paths[@]}"; then
   echo "::error::Windows runtime image is stale: OEM bootstrap files changed after image source $source_sha; rebuild and repin the digest" >&2
   git diff --stat "$source_sha" "$checkout_sha" -- "${paths[@]}" >&2 || true

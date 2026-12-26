@@ -61,7 +61,24 @@ func runService() {
 		log.Printf("authorization: DATABASE_URL not set, using in-memory storage (dev/test only)")
 	}
 
-	svc := application.NewAuthorizationService(store)
+	// The creation of a policy is written to the audit (ADR-0225 §9): an allow before it exists, so no
+	// audit, no allow; a deny with it, then sent until it is taken. Not needed to start nor to answer.
+	auditURL := mustEnv("AUDIT_URL", rt.DefaultURL("127.0.0.1:8082"))
+	auditClient, err := rt.Client(mtls.Peer{URL: auditURL, Service: mtls.AuditService})
+	if err != nil {
+		log.Fatalf("authorization: %v", err)
+	}
+	// Creating an allow (ADR-0232) and withdrawing a deny (ADR-0231) need the second factor of their
+	// author, which the Authentication Service checks. Not needed to start, to answer nor to create a deny.
+	authnURL := mustEnv("AUTHENTICATION_URL", rt.DefaultURL("127.0.0.1:8086"))
+	authnClient, err := rt.Client(mtls.Peer{URL: authnURL, Service: mtls.Authentication})
+	if err != nil {
+		log.Fatalf("authorization: %v", err)
+	}
+	svc := application.NewAuthorizationService(store, &infrastructure.AuditHTTPClient{BaseURL: auditURL, Client: auditClient}).
+		WithProofs(&infrastructure.ProofHTTPClient{BaseURL: authnURL, Client: authnClient})
+	log.Printf("authorization: the creation and the withdrawal of a policy are written to the audit at %s (ADR-0225, ADR-0231)", auditURL)
+	log.Printf("authorization: creating an allow and withdrawing a deny ask for a second factor at %s (ADR-0231, ADR-0232)", authnURL)
 
 	// BootstrapAdminPolicy is a deliberate no-op on any store that already
 	// has at least one policy — safe to call on every single startup,
@@ -78,12 +95,25 @@ func runService() {
 		log.Printf("authorization: policy store already initialized, bootstrap is a no-op")
 	}
 
+	go svc.RunOwedAudit(context.Background())
+
 	warnInertBreakGlassAllows(context.Background(), svc, log.Printf)
 
 	srv := interfaces.NewHTTPServer(svc)
 	if poolDB != nil {
 		srv.WithMetrics(dbpool.MetricsHandler("authorization", poolDB, poolConfig))
 		log.Printf("authorization: PostgreSQL pool max_open=%d max_idle=%d", poolConfig.MaxOpenConns, poolConfig.MaxIdleConns)
+	}
+	if poolDB != nil {
+		// A right that may be gone is told to the Session Broker, which asks again (ADR-0223 §4). It is
+		// not needed to start nor to answer: its sweep finds the same thing later.
+		brokerURL := mustEnv("SESSION_BROKER_URL", rt.DefaultURL("127.0.0.1:8084"))
+		brokerClient, err := rt.Client(mtls.Peer{URL: brokerURL, Service: mtls.SessionBroker})
+		if err != nil {
+			log.Fatalf("authorization: %v", err)
+		}
+		go infrastructure.Changes.Run(context.Background(), poolDB, brokerClient, brokerURL)
+		log.Printf("authorization: changes of access are told to the Session Broker at %s (ADR-0223)", brokerURL)
 	}
 	routes := srv.Routes()
 	log.Printf("authorization listening on :%s (HTTP/JSON — see /NOTES_SANDBOX.md)", port)

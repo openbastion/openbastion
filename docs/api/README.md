@@ -23,6 +23,8 @@ L'API REST publique est servie par la Gateway sous `/api/v1`. Sa spécification 
 | `/auth/me/capabilities` | GET | auth | Capacités de l'Admin UI pour l'appelant : une valeur par fonction, d'après ses politiques ; image, jamais autorisation (ADR-0131) |
 | `/sessions` | GET / POST | sessions | Lister les demandes break-glass en attente que l'on peut décider (`status=pending_approval` seul, ADR-0012) / demander une session |
 | `/sessions/{id}` | GET / DELETE | sessions | Détail (demandeur, décideur, ou politique `session-read:account:{id}`) / terminaison |
+| `/sessions/terminate` | POST | sessions | Terminer 1 à 50 sessions avec un motif, un résultat par session (ADR-0224) |
+| `/sessions/on-behalf` | POST | sessions | Ouvrir une session pour une autre personne, qui seule s'y connecte (ADR-0207) |
 | `/sessions/{id}/connect` | POST | sessions | Ticket de connexion vers le SSH Proxy (réservé au demandeur) |
 | `/sessions/{id}/approve` | POST | sessions | Approuver une demande break-glass (autre personne, politique `breakglass-approve:*`) |
 | `/sessions/{id}/reject` | POST | sessions | Rejeter une demande break-glass |
@@ -33,13 +35,13 @@ L'API REST publique est servie par la Gateway sous `/api/v1`. Sa spécification 
 | `/vault/accounts` | GET / POST | vault | Lister / onboarder un compte privilégié |
 | `/vault/accounts/{id}` | GET / DELETE | vault | Détail / suppression |
 | `/vault/accounts/{id}/host-key` | PUT | vault | Épingler la clé d'hôte de la cible (ADR-0039) |
-| `/vault/accounts/{id}/shadow-policy` | GET / PUT | vault | Activer Shadow et définir le consentement et la durée par défaut (ADR-0205) |
+| `/vault/accounts/{id}/shadow-policy` | GET / PUT | vault | Activer Shadow et définir le consentement et la durée par défaut (ADR-0205), et la durée maximale d'une prise en main (ADR-0206) |
 | `/vault/accounts/{id}/screen-profile` | PUT | vault | Profil d'écran d'un compte RDP : canaux (`graphics`, `bitmap`) et profondeurs (16, 32) permis, et leurs défauts ; l'opérateur choisit dans ces limites (ADR-0132) |
 | `/vault/accounts/{id}/kerberos` | PUT | vault | Royaume et KDC (1 à 4) d'un compte RDP : ses sessions s'authentifient par Kerberos seul, sans repli vers NTLM ; le ticket nomme `TERMSRV/<nom épinglé>` ; `null` revient à NTLMv2 (ADR-0100) |
 | `/vault/accounts/{id}/rotate` | POST | vault | Rotation manuelle |
 | `/policies` | GET / POST | policies | Politiques RBAC |
-| `/audit/events` | GET | audit | Recherche d'événements d'audit |
-| `/audit/events/{id}` | GET | audit | Détail d'un événement, avec signature |
+| `/audit/events` | GET | audit | Page du journal d'audit vérifié, sous `audit:journal:read` (ADR-0212) |
+| `/audit/events/{id}` | GET | audit | Détail d'un événement, avec signature (ADR-0212), et motif d'une terminaison groupée (ADR-0224), identités d'une session ouverte pour un tiers (ADR-0207) |
 
 ## Extensions prévues (hors MVP, non rupturantes)
 

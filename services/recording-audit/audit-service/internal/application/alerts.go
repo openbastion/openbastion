@@ -17,7 +17,10 @@ type AlertNotifier interface {
 // (ADR-0045): the emitter its certificate names (ADR-0027), never what the request says. The
 // names are pkg/mtls's (alerts_test.go holds them to it).
 var alertEmitters = map[string]string{
-	"vault.rotation_overdue": "password-vault", // ADR-0041
+	"vault.rotation_overdue":           "password-vault", // ADR-0041
+	"session.reevaluation_unavailable": "session-broker", // ADR-0223
+	"auth.directory_resync_failed":     "authentication", // ADR-0229
+	ActionExportFailing:                selfEmitter,      // ADR-0227
 }
 
 // AlertActions lists the actions that are pushed, for the start-up log.

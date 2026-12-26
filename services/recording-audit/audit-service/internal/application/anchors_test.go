@@ -73,6 +73,14 @@ func (c *cuttableStore) Last(ctx context.Context) (*domain.Event, error) {
 	return all[len(all)-1], nil
 }
 
+func (c *cuttableStore) HashOf(ctx context.Context, id string) ([]byte, error) {
+	all, err := c.All(ctx)
+	if at := indexOf(all, id); at >= 0 {
+		return all[at].Hash, err
+	}
+	return nil, err
+}
+
 func anchoredService(t *testing.T) (*AuditService, *cuttableStore, *memoryAnchors) {
 	t.Helper()
 	store := &cuttableStore{InMemoryStore: infrastructure.NewInMemoryStore()}

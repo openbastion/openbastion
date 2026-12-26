@@ -14,6 +14,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
+	"github.com/openbastion/openbastion/pkg/targetdial"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/infrastructure"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/sshcodec"
 )
@@ -265,7 +266,7 @@ func (s *SSHServer) serveDirectTCPIP(parent context.Context, pending *infrastruc
 	}
 	dialer := s.TunnelDialer
 	if dialer == nil {
-		dialer = &net.Dialer{Timeout: dialTimeout}
+		dialer = &targetdial.Dialer{Policy: s.tunnelPolicy(), Timeout: dialTimeout}
 	}
 	address := net.JoinHostPort(ip.String(), strconv.FormatUint(uint64(request.DestinationPort), 10))
 	target, err := dialer.DialContext(connectCtx, "tcp", address)
@@ -325,7 +326,7 @@ func (s *SSHServer) serveDirectTCPIP(parent context.Context, pending *infrastruc
 
 func (s *SSHServer) resolveSSHTunnelIP(ctx context.Context, host string) (net.IP, error) {
 	if ip := net.ParseIP(host); ip != nil {
-		if !safeSSHTunnelIP(ip) {
+		if !s.allowsTunnelIP(ip) {
 			return nil, errors.New("destination address is not permitted")
 		}
 		return ip, nil
@@ -344,33 +345,20 @@ func (s *SSHServer) resolveSSHTunnelIP(ctx context.Context, host string) (net.IP
 	// Validate every answer before selecting one. A mixed safe/unsafe DNS response is rejected
 	// rather than allowing round-robin selection to turn DNS rebinding into an egress bypass.
 	for _, address := range addresses {
-		if !safeSSHTunnelIP(address.IP) {
+		if !s.allowsTunnelIP(address.IP) {
 			return nil, errors.New("DNS answer contains a forbidden address")
 		}
 	}
 	return append(net.IP(nil), addresses[0].IP...), nil
 }
 
-func safeSSHTunnelIP(ip net.IP) bool {
-	if ip == nil || !ip.IsGlobalUnicast() || ip.IsUnspecified() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() {
-		return false
-	}
+// tunnelPolicy is the targets' without its exceptions: a range opened for the targets of the
+// installation is not opened to what an operator forwards (ADR-0204, ADR-0222).
+func (s *SSHServer) tunnelPolicy() targetdial.Policy { return s.targets().Policy.WithoutExceptions() }
+
+func (s *SSHServer) allowsTunnelIP(ip net.IP) bool {
 	addr, ok := netip.AddrFromSlice(ip)
-	if !ok {
-		return false
-	}
-	addr = addr.Unmap()
-	for _, raw := range []string{
-		"0.0.0.0/8", "100.64.0.0/10", "100.100.100.200/32", "168.63.129.16/32",
-		"192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4",
-		"2001:db8::/32", "2001:10::/28", "2001:20::/28", "fd00:ec2::254/128",
-	} {
-		prefix := netip.MustParsePrefix(raw)
-		if prefix.Contains(addr) {
-			return false
-		}
-	}
-	return true
+	return ok && s.tunnelPolicy().Check(addr) == nil
 }
 
 func (s *SSHServer) auditTunnelRefusal(ctx context.Context, pending *infrastructure.PendingSession, reason, host string, port uint32) {

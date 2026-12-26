@@ -21,8 +21,11 @@ updates:
       - /pkg/migrate
       - /pkg/mtls
       - /pkg/proxycore
+      - /pkg/cmdpolicy
       - /pkg/refusalbudget
+      - /pkg/accesschange
       - /pkg/transit
+      - /pkg/objectlock
       - /pkg/buildinfo
       - /pkg/webhook
       - /pkg/rdp

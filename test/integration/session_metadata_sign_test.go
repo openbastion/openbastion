@@ -22,6 +22,12 @@ type signedSessionRow struct {
 	ID, Status, Protocol, RequestedBy, Account, Justification string
 	CreatedAt, ExpiresAt                                      time.Time
 	BreakGlass, AfterUseOwed                                  bool
+	// ReviewOwed is the review a granted break-glass owes (ADR-0193), DecidedBy who approved it, at
+	// CreatedAt.
+	ReviewOwed bool
+	DecidedBy  string
+	// OnBehalfOf is the person an administrator opened the session for (ADR-0207).
+	OnBehalfOf string
 }
 
 // sessionMetadataCanonical is the canonical form v1 of the row.
@@ -56,11 +62,25 @@ func canonicalWith(r signedSessionRow, terminatedAt *time.Time) []byte {
 	flag(r.BreakGlass)
 	flag(false) // approval_required
 	str("")     // ticket
-	str("")     // decided_by
-	flag(false) // decided_at
+	str(r.DecidedBy)
+	flag(r.DecidedBy != "") // decided_at
+	if r.DecidedBy != "" {
+		i64(micro(r.CreatedAt))
+	}
 	flag(false) // clipboard_to_target
 	flag(false) // clipboard_from_target
 	flag(r.AfterUseOwed)
+	if r.ReviewOwed { // the optional tail of ADR-0193 §2, for a review not made yet
+		b = append(b, 1)
+		flag(true)
+		str("")     // reviewed_by
+		flag(false) // reviewed_at
+		str("")     // review_outcome
+	}
+	if r.OnBehalfOf != "" { // the optional tail of ADR-0207 §3
+		b = append(b, 5)
+		str(r.OnBehalfOf)
+	}
 	return b
 }
 
@@ -100,10 +120,15 @@ func macOf(t *testing.T, b []byte, revision uint64, keyID string) []byte {
 func insertSignedSession(t *testing.T, db *sql.DB, r signedSessionRow) {
 	t.Helper()
 	r.CreatedAt, r.ExpiresAt = r.CreatedAt.UTC().Truncate(time.Microsecond), r.ExpiresAt.UTC().Truncate(time.Microsecond)
+	var decidedAt *time.Time
+	if r.DecidedBy != "" {
+		decidedAt = &r.CreatedAt
+	}
 	if _, err := db.Exec(`INSERT INTO sessions (id, status, protocol, requested_by, privileged_account_id, justification, created_at, expires_at, break_glass,
-			metadata_revision, metadata_key_id, metadata_mac)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1, 'k1', $10)`,
+			decided_by, decided_at, breakglass_review_owed, on_behalf_of, metadata_revision, metadata_key_id, metadata_mac)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 1, 'k1', $14)`,
 		r.ID, r.Status, r.Protocol, r.RequestedBy, r.Account, r.Justification, r.CreatedAt, r.ExpiresAt, r.BreakGlass,
+		r.DecidedBy, decidedAt, r.ReviewOwed, r.OnBehalfOf,
 		sessionMetadataMAC(t, r, 1, "k1")); err != nil {
 		t.Fatal(err)
 	}

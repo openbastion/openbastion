@@ -318,7 +318,7 @@ func TestKerberos_RefusesWhatATargetMayNotSend(t *testing.T) {
 }
 
 func TestKerberos_TheConfigurationIsExplicit(t *testing.T) {
-	good := KerberosConfig{Realm: "OPENBASTION.TEST", KDCs: []string{"kdc.openbastion.test:88"}, ServicePrincipal: "TERMSRV/target.openbastion.test"}
+	good := KerberosConfig{Dial: plainDial, Realm: "OPENBASTION.TEST", KDCs: []string{"kdc.openbastion.test:88"}, ServicePrincipal: "TERMSRV/target.openbastion.test"}
 	if err := good.validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -418,7 +418,7 @@ func TestKerberos_TheUserIsANameInTheRealm(t *testing.T) {
 		return messages.Ticket{}, types.EncryptionKey{}, errors.New("no KDC in this test")
 	}
 	t.Cleanup(func() { kerberosTickets = saved })
-	cfg := KerberosConfig{Realm: "CORP.EXAMPLE.COM", KDCs: []string{"dc1:88"}, ServicePrincipal: "TERMSRV/desk.corp.example.com"}
+	cfg := KerberosConfig{Dial: plainDial, Realm: "CORP.EXAMPLE.COM", KDCs: []string{"dc1:88"}, ServicePrincipal: "TERMSRV/desk.corp.example.com"}
 	for _, user := range []string{"", `CORP\operator`, "operator@CORP.EXAMPLE.COM", "TERMSRV/x", "op erator"} {
 		if _, _, err := kerberosInitiate(cfg, user, []byte("pw")); !errors.Is(err, ErrRDPKerberos) {
 			t.Errorf("%q: %v", user, err)

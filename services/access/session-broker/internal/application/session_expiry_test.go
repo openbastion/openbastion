@@ -67,10 +67,10 @@ func expiringBroker(t *testing.T, now time.Time) (*application.SessionBrokerServ
 		if s.id == "s_request" {
 			protocol = "vnc"
 		}
-		_ = store.Save(context.Background(), &domain.Session{ID: s.id, Status: s.status, Protocol: protocol, RequestedBy: "u",
+		_ = store.Save(context.Background(), &domain.Session{ID: s.id, Status: s.status, Protocol: protocol, RequesterID: "u",
 			PrivilegedAccountID: "acc", CreatedAt: now.Add(-2 * time.Hour), ExpiresAt: s.end})
 	}
-	svc := application.NewSessionBrokerService(store, &fakeAuthz{}, &fakeVaultAuthorizer{}, audit, &fakeAccountLookup{}, &fakeProxyClient{})
+	svc := application.NewSessionBrokerService(store, &fakeAuthz{}, &fakeVaultAuthorizer{}, audit, &fakeAccountLookup{}, &fakeProxyClient{}, everyoneActive{})
 	return svc.WithClock(func() time.Time { return now }), store, audit
 }
 
@@ -126,7 +126,7 @@ func TestExpireDue_WritesWhatAnotherReplicaLeft_AfterTheGrace(t *testing.T) {
 	}
 	audit := &expiryAudit{}
 	at := now
-	svc := application.NewSessionBrokerService(store, &fakeAuthz{}, &fakeVaultAuthorizer{}, audit, &fakeAccountLookup{}, &fakeProxyClient{}).
+	svc := application.NewSessionBrokerService(store, &fakeAuthz{}, &fakeVaultAuthorizer{}, audit, &fakeAccountLookup{}, &fakeProxyClient{}, everyoneActive{}).
 		WithClock(func() time.Time { return at })
 	if _, written, _ := svc.ExpireDue(context.Background()); written != 0 {
 		t.Fatalf("within the grace, wrote %d: what another replica may be writing is left to it", written)
@@ -142,7 +142,7 @@ func TestExpireDue_WritesWhatAnotherReplicaLeft_AfterTheGrace(t *testing.T) {
 func TestExpireDue_NeedsNoClockToBeGiven(t *testing.T) {
 	store := infrastructure.NewInMemoryStore()
 	_ = store.Save(context.Background(), &domain.Session{ID: "s", Status: domain.StatusActive, ExpiresAt: time.Now().Add(-time.Minute)})
-	svc := application.NewSessionBrokerService(store, &fakeAuthz{}, &fakeVaultAuthorizer{}, &expiryAudit{}, &fakeAccountLookup{}, &fakeProxyClient{})
+	svc := application.NewSessionBrokerService(store, &fakeAuthz{}, &fakeVaultAuthorizer{}, &expiryAudit{}, &fakeAccountLookup{}, &fakeProxyClient{}, everyoneActive{})
 	if expired, _, err := svc.ExpireDue(context.Background()); err != nil || expired != 1 {
 		t.Fatalf("%d expired, %v", expired, err)
 	}

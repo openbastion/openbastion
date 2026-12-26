@@ -65,7 +65,10 @@ var (
 // retains a temporary copy during authentication; the caller still owns and
 // must purge the original credential.
 type Config struct {
-	Address        string
+	Address string
+	// Dial opens the connection to Address: the caller's, which decides what address may be reached
+	// (ADR-0222). There is no default: without it nothing is opened.
+	Dial           func(ctx context.Context, network, address string) (net.Conn, error)
 	Username       string
 	Password       []byte
 	TLSFingerprint string
@@ -84,6 +87,12 @@ type Config struct {
 	// what differs from the frame before, not the whole screen at every change.
 	PartialFrames bool
 }
+
+// dialError keeps the cause for errors.As and its text to itself: it may name an address.
+type dialError struct{ cause error }
+
+func (e *dialError) Error() string { return "vnc: target connection failed" }
+func (e *dialError) Unwrap() error { return e.cause }
 
 // Client opens one target session. A Client is intended for one session only.
 type Client struct{ Config Config }
@@ -116,7 +125,7 @@ func (c *Client) Open(ctx context.Context) (*Session, error) {
 	cfg.Password = nil
 	defer zero(password)
 
-	if cfg.DialTimeout < 0 || cfg.FrameInterval < 0 {
+	if cfg.DialTimeout < 0 || cfg.FrameInterval < 0 || cfg.Dial == nil {
 		return nil, ErrInvalidTarget
 	}
 	timeout := cfg.DialTimeout
@@ -125,9 +134,9 @@ func (c *Client) Open(ctx context.Context) (*Session, error) {
 	}
 	dialCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	conn, err := (&net.Dialer{}).DialContext(dialCtx, "tcp", cfg.Address)
+	conn, err := cfg.Dial(dialCtx, "tcp", cfg.Address)
 	if err != nil {
-		return nil, fmt.Errorf("vnc: target connection failed")
+		return nil, &dialError{err}
 	}
 	stopCancel := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	ok := false

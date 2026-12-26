@@ -27,3 +27,12 @@ Le prégate `/readyz` n'est qu'une courtoisie (refus tôt et lisible) : c'est l'
 - *Au mieux, avec alerte* : rejeté — une alerte n'empêche pas une commande non journalisée, et un attaquant qui sait déclencher la panne obtient une fenêtre sans trace.
 - *Tamponner localement puis rejouer* : rejeté pour le MVP — un tampon sur le proxy redevient un second lieu où vivent des données de session (chiffrement, purge, taille à borner) et ne supprime pas la décision « que faire quand il est plein ? ».
 - *Laisser l'opérateur choisir* : rejeté — la décision d'enregistrer ne doit pas appartenir à celui qui est enregistré.
+
+**Complément du 25 décembre 2026 — toute validation laisse une entrée**
+
+La décision ne change pas ; son application avait des trous. Le proxy ne terminait une ligne qu'à l'Entrée et n'enregistrait rien quand il n'en avait pas vu le texte. Mesuré contre de vrais bash et zsh : une commande rappelée de l'historique, recollée, validée par une autre touche que l'Entrée, validée en mode vi (Échap puis Entrée), ouverte dans l'éditeur du shell, ou gardée par un shell qui ignore Ctrl-C s'exécutait sans aucune entrée.
+
+- Ces validations terminent maintenant une ligne, acquittée avant que la touche parte vers la cible.
+- Une ligne modifiée par une touche que le proxy ne suit pas porte la marque `[keys the proxy cannot follow were used: the command run may differ]`, après le texte tapé, ou seule s'il n'y en a pas.
+- Le texte réellement exécuté reste inconnu dans ce cas. L'entrée dit qu'il y a eu une commande, pas laquelle.
+- Restent sans trace possible : une touche redéfinie dans le shell, l'éditeur ouvert par `v` en mode vi, et une ligne que le shell remet lui-même à l'écran (`push-line` de zsh).

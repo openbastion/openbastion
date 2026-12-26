@@ -4,27 +4,25 @@ import { useSignedIn } from "../../shared/session";
 import { AdminPage } from "../../shared/ui/AdminPage";
 import { Notice } from "../../shared/Notice";
 import { ReferenceMetric } from "../../shared/ui/ReferenceMetric";
-import { ReferencePager } from "../../shared/ui/ReferencePager";
 import { useRoutedView } from "../../shared/useRoutedView";
 import { useAppTranslation } from "../../shared/i18n";
-import { SimulatedAuditEvents } from "../mockup/SimulatedAuditEvents";
 import { useCapabilities } from "../../shared/capabilities";
 import { ActivityReport } from "./ActivityReport";
-import { Button, Input, Label, Select, Tabs, TabsContent, TabsList, TabsTrigger, cn, dataTableClass, surfaceClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
-import { ChevronDown, Download, Search } from "@openbastion/icons";
+import { AuditJournal } from "./AuditJournal";
+import { Button, Tabs, TabsContent, TabsList, TabsTrigger, cn, surfaceClass } from "@openbastion/ui";
+import { Download } from "@openbastion/icons";
 import { countByKind, findingsFor } from "./posture";
-import { auditCoverageClass, auditCoverageDetailClass, auditCoverageGridClass, auditCoverageItemClass, auditCoverageLabelClass, auditCoverageTrackClass, auditCoverageValueClass, auditJournalStateClass, auditPanelFootnoteClass, auditPanelNoteClass, auditPanelsClass, auditRecommendationClass, auditRecommendationsBadgeClass, auditRecommendationsClass, auditRecommendationsHeadingClass, auditRecommendationsLinkClass, auditRecommendationsStateClass } from "./audit-classes";
-import { referenceMetricsClass, referenceMockTableBadgesClass, referenceMockTableClass, referencePanelClass, referenceSearchClass, referenceSelectClass, referenceSelectUnavailableClass, referenceTableClass, referenceTableToolbarClass, referenceTableWrapClass, referenceTabsClass, referenceToolbarActionClass, referenceUnavailableClass } from "../../shared/ui/reference-classes";
+import { auditCoverageClass, auditCoverageDetailClass, auditCoverageGridClass, auditCoverageItemClass, auditCoverageLabelClass, auditCoverageTrackClass, auditCoverageValueClass, auditPanelFootnoteClass, auditPanelNoteClass, auditPanelsClass, auditRecommendationClass, auditRecommendationsBadgeClass, auditRecommendationsClass, auditRecommendationsHeadingClass, auditRecommendationsLinkClass, auditRecommendationsStateClass } from "./audit-classes";
+import { referenceMetricsClass, referencePanelClass, referenceTabsClass, referenceUnavailableClass } from "../../shared/ui/reference-classes";
 
 const frameworks = ["ISO 27001", "SOC 2", "NIS2"] as const;
-const pageSize = 20;
 
 // The reference screen ("Audit & conformité") shows the audit posture in one page: what the
 // journal holds, how the controls are covered, what to fix, and the journal itself.
 //
 // The public API does not expose it all today, and this screen says so instead of showing
-// plausible figures: GET /audit/events is documented but the Gateway does not route it, no route
-// counts events or denied access, and no route publishes a retention policy. What is real here is
+// plausible figures: no route counts events or denied access, and no route publishes a retention
+// policy. What is real here is the journal (AuditJournal, ADR-0212), the report (ADR-0160),
 // the recording guarantee (every admitted session is recorded or refused, ADR-0008) and the
 // configuration signals computed from the accounts the Vault returns.
 export type View = "journal" | "reports" | "evidence" | "retention";
@@ -164,61 +162,7 @@ export function AuditCompliance({
         </TabsList>
 
         <TabsContent value="journal">
-          <section className={cn(surfaceClass, referencePanelClass)} aria-label={t("auditCompliance.journal.title")}>
-            <div className={referenceTableToolbarClass}>
-              <Label className={referenceSearchClass}>
-                <Search size={15} aria-hidden="true" />
-                <Input
-                  type="search"
-                  disabled
-                  aria-label={t("auditCompliance.journal.searchAria")}
-                  title={t("auditCompliance.journal.unavailable")}
-                  placeholder={t("auditCompliance.journal.searchPlaceholder")}
-                />
-              </Label>
-              <Label className={cn(referenceSelectClass, referenceSelectUnavailableClass)}>
-                <Select disabled aria-label={t("auditCompliance.journal.period")} title={t("auditCompliance.journal.unavailable")}>
-                  <option>{t("auditCompliance.journal.periodToday")}</option>
-                </Select>
-                <ChevronDown size={14} aria-hidden="true" />
-              </Label>
-              <Label className={cn(referenceSelectClass, referenceSelectUnavailableClass)}>
-                <Select disabled aria-label={t("auditCompliance.journal.eventType")} title={t("auditCompliance.journal.unavailable")}>
-                  <option>{t("auditCompliance.journal.allEvents")}</option>
-                </Select>
-                <ChevronDown size={14} aria-hidden="true" />
-              </Label>
-              <Button variant="ghost" className={referenceToolbarActionClass} disabled title={t("auditCompliance.journal.unavailable")}>
-                <Download size={15} aria-hidden="true" />
-                {t("auditCompliance.journal.export")}
-              </Button>
-            </div>
-            <div className={cn(tableWrapClass, referenceTableWrapClass)}>
-              <table data-slot="data-table" className={cn(dataTableClass, referenceTableClass, referenceMockTableClass, referenceMockTableBadgesClass)}>
-                <caption className={visuallyHiddenClass}>{t("auditCompliance.journal.title")}</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">{t("auditCompliance.journal.columns.timestamp")}</th>
-                    <th scope="col">{t("auditCompliance.journal.columns.actor")}</th>
-                    <th scope="col">{t("auditCompliance.journal.columns.event")}</th>
-                    <th scope="col">{t("auditCompliance.journal.columns.resource")}</th>
-                    <th scope="col">{t("auditCompliance.journal.columns.result")}</th>
-                    <th scope="col"><span className={visuallyHiddenClass}>{t("auditCompliance.journal.columns.details")}</span></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td colSpan={6} className={auditJournalStateClass}>
-                      <strong>{t("auditCompliance.journal.unavailableTitle")}</strong>
-                      <p>{t("auditCompliance.journal.unavailable")}</p>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <ReferencePager page={1} pageSize={pageSize} totalItems={0} noun={t("auditCompliance.journal.noun")} onPage={() => undefined} />
-          </section>
-          <SimulatedAuditEvents />
+          <AuditJournal />
         </TabsContent>
 
         <TabsContent value="reports">

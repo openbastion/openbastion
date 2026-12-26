@@ -119,6 +119,20 @@ func brokerTerminateSession(t *testing.T, baseURL, sessionID string) int {
 	return resp.StatusCode
 }
 
+// everyoneIs is an Authentication Service where every user is active and holds these roles: for a
+// scenario without logins, whose Broker asks again for a user's right at connect (ADR-0223).
+func everyoneIs(t *testing.T, roles ...string) string {
+	return newLocalServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id, found := strings.CutPrefix(r.URL.Path, "/auth/v1/internal/users/")
+		id, ok := strings.CutSuffix(id, "/authorization-context")
+		if !found || !ok {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"user_id": id, "exists": true, "active": true, "roles": roles})
+	}))
+}
+
 // startFakeTargetSSHServer is a minimal real SSH server standing in for a
 // privileged account's target host. It validates the presented password
 // EXACTLY matches expectedPassword — proof that whatever credential
@@ -239,6 +253,7 @@ func TestFullFlow_AuthorizationBrokerVaultAuditSSHProxy_AcrossFiveRealProcesses(
 		"VAULT_URL=http://127.0.0.1:18101",
 		"AUDIT_URL=http://127.0.0.1:18102",
 		"SSH_PROXY_URL=http://127.0.0.1:18105",
+		"AUTHENTICATION_URL="+everyoneIs(t, "dba"),
 	)
 
 	t.Logf("ssh-proxy internal API up at %s, SSH listener on :18106", sshProxy.baseURL)

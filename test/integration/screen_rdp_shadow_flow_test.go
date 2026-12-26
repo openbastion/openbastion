@@ -28,7 +28,7 @@ func TestScreenFlow_RDPShadowObservationIsReadOnlyAndDoesNotOwnTheTarget(t *test
 	if err := os.WriteFile(metadataKeyPath, []byte(strings.Repeat("6b", 32)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	stack := startRDPScreenStack(t, root, dsn, rdpStackTarget{address: target.address, pin: target.pin, certPEM: target.certPEM, user: freeRDPUser, password: freeRDPPassword, serverName: freeRDPName}, []string{"SESSION_BROKER_URL=https://127.0.0.1:18884", "SCREEN_PARTIAL_FRAMES=false"}, []string{"OPENBASTION_ENV=test", "WEB_SHADOW_ATTACH_STORE=memory"}, "DATABASE_URL="+dsn, "SESSION_METADATA_HMAC_KEY_FILE="+metadataKeyPath, "SESSION_METADATA_HMAC_KEY_ID=k1", "OPENBASTION_ENV=test", "OPENBASTION_TEST_HA_REPLICAS=1", "OPENBASTION_TEST_MULTI_PROXY=1")
+	stack := startRDPScreenStack(t, root, dsn, rdpStackTarget{address: target.address, pin: target.pin, certPEM: target.certPEM, user: freeRDPUser, password: freeRDPPassword, serverName: freeRDPName}, []string{"SESSION_BROKER_URL=https://127.0.0.1:18884", "SCREEN_PARTIAL_FRAMES=false", "RDPVNC_TAKEOVER_ENABLED=true"}, []string{"OPENBASTION_ENV=test", "WEB_SHADOW_ATTACH_STORE=memory", "WEB_TAKEOVER_ATTACH_STORE=memory"}, "DATABASE_URL="+dsn, "SESSION_METADATA_HMAC_KEY_FILE="+metadataKeyPath, "SESSION_METADATA_HMAC_KEY_ID=k1", "OPENBASTION_ENV=test", "SESSION_TAKEOVER_ENABLED=true", "OPENBASTION_TEST_HA_REPLICAS=1", "OPENBASTION_TEST_MULTI_PROXY=1")
 	if stack.haGatewayURL == "" {
 		t.Fatal("HA Gateway replica was not started")
 	}
@@ -47,7 +47,7 @@ func TestScreenFlow_RDPShadowObservationIsReadOnlyAndDoesNotOwnTheTarget(t *test
 	}
 	sessionID := jsonField(t, raw, "id")
 	ownerAttach := stack.api.connect(stack.stepUpToken, sessionID)
-	owner, err := tryDialScreen(stack.gatewayURL, ownerAttach.path, ownerAttach.cookie)
+	owner, err := tryDialScreen(stack.gatewayURL, ownerAttach)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +259,7 @@ func TestScreenFlow_VNCShadowObservationIsReadOnlyAndDoesNotOwnTheTarget(t *test
 	}
 	sessionID := jsonField(t, raw, "id")
 	ownerAttach := stack.api.connect(stack.stepUpToken, sessionID)
-	owner, err := tryDialScreen(stack.gatewayURL, ownerAttach.path, ownerAttach.cookie)
+	owner, err := tryDialScreen(stack.gatewayURL, ownerAttach)
 	if err != nil {
 		t.Fatal(err)
 	}

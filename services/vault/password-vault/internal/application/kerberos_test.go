@@ -76,7 +76,7 @@ func TestSetKerberos_OnlyAnAdministrator_AuditedFirst_RDPOnly_DeliveredWithTheSe
 	if err != nil {
 		t.Fatal(err)
 	}
-	delivered, err := svc.FetchCredential(ctx, scope, "rdp-vnc-proxy")
+	delivered, err := svc.FetchCredential(ctx, scope, "rdp-vnc-proxy", "")
 	if err != nil || delivered.Kerberos == nil || delivered.Kerberos.Realm != "CORP.EXAMPLE.COM" || delivered.Kerberos.KDCs[0] != "dc1.corp.example.com:88" {
 		t.Fatalf("delivered: %+v, %v", delivered.Kerberos, err)
 	}
@@ -93,7 +93,7 @@ func TestSetKerberos_OnlyAnAdministrator_AuditedFirst_RDPOnly_DeliveredWithTheSe
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d, err := svc.FetchCredential(ctx, scope, "rdp-vnc-proxy"); !errors.Is(err, application.ErrKerberosNeedsName) || d.Material != nil {
+	if d, err := svc.FetchCredential(ctx, scope, "rdp-vnc-proxy", ""); !errors.Is(err, application.ErrKerberosNeedsName) || d.Material != nil {
 		t.Fatalf("a secret for a ticket without a host name: %v", err)
 	}
 	if _, err := svc.SetKerberos(ctx, "user_admin", adminRoles, "desk", corp); !errors.Is(err, application.ErrKerberosNeedsName) {

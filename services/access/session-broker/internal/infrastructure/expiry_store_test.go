@@ -31,7 +31,7 @@ func expiryContract(t *testing.T, store domain.SessionRepository, run string) {
 		{"terminated", domain.StatusTerminated, now.Add(-time.Hour)},
 		{"denied", domain.StatusDenied, now.Add(-time.Hour)},
 	} {
-		if err := store.Save(ctx, &domain.Session{ID: run + s.id, Status: s.status, Protocol: "ssh", RequestedBy: "u",
+		if err := store.Save(ctx, &domain.Session{ID: run + s.id, Status: s.status, Protocol: "ssh", RequesterID: "u",
 			PrivilegedAccountID: "acc", Justification: "j", CreatedAt: now.Add(-2 * time.Hour), ExpiresAt: s.end}); err != nil {
 			t.Fatal(err)
 		}
@@ -100,11 +100,11 @@ func TestInMemoryStore_ExpiryContract(t *testing.T) {
 func TestPostgresStore_ExpiryContract(t *testing.T) {
 	db := testDB(t)
 	// ExpireDue reads the whole table: start from an empty one.
-	if _, err := db.Exec(`TRUNCATE session_shadow_requests, session_shadow_budgets, session_workflow_outbox, sessions`); err != nil {
+	if _, err := db.Exec(`TRUNCATE session_metadata_unattested, session_reevaluations, session_takeover_requests, session_shadow_requests, session_shadow_budgets, session_workflow_outbox, sessions`); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		_, _ = db.Exec(`TRUNCATE session_shadow_requests, session_shadow_budgets, session_workflow_outbox, sessions`)
+		_, _ = db.Exec(`TRUNCATE session_metadata_unattested, session_reevaluations, session_takeover_requests, session_shadow_requests, session_shadow_budgets, session_workflow_outbox, sessions`)
 	})
 	expiryContract(t, infrastructure.NewPostgresStore(db, testMetadataKey), uniqueID("exp")+"_")
 }
@@ -112,18 +112,18 @@ func TestPostgresStore_ExpiryContract(t *testing.T) {
 // Two replicas sweeping the same rows together: each session expired by exactly one.
 func TestPostgresStore_ExpireDue_TwoReplicasExpireEachSessionOnce(t *testing.T) {
 	db := testDB(t)
-	if _, err := db.Exec(`TRUNCATE session_shadow_requests, session_shadow_budgets, session_workflow_outbox, sessions`); err != nil {
+	if _, err := db.Exec(`TRUNCATE session_metadata_unattested, session_reevaluations, session_takeover_requests, session_shadow_requests, session_shadow_budgets, session_workflow_outbox, sessions`); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		_, _ = db.Exec(`TRUNCATE session_shadow_requests, session_shadow_budgets, session_workflow_outbox, sessions`)
+		_, _ = db.Exec(`TRUNCATE session_metadata_unattested, session_reevaluations, session_takeover_requests, session_shadow_requests, session_shadow_budgets, session_workflow_outbox, sessions`)
 	})
 	ctx := context.Background()
 	now := time.Now().UTC()
 	const n = 300
 	store := infrastructure.NewPostgresStore(db, testMetadataKey)
 	for i := 0; i < n; i++ {
-		if err := store.Save(ctx, &domain.Session{ID: fmt.Sprintf("race_%03d", i), Status: domain.StatusActive, Protocol: "ssh", RequestedBy: "u",
+		if err := store.Save(ctx, &domain.Session{ID: fmt.Sprintf("race_%03d", i), Status: domain.StatusActive, Protocol: "ssh", RequesterID: "u",
 			PrivilegedAccountID: "acc", Justification: "j", CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(-time.Minute)}); err != nil {
 			t.Fatal(err)
 		}

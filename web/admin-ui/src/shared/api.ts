@@ -30,7 +30,9 @@ export class Api {
     return this.token !== null;
   }
 
-  // credentials stays "omit" for everything but the one call that needs a cookie (connectScreen).
+  // credentials stays "omit" for everything but the calls whose answer sets a one-use attach cookie:
+  // connectScreen, the Shadow attach ticket and the takeover attach; and the screen attach ticket, which
+  // presents the cookie connectScreen left.
   async request<T>(method: string, path: string, body?: unknown, credentials: RequestCredentials = "omit", extraHeaders: Record<string, string> = {}): Promise<T> {
     const headers: Record<string, string> = { ...extraHeaders };
     if (this.token) headers["Authorization"] = `Bearer ${this.token}`;
@@ -51,13 +53,21 @@ export class Api {
 
   // POST /sessions/{id}/connect for a graphical session. The answer sets the HttpOnly cookie that
   // attaches the screen (ADR-0071 §7), and a browser ignores Set-Cookie on a call made with
-  // credentials "omit": this one, and only this one, lets it land.
+  // credentials "omit": like the other attach calls, this one lets it land.
   //
   // screen is the operator's choice for an RDP session (ADR-0132), sent only when one is made: the
   // Broker resolves it against the account's profile and refuses what the profile does not allow.
   connectScreen(sessionId: string, screen?: ScreenChoice): Promise<ScreenAttach> {
     const body = screen && (screen.channel || screen.colorDepth) ? { screen } : undefined;
     return this.request<ScreenAttach>("POST", `/sessions/${encodeURIComponent(sessionId)}/connect`, body, "same-origin");
+  }
+
+  // The screen's one-use ticket (ADR-0201): the attach cookie connectScreen let land and this
+  // client's token are both required. An answer for anything but that attach is refused, not sent.
+  async screenAttachTicket(sessionId: string, attachId: string): Promise<string> {
+    const got = await this.request<ScreenAttachTicket>("POST", `/sessions/${encodeURIComponent(sessionId)}/attach-ticket`, { attachId }, "same-origin");
+    if (got?.channel !== "screen" || got.attachId !== attachId || typeof got.ticket !== "string" || !/^[A-Za-z0-9_-]{43,128}$/.test(got.ticket)) throw new Error("invalid screen attach ticket");
+    return got.ticket;
   }
 }
 
@@ -149,6 +159,12 @@ export interface Account {
   browserSftpPolicy?: BrowserSFTPPolicy;
   // Exact destinations for local SSH forwarding (ADR-0204); empty by default.
   sshTunnelPolicy?: SSHTunnelPolicy;
+  // Which commands of an SSH session are permitted, signalled or refused (ADR-0228).
+  commandPolicy?: CommandPolicy;
+  // How the proxy opens an SSH target (ADR-0226): "certificate" has no stored secret. The line is
+  // what its target must hold; absent when the Vault has no authority.
+  sshAuthentication?: "password" | "certificate";
+  sshAuthorityLine?: string;
 }
 
 export interface BrowserSFTPPolicy {
@@ -158,6 +174,24 @@ export interface BrowserSFTPPolicy {
 
 export interface SSHTunnelPolicy {
   destinations: { host: string; port: number }[];
+}
+
+export type CommandOutcome = "allow" | "alert" | "deny";
+
+// The command policy of an SSH account (ADR-0228): a guard-rail against mistakes, applied by the SSH
+// Proxy. `otherwise` is what becomes of a command that no rule names.
+export interface CommandPolicy {
+  rules: { command: string; outcome: CommandOutcome }[];
+  otherwise: "allow" | "deny";
+}
+
+// What the proxy would do with one line, answered by the proxy's own code.
+export interface CommandTrial {
+  effect: "sent" | "alerted" | "refused";
+  rule: number; // the rank of the rule that decided, 0 when none did
+  otherwise: boolean;
+  unreadable: string; // why the line could not be read, empty when it was
+  open: boolean; // the shell waits for the rest: the next line continues it
 }
 
 // The realm and KDCs of an RDP account (ADR-0100), as the Vault stores them: the realm in upper case,
@@ -233,7 +267,17 @@ export interface Session {
   expiresAt: string;
   decidedBy?: string;
   decidedAt?: string;
+  // Who the session is for, when requestedBy opened it for somebody else (ADR-0207).
+  onBehalfOf?: string;
 }
+
+// Who uses the session: the person it was opened for, otherwise whoever asked for it. They alone
+// connect to it, and it is they who are watched or taken over from (ADR-0207).
+export const sessionHolder = (session: Session): string => session.onBehalfOf || session.requestedBy;
+
+// Whoever asked for the session, or whom it is for: either may end it, neither may approve it.
+export const isSessionParty = (session: Session, userId: string | undefined): boolean =>
+  Boolean(userId) && (userId === session.requestedBy || userId === session.onBehalfOf);
 
 export interface SessionSearchResult {
   sessions: Session[];
@@ -279,10 +323,22 @@ export interface RecordingSearchResult {
   sessions: { sessionId: string; hits: { timestamp?: string; command?: string }[] }[];
 }
 
-// What connecting to a graphical session gives the page: a path, no ticket and no proxy address.
+// What connecting to a graphical session gives the page: a path and the attach's identifier, no
+// ticket and no proxy address.
 export interface ScreenAttach {
   protocol: string;
   attach: string;
+  attachId: string;
+  expiresAt: string;
+}
+
+// The one-use ticket a screen says as its first message (ADR-0201). The page asks for it when the
+// socket opens and keeps it nowhere.
+export interface ScreenAttachTicket {
+  ticket: string;
+  attachId: string;
+  protocol: string;
+  channel: string;
   expiresAt: string;
 }
 
@@ -314,6 +370,27 @@ export interface VideoRecordingEvent {
 
 export interface VideoRecordingEventPage {
   events: VideoRecordingEvent[];
+  nextCursor?: string;
+}
+
+// Consecutive inputs of one author in a screen recording (ADR-0206). Outside a takeover, only the
+// session's own user types and there is neither request nor mode.
+export interface VideoInputRun {
+  actorUserId: string;
+  actorKind: "requester" | "administrator" | "system";
+  takeoverRequestId?: string;
+  takeoverMode?: "shared" | "exclusive";
+  firstSequence: number;
+  lastSequence: number;
+  startedAt: string;
+  endedAt: string;
+  inputCount: number;
+  keyCount: number;
+  pointerCount: number;
+}
+
+export interface VideoInputRunPage {
+  runs: VideoInputRun[];
   nextCursor?: string;
 }
 
@@ -379,6 +456,33 @@ export interface ServedPrivilegedActivityReport {
   archived_events: number;
   served_event_id: string;
 }
+
+// GET /audit/events and /audit/events/{eventId} (ADR-0212): the journal's allowlist of fields.
+// resourceWithheld: the resource of a sign-in event is what was typed as a login name, sometimes a
+// password; the server keeps it. signature is given by the detail alone.
+export interface AuditEvent {
+  id: string;
+  timestamp: string;
+  actor: string;
+  action: string;
+  resourceType: string;
+  resourceId: string;
+  resourceWithheld: boolean;
+  result: "success" | "failure";
+  emitter: string;
+  signature?: string;
+  // The reason and the batch of a grouped termination (ADR-0224), given by the detail alone.
+  terminationReason?: string;
+  terminationBatchId?: string;
+  // Who opened a session for somebody else, and for whom (ADR-0207), given by the detail alone.
+  requestedBy?: string;
+  onBehalfOf?: string;
+}
+export interface AuditEventPage extends Page<AuditEvent> { dateFrom: string; dateTo: string; asOf: string }
+
+// POST /sessions/terminate (ADR-0224): what became of each session of the batch.
+export const terminationOutcomes = ["terminated", "forbidden", "not_found", "not_active", "unavailable", "revocation_pending"] as const;
+export type TerminationOutcome = (typeof terminationOutcomes)[number];
 
 // GET /me/accounts (ADR-0161): the accounts the caller may open a session on, as the
 // Authorization Service decides — never a target address or a login name.

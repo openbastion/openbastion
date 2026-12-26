@@ -1,11 +1,14 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { Account, Session, SessionSearchResult, Page } from "../../shared/api";
+import { Account, Session, SessionSearchResult, Page, isSessionParty } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
+import { OnBehalfNote } from "./OnBehalf";
+import { BulkTerminationDialog, BulkTerminationResults, TerminationResult } from "./BulkTermination";
+import { GatedButton } from "../../shared/ui/GatedButton";
 import { useCapabilities } from "../../shared/capabilities";
 import { useAppTranslation } from "../../shared/i18n";
 import { Notice } from "../../shared/Notice";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
-import { Badge, Button, Form, Input, Label, Select, cn, emptyStateClass, surfaceClass, visuallyHiddenClass } from "@openbastion/ui";
+import { Badge, Button, Checkbox, Form, Input, Label, Select, cn, emptyStateClass, surfaceClass, visuallyHiddenClass } from "@openbastion/ui";
 import { toolbarDateClass } from "./sessions-classes";
 import { useDirectoryDisplayNames } from "./useDirectoryDisplayNames";
 import { referenceAddressClass, referenceCellNoteClass, referenceIdentifierClass, referencePagerClass, referencePanelClass, referencePanelHeadingClass, referencePillClass, referenceSearchClass, referenceSelectClass, referenceTableClass, referenceTableFooterClass, referenceTableRangeClass, referenceTableToolbarClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
@@ -48,7 +51,7 @@ interface Criteria {
 // unscoped feed is introduced; a failed/partial read never leaves stale rows on screen.
 export function ActiveSessions({ onInspect }: { onInspect?: (sessionId: string, trigger: HTMLButtonElement) => void } = {}) {
   const { t, i18n } = useAppTranslation();
-  const { api } = useSignedIn();
+  const { api, who } = useSignedIn();
   const { can } = useCapabilities();
   const [initial] = useState(() => defaultRange());
   const [from, setFrom] = useState(initial.from);
@@ -64,7 +67,10 @@ export function ActiveSessions({ onInspect }: { onInspect?: (sessionId: string, 
   const [lastRead, setLastRead] = useState<string>();
   const [accountNames, setAccountNames] = useState<Record<string, string>>({});
   const [directoryRefreshKey, setDirectoryRefreshKey] = useState(0);
-  const requesterName = useDirectoryDisplayNames(page?.sessions.map((session) => session.requestedBy) ?? [], directoryRefreshKey);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [confirming, setConfirming] = useState<Session[]>();
+  const [results, setResults] = useState<TerminationResult[]>();
+  const requesterName = useDirectoryDisplayNames(page?.sessions.flatMap((session) => [session.requestedBy, session.onBehalfOf ?? ""]) ?? [], directoryRefreshKey);
 
   useEffect(() => {
     if (!page?.sessions.length || !can("accounts.list")) return;
@@ -78,7 +84,9 @@ export function ActiveSessions({ onInspect }: { onInspect?: (sessionId: string, 
     return () => { current = false; };
   }, [api, can, page?.sessions.length]);
 
-  const load = useCallback(async (filters: Criteria, cursor = "") => {
+  // The selection is of what is on screen: it never survives another search or another page. `keep`
+  // is for the one reading that follows a grouped termination (ADR-0224 §9).
+  const load = useCallback(async (filters: Criteria, cursor = "", keep: string[] = []) => {
     setLoading(true);
     setError(undefined);
     setPage(undefined);
@@ -89,6 +97,7 @@ export function ActiveSessions({ onInspect }: { onInspect?: (sessionId: string, 
       if (cursor) params.set("cursor", cursor);
       const result = await api.request<SessionSearchResult>("GET", `/sessions/search?${params.toString()}`);
       setPage(result);
+      setSelected(new Set(keep));
       setDirectoryRefreshKey((value) => value + 1);
       setLastRead(new Date().toISOString());
     } catch (err) {
@@ -102,6 +111,23 @@ export function ActiveSessions({ onInspect }: { onInspect?: (sessionId: string, 
   }, [api]);
 
   useEffect(() => { void load(criteria); }, [load, criteria]);
+
+  const accountName = (id: string) => accountNames[id] ?? id;
+  // Who may end a session: its requester, the person it is for (ADR-0207), or a policy on its account, which the server alone knows
+  // account by account (ADR-0017). An account not covered is answered `forbidden`.
+  const mayEnd = (session: Session) => can("sessions.terminate") || isSessionParty(session, who?.sub);
+  const selectable = page?.sessions.filter(mayEnd) ?? [];
+  const chosen = selectable.filter((session) => selected.has(session.id));
+
+  function toggle(id: string) {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
+
+  const readAgain = (keep: string[]) => load(criteria, cursorStack[cursorStack.length - 1] ?? "", keep);
 
   function search(event: FormEvent) {
     event.preventDefault();
@@ -153,9 +179,14 @@ export function ActiveSessions({ onInspect }: { onInspect?: (sessionId: string, 
           <p>{t("sessions.active.description")}</p>
           {lastRead ? <p data-slot="hint">{t("sessions.active.lastRead", { date: formatDate(lastRead, i18n.language) })}</p> : null}
         </div>
-        <Button type="button" variant="secondary" disabled={loading} onClick={() => { setCursorStack([]); setPageNumber(1); void load(criteria); }}>
-          {t("sessions.active.refresh")}
-        </Button>
+        <div className="flex flex-wrap justify-end gap-[0.5rem]">
+          <GatedButton capability="sessions.terminate" extraAllowed={selectable.length > 0} type="button" variant="danger" disabled={loading || chosen.length === 0} onClick={() => setConfirming(chosen)}>
+            {t("sessions.bulk.open", { count: chosen.length })}
+          </GatedButton>
+          <Button type="button" variant="secondary" disabled={loading} onClick={() => { setCursorStack([]); setPageNumber(1); void load(criteria); }}>
+            {t("sessions.active.refresh")}
+          </Button>
+        </div>
       </div>
       <Form className={referenceTableToolbarClass} onSubmit={search} aria-label={t("sessions.active.filtersAria")}>
         <Label className={referenceSearchClass}>
@@ -177,6 +208,7 @@ export function ActiveSessions({ onInspect }: { onInspect?: (sessionId: string, 
         </Label>
         <Button type="submit" variant="primary" disabled={loading}>{t("sessions.active.search")}</Button>
       </Form>
+      {results && !confirming ? <BulkTerminationResults results={results} accountName={accountName} onClose={() => setResults(undefined)} /> : null}
       <Notice error={error} />
       {loading ? <p data-slot="empty-state" className={emptyStateClass} role="status">{t("sessions.active.loading")}</p> : null}
       {!loading && page && page.sessions.length === 0 ? (
@@ -190,6 +222,11 @@ export function ActiveSessions({ onInspect }: { onInspect?: (sessionId: string, 
           <table className={referenceTableClass}>
             <caption className={visuallyHiddenClass}>{t("sessions.active.caption")}</caption>
             <thead><tr>
+              <th scope="col">
+                <Checkbox aria-label={t("sessions.bulk.selectPage")} disabled={selectable.length === 0} checked={chosen.length > 0 && chosen.length === selectable.length}
+                  ref={(box) => { if (box) box.indeterminate = chosen.length > 0 && chosen.length < selectable.length; }}
+                  onChange={(event) => setSelected(new Set(event.target.checked ? selectable.map((session) => session.id) : []))} />
+              </th>
               <th scope="col">{t("sessions.columns.requester")}</th>
               <th scope="col">{t("sessions.columns.account")}</th>
               <th scope="col">{t("sessions.columns.protocol")}</th>
@@ -197,15 +234,18 @@ export function ActiveSessions({ onInspect }: { onInspect?: (sessionId: string, 
               <th scope="col">{t("sessions.columns.expires")}</th>
               <th scope="col">{t("sessions.active.breakGlass")}</th>
               <th scope="col">{t("sessions.columns.ticket")}</th>
-              {onInspect ? <th scope="col"><span className={visuallyHiddenClass}>{t("sessions.inspect.column")}</span></th> : null}
+              {/* relative: the hidden text is clipped with the table instead of widening the page. */}
+              {onInspect ? <th scope="col" className="relative"><span className={visuallyHiddenClass}>{t("sessions.inspect.column")}</span></th> : null}
             </tr></thead>
             <tbody>{page.sessions.map((session: Session) => (
               <tr key={session.id}>
+                <td><Checkbox aria-label={t("sessions.bulk.select", { id: session.id })} disabled={!mayEnd(session)} checked={selected.has(session.id)} onChange={() => toggle(session.id)} /></td>
                 <td>
                   <span className={referenceIdentifierClass}>{requesterName(session.requestedBy)}</span>
                   <span className={referenceCellNoteClass}><code>{session.id}</code></span>
+                  <OnBehalfNote session={session} person={requesterName} />
                 </td>
-                <td><span className={referenceAddressClass}>{accountNames[session.privilegedAccountId] ?? session.privilegedAccountId}</span></td>
+                <td><span className={referenceAddressClass}>{accountName(session.privilegedAccountId)}</span></td>
                 <td><Badge className={referencePillClass}>{session.protocol.toUpperCase()}</Badge></td>
                 <td><StatusBadge status={session.status} /></td>
                 <td><time dateTime={session.expiresAt}>{formatDate(session.expiresAt, i18n.language)}</time></td>
@@ -227,6 +267,20 @@ export function ActiveSessions({ onInspect }: { onInspect?: (sessionId: string, 
             <Button variant="ghost" aria-label={t("sessions.history.next")} disabled={!page.next} onClick={nextPage}>›</Button>
           </nav>
         </div>
+      ) : null}
+      {confirming ? (
+        <BulkTerminationDialog
+          sessions={confirming}
+          accountName={accountName}
+          onDone={(done) => {
+            setResults(done);
+            void readAgain(done.filter((result) => result.outcome === "unavailable").map((result) => result.session.id));
+          }}
+          onClose={(uncertain) => {
+            setConfirming(undefined);
+            if (uncertain) void readAgain(confirming.map((session) => session.id));
+          }}
+        />
       ) : null}
     </section>
   );

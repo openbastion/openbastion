@@ -67,6 +67,7 @@ erDiagram
     SESSIONS {
         uuid id PK
         uuid requested_by FK
+        uuid on_behalf_of FK
         uuid privileged_account_id FK
         text status
         timestamptz expires_at
@@ -111,6 +112,7 @@ CREATE TABLE users (
     updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
     disabled_at       TIMESTAMPTZ,
     -- Migration Authentication 010 adds disabled_at; NULL means active.
+    token_epoch       BIGINT NOT NULL DEFAULT 0, -- migration 019 (ADR-0229) : compté à chaque désactivation et réactivation ; un jeton d'une autre valeur est refusé
     UNIQUE (identity_source, identity_provider, external_subject)  -- ADR-0076 : un sub n'est unique que chez son émetteur
 );
 
@@ -155,6 +157,7 @@ CREATE TABLE privileged_accounts (
               AND jsonb_typeof(ssh_tunnel_policy->'destinations') = 'array'
              THEN jsonb_array_length(ssh_tunnel_policy->'destinations') <= 32 ELSE FALSE END
     ), -- ADR-0204 : SSH local uniquement ; destinations TCP exactes, vide = deny all
+    command_policy   JSONB NOT NULL DEFAULT '{"rules": [], "otherwise": "allow"}', -- ADR-0228 : SSH ; 64 règles au plus (CHECK)
     tls_certificate_sha256 TEXT NOT NULL DEFAULT '',               -- ADR-0071 : pin SHA-256 du certificat feuille, vide pour SSH
     target_domain    TEXT NOT NULL DEFAULT '',                     -- ADR-0071 : nom DNS/IP vérifié, vide pour SSH
     rotation_policy  TEXT NOT NULL DEFAULT 'post_use'
@@ -186,6 +189,7 @@ CREATE INDEX idx_vault_secrets_current
 CREATE TABLE sessions (
     id                       UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     requested_by             UUID NOT NULL REFERENCES users(id),
+    on_behalf_of             UUID REFERENCES users(id),        -- ADR-0207 : pour qui un administrateur l'a ouverte ; sous le MAC, en fin facultative (implémentation : TEXT '' sans FK, et jamais égal à requested_by)
     privileged_account_id    UUID NOT NULL REFERENCES privileged_accounts(id),
     protocol                 TEXT NOT NULL,
     status                   TEXT NOT NULL
@@ -218,6 +222,9 @@ CREATE TABLE sessions (
 -- ADR-0011 : `decided_by`, `decided_at` et `expires_at` d'une demande décidée ne s'écrivent que par un
 -- `UPDATE ... WHERE status = 'pending_approval'` (comparaison-échange) : une seule décision par demande.
 CREATE INDEX idx_sessions_requested_by ON sessions (requested_by);
+-- ADR-0207 : le détenteur d'une session est `on_behalf_of` s'il est renseigné, sinon `requested_by`. « Mes sessions »
+-- lit par détenteur (`sessions_holder_created_idx`) ; le plafond d'ADR-0013 reste compté sur `requested_by`.
+CREATE INDEX sessions_holder_created_idx ON sessions ((COALESCE(NULLIF(on_behalf_of, ''), requested_by)), created_at DESC, id DESC);
 CREATE INDEX idx_sessions_status ON sessions (status) WHERE status IN ('pending_approval','active');
 -- ADR-0012 : la liste des demandes en attente (« ce que l'appelant peut décider ») lit les lignes
 -- `pending_approval` par échéance croissante, id en départage, bornées à 100. Cet index partiel les sert
@@ -245,6 +252,107 @@ CREATE TABLE session_workflow_outbox (
 );
 CREATE INDEX session_workflow_outbox_due_idx
     ON session_workflow_outbox (due_at, session_id);
+
+-- Session Broker — révisions pas encore attestées par l'Audit Service (ADR-0234, migration 021)
+-- Une entrée par changement, écrite dans sa transaction, supprimée une fois attestée. Des digests, aucune donnée de session.
+CREATE TABLE session_metadata_unattested (
+    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    revision BIGINT NOT NULL,
+    previous_sha256 BYTEA NOT NULL,       -- digest de la révision d'où part le changement ; zéro pour la première
+    metadata_sha256 BYTEA NOT NULL,
+    key_id TEXT NOT NULL,
+    mac BYTEA NOT NULL,                   -- HMAC-SHA-256 sous la clé des métadonnées, domaine séparé
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (session_id, revision)
+);
+
+-- Session Broker — réévaluation des sessions ouvertes (ADR-0223, migration 017)
+-- À part de `sessions` : un passage ne crée pas une révision attestée (ADR-0116).
+CREATE TABLE session_reevaluations (
+    session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+    due_at TIMESTAMPTZ NOT NULL,          -- prochaine réévaluation
+    lease_until TIMESTAMPTZ,              -- une réplique s'en occupe
+    first_failed_at TIMESTAMPTZ,          -- départ du délai de grâce
+    alert_due_at TIMESTAMPTZ,             -- alerte de panne pas encore à l'audit
+    end_reason TEXT NOT NULL DEFAULT '' CHECK (end_reason IN ('', 'access_revoked', 'reevaluation_unavailable')),
+    end_cause TEXT NOT NULL DEFAULT '',
+    audit_due_at TIMESTAMPTZ,             -- fin pas encore à l'audit
+    change_ref TEXT NOT NULL DEFAULT ''   -- changement signalé qui la rend due, « kind:identifiant » (migration 018)
+);
+CREATE INDEX session_reevaluations_due_idx ON session_reevaluations (due_at);
+CREATE INDEX session_reevaluations_audit_idx ON session_reevaluations (audit_due_at) WHERE audit_due_at IS NOT NULL;
+CREATE INDEX session_reevaluations_alert_idx ON session_reevaluations (alert_due_at) WHERE alert_due_at IS NOT NULL;
+
+-- Session Broker — changements signalés par les autres services (ADR-0223 §4, migration 018), gardés 30 jours
+CREATE TABLE session_reevaluation_requests (
+    kind TEXT NOT NULL CHECK (kind IN ('policy', 'user', 'account')),
+    cause_event_id TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    received_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (kind, cause_event_id)
+);
+
+-- Outbox des mêmes changements, une table par émetteur : authorization_access_changes (migration 004),
+-- authentication_access_changes (018), password_vault_access_changes (014). Écrite dans la transaction
+-- du changement, effacée une fois le Broker prévenu ou après une heure.
+CREATE TABLE authorization_access_changes (
+    id TEXT PRIMARY KEY,
+    subject TEXT NOT NULL,                -- la politique, l'utilisateur ou le compte
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Authentication — événements d'audit dus (ADR-0229 §10, migration 019) : écrits dans la transaction
+-- qui retire un accès, effacés une fois l'Audit Service servi.
+CREATE TABLE authentication_audit_owed (
+    seq BIGSERIAL PRIMARY KEY,
+    actor_id TEXT NOT NULL,
+    action TEXT NOT NULL,
+    resource_type TEXT NOT NULL,
+    resource_id TEXT NOT NULL,
+    details JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT now()  -- bail : aucune autre réplique ne le prend avant
+);
+
+-- Authorization — la même table, pour les politiques (ADR-0225 §9, migration 005) : un `deny` et la
+-- politique d'amorçage y écrivent leur `authz.policy_created` dans leur transaction. Un `allow` n'y
+-- passe pas : son événement est accepté par l'Audit Service avant la validation.
+-- Le retrait d'un `allow` y écrit aussi le sien, `authz.policy_withdrawn` (ADR-0231).
+CREATE TABLE authorization_audit_owed (LIKE authentication_audit_owed);  -- mêmes colonnes
+
+-- Authorization — politiques retirées (ADR-0231, migration 006) : la ligne quitte `policies` pour cette
+-- table dans une seule instruction. Aucune décision ne la lit.
+CREATE TABLE policies_withdrawn (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    role TEXT NOT NULL,
+    resource_pattern TEXT NOT NULL,
+    action_pattern TEXT NOT NULL,
+    effect TEXT NOT NULL CHECK (effect IN ('allow','deny')),
+    created_by TEXT,
+    created_at TIMESTAMPTZ NOT NULL,
+    withdrawn_by TEXT NOT NULL,
+    withdrawn_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    reason TEXT NOT NULL
+);
+
+-- Authentication — relecture des annuaires (ADR-0229 §12, migration 020) : une ligne par annuaire.
+CREATE TABLE directory_resyncs (
+    identity_provider TEXT PRIMARY KEY,         -- '' : celui des variables LDAP_*
+    next_at TIMESTAMPTZ NOT NULL,               -- la réplique qui l'avance fait la passe
+    alert TEXT NOT NULL DEFAULT '',             -- l'échec déjà signalé, '' s'il n'y en a pas
+    alerted_at TIMESTAMPTZ
+);
+
+-- Authentication — codes d'activation (ADR-0229 §8, migration 021) : un par compte, effacé quand il
+-- sert, quand un rôle est ajouté et quand le compte est désactivé.
+CREATE TABLE user_activation_codes (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE RESTRICT,
+    code_hash BYTEA NOT NULL CHECK (octet_length(code_hash) = 32),  -- SHA-256 ; jamais le code
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 
 -- Workflow Service — implémenté : services/access/workflow-service/migrations.
 -- Aucune FK vers users/sessions/privileged_accounts : les identités et sessions
@@ -277,6 +385,7 @@ CREATE TABLE workflow_requests (
     resource_type TEXT NOT NULL CHECK (resource_type = 'session'),
     resource_id TEXT NOT NULL,
     requester_user_id TEXT NOT NULL,
+    initiator_user_id TEXT NOT NULL DEFAULT '' CHECK (initiator_user_id <> requester_user_id), -- ADR-0207 : qui a ouvert la session pour le demandeur ; vide sinon
     account_id TEXT NOT NULL,
     ticket_reference TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL CHECK (status IN ('pending','approved','rejected','expired','cancelled')),
@@ -501,6 +610,10 @@ CREATE INDEX IF NOT EXISTS sessions_after_use_owed_idx ON sessions (id) WHERE af
 
 `services/vault/password-vault/migrations/012_ssh_tunnel_policy.sql` ajoute à `privileged_accounts` une politique JSONB `{ "destinations": [{"host": "db.internal", "port": 5432}] }`. La liste est vide par défaut, limitée à 32 destinations exactes et sans joker/plage. `services/access/session-broker/migrations/012_ssh_tunnel_capability.sql` ajoute `sessions.ssh_tunnel_allowed`, une capacité de session vérifiée par Authorization à la création et incluse comme queue facultative `0x02` dans le MAC ADR-0116 : `FALSE` conserve exactement l'encodage des anciennes lignes ; `TRUE` ajoute le marqueur signé. Le Broker transmet au ticket proxy l'acteur, le compte, le droit et l'instantané normalisé de la liste ; le proxy ne fait confiance ni au client SSH ni à une destination non présente dans cette liste.
 
+### Politique de commande SSH (ADR-0228)
+
+`services/vault/password-vault/migrations/017_command_policy.sql` ajoute à `privileged_accounts` la colonne `command_policy`, par exemple `{"rules": [{"command": "systemctl stop", "outcome": "deny"}], "otherwise": "allow"}`. Le défaut ne change rien aux comptes existants. La base borne la forme et le nombre de règles ; le Vault valide le reste à l'écriture et à la lecture (`pkg/cmdpolicy`). La politique appliquée à une connexion n'est pas copiée en base : son empreinte est dans l'événement `session.connect`.
+
 ### Revue d'un break-glass accordé (ADR-0193)
 
 `services/access/session-broker/migrations/010_breakglass_review.sql` : quatre colonnes additives, sous le MAC de la ligne (ADR-0116) en **fin facultative** de la forme canonique — une ligne sans dette s'encode exactement comme avant, aucune n'est ré-attestée. La dette est écrite par la comparaison-échange de l'approbation, ou par l'insertion d'un break-glass accordé sans approbation ; la revue, par sa propre comparaison-échange (`reviewed_at IS NULL`), une seule fois.
@@ -659,19 +772,22 @@ CREATE TABLE mfa_action_grants (
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     session_id TEXT NOT NULL, account_id TEXT NOT NULL,
     protocol TEXT NOT NULL CHECK (protocol IN ('ssh', 'vnc', 'rdp')),
-    action TEXT NOT NULL CHECK (action IN ('secret:inject', 'secret:paste')),
+    action TEXT NOT NULL CHECK (action IN ('secret:inject', 'secret:paste', 'session:observe', 'session:takeover')),  -- migration 022
     expires_at TIMESTAMPTZ NOT NULL, consumed_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE TABLE mfa_action_challenges (
     challenge_hash BYTEA PRIMARY KEY CHECK (octet_length(challenge_hash) = 32),
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     session_id TEXT NOT NULL, account_id TEXT NOT NULL,
-    protocol TEXT NOT NULL CHECK (protocol IN ('ssh', 'vnc', 'rdp')),
-    action TEXT NOT NULL CHECK (action IN ('secret:inject', 'secret:paste')),
+    protocol TEXT NOT NULL, action TEXT NOT NULL,
+    target TEXT NOT NULL DEFAULT '', request_digest TEXT NOT NULL DEFAULT '',  -- migration 021
+    -- soit une action de session (session, compte, protocole), soit un geste sur un compte (target, request_digest)
     factors TEXT[] NOT NULL, webauthn_session BYTEA,
     attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
     expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 ```
+
+La migration `021_user_administration.sql` admet `session:observe`, qui manquait, et les gestes d'administration des comptes (ADR-0229 §9) : ceux-ci n'ont jamais de grant. La migration `022_takeover_step_up.sql` admet `session:takeover` (ADR-0206), que le service refusait aussi. La migration `023_policy_withdrawal_step_up.sql` admet `authz:policy:withdraw` (ADR-0231), sous la forme des gestes de comptes : une cible et une empreinte, jamais de grant. La migration `024_policy_creation_step_up.sql` admet de même `authz:policy:create` (ADR-0232).
 
 La vérification TOTP avance `totp_last_step` par compare-échange ; WebAuthn réutilise le vérificateur RP/origin existant. Aucun jeton de connexion n'est émis par ce parcours.
 
@@ -689,6 +805,25 @@ CREATE TABLE IF NOT EXISTS alert_outbox (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_alert_outbox_due ON alert_outbox (due_at);
+```
+
+### Curseur de l'export vers un SIEM (ADR-0227)
+
+`services/recording-audit/audit-service/migrations/008_audit_export_cursor.sql` : jusqu'où chaque série est allée, une ligne par série. Les événements ne sont pas recopiés : `audit_events` est la file. La ligne n'avance que si elle porte encore le numéro que le service y a laissé.
+
+```sql
+CREATE TABLE IF NOT EXISTS audit_export_cursor (
+    name               TEXT PRIMARY KEY,
+    sequence           BIGINT NOT NULL CHECK (sequence >= 0),
+    event_id           TEXT NOT NULL,             -- '' avant le premier événement de la chaîne
+    event_hash         BYTEA,
+    event_hash_version INTEGER NOT NULL,
+    announced_host     TEXT NOT NULL DEFAULT '',  -- l'hôte pour lequel audit.export_started a été écrit
+    active             BOOLEAN NOT NULL DEFAULT TRUE,
+    failing_since      TIMESTAMPTZ,
+    reported_reason    TEXT NOT NULL DEFAULT '',  -- celui d'audit.export_failing, '' s'il n'est pas écrit
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 ```
 
 ### File de détection et occurrences d’alertes de session (ADR-0117/0122)
@@ -765,6 +900,17 @@ Les tables déjà livrées sont conservées ici comme référence du schéma ré
 |---|---|---|
 | `snippets` | API Gateway | Snippets SSH personnels, propriété serveur, quota atomique et texte monoligne (ADR-0203) |
 | `session_workflow_outbox` | Session Broker | Dispatch durable, loué et idempotent des demandes ordinaires vers Workflow (ADR-0138) |
+| `session_shadow_audit_outbox` | Session Broker | Événements d'audit dus pour la réponse du titulaire et la fin, d'une observation (ADR-0205) ou d'une prise en main (ADR-0206), inscrits dans la transaction qui les enregistre |
+| `session_reevaluations` | Session Broker | Échéance, bail et délai de grâce de la réévaluation des sessions ouvertes, et dette d'audit de leur coupure (ADR-0223) |
+| `session_metadata_unattested` | Session Broker | Révisions signées d'une session pas encore attestées par l'Audit Service, pour les attester dans l'ordre après une panne (ADR-0234) |
+| `session_reevaluation_requests` | Session Broker | Changements d'accès signalés, pour ne traiter chacun qu'une fois (ADR-0223 §4) |
+| `audit_export_cursor` | Audit Service | Avancée de chaque série de l'export vers un SIEM (ADR-0227) |
+| `authorization_access_changes`, `authentication_access_changes`, `password_vault_access_changes` | Authorization, Authentication, Password Vault | Outbox des changements à signaler au Session Broker (ADR-0223 §4) |
+| `authentication_audit_owed` | Authentication | Événements d'audit dus pour une désactivation ou un retrait de rôles (ADR-0229 §10) |
+| `authorization_audit_owed` | Authorization | Événements d'audit dus pour un `deny` créé (ADR-0225 §9) ou un `allow` retiré (ADR-0231) |
+| `policies_withdrawn` | Authorization | Politiques retirées, avec l'auteur, la date et le motif ; aucune décision ne la lit (ADR-0231 §8) |
+| `directory_resyncs` | Authentication | Échéance de la relecture de chaque annuaire, et échec déjà signalé (ADR-0229 §12) |
+| `user_activation_codes` | Authentication | Empreinte du code d'activation d'un compte local, 24 h, une fois (ADR-0229 §8) |
 | `approval_hierarchy_state`, `approver_hierarchy`, `workflow_requests`, `workflow_approvals`, `workflow_audit_outbox` | Workflow Service | Hiérarchie N+1, snapshot immuable, décisions optimistes, expiration et outbox d'audit (ADR-0138) |
 | `notification_log` | Notification Service | Traçabilité des envois Slack/Teams/email |
 | `mfa_factors` | MFA Service | Facteurs enrôlés par utilisateur (TOTP, WebAuthn, PKI) |
@@ -788,6 +934,10 @@ ALTER TABLE privileged_accounts
 ```
 
 `shadow_enabled=false` désactive toute demande Shadow, même si une politique RBAC existe. `shadow_consent_required=true` est le défaut ; `false` n'est accepté que par une configuration explicite administrée et auditée. `shadow_default_duration_minutes` est la durée par défaut, pas un plafond configurable au-delà de 60 minutes. Le plafond dur est 3 600 secondes par session cible.
+
+La migration `015_takeover_max_minutes.sql` ajoute `takeover_max_minutes INTEGER NOT NULL DEFAULT 15`, entre 1 et 15 : la durée maximale d'une prise en main sur ce compte (ADR-0206).
+
+La migration `016_ssh_authentication.sql` ajoute `ssh_authentication TEXT NOT NULL DEFAULT 'password'` : `password`, ou `certificate` pour un compte SSH sans secret stocké (ADR-0226). Une contrainte refuse `certificate` avec un autre protocole, une rotation ou un compte de réconciliation. Un tel compte n'a aucune ligne dans `vault_secrets` : le code refuse d'y en écrire une, sous le verrou de la ligne du compte. Convertir un compte existant supprime toutes les siennes, anciennes versions comprises, dans la même transaction que le changement ; c'est la seule suppression définitive de secrets dans cette base, avec celle d'une version en attente que la cible a refusée.
 
 ### Session Broker — demandes et budget cumulatif
 

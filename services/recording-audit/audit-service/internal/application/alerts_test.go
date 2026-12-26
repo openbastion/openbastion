@@ -73,6 +73,36 @@ func TestAlerts_AnotherServiceCannotRaiseTheVaultsAlert(t *testing.T) {
 	}
 }
 
+// ADR-0223: open sessions that nobody can answer for page the on-call, on the Broker's word only.
+func TestAlerts_TheBrokersOutageIsPushed_AndNobodyElses(t *testing.T) {
+	ctx := context.Background()
+	rec := &alertRecorder{}
+	svc := application.NewAuditService(infrastructure.NewInMemoryStore()).WithAlertNotifier(rec, false)
+	for _, emitter := range []string{mtls.SSHProxy, mtls.PasswordVault, "", mtls.SessionBroker} {
+		if _, err := svc.EmitEventAs(ctx, emitter, "", "session.reevaluation_unavailable", "session", "s_1", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := rec.got(); len(got) != 1 || got[0].Emitter != mtls.SessionBroker {
+		t.Fatalf("pushed: %+v, want the Broker's alone", got)
+	}
+}
+
+// ADR-0229: a directory that is no longer read again pages the on-call, on Authentication's word only.
+func TestAlerts_AStaleDirectoryIsPushed_OnAuthenticationsWordOnly(t *testing.T) {
+	ctx := context.Background()
+	rec := &alertRecorder{}
+	svc := application.NewAuditService(infrastructure.NewInMemoryStore()).WithAlertNotifier(rec, false)
+	for _, emitter := range []string{mtls.SessionBroker, mtls.APIGateway, "", mtls.Authentication} {
+		if _, err := svc.EmitEventAs(ctx, emitter, "", "auth.directory_resync_failed", "directory", "corp", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := rec.got(); len(got) != 1 || got[0].Emitter != mtls.Authentication {
+		t.Fatalf("pushed: %+v, want Authentication's alone", got)
+	}
+}
+
 func TestAlerts_WithoutInternalTLSNoEmitterIsNamed_AndTheAlertIsPushedOnlyIfAllowed(t *testing.T) {
 	ctx := context.Background()
 	rec := &alertRecorder{}

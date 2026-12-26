@@ -3,18 +3,19 @@ module github.com/openbastion/openbastion/services/proxy/ssh-proxy
 go 1.26.0
 
 require (
-	github.com/coder/websocket v1.8.16
+	github.com/coder/websocket v1.8.17
 	github.com/openbastion/openbastion/pkg/processsecurity v0.0.0-20261123171932-2a177f4763d3
 	github.com/openbastion/openbastion/pkg/proxycore v0.0.0
 	github.com/openbastion/openbastion/pkg/securemem v0.0.0-20261123171932-2a177f4763d3
-	golang.org/x/crypto v0.60.0
+	golang.org/x/crypto v0.62.0
 )
 
 require (
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/spf13/cobra v1.10.2 // indirect
 	github.com/spf13/pflag v1.0.9 // indirect
-	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
+	mvdan.cc/sh/v3 v3.15.0 // indirect
 )
 
 // Un replace local explicite vers pkg/proxycore : il lève l'ambiguïté du mode
@@ -62,3 +63,13 @@ replace github.com/openbastion/openbastion/pkg/terminalstream => ../../../pkg/te
 replace github.com/openbastion/openbastion/pkg/sftpstream => ../../../pkg/sftpstream
 
 replace github.com/openbastion/openbastion/pkg/sshtunnel => ../../../pkg/sshtunnel
+
+// The one way to connect to a target (ADR-0222). A local replace, as for pkg/mtls.
+require github.com/openbastion/openbastion/pkg/targetdial v0.0.0
+
+replace github.com/openbastion/openbastion/pkg/targetdial => ../../../pkg/targetdial
+
+// The command policy of an account and its judge (ADR-0228).
+require github.com/openbastion/openbastion/pkg/cmdpolicy v0.0.0
+
+replace github.com/openbastion/openbastion/pkg/cmdpolicy => ../../../pkg/cmdpolicy

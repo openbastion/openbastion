@@ -56,7 +56,7 @@ func testScreenTicketHidden(t *testing.T, protocol string) {
 		t.Fatalf("cookies=%#v", cookies)
 	}
 	c := cookies[0]
-	if c.Name != "ob_screen_attach" || !c.HttpOnly || c.Secure || c.Path != "/sessions/session-1/screen" || c.SameSite != http.SameSiteStrictMode {
+	if c.Name != "ob_session_attach" || !c.HttpOnly || c.Secure || c.Path != "/sessions/session-1" || c.SameSite != http.SameSiteStrictMode {
 		t.Fatalf("unsafe attach cookie: %#v", c)
 	}
 	if strings.Contains(w.Body.String(), "secret-ticket-never-returned") || strings.Contains(w.Body.String(), "rdp-vnc-proxy:8090") {
@@ -69,15 +69,54 @@ func testScreenTicketHidden(t *testing.T, protocol string) {
 	if response["protocol"] != protocol || response["attach"] != "/sessions/session-1/screen" {
 		t.Fatalf("response=%v", response)
 	}
-	attach, err := g.screenAttaches.Consume(c.Value, "session-1", time.Now())
+	if w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("the attach answer may be cached")
+	}
+	attachID, _ := response["attachId"].(string)
+	if attachID == "" || attachID == c.Value {
+		t.Fatalf("attachId=%q", attachID)
+	}
+	// The cookie alone attaches nothing.
+	if _, err := g.screenAttaches.Consume(c.Value, "", "session-1", time.Now()); err == nil {
+		t.Fatal("the cookie attached without a ticket")
+	}
+
+	// The second step: a ticket for the user the token names, and nobody else.
+	ask := func(user, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/sessions/session-1/attach-ticket", strings.NewReader(body))
+		r.AddCookie(cookie)
+		w := httptest.NewRecorder()
+		g.handleScreenAttachTicket(w, r, identity{UserID: user}, "session-1", cookie.Value)
+		return w
+	}
+	good := `{"attachId":"` + attachID + `"}`
+	if w := ask("somebody-else", good, c); w.Code != http.StatusConflict {
+		t.Fatalf("another user got status %d", w.Code)
+	}
+	if w := ask("operator-1", `{"attachId":"`+attachID+`","userId":"operator-1"}`, c); w.Code != http.StatusBadRequest {
+		t.Fatalf("an unknown field got status %d", w.Code)
+	}
+	issued := ask("operator-1", good, c)
+	var ticket terminalAttachTicketResponse
+	if issued.Code != http.StatusOK || json.Unmarshal(issued.Body.Bytes(), &ticket) != nil {
+		t.Fatalf("status=%d body=%s", issued.Code, issued.Body.String())
+	}
+	if ticket.Protocol != protocol || ticket.Channel != "screen" || ticket.AttachID != attachID || len(ticket.Ticket) < 43 || time.Until(ticket.ExpiresAt) > 30*time.Second {
+		t.Fatalf("ticket=%#v", ticket)
+	}
+	if issued.Header().Get("Cache-Control") != "no-store" || strings.Contains(issued.Body.String(), "secret-ticket-never-returned") {
+		t.Fatalf("headers=%v body=%s", issued.Header(), issued.Body.String())
+	}
+	attach, err := g.screenAttaches.Consume(c.Value, ticket.Ticket, "session-1", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if attach.Ticket != "secret-ticket-never-returned" || attach.Endpoint != "rdp-vnc-proxy:8090" {
 		t.Fatalf("stored attach=%#v", attach)
 	}
-	if _, err := g.screenAttaches.Consume(c.Value, "session-1", time.Now()); err == nil {
-		t.Fatal("attach cookie was reusable")
+	g.screenAttaches.ReleaseSession("session-1")
+	if _, err := g.screenAttaches.Consume(c.Value, ticket.Ticket, "session-1", time.Now()); err == nil {
+		t.Fatal("the attach ticket was reusable")
 	}
 }
 
@@ -183,76 +222,240 @@ func TestRelayScreenWebSocketsRelaysValidatedBinaryMessagesBothWays(t *testing.T
 	}
 }
 
-// The cookie is what attaches a session. A page of another site must not be able to spend it,
-// and a refused upgrade must leave it to its owner.
-func TestScreenAttach_RefusesAnotherOriginWithoutSpendingTheCookie(t *testing.T) {
-	dial := func(url, origin, cookie string) (*websocket.Conn, int, error) {
-		headers := http.Header{"Cookie": {"ob_screen_attach=" + cookie}}
-		if origin != "" {
-			headers.Set("Origin", origin)
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		conn, resp, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: headers, Subprotocols: []string{"openbastion.screen.v1"}})
-		status := 0
-		if resp != nil {
-			status = resp.StatusCode
-		}
-		return conn, status, err
-	}
-	register := func(t *testing.T, g *GatewayServer) string {
-		t.Helper()
-		token, err := g.screenAttaches.Register(gatewayinfra.ScreenAttach{SessionID: "s1", UserID: "u1", Endpoint: "proxy:8090", Ticket: "ticket", ExpiresAt: time.Now().Add(time.Minute)})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return token
-	}
-	serve := func(t *testing.T, g *GatewayServer) string {
-		t.Helper()
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { g.handleScreenAttach(w, r, "s1") }))
-		t.Cleanup(srv.Close)
-		return "ws" + strings.TrimPrefix(srv.URL, "http")
-	}
+type screenBrowser struct {
+	t   *testing.T
+	g   *GatewayServer
+	url string
+}
 
-	dialer := &countingScreenDialer{}
-	g := NewGatewayServer(nil, nil, nil, "", "", "", "", "").WithScreenAttach(dialer, false)
-	url := serve(t, g)
-	token := register(t, g)
-	if conn, status, err := dial(url, "https://evil.example", token); err == nil || status != http.StatusForbidden {
-		if conn != nil {
-			conn.Close(websocket.StatusNormalClosure, "")
+func newScreenBrowser(t *testing.T, g *GatewayServer) screenBrowser {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { g.handleScreenAttach(w, r, "s1") }))
+	t.Cleanup(srv.Close)
+	return screenBrowser{t, g, "ws" + strings.TrimPrefix(srv.URL, "http")}
+}
+
+func (b screenBrowser) ownOrigin() string { return strings.Replace(b.url, "ws://", "http://", 1) }
+
+// grant is what POST /connect then POST /attach-ticket give the owner.
+func (b screenBrowser) grant() (cookie, ticket string) {
+	b.t.Helper()
+	expires := time.Now().Add(time.Minute)
+	id, err := b.g.screenAttaches.Register(gatewayinfra.ScreenAttach{SessionID: "s1", UserID: "u1", Protocol: "vnc", Endpoint: "proxy:8090", Ticket: "ticket", ExpiresAt: expires})
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	if cookie, _, err = b.g.screenAttaches.EnsureSessionCookie("s1", "u1", expires); err != nil {
+		b.t.Fatal(err)
+	}
+	if ticket, _, err = b.g.screenAttaches.IssueAttachTicket(cookie, "s1", "u1", id, time.Now()); err != nil {
+		b.t.Fatal(err)
+	}
+	return cookie, ticket
+}
+
+func (b screenBrowser) dial(origin, cookie string) (*websocket.Conn, int, error) {
+	headers := http.Header{"Origin": {origin}}
+	if cookie != "" {
+		headers.Set("Cookie", "ob_session_attach="+cookie)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	conn, resp, err := websocket.Dial(ctx, b.url, &websocket.DialOptions{HTTPHeader: headers, Subprotocols: []string{"openbastion.screen.v1"}})
+	status := 0
+	if resp != nil {
+		status = resp.StatusCode
+	}
+	if conn != nil {
+		b.t.Cleanup(func() { _ = conn.CloseNow() })
+	}
+	return conn, status, err
+}
+
+func (b screenBrowser) say(conn *websocket.Conn, typ websocket.MessageType, message string) {
+	b.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := conn.Write(ctx, typ, []byte(message)); err != nil {
+		b.t.Fatal(err)
+	}
+}
+
+// closedWith reads until the Gateway closes the stream.
+func (b screenBrowser) closedWith(conn *websocket.Conn) websocket.StatusCode {
+	b.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	for {
+		if _, _, err := conn.Read(ctx); err != nil {
+			return websocket.CloseStatus(err)
 		}
+	}
+}
+
+func attachMessage(ticket string) string { return `{"type":"attach","ticket":"` + ticket + `"}` }
+
+// The cookie travels by itself: a page of another site must not be able to open a stream with it,
+// and a refused upgrade must leave the ticket to its owner.
+func TestScreenAttach_RefusesAnotherOriginWithoutSpendingTheTicket(t *testing.T) {
+	dialer := &countingScreenDialer{}
+	b := newScreenBrowser(t, NewGatewayServer(nil, nil, nil, "", "", "", "", "").WithScreenAttach(dialer, false))
+	cookie, ticket := b.grant()
+	if _, status, err := b.dial("https://evil.example", cookie); err == nil || status != http.StatusForbidden {
 		t.Fatalf("another origin: status %d, err %v", status, err)
 	}
-	if dialer.calls() != 0 {
-		t.Fatal("the proxy was reached for another origin")
-	}
-	// The cookie survived: its owner still attaches.
-	conn, _, err := dial(url, strings.Replace(url, "ws://", "http://", 1), token)
+	conn, _, err := b.dial(b.ownOrigin(), cookie)
 	if err != nil {
 		t.Fatalf("same origin refused: %v", err)
 	}
-	defer conn.Close(websocket.StatusNormalClosure, "")
+	if dialer.calls() != 0 {
+		t.Fatal("the proxy was reached before the ticket")
+	}
+	b.say(conn, websocket.MessageText, attachMessage(ticket))
 	waitForDial(t, dialer, 1)
 
 	// Named, an origin passes; nothing else does.
 	dialer2 := &countingScreenDialer{}
-	g2 := NewGatewayServer(nil, nil, nil, "", "", "", "", "").WithScreenAttach(dialer2, false).WithScreenOrigins([]string{"*.preview.example"})
-	url2 := serve(t, g2)
-	token2 := register(t, g2)
-	if conn, status, err := dial(url2, "https://evil.example", token2); err == nil || status != http.StatusForbidden {
-		if conn != nil {
-			conn.Close(websocket.StatusNormalClosure, "")
-		}
+	b2 := newScreenBrowser(t, NewGatewayServer(nil, nil, nil, "", "", "", "", "").WithScreenAttach(dialer2, false).WithScreenOrigins([]string{"*.preview.example"}))
+	cookie2, ticket2 := b2.grant()
+	if _, status, err := b2.dial("https://evil.example", cookie2); err == nil || status != http.StatusForbidden {
 		t.Fatalf("an origin not named: status %d, err %v", status, err)
 	}
-	conn2, _, err := dial(url2, "https://3000-abc.preview.example", token2)
+	conn2, _, err := b2.dial("https://3000-abc.preview.example", cookie2)
 	if err != nil {
 		t.Fatalf("a named origin refused: %v", err)
 	}
-	defer conn2.Close(websocket.StatusNormalClosure, "")
+	b2.say(conn2, websocket.MessageText, attachMessage(ticket2))
 	waitForDial(t, dialer2, 1)
+}
+
+// ADR-0201: no stream opens on the cookie alone, nor on a first message that is not exactly the
+// ticket's; the proxy is never dialled for one, and the ticket stays its owner's.
+func TestScreenAttach_NeedsTheCookieThenTheTicketBeforeAnyDial(t *testing.T) {
+	dialer := &countingScreenDialer{}
+	b := newScreenBrowser(t, NewGatewayServer(nil, nil, nil, "", "", "", "", "").WithScreenAttach(dialer, false))
+	cookie, ticket := b.grant()
+	for name, value := range map[string]string{"no cookie": "", "an unknown cookie": strings.Repeat("a", 64), "the ticket as a cookie": ticket} {
+		if _, status, err := b.dial(b.ownOrigin(), value); err == nil || status != http.StatusUnauthorized {
+			t.Errorf("%s: status %d, err %v", name, status, err)
+		}
+	}
+	input, err := screenstream.EncodeInput(screenstream.InputEvent{Type: screenstream.InputKey, Flags: screenstream.KeyPressed, Keysym: 0x61})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, m := range map[string]struct {
+		typ  websocket.MessageType
+		text string
+	}{
+		"an input instead of the ticket": {websocket.MessageBinary, string(input)},
+		"the ticket in a binary message": {websocket.MessageBinary, attachMessage(ticket)},
+		"an unknown ticket":              {websocket.MessageText, attachMessage(strings.Repeat("b", 64))},
+		"the cookie as a ticket":         {websocket.MessageText, attachMessage(cookie)},
+		"no type":                        {websocket.MessageText, `{"ticket":"` + ticket + `"}`},
+		"another field":                  {websocket.MessageText, `{"type":"attach","ticket":"` + ticket + `","user":"u2"}`},
+	} {
+		conn, _, err := b.dial(b.ownOrigin(), cookie)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		b.say(conn, m.typ, m.text)
+		if code := b.closedWith(conn); code != websocket.StatusPolicyViolation {
+			t.Errorf("%s: closed with %v", name, code)
+		}
+	}
+	if dialer.calls() != 0 {
+		t.Fatalf("the proxy was dialled %d times without a ticket", dialer.calls())
+	}
+	// Its owner still attaches, once.
+	conn, _, err := b.dial(b.ownOrigin(), cookie)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.say(conn, websocket.MessageText, attachMessage(ticket))
+	waitForDial(t, dialer, 1)
+	b.closedWith(conn)
+	replay, _, err := b.dial(b.ownOrigin(), cookie)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.say(replay, websocket.MessageText, attachMessage(ticket))
+	if code := b.closedWith(replay); code != websocket.StatusPolicyViolation || dialer.calls() != 1 {
+		t.Fatalf("a replayed ticket: closed with %v, %d dials", code, dialer.calls())
+	}
+}
+
+// A page that says nothing does not hold a stream open.
+func TestScreenAttach_ClosesAStreamThatNeverSaysItsTicket(t *testing.T) {
+	t.Parallel()
+	b := newScreenBrowser(t, NewGatewayServer(nil, nil, nil, "", "", "", "", "").WithScreenAttach(&countingScreenDialer{}, false))
+	cookie, _ := b.grant()
+	conn, _, err := b.dial(b.ownOrigin(), cookie)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	b.closedWith(conn)
+	if waited := time.Since(start); waited > 7*time.Second {
+		t.Fatalf("a silent stream was held %s", waited)
+	}
+}
+
+// One public route issues the tickets of every browser stream: a screen's does not depend on the web
+// terminal being on. Once the Broker has ended the session, its cookie and ticket are void; a
+// refusal of the Broker leaves them.
+func TestScreenAttachTicket_ByThePublicRouteAndRevokedWithTheSession(t *testing.T) {
+	brokerStatus := http.StatusForbidden
+	broker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(brokerStatus) }))
+	defer broker.Close()
+	g := NewGatewayServer(nil, nil, nil, "", broker.URL, "", "", "").WithScreenAttach(&countingScreenDialer{}, false)
+	expires := time.Now().Add(time.Minute)
+	attachID, err := g.screenAttaches.Register(gatewayinfra.ScreenAttach{SessionID: "s1", UserID: "u1", Protocol: "rdp", Endpoint: "proxy:8090", Ticket: "ticket", ExpiresAt: expires})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie, _, err := g.screenAttaches.EnsureSessionCookie("s1", "u1", expires)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(method, path, cookieValue string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(`{"attachId":"`+attachID+`"}`))
+		if cookieValue != "" {
+			req.AddCookie(&http.Cookie{Name: "ob_session_attach", Value: cookieValue})
+		}
+		rec := httptest.NewRecorder()
+		g.handleSessionItem(rec, req, identity{UserID: "u1"})
+		return rec
+	}
+	for name, value := range map[string]string{"no cookie": "", "an unknown cookie": strings.Repeat("a", 64)} {
+		if rec := call(http.MethodPost, "/sessions/s1/attach-ticket", value); rec.Code/100 == 2 {
+			t.Fatalf("%s: a ticket was issued: %s", name, rec.Body.String())
+		}
+	}
+	if rec := call(http.MethodGet, "/sessions/s1/attach-ticket", cookie); rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET: status %d", rec.Code)
+	}
+	rec := call(http.MethodPost, "/sessions/s1/attach-ticket", cookie)
+	var issued terminalAttachTicketResponse
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &issued) != nil || issued.Channel != "screen" || issued.Protocol != "rdp" {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := call(http.MethodPost, "/sessions/s1/attach-ticket", cookie); rec.Code != http.StatusConflict {
+		t.Fatalf("a second ticket for one connection: status %d", rec.Code)
+	}
+	if rec := call(http.MethodDelete, "/sessions/s1", ""); rec.Code != http.StatusForbidden || !g.screenAttaches.HoldsCookie(cookie, "s1", time.Now()) {
+		t.Fatalf("a refused termination (status %d) voided the attach", rec.Code)
+	}
+	brokerStatus = http.StatusNoContent
+	if rec := call(http.MethodDelete, "/sessions/s1", ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("termination: status %d", rec.Code)
+	}
+	if g.screenAttaches.HoldsCookie(cookie, "s1", time.Now()) {
+		t.Fatal("the cookie outlived the session")
+	}
+	if _, err := g.screenAttaches.Consume(cookie, issued.Ticket, "s1", time.Now()); err == nil {
+		t.Fatal("the ticket outlived the session")
+	}
 }
 
 type countingScreenDialer struct {

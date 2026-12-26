@@ -50,6 +50,19 @@ Un même domaine peut cumuler I et P : une brique existe, mais la capacité mét
 | Reporting / conformité | P/D | I | I/D | D | I/D | I/D | D | I/D | I | I/D |
 | Desktop client | D | I/D | D | D | D | D | D | D | I/D | D |
 | API / SDK | I (REST, contrats internes) | I | I | I | I | I | I | I | I | I |
+| Garde d'adresse cible à la connexion, après DNS ¹ | P (tunnels seulement) | N | P | I | I | V | P | V | V | N |
+| Réévaluation des sessions ouvertes ¹ | N | P | I | I | I | I | V | I | V | P |
+| Liste des sessions actives, terminaison groupée ¹ | P (en attente seulement ; onglet simulé) | P | I | I | I | I | I | I | I | I |
+| Journal d'audit lisible par l'UI ¹ | P (contrat sans route ; onglet simulé) | I | I | P | I | I | V | I | I | I |
+| Certificats SSH éphémères vers la cible ¹ | N | N | N | N | I | I | N | I | I | N |
+| Politiques de commande (alerte, refus, revue) ¹ | N | P | I | N | I | I | N | N | P | P |
+| Explication et simulation de décision ¹ | N | I | N | N | I | I | N | N | V | P |
+| Conditions horaires, CIDR, validité ¹ | P | P | I | P | I | I | V | P | I | I |
+| Partage, prise en main ¹ | D (ADR-0206) | N | I | N | I | N (édition fermée) | P | N | I | P |
+| Gel ciblé ou total ¹ | N | N | N | N | I | P | N | N | P | N |
+| Filigrane ¹ | N | N | I | N | I | N | V | N | I | P |
+
+¹ Lignes ajoutées le 22 décembre 2026, aux commits listés dans [`2026-12-reference-audit.md`](2026-12-reference-audit.md), section 10. Correspondance avec la première grille de travail : présent → I, partiel → P, conçu → D, absent → N, non vérifié → V.
 
 **Précaution :** les colonnes externes sont des repères d'investigation à partir des README, arbres et échantillons de code consultés. Elles ne constituent pas une certification de chaque fonctionnalité, de chaque édition ou de la dernière version de chaque projet.
 
@@ -156,6 +169,18 @@ Limites :
 - vérifier l'implémentation réelle de Transit, la rotation de KEK et les procédures de restauration ;
 - la découverte automatique de comptes et la rotation de tous les types de secrets ne sont pas établies par ces seuls fichiers.
 
+**Mise à jour du 22 décembre 2026 :** la limite d'ordre et d'exhaustivité décrite ci-dessus est refermée par ADR-0218 (accepté, implémenté), et le stockage vidéo est verrouillé en Compliance par ADR-0219 et ADR-0220.
+
+### 3.7 Chemin de session (ajout du 22 décembre 2026)
+
+Sources : `services/proxy/ssh-proxy/internal/interfaces/ssh_server.go:148`, `ssh_terminal.go:180`, `ssh_sftp.go:150`, `ssh_tunnel.go`, `services/access/session-broker/internal/interfaces/http.go:258`, `web/admin-ui/src/pages/sessions/Sessions.tsx:484`, `web/admin-ui/src/pages/audit/AuditCompliance.tsx:221`.
+
+- Les chemins de session SSH (shell, terminal web, SFTP), RDP (`pkg/rdp/transport.go:99`) et VNC (`pkg/vnc/client.go:128`) ouvrent la socket vers la cible sans contrôle d'adresse ; seul le chemin des tunnels refuse boucle locale et lien local.
+- Aucun composant ne réévalue une session ouverte quand une politique, un utilisateur ou un compte change.
+- `GET /sessions` ne sert que `pending_approval` et `breakglass_review`. Les sessions actives se lisent par `GET /sessions/search` (ADR-0198) ; les composants simulés (`pages/mockup/`) sont supprimés depuis le 23 décembre 2026 (ADR-0195). `/audit/events` est servi par la Gateway et lu par l'onglet Journal de l'Admin UI depuis le 23 décembre 2026 (ADR-0212).
+
+**Conclusion : P pour la supervision, N pour la révocation vivante ; garde d'adresse à généraliser.**
+
 ## 4. Priorisation consolidée
 
 | Priorité | Domaine | Décision attendue |
@@ -163,7 +188,13 @@ Limites :
 | P0 | Statuts et documentation | Une source de vérité des capacités, reliée aux tests et aux ADR |
 | P0 | Database Proxy | Contrat de production et tests end-to-end PostgreSQL |
 | P0 | Audit/archives | Modèle de menace, preuve de rétention, restauration et stockage immuable |
-| P0 | Recording | Intégrité de séquence et complétude des captures |
+| P0 | ~~Recording~~ | ~~Intégrité de séquence et complétude des captures~~ — ADR-0218 |
+| P0 | Garde d'adresse cible (GAP-013) | `pkg/targetdial`, commun aux proxys et au Password Vault (ADR-0222, mis en œuvre) |
+| P0 | Révocation vivante (GAP-014) | Réévaluation périodique et à `connect`, coupure auditée (ADR-0223, mis en œuvre, à l'événement compris) |
+| P0 | Fin du simulé (GAP-015, GAP-016) | Écrans simulés supprimés (ADR-0195, fait). Journal d'audit réel (ADR-0212, fait). Terminaison groupée (ADR-0224, fait) |
+| P1 | Certificats SSH, SIEM, politiques de commande, explication, annuaire | ADR-0226 (certificats SSH) accepté et livré : Vault, proxy, écran, conversion d'un compte ; ADR-0225 (explication) accepté, à mettre en œuvre ; ADR-0228 (politiques de commande) accepté, à mettre en œuvre ; ADR-0227 (SIEM) accepté et livré ; ADR-0229 (annuaire) accepté et livré : désactiver un compte, annuaire relu, routes publiques, écran |
+| P2 | Partage/prise en main, gel, rapports, rotation Windows/PostgreSQL, Kubernetes, HTTP | ADR-0206 ; nouveaux ADR, dont deux décisions de service |
+| P3 | Filigrane, MFA hors bande, GitOps, agents IA (MCP), OT/IACS | Sur demande seulement |
 | P1 | Authorization | Décider d'une évolution ABAC/ReBAC centralisée |
 | P1 | Agent Framework | Contrat d'enrôlement, identité, révocation, mises à jour et tunnels |
 | P1 | Inventory/CMDB | Modèle de ressource, découverte et synchronisation |

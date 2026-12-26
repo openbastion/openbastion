@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Badge, Button, surfaceClass, mutedTextClass } from "@openbastion/ui";
+import { Alert, Badge, Button, mutedTextClass } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
 import { validSession, type MySession } from "../sessions/sessions";
 import { loadApprovals } from "./approvals";
-import { portalActionsClass, portalConfirmClass, portalIdentityClass, portalRequestClass, portalRequestListClass, portalRequestTitleClass, portalResourcesClass, portalSectionHeadClass } from "../../app/portal-classes";
+import { portalCardClass, portalActionsClass, portalConfirmClass, portalIdentityClass, portalRequestClass, portalRequestListClass, portalRequestTitleClass, portalResourcesClass, portalSectionHeadClass } from "../../app/portal-classes";
 
 // The portal's approvals (ADR-0075, UP-06): the requests the caller can decide, and a decision on
 // each after a confirmation that names the request and says what follows. One request per click,
@@ -85,7 +85,7 @@ export function Approvals({ api, me, onSignOut }: { api: Api; me: string; onSign
   }
 
   return (
-    <section className={`${surfaceClass} ${portalResourcesClass}`} aria-labelledby="portal-approvals-title" aria-busy={list.phase === "loading"}>
+    <section className={`${portalCardClass} ${portalResourcesClass}`} aria-labelledby="portal-approvals-title" aria-busy={list.phase === "loading"}>
       <div className={portalSectionHeadClass}>
         <h1 id="portal-approvals-title">{text.approvals.title}</h1>
         <Button type="button" variant="secondary" disabled={list.phase === "loading" || busy} onClick={load}>{text.resources.reload}</Button>
@@ -109,6 +109,7 @@ export function Approvals({ api, me, onSignOut }: { api: Api; me: string; onSign
               </h2>
               <dl className={portalIdentityClass}>
                 <dt>{text.approvals.requester}</dt><dd><code>{s.requestedBy}</code></dd>
+                {s.onBehalfOf ? <><dt>{text.approvals.holder}</dt><dd><code>{s.onBehalfOf}</code></dd></> : null}
                 <dt>{text.resources.protocol}</dt><dd>{s.protocol}</dd>
                 <dt>{text.sessions.justification}</dt><dd>{s.justification || "—"}</dd>
                 {s.ticket ? <><dt>{text.requests.reference}</dt><dd><code>{s.ticket}</code></dd></> : null}
@@ -117,7 +118,7 @@ export function Approvals({ api, me, onSignOut }: { api: Api; me: string; onSign
               </dl>
               {confirming?.id === s.id ? (
                 <div role="group" aria-label={text.approvals.confirmLabel(s.id)} className={portalConfirmClass}>
-                  <p>{confirming.decision === "approve" ? text.approvals.confirmApprove(s.privilegedAccountId) : text.approvals.confirmReject(s.privilegedAccountId)}</p>
+                  <p>{confirming.decision === "approve" ? text.approvals.confirmApprove(s.privilegedAccountId, s.onBehalfOf) : text.approvals.confirmReject(s.privilegedAccountId)}</p>
                   <Button type="button" variant={confirming.decision === "approve" ? "primary" : "danger"} disabled={busy} onClick={() => void decide(s, confirming.decision)}>
                     {busy ? text.approvals.deciding : confirming.decision === "approve" ? text.approvals.confirmApproveButton : text.approvals.confirmRejectButton}
                   </Button>

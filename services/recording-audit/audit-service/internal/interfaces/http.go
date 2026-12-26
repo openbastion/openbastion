@@ -44,7 +44,9 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/audit/v1/verify-chain", s.handleVerifyChain)
 	mux.HandleFunc("/audit/v1/secret-injections", s.handleSecretInjectionReconciliation)
 	mux.HandleFunc("/audit/v1/reports/privileged-activity", s.handlePrivilegedActivityReport)
-	mux.HandleFunc("/audit/v1/me/activity", s.handleMyActivity) // ADR-0163
+	mux.HandleFunc("/audit/v1/me/activity", s.handleMyActivity)       // ADR-0163
+	mux.HandleFunc("/audit/v1/journal/search", s.handleJournalSearch) // ADR-0212
+	mux.HandleFunc("/audit/v1/journal/event", s.handleJournalEvent)   // ADR-0212
 	mux.HandleFunc("/audit/v1/session-metadata/attestations", s.handleAttestSessionMetadata)
 	mux.HandleFunc("/audit/v1/session-metadata/head", s.handleSessionMetadataHead)
 	mux.HandleFunc("/audit/v1/session-alerts/summary", s.handleSessionAlertSummary)
@@ -181,6 +183,11 @@ func (s *HTTPServer) handleVerifyChain(w http.ResponseWriter, r *http.Request) {
 			// (a path) stays in this log.
 			log.Printf("audit-service: verifying the chain: %v", err)
 			http.Error(w, "the anchors of the chain cannot be read: the chain cannot be vouched for", http.StatusServiceUnavailable)
+			return
+		}
+		if errors.Is(err, domain.ErrRemotePointsUnavailable) {
+			log.Printf("audit-service: verifying the chain: %v", err)
+			http.Error(w, "the remote checkpoints of the chain cannot be read: the chain cannot be vouched for", http.StatusServiceUnavailable)
 			return
 		}
 		http.Error(w, err.Error(), http.StatusConflict)

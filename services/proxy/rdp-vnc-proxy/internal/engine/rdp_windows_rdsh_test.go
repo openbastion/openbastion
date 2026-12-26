@@ -40,7 +40,7 @@ func TestRDPWindowsRDSH(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		session, err := (&RDPCodec{TLSRoots: target.roots, DialTimeout: 15 * time.Second, Licenses: cache}).Open(ctx, cred)
+		session, err := (&RDPCodec{Dial: plainDial, TLSRoots: target.roots, DialTimeout: 15 * time.Second, Licenses: cache}).Open(ctx, cred)
 		if err != nil {
 			var failure *proxycore.ScreenFailure
 			if errors.As(err, &failure) {

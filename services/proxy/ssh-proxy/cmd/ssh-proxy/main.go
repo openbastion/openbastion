@@ -25,6 +25,7 @@ import (
 	"github.com/openbastion/openbastion/pkg/processsecurity"
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/pkg/sftpstream"
+	"github.com/openbastion/openbastion/pkg/targetdial"
 	"github.com/openbastion/openbastion/pkg/terminalstream"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/infrastructure"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/interfaces"
@@ -111,7 +112,7 @@ func runService() {
 		}
 		return c
 	}
-	vaultClient := &infrastructure.VaultCredentialHTTPClient{BaseURL: vaultURL, Client: peer(vaultURL, mtls.PasswordVault)}
+	vaultClient := &infrastructure.VaultCredentialHTTPClient{BaseURL: vaultURL, Client: peer(vaultURL, mtls.PasswordVault), SSHCertificates: true}
 	auditClient := &infrastructure.AuditHTTPClient{BaseURL: auditURL, Client: peer(auditURL, mtls.AuditService)}
 	var recorderHTTP *http.Client
 	if recorderURL != "" {
@@ -154,6 +155,12 @@ func runService() {
 	} else {
 		log.Printf("ssh-proxy: browser SFTP is disabled (SSH_WEB_SFTP_ENABLED=false)")
 	}
+	// The addresses a target may have (ADR-0222): a value it cannot read stops the proxy.
+	targetPolicy, err := targetdial.ParsePolicy(os.Getenv("TARGET_ALLOWED_CIDRS"), os.Getenv("TARGET_DENIED_CIDRS"))
+	if err != nil {
+		log.Fatalf("ssh-proxy: %v — refusing to start", err)
+	}
+	log.Printf("ssh-proxy: target addresses: exceptions %s (TARGET_ALLOWED_CIDRS), also refused %s (TARGET_DENIED_CIDRS)", targetPolicy.Allowed(), targetPolicy.Denied())
 	ln, err := net.Listen("tcp", ":"+sshPort)
 	if err != nil {
 		log.Fatalf("ssh listen: %v", err)
@@ -165,6 +172,9 @@ func runService() {
 		WebSFTPEnabled:               webSFTPEnabled,
 		SFTPTransferAudit:            auditClient,
 		TunnelAudit:                  auditClient,
+		CommandAudit:                 auditClient,
+		Targets:                      &targetdial.Dialer{Policy: targetPolicy, Timeout: 10 * time.Second},
+		TargetAudit:                  auditClient,
 		HostSigner:                   hostSigner,
 		Pending:                      pending,
 		Listener:                     listener,
@@ -213,6 +223,7 @@ func runService() {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	go targetPolicy.Announce(ctx, auditClient.AuditTargetPolicy, func(format string, args ...any) { log.Printf("ssh-proxy: "+format, args...) })
 
 	go func() {
 		log.Printf("ssh-proxy: SSH listener on :%s", sshPort)
@@ -225,7 +236,8 @@ func runService() {
 	httpServer := interfaces.NewHTTPServer(pending, endpoint)
 	httpServer.SSH = server
 	httpServer.SecretInputs = secretInputs
-	httpServer.Fetcher = fetcher
+	// A secret typed into a session is a stored one: this client asks for no certificate (ADR-0226).
+	httpServer.Fetcher = proxycore.NewCredentialFetcher(&infrastructure.VaultCredentialHTTPClient{BaseURL: vaultURL, Client: vaultClient.Client}, proxyID)
 	httpServer.SecretAuditor = auditClient
 	httpServer.Admit = listener.Probe // refuse before issuing a ticket, not after
 	// The same registry as the listener's: the route that revokes a session and the

@@ -5,6 +5,7 @@
 // chain.
 //
 //	openbastion-cli user create -authn https://authentication:8086 -username alice -roles platform-admin,vault-admin < password
+//	openbastion-cli user disable -authn https://authentication:8086 -username alice -reason "left the company"
 //	openbastion-cli audit verify-chain -audit https://audit-service:8082
 //
 // A password is read from standard input, never from an argument (an argument is in the
@@ -21,6 +22,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/openbastion/openbastion/pkg/mtls"
 )
@@ -59,12 +61,7 @@ func userCreate(authn, username, display, roles string, stdin io.Reader, stdout 
 	if display == "" {
 		display = username
 	}
-	var list []string
-	for _, r := range strings.Split(roles, ",") {
-		if r = strings.TrimSpace(r); r != "" {
-			list = append(list, r)
-		}
-	}
+	list := roleList(roles)
 	c, err := client(authn, mtls.Authentication)
 	if err != nil {
 		return err
@@ -85,6 +82,105 @@ func userCreate(authn, username, display, roles string, stdin io.Reader, stdout 
 	_ = json.Unmarshal(raw, &created)
 	fmt.Fprintf(stdout, "user %s created (%s) with roles %s\n", username, created.ID, strings.Join(list, ","))
 	return nil
+}
+
+// userDisable ends every access of an account, whoever vouches for it (ADR-0229): its tokens, its
+// logins under way, its trusted devices and its sessions. Its history and its keys stay.
+func userDisable(authn, username, reason string, stdout io.Writer) error {
+	if err := userChange(authn, "disable", username, map[string]any{"username": username, "reason": reason}, reason, http.StatusNoContent, nil); err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "%s is disabled: its tokens and its logins are refused, its sessions are being cut\n", username)
+	return nil
+}
+
+// userEnable lets a disabled account sign in again, with the keys and the second factor it had.
+func userEnable(authn, username, reason string, stdout io.Writer) error {
+	var out struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err := userChange(authn, "enable", username, map[string]any{"username": username, "reason": reason}, reason, http.StatusOK, &out); err != nil {
+		return err
+	}
+	switch {
+	case out.Enabled == nil:
+		return errors.New("user enable: the answer cannot be read")
+	case *out.Enabled:
+		fmt.Fprintf(stdout, "%s can sign in again; the tokens it had stay refused\n", username)
+	default:
+		fmt.Fprintf(stdout, "%s was not disabled: nothing was changed\n", username)
+	}
+	return nil
+}
+
+// userSetRoles replaces the roles of a local account. Those of another come from its provider.
+func userSetRoles(authn, username, roles, reason string, stdout io.Writer) error {
+	list := roleList(roles)
+	var out struct {
+		Added   []string `json:"added"`
+		Removed []string `json:"removed"`
+	}
+	if err := userChange(authn, "roles", username, map[string]any{"username": username, "roles": list, "reason": reason}, reason, http.StatusOK, &out); err != nil {
+		return err
+	}
+	if len(out.Added)+len(out.Removed) == 0 {
+		fmt.Fprintf(stdout, "%s already has these roles: nothing was changed\n", username)
+		return nil
+	}
+	fmt.Fprintf(stdout, "%s: roles added [%s] (from its next login), removed [%s] (at once)\n", username, strings.Join(out.Added, ","), strings.Join(out.Removed, ","))
+	return nil
+}
+
+// userActivationCode gives a local account a new activation code: its holder chooses a password with it
+// (POST /auth/activate). It is shown once, here; the password of now stands until it is used.
+func userActivationCode(authn, username, reason string, stdout io.Writer) error {
+	var out struct {
+		Code      string    `json:"activation_code"`
+		ExpiresAt time.Time `json:"activation_code_expires_at"`
+	}
+	if err := userChange(authn, "activation-code", username, map[string]any{"username": username, "reason": reason}, reason, http.StatusOK, &out); err != nil {
+		return err
+	}
+	if out.Code == "" {
+		return errors.New("user activation-code: the answer cannot be read")
+	}
+	fmt.Fprintf(stdout, "activation code of %s, for one use, until %s:\n%s\n", username, out.ExpiresAt.Format(time.RFC3339), out.Code)
+	return nil
+}
+
+func userChange(authn, route, username string, body map[string]any, reason string, want int, out any) error {
+	name := map[string]string{"disable": "user disable", "enable": "user enable", "roles": "user set-roles", "activation-code": "user activation-code"}[route]
+	if authn == "" || username == "" || reason == "" {
+		return errors.New(name + " needs -authn, -username and -reason")
+	}
+	c, err := client(authn, mtls.Authentication)
+	if err != nil {
+		return err
+	}
+	encoded, _ := json.Marshal(body)
+	resp, err := c.Post(strings.TrimRight(authn, "/")+"/auth/v1/users/"+route, "application/json", bytes.NewReader(encoded))
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if resp.StatusCode != want {
+		return fmt.Errorf("%s: status %d: %s", name, resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	if out != nil && json.Unmarshal(raw, out) != nil {
+		return errors.New(name + ": the answer cannot be read")
+	}
+	return nil
+}
+
+func roleList(roles string) []string {
+	list := []string{}
+	for _, r := range strings.Split(roles, ",") {
+		if r = strings.TrimSpace(r); r != "" {
+			list = append(list, r)
+		}
+	}
+	return list
 }
 
 func verifyChain(audit string, stdout io.Writer) error {

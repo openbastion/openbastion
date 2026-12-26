@@ -22,11 +22,11 @@ func storedPolicies(t *testing.T, policies ...domain.Policy) *application.Author
 	store := infrastructure.NewInMemoryStore()
 	for i := range policies {
 		p := policies[i]
-		if err := store.Create(context.Background(), &p); err != nil {
+		if err := store.Create(context.Background(), &p, func() error { return nil }); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return application.NewAuthorizationService(store)
+	return application.NewAuthorizationService(store, &fakeAudit{}).WithProofs(noFactor{})
 }
 
 func allow(name, role, resource, action string) domain.Policy {
@@ -111,7 +111,7 @@ func TestCreatePolicy_RefusesAnAllowThatWouldCoverBreakGlassWithoutNamingIt(t *t
 	ctx := context.Background()
 	svc := newTestService()
 	for _, pattern := range []string{"*", "b*", "breakglass*", "breakglass-*", "breakglass-a*", "breakglass-approve*"} {
-		_, err := svc.CreatePolicy(ctx, []string{testAdminRole}, "broad", "ops", pattern, "*", domain.EffectAllow, "admin1")
+		_, err := svc.CreatePolicy(ctx, []string{testAdminRole}, "broad", "ops", pattern, "*", domain.EffectAllow, "admin1", "usr_admin1", nil)
 		if !errors.Is(err, domain.ErrBreakGlassNotNamed) {
 			t.Errorf("an allow on %q: error %v, want ErrBreakGlassNotNamed", pattern, err)
 		}
@@ -128,7 +128,7 @@ func TestCreatePolicy_RefusesAnAllowThatWouldCoverBreakGlassWithoutNamingIt(t *t
 		{"*", domain.EffectDeny},           // a broad deny takes nothing away from the rule
 		{"breakglass", domain.EffectAllow}, // exact, no wildcard: it covers only the resource "breakglass"
 	} {
-		if _, err := svc.CreatePolicy(ctx, []string{testAdminRole}, "ok-"+ok.pattern, "ops", ok.pattern, "*", ok.effect, "admin1"); err != nil {
+		if _, err := svc.CreatePolicy(ctx, []string{testAdminRole}, "ok-"+ok.pattern, "ops", ok.pattern, "*", ok.effect, "admin1", "usr_admin1", nil); err != nil {
 			t.Errorf("%s on %q refused: %v", ok.effect, ok.pattern, err)
 		}
 	}
@@ -159,7 +159,7 @@ func TestInertBreakGlassAllows_FindsExactlyTheStoredAllowsTheRuleMakesInert(t *t
 	if len(names) != 2 || names[0] != "everything" || names[1] != "both-sides" {
 		t.Fatalf("inert allows: %v, want [everything both-sides]", names)
 	}
-	if _, err := application.NewAuthorizationService(erroringPolicyRepository{}).InertBreakGlassAllows(context.Background()); err == nil {
+	if _, err := application.NewAuthorizationService(erroringPolicyRepository{}, &fakeAudit{}).WithProofs(noFactor{}).InertBreakGlassAllows(context.Background()); err == nil {
 		t.Fatal("an unreachable store reported no inert allow instead of an error")
 	}
 }

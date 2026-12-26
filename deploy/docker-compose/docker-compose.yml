@@ -59,6 +59,10 @@ services:
       SHADOW_ATTACH_REDIS_USERNAME: ${SHADOW_ATTACH_REDIS_USERNAME:-openbastion-shadow}
       SHADOW_ATTACH_REDIS_PASSWORD: ${SHADOW_ATTACH_REDIS_PASSWORD:?run init.sh or init-redis.sh first}
       SHADOW_ATTACH_REDIS_NAMESPACE: ${SHADOW_ATTACH_REDIS_NAMESPACE:-openbastion:gateway:shadow-attach}
+      # The takeover's identity (ADR-0206), only once init.sh or init-redis.sh has drawn its password.
+      TAKEOVER_ATTACH_REDIS_USERNAME: ${TAKEOVER_ATTACH_REDIS_USERNAME:-openbastion-takeover}
+      TAKEOVER_ATTACH_REDIS_PASSWORD: ${TAKEOVER_ATTACH_REDIS_PASSWORD:-}
+      TAKEOVER_ATTACH_REDIS_NAMESPACE: ${TAKEOVER_ATTACH_REDIS_NAMESPACE:-openbastion:gateway:takeover-attach}
     volumes:
       - redis-acl:/acl
       - ./redis-acl.sh:/deploy/redis-acl.sh:ro
@@ -68,7 +72,7 @@ services:
     network_mode: none
 
   redis:
-    image: redis:8.0-alpine@sha256:5f61955be8ab2ccee9372b84ae4d4da2e2b156f87281e3f218544055e7ee04d4
+    image: redis:8.12-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     restart: unless-stopped
     user: "999:1000"
     mem_limit: 256m
@@ -187,15 +191,24 @@ services:
         SOURCE_REPOSITORY: ${SOURCE_REPOSITORY:-https://github.com/openbastion/openbastion}
         VITE_OPENBASTION_WEB_TERMINAL: ${VITE_OPENBASTION_WEB_TERMINAL:-false}
         VITE_OPENBASTION_WEB_SFTP: ${VITE_OPENBASTION_WEB_SFTP:-false}
+        VITE_SESSION_TAKEOVER_ENABLED: ${SESSION_TAKEOVER_ENABLED:-false} # ADR-0206; one switch for the interfaces, the Broker and the proxy
     entrypoint: ["/usr/local/bin/authentication"]
     environment:
       <<: *tls
       PORT: "8086"
       SKIP_DEMO_SEED: "1"
+      SESSION_BROKER_URL: https://session-broker:8084 # told of what may take a right away (ADR-0223)
       DATABASE_URL: postgres://authentication:${PG_PASSWORD_AUTHENTICATION}@postgres:5432/authentication?sslmode=verify-full&sslrootcert=/pki/ca.pem
       DB_POOL_MAX_OPEN_CONNS: ${AUTHENTICATION_DB_POOL_MAX_OPEN_CONNS-10}
       DB_POOL_MAX_IDLE_CONNS: ${AUTHENTICATION_DB_POOL_MAX_IDLE_CONNS-10}
       TOKEN_SIGNING_KEY_HEX: ${TOKEN_SIGNING_KEY_HEX:?}
+      # The second factor (ADR-0062, ADR-0065), off unless set: MFA_REQUIRED_ROLES and MFA_SECRET_KEY_HEX go
+      # together. Observing a session and taking it over (ADR-0205, ADR-0206) are refused without one.
+      MFA_REQUIRED_ROLES: ${MFA_REQUIRED_ROLES:-}
+      MFA_PHISHING_RESISTANT_ROLES: ${MFA_PHISHING_RESISTANT_ROLES:-}
+      MFA_SECRET_KEY_HEX: ${MFA_SECRET_KEY_HEX:-}
+      WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-}
+      WEBAUTHN_ORIGINS: ${WEBAUTHN_ORIGINS:-}
       MFA_TRUST_DEVICE_DAYS: ${MFA_TRUST_DEVICE_DAYS:-0} # ADR-0178; disabled by default
       MFA_PUSH_APPROVAL: ${MFA_PUSH_APPROVAL:-off} # ADR-0179; disabled by default
       # Every login is written to the audit before its token is issued (ADR-0064).
@@ -215,6 +228,9 @@ services:
     environment:
       <<: *tls
       PORT: "8083"
+      SESSION_BROKER_URL: https://session-broker:8084 # told of what may take a right away (ADR-0223)
+      AUDIT_URL: https://audit-service:8082 # the creation of a policy is written there (ADR-0225)
+      AUTHENTICATION_URL: https://authentication:8086 # asked for the second factor of a creation or a withdrawal (ADR-0231, ADR-0232)
       DATABASE_URL: postgres://authorization:${PG_PASSWORD_AUTHORIZATION}@postgres:5432/authorization?sslmode=verify-full&sslrootcert=/pki/ca.pem
       DB_POOL_MAX_OPEN_CONNS: ${AUTHORIZATION_DB_POOL_MAX_OPEN_CONNS-10}
       DB_POOL_MAX_IDLE_CONNS: ${AUTHORIZATION_DB_POOL_MAX_IDLE_CONNS-10}
@@ -238,10 +254,14 @@ services:
       AUTHORIZATION_URL: https://authorization:8083
       # Rotations are written to the audit before the target is touched (ADR-0037).
       AUDIT_URL: https://audit-service:8082
+      SESSION_BROKER_URL: https://session-broker:8084 # told of what may take a right away (ADR-0223)
       DATABASE_URL: postgres://password_vault:${PG_PASSWORD_PASSWORD_VAULT}@postgres:5432/password_vault?sslmode=verify-full&sslrootcert=/pki/ca.pem
       DB_POOL_MAX_OPEN_CONNS: ${PASSWORD_VAULT_DB_POOL_MAX_OPEN_CONNS-10}
       DB_POOL_MAX_IDLE_CONNS: ${PASSWORD_VAULT_DB_POOL_MAX_IDLE_CONNS-10}
       KMS_KEY_HEX: ${VAULT_KMS_KEY_HEX:?}
+      # The addresses a target may have (ADR-0222): exceptions to what is refused by default, and more to refuse.
+      TARGET_ALLOWED_CIDRS: ${TARGET_ALLOWED_CIDRS:-}
+      TARGET_DENIED_CIDRS: ${TARGET_DENIED_CIDRS:-}
     volumes:
       - {type: volume, source: pki, target: /pki, read_only: true, volume: {subpath: password-vault}}
     healthcheck:
@@ -330,7 +350,7 @@ services:
 
   seaweedfs:
     profiles: [recording]
-    image: chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
+    image: chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168
     restart: unless-stopped
     user: "1000:1000"
     read_only: true
@@ -457,6 +477,9 @@ services:
       AUDIT_URL: https://audit-service:8082
       RECORDER_URL: https://command-recorder:8087
       RECORDING_POLICY: required
+      # The addresses a target may have (ADR-0222): exceptions to what is refused by default, and more to refuse.
+      TARGET_ALLOWED_CIDRS: ${TARGET_ALLOWED_CIDRS:-}
+      TARGET_DENIED_CIDRS: ${TARGET_DENIED_CIDRS:-}
       SSH_WEB_SFTP_ENABLED: ${SSH_WEB_SFTP_ENABLED:-false}
       SSH_WEB_SFTP_MAX_BYTES_PER_SECOND: ${SSH_WEB_SFTP_MAX_BYTES_PER_SECOND:-1048576}
     # Recording is required: the proxy waits for a recorder that could record (ADR-0008, ADR-0190).
@@ -488,6 +511,9 @@ services:
       VIDEO_RECORDER_GRPC_URL: https://video-recorder:8089
       RDP_VNC_PROXY_PUBLIC_ENDPOINT: rdp-vnc-proxy:8090
       TARGET_TLS_ROOTS_FILE: /run/secrets/screen-target-ca
+      # The addresses a target may have (ADR-0222): exceptions to what is refused by default, and more to refuse.
+      TARGET_ALLOWED_CIDRS: ${TARGET_ALLOWED_CIDRS:-}
+      TARGET_DENIED_CIDRS: ${TARGET_DENIED_CIDRS:-}
       # RDP, here and at the Broker (ADR-0088): on by default since 13 November 2026; "false" at either shuts it.
       RDP_ENABLED: ${RDP_ENABLED:-true}
       # The pointer drawn into each frame, shown and recorded alike (ADR-0091); "false" to leave it out.
@@ -498,6 +524,8 @@ services:
       SCREEN_RESIZE: ${SCREEN_RESIZE:-true}
       # The clipboard of an RDP session, text only, each direction by its right (ADR-0096): "false" to keep it shut.
       SCREEN_CLIPBOARD: ${SCREEN_CLIPBOARD:-true}
+      # An administrator typing in someone else's session (ADR-0206): off, here and at the Broker, unless "true".
+      RDPVNC_TAKEOVER_ENABLED: ${SESSION_TAKEOVER_ENABLED:-false}
       SCREEN_RDPGFX: ${SCREEN_RDPGFX:-true}
     secrets: [screen-target-ca]
     volumes:
@@ -555,6 +583,11 @@ services:
       WORKFLOW_SERVICE_URL: https://workflow-service:8091
       SSH_PROXY_URL: https://ssh-proxy:8085
       RDP_VNC_PROXY_URL: https://rdp-vnc-proxy:8090
+      # A user's current state and roles, asked again at connect and while a session is open (ADR-0223).
+      AUTHENTICATION_URL: https://authentication:8086
+      SESSION_REEVALUATION_SECONDS: ${SESSION_REEVALUATION_SECONDS:-60}
+      SESSION_REEVALUATION_GRACE_SECONDS: ${SESSION_REEVALUATION_GRACE_SECONDS:-300}
+      SESSION_TAKEOVER_ENABLED: ${SESSION_TAKEOVER_ENABLED:-false} # ADR-0206; docs/administration/session-takeover.md
       RDP_ENABLED: ${RDP_ENABLED:-true}
       DATABASE_URL: postgres://session_broker:${PG_PASSWORD_SESSION_BROKER}@postgres:5432/session_broker?sslmode=verify-full&sslrootcert=/pki/ca.pem
       DB_POOL_MAX_OPEN_CONNS: ${SESSION_BROKER_DB_POOL_MAX_OPEN_CONNS-10}
@@ -564,6 +597,7 @@ services:
     depends_on:
       pki: {condition: service_completed_successfully}
       postgres: {condition: service_healthy}
+      authentication: {condition: service_healthy}
       authorization: {condition: service_healthy}
       password-vault: {condition: service_healthy}
       audit-service: {condition: service_healthy}
@@ -617,6 +651,17 @@ services:
       SHADOW_ATTACH_REDIS_TLS_CERT_FILE: /pki/cert.pem
       SHADOW_ATTACH_REDIS_TLS_KEY_FILE: /pki/key.pem
       SHADOW_ATTACH_REDIS_ENCRYPTION_KEY: ${SHADOW_ATTACH_REDIS_ENCRYPTION_KEY:?run init.sh or init-redis.sh first}
+      # ADR-0206: with "redis" and no secrets (init-redis.sh has not run), the Gateway refuses to start.
+      WEB_TAKEOVER_ATTACH_STORE: ${WEB_TAKEOVER_ATTACH_STORE:-disabled}
+      TAKEOVER_ATTACH_REDIS_ADDR: redis:6379
+      TAKEOVER_ATTACH_REDIS_USERNAME: ${TAKEOVER_ATTACH_REDIS_USERNAME:-openbastion-takeover}
+      TAKEOVER_ATTACH_REDIS_PASSWORD: ${TAKEOVER_ATTACH_REDIS_PASSWORD:-}
+      TAKEOVER_ATTACH_REDIS_NAMESPACE: ${TAKEOVER_ATTACH_REDIS_NAMESPACE:-openbastion:gateway:takeover-attach}
+      TAKEOVER_ATTACH_REDIS_TLS_SERVER_NAME: redis
+      TAKEOVER_ATTACH_REDIS_TLS_CA_FILE: /pki/ca.pem
+      TAKEOVER_ATTACH_REDIS_TLS_CERT_FILE: /pki/cert.pem
+      TAKEOVER_ATTACH_REDIS_TLS_KEY_FILE: /pki/key.pem
+      TAKEOVER_ATTACH_REDIS_ENCRYPTION_KEY: ${TAKEOVER_ATTACH_REDIS_ENCRYPTION_KEY:-}
       # The Admin UI under /ui/, same origin as the API (ADR-0036).
       ADMIN_UI_DIR: /usr/local/share/openbastion/admin-ui
       # The User Portal under /portal/, same origin and same policy (ADR-0075 § 7).

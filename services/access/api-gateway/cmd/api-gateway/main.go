@@ -204,6 +204,43 @@ func runService() {
 		log.Fatalf("api-gateway: invalid WEB_SHADOW_ATTACH_STORE %q (expected disabled, memory, or redis)", os.Getenv("WEB_SHADOW_ATTACH_STORE"))
 	}
 
+	// Takeover browser tickets use a separate shared registry, Redis namespace, ACL identity
+	// and encryption key. The route is disabled by default (ADR-0206; docs/administration/session-takeover.md).
+	switch os.Getenv("WEB_TAKEOVER_ATTACH_STORE") {
+	case "", "disabled":
+	case "memory":
+		if !allowInMemoryWebSSHTerminal(os.Getenv("OPENBASTION_ENV"), "memory") {
+			log.Fatal("api-gateway: WEB_TAKEOVER_ATTACH_STORE=memory is permitted only with OPENBASTION_ENV=test|development")
+		}
+		log.Printf("api-gateway: WARNING takeover attach uses process-local memory; test/development only, never for HA or production")
+		srv.WithTakeoverAttach(&infrastructure.ScreenWebSocketDialer{Runtime: rt}, infrastructure.NewShadowAttachRegistry(), screenCookieSecure)
+	case "redis":
+		redisConfig, err := infrastructure.LoadTakeoverAttachRedisConfig(os.Getenv)
+		if err != nil {
+			log.Fatalf("api-gateway: takeover Redis configuration is incomplete or invalid")
+		}
+		redisClient, err := infrastructure.NewSSHTerminalRedisClient(context.Background(), redisConfig)
+		if err != nil {
+			log.Fatalf("api-gateway: takeover Redis connection unavailable (TLS/mTLS or ACL verification failed)")
+		}
+		redisStore, err := infrastructure.NewShadowAttachRedisStore(redisClient, redisConfig)
+		if err != nil {
+			_ = redisClient.Close()
+			log.Fatalf("api-gateway: takeover Redis store configuration is invalid")
+		}
+		verifyCtx, verifyCancel := context.WithTimeout(context.Background(), 3*time.Second)
+		err = redisStore.Verify(verifyCtx)
+		verifyCancel()
+		if err != nil {
+			_ = redisClient.Close()
+			log.Fatalf("api-gateway: takeover Redis Lua/ACL preflight failed")
+		}
+		defer redisClient.Close()
+		srv.WithTakeoverAttach(&infrastructure.ScreenWebSocketDialer{Runtime: rt}, redisStore, screenCookieSecure)
+	default:
+		log.Fatalf("api-gateway: invalid WEB_TAKEOVER_ATTACH_STORE %q (expected disabled, memory, or redis)", os.Getenv("WEB_TAKEOVER_ATTACH_STORE"))
+	}
+
 	// Browser SFTP is an independent opt-in layered on the browser SSH attachment.
 	sftpEnabled, sftpErr := browserSSHSFTPEnabled(os.Getenv("WEB_SSH_SFTP_ENABLED"), os.Getenv("WEB_SSH_TERMINAL_ENABLED"))
 	if sftpErr != nil {

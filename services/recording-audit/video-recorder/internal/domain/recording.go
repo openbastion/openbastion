@@ -3,6 +3,7 @@ package domain
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -45,11 +46,39 @@ type VideoRecordingEvent struct {
 	PasteBytes  int    `json:"paste_bytes,omitempty"`
 	PasteSalt   string `json:"paste_salt,omitempty"`
 	PasteSHA256 string `json:"paste_sha256,omitempty"`
+	// ADR-0206: per-input attribution. Only hashes and identity metadata are retained, never key text.
+	ActorUserID       string `json:"actor_user_id,omitempty"`
+	ActorKind         string `json:"actor_kind,omitempty"`
+	TakeoverRequestID string `json:"takeover_request_id,omitempty"`
+	InputSequence     uint64 `json:"input_sequence,omitempty"`
+	InputKind         string `json:"input_kind,omitempty"`
+	InputSHA256       string `json:"input_sha256,omitempty"`
+	TakeoverMode      string `json:"takeover_mode,omitempty"`
 }
 
-// SamePaste says two events carry the same operator evidence.
-func (e VideoRecordingEvent) SamePaste(other VideoRecordingEvent) bool {
-	return e.PasteBytes == other.PasteBytes && e.PasteSalt == other.PasteSalt && e.PasteSHA256 == other.PasteSHA256
+// SameEvidence compares immutable metadata carried by an idempotent event ID.
+func (e VideoRecordingEvent) SameEvidence(other VideoRecordingEvent) bool {
+	return e.PasteBytes == other.PasteBytes && e.PasteSalt == other.PasteSalt && e.PasteSHA256 == other.PasteSHA256 &&
+		e.ActorUserID == other.ActorUserID && e.ActorKind == other.ActorKind && e.TakeoverRequestID == other.TakeoverRequestID &&
+		e.InputSequence == other.InputSequence && e.InputKind == other.InputKind && e.InputSHA256 == other.InputSHA256 && e.TakeoverMode == other.TakeoverMode
+}
+
+// SamePaste is retained for existing call sites and tests.
+func (e VideoRecordingEvent) SamePaste(other VideoRecordingEvent) bool { return e.SameEvidence(other) }
+
+// VideoInputRun is consecutive inputs of one author, in one takeover and one mode (ADR-0206).
+type VideoInputRun struct {
+	ActorUserID       string
+	ActorKind         string
+	TakeoverRequestID string
+	TakeoverMode      string
+	FirstSequence     uint64
+	LastSequence      uint64
+	StartedAt         time.Time
+	EndedAt           time.Time
+	Inputs            uint64
+	Keys              uint64
+	Pointers          uint64
 }
 
 type EventCursor struct {
@@ -104,7 +133,7 @@ type SegmentIntentAuditOutbox interface {
 type SegmentWriteIntentRepository interface {
 	CreateSegmentWriteIntent(ctx context.Context, intent SegmentWriteIntent) error
 	CompleteSegmentWriteIntent(ctx context.Context, intentID, leaseOwner string, segment SegmentMetadata) error
-	ClaimPendingSegmentWriteIntents(ctx context.Context, owner string, limit int, lease time.Duration) ([]SegmentWriteIntent, error)
+	ClaimPendingSegmentWriteIntents(ctx context.Context, owner string, limit int, lease, minimumAge time.Duration) ([]SegmentWriteIntent, error)
 	RetrySegmentWriteIntent(ctx context.Context, intentID, owner string, cause error, delay time.Duration) error
 	AbandonSegmentWriteIntent(ctx context.Context, intentID, owner string) error
 	FailSegmentWriteIntentIntegrity(ctx context.Context, intentID, owner, reason string) error
@@ -127,6 +156,11 @@ type Repository interface {
 	GetSegmentsFrom(ctx context.Context, sessionID string, firstSequence int64, limit int) ([]StoredSegment, error)
 	RecordVideoEvent(ctx context.Context, event VideoRecordingEvent) (VideoRecordingEvent, error)
 	GetVideoEvents(ctx context.Context, sessionID string, after EventCursor, limit int) ([]VideoRecordingEvent, error)
+	// GetVideoMarkers is GetVideoEvents without the keyboard and pointer inputs.
+	GetVideoMarkers(ctx context.Context, sessionID string, after EventCursor, limit int) ([]VideoRecordingEvent, error)
+	// ScanVideoInputs visits a session's inputs after a sequence number, in that order, limit at
+	// most, until visit says to stop.
+	ScanVideoInputs(ctx context.Context, sessionID string, after uint64, limit int, visit func(VideoRecordingEvent) bool) error
 	Ready(ctx context.Context) error
 }
 
@@ -164,6 +198,12 @@ type ObjectVersionReference struct {
 // ObjectVersionReferences resolves exact versions and legacy key-only references in one query.
 type ObjectVersionReferences interface {
 	FindReferencedObjectVersions(ctx context.Context, keys []string) (map[ObjectVersionReference]struct{}, error)
+}
+
+// DEKAssociatedData returns the canonical AAD used when wrapping a recording data key.
+// Keep this in the domain package so recording and restore verification cannot drift.
+func DEKAssociatedData(keyID, sessionID string) []byte {
+	return []byte(fmt.Sprintf("openbastion/video-dek/v1|%d:%s|%d:%s", len(keyID), keyID, len(sessionID), sessionID))
 }
 
 type KeyWrapper interface {

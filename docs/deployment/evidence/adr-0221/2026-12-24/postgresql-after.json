@@ -1,0 +1,62 @@
+{
+  "system_id": "7722824584905572390",
+  "schema_sha256": "b2e5d6bc4fc91c517133564c5ef1db1283a1ec77eb9c28d7f59ae0dcca3bf392",
+  "tables": {
+    "schema_migrations": {
+      "rows": 9,
+      "sha256": "5f6632986331c7f4985fc661e23807817a1581e6c02f39f9fb36aad7676184e6",
+      "inserted_since_restore": 0,
+      "updated_since_restore": 0,
+      "deleted_since_restore": 0
+    },
+    "video_recording_checkpoint_outbox": {
+      "rows": 5,
+      "sha256": "4aaa084eab6a3601a0b6e99470a2156b1689fb912781a2481e39e08d2b255b84",
+      "inserted_since_restore": 0,
+      "updated_since_restore": 0,
+      "deleted_since_restore": 0
+    },
+    "video_recording_events": {
+      "rows": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "inserted_since_restore": 0,
+      "updated_since_restore": 0,
+      "deleted_since_restore": 0
+    },
+    "video_recording_intent_audit_outbox": {
+      "rows": 10,
+      "sha256": "c06b4febd0dac87050244b92ba8ea49f46e39345bce0caada246ebc933b9da08",
+      "inserted_since_restore": 0,
+      "updated_since_restore": 0,
+      "deleted_since_restore": 0
+    },
+    "video_recording_manifest": {
+      "rows": 5,
+      "sha256": "2456fd6843c0dca55cebbf94ec6eb2c7424864eed9ca48a7959b63845c278c19",
+      "inserted_since_restore": 0,
+      "updated_since_restore": 0,
+      "deleted_since_restore": 0
+    },
+    "video_recording_segment_intents": {
+      "rows": 5,
+      "sha256": "bd77c67c671487288bd65d206f021886ab1abd0d26bcf8bdbb542b2916ca596f",
+      "inserted_since_restore": 0,
+      "updated_since_restore": 0,
+      "deleted_since_restore": 0
+    },
+    "video_recording_segments": {
+      "rows": 5,
+      "sha256": "3c4c481acf7215932edfa73020c5e339cdde01c03b7646b466e2116043ecfdbc",
+      "inserted_since_restore": 0,
+      "updated_since_restore": 0,
+      "deleted_since_restore": 0
+    },
+    "video_recordings": {
+      "rows": 2,
+      "sha256": "9d6cbc6074b3f29b101c061bf80df04ce8ddcec1556dee64e90b3a19ec341fb5",
+      "inserted_since_restore": 0,
+      "updated_since_restore": 0,
+      "deleted_since_restore": 0
+    }
+  }
+}

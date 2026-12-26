@@ -81,7 +81,7 @@ func TestPostgresStore_SaveThenGet_RoundTrips(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond) // Postgres TIMESTAMPTZ precision
 	sess := &domain.Session{
 		ID: uniqueID("sess"), Status: domain.StatusActive, Protocol: "ssh",
-		RequestedBy: "jdupont", PrivilegedAccountID: uniqueID("acc"), Justification: "incident INC-1234",
+		RequesterID: "jdupont", PrivilegedAccountID: uniqueID("acc"), Justification: "incident INC-1234",
 		SSHTunnelAllowed: true,
 		CreatedAt:        now, ExpiresAt: now.Add(time.Hour),
 	}
@@ -93,7 +93,7 @@ func TestPostgresStore_SaveThenGet_RoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if got.Status != domain.StatusActive || got.Protocol != "ssh" || got.RequestedBy != "jdupont" || got.Justification != "incident INC-1234" || !got.SSHTunnelAllowed {
+	if got.Status != domain.StatusActive || got.Protocol != "ssh" || got.RequesterID != "jdupont" || got.Justification != "incident INC-1234" || !got.SSHTunnelAllowed {
 		t.Fatalf("unexpected round-tripped session: %+v", got)
 	}
 	if got.TerminatedAt != nil {
@@ -117,7 +117,7 @@ func TestPostgresStore_Save_IsAnUpsertNotAnInsertOnly(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	sess := &domain.Session{
 		ID: uniqueID("sess-upsert"), Status: domain.StatusActive, Protocol: "ssh",
-		RequestedBy: "jdupont", PrivilegedAccountID: uniqueID("acc"), Justification: "upsert check",
+		RequesterID: "jdupont", PrivilegedAccountID: uniqueID("acc"), Justification: "upsert check",
 		CreatedAt: now, ExpiresAt: now.Add(time.Hour),
 	}
 	if err := store.Save(ctx, sess); err != nil {
@@ -143,7 +143,7 @@ func TestPostgresStore_Save_IsAnUpsertNotAnInsertOnly(t *testing.T) {
 	}
 	// RequestedBy/Justification must survive the update untouched — the
 	// UPSERT's DO UPDATE SET only touches status and terminated_at.
-	if got.RequestedBy != "jdupont" || got.Justification != "upsert check" {
+	if got.RequesterID != "jdupont" || got.Justification != "upsert check" {
 		t.Fatalf("expected unrelated fields to survive the update, got %+v", got)
 	}
 }
@@ -170,7 +170,7 @@ func TestPostgresStore_Save_DeniedSessionWithNoAccountGrantRoundTrips(t *testing
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	sess := &domain.Session{
 		ID: uniqueID("sess-denied"), Status: domain.StatusDenied, Protocol: "ssh",
-		RequestedBy: "jdupont", PrivilegedAccountID: uniqueID("acc"), Justification: "no access",
+		RequesterID: "jdupont", PrivilegedAccountID: uniqueID("acc"), Justification: "no access",
 		CreatedAt: now, ExpiresAt: now,
 	}
 	if err := store.Save(ctx, sess); err != nil {
@@ -196,7 +196,7 @@ func TestPostgresStore_BreakGlassMarkRoundTrips(t *testing.T) {
 
 	for _, marked := range []bool{true, false} {
 		sess := &domain.Session{
-			ID: uniqueID("sess-bg"), Status: domain.StatusActive, Protocol: "ssh", RequestedBy: "oncall",
+			ID: uniqueID("sess-bg"), Status: domain.StatusActive, Protocol: "ssh", RequesterID: "oncall",
 			PrivilegedAccountID: uniqueID("acc"), Justification: "recorder down during P1", BreakGlass: marked,
 			CreatedAt: now, ExpiresAt: now.Add(10 * time.Minute),
 		}
@@ -228,7 +228,7 @@ func TestPostgresStore_AnOlderDatabaseIsUpgradedInPlace(t *testing.T) {
 
 	store := infrastructure.NewPostgresStore(db, testMetadataKey)
 	old := &domain.Session{
-		ID: uniqueID("sess-old"), Status: domain.StatusActive, Protocol: "ssh", RequestedBy: "jdupont",
+		ID: uniqueID("sess-old"), Status: domain.StatusActive, Protocol: "ssh", RequesterID: "jdupont",
 		PrivilegedAccountID: uniqueID("acc"), Justification: "before break-glass", CreatedAt: now, ExpiresAt: now.Add(time.Hour),
 	}
 	if err := store.Save(ctx, old); err != nil {
@@ -295,7 +295,7 @@ func TestPostgresStore_ADecisionRoundTrips(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.Status != domain.StatusActive || got.DecidedBy != "lead" || got.DecidedAt == nil || !got.DecidedAt.Equal(*decided.DecidedAt) ||
-		!got.ExpiresAt.Equal(decided.ExpiresAt) || got.DurationMinutes != 20 || !got.BreakGlass || got.RequestedBy != "oncall" {
+		!got.ExpiresAt.Equal(decided.ExpiresAt) || got.DurationMinutes != 20 || !got.BreakGlass || got.RequesterID != "oncall" {
 		t.Fatalf("a decision did not survive storage: %+v", got)
 	}
 
@@ -375,7 +375,7 @@ func TestPostgresStore_ADatabaseFromBeforeTheDoubleValidationIsUpgradedInPlace(t
 	now := time.Now().UTC().Truncate(time.Microsecond)
 
 	granted := &domain.Session{
-		ID: uniqueID("sess-adr9"), Status: domain.StatusActive, Protocol: "ssh", RequestedBy: "oncall",
+		ID: uniqueID("sess-adr9"), Status: domain.StatusActive, Protocol: "ssh", RequesterID: "oncall",
 		PrivilegedAccountID: uniqueID("acc"), Justification: "granted by one person, as ADR-0009 had it", BreakGlass: true,
 		CreatedAt: now, ExpiresAt: now.Add(10 * time.Minute),
 	}
@@ -463,9 +463,9 @@ func TestPostgresStore_AfterUseOwed(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	active, pending, ended := uniqueID("s_active"), uniqueID("s_pending"), uniqueID("s_term")
 	for _, s := range []*domain.Session{
-		{ID: active, Status: domain.StatusActive, RequestedBy: "u", PrivilegedAccountID: "acc_a", CreatedAt: now.Add(-2 * time.Hour), ExpiresAt: now.Add(-time.Hour)},
-		{ID: pending, Status: domain.StatusPendingApproval, BreakGlass: true, RequestedBy: "u", PrivilegedAccountID: "acc_b", CreatedAt: now.Add(-2 * time.Hour), ExpiresAt: now.Add(-time.Hour)},
-		{ID: ended, Status: domain.StatusActive, RequestedBy: "u", PrivilegedAccountID: "acc_c", CreatedAt: now.Add(-2 * time.Hour), ExpiresAt: now.Add(time.Hour)},
+		{ID: active, Status: domain.StatusActive, RequesterID: "u", PrivilegedAccountID: "acc_a", CreatedAt: now.Add(-2 * time.Hour), ExpiresAt: now.Add(-time.Hour)},
+		{ID: pending, Status: domain.StatusPendingApproval, BreakGlass: true, RequesterID: "u", PrivilegedAccountID: "acc_b", CreatedAt: now.Add(-2 * time.Hour), ExpiresAt: now.Add(-time.Hour)},
+		{ID: ended, Status: domain.StatusActive, RequesterID: "u", PrivilegedAccountID: "acc_c", CreatedAt: now.Add(-2 * time.Hour), ExpiresAt: now.Add(time.Hour)},
 	} {
 		if err := store.Save(ctx, s); err != nil {
 			t.Fatal(err)
@@ -521,7 +521,7 @@ func TestPostgresStore_ApprovalAndTicketRoundTrip(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 
 	sess := &domain.Session{
-		ID: uniqueID("sess-ap"), Status: domain.StatusPendingApproval, Protocol: "ssh", RequestedBy: uniqueID("user"),
+		ID: uniqueID("sess-ap"), Status: domain.StatusPendingApproval, Protocol: "ssh", RequesterID: uniqueID("user"),
 		PrivilegedAccountID: uniqueID("acc"), Justification: "patch", ApprovalRequired: true, Ticket: "CHG0001234",
 		CreatedAt: now, ExpiresAt: now.Add(15 * time.Minute), DurationMinutes: 45,
 	}
@@ -567,7 +567,7 @@ func TestPostgresStore_ClipboardRightsRoundTrip(t *testing.T) {
 
 	for _, want := range []domain.ClipboardRights{{}, {ToTarget: true}, {FromTarget: true}, {ToTarget: true, FromTarget: true}} {
 		sess := &domain.Session{
-			ID: uniqueID("sess-clip"), Status: domain.StatusActive, Protocol: "rdp", RequestedBy: "operator",
+			ID: uniqueID("sess-clip"), Status: domain.StatusActive, Protocol: "rdp", RequesterID: "operator",
 			PrivilegedAccountID: uniqueID("acc"), Justification: "clipboard",
 			ClipboardToTarget: want.ToTarget, ClipboardFromTarget: want.FromTarget,
 			CreatedAt: now, ExpiresAt: now.Add(10 * time.Minute),
@@ -606,7 +606,7 @@ func TestPostgresWorkflowOutboxIsAtomicLeasedAndTokenFenced(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	makeSession := func(id string) *domain.Session {
-		return &domain.Session{ID: id, Status: domain.StatusPendingApproval, Protocol: "ssh", RequestedBy: uniqueID("workflow_outbox_requester"), PrivilegedAccountID: "acct_workflow", Justification: "maintenance", CreatedAt: now, ExpiresAt: now.Add(15 * time.Minute), DurationMinutes: 30, ApprovalRequired: true, Ticket: "CHG-OUTBOX"}
+		return &domain.Session{ID: id, Status: domain.StatusPendingApproval, Protocol: "ssh", RequesterID: uniqueID("workflow_outbox_requester"), PrivilegedAccountID: "acct_workflow", Justification: "maintenance", CreatedAt: now, ExpiresAt: now.Add(15 * time.Minute), DurationMinutes: 30, ApprovalRequired: true, Ticket: "CHG-OUTBOX"}
 	}
 	first := makeSession(uniqueID("session_workflow"))
 	saved, err := store.SavePendingWithWorkflowOutbox(ctx, first, 1, now)
@@ -619,7 +619,7 @@ func TestPostgresWorkflowOutboxIsAtomicLeasedAndTokenFenced(t *testing.T) {
 	}
 
 	second := makeSession(uniqueID("session_workflow"))
-	second.RequestedBy = first.RequestedBy
+	second.RequesterID = first.RequesterID
 	saved, err = store.SavePendingWithWorkflowOutbox(ctx, second, 1, now)
 	if err != nil || saved {
 		t.Fatalf("shared pending quota saved=%v err=%v", saved, err)
@@ -661,7 +661,7 @@ func TestPostgresWorkflowOutboxIsAtomicLeasedAndTokenFenced(t *testing.T) {
 
 	// Two Broker replicas racing to claim the same due row must never both own it.
 	concurrent := makeSession(uniqueID("session_workflow_race"))
-	concurrent.RequestedBy = uniqueID("user_workflow_race")
+	concurrent.RequesterID = uniqueID("user_workflow_race")
 	saved, err = store.SavePendingWithWorkflowOutbox(ctx, concurrent, 1, now.Add(3*time.Minute))
 	if err != nil || !saved {
 		t.Fatalf("concurrent fixture saved=%v err=%v", saved, err)
