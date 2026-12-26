@@ -166,6 +166,12 @@ type WorkflowApprovalClient interface {
 	ListPendingApprovals(ctx context.Context, actorID string, actorRoles []string, page, pageSize int) (domain.WorkflowApprovalPage, error)
 	DecideApprovalRequest(ctx context.Context, requestID, actorID string, actorRoles []string, expectedRevision uint64, decision domain.WorkflowApprovalStatus, reason string) (*domain.WorkflowApprovalRequest, error)
 	CancelApprovalRequest(ctx context.Context, requestID string, expectedRevision uint64, reasonCode string) (*domain.WorkflowApprovalRequest, error)
+	// The review of a command line (ADR-0228 (c)). Both reads answer for actorID now, by the roles
+	// they hold now: ErrNotFound for what is not theirs to decide, ErrConflict for what is over.
+	ListPendingCommandReviews(ctx context.Context, actorID string, page, pageSize int) (domain.WorkflowApprovalPage, error)
+	DecidableCommandReview(ctx context.Context, reviewID, actorID string) (*domain.WorkflowApprovalRequest, error)
+	// ConsumeCommandReview uses an approval, once: ErrConflict when it cannot be, or no more.
+	ConsumeCommandReview(ctx context.Context, reviewID string) (*domain.WorkflowApprovalRequest, error)
 	// ResolveApprover is the manager who would decide for userID now, or domain.ErrNotFound.
 	ResolveApprover(ctx context.Context, userID string) (string, error)
 }

@@ -28,6 +28,8 @@ var (
 	// Audit Service that must hold the read before it is served (ADR-0022). It
 	// is not a refusal: the same read, once the dependency is back, is served.
 	ErrUnavailable = errors.New("unavailable")
+	// ErrNoSuchLines: the recording does not reach the lines asked for.
+	ErrNoSuchLines = errors.New("no such lines in this recording")
 	ErrIntegrity   = errors.New("recording integrity verification failed")
 )
 

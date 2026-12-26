@@ -88,7 +88,7 @@ func (w *searchWorld) record(t *testing.T, id string, at time.Time, allowed bool
 	for i, c := range commands {
 		entries = append(entries, domain.CommandEntry{SessionID: id, Timestamp: at.Add(time.Duration(i) * time.Second), Command: c})
 	}
-	if _, err := w.svc.Record(context.Background(), entries); err != nil {
+	if _, _, err := w.svc.Record(context.Background(), entries); err != nil {
 		t.Fatal(err)
 	}
 	w.store.SetStarted(id, at)
@@ -304,7 +304,7 @@ func TestSearchRequiresExternalCheckpointBeforeReturningHits(t *testing.T) {
 	audit := &integritySearchAudit{}
 	svc := NewRecorderService(store, authz, audit).WithSearchKey(searchKey)
 	at := time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
-	if _, err := svc.Record(context.Background(), []domain.CommandEntry{{SessionID: "s1", Timestamp: at, Command: "sudo id"}}); err != nil {
+	if _, _, err := svc.Record(context.Background(), []domain.CommandEntry{{SessionID: "s1", Timestamp: at, Command: "sudo id"}}); err != nil {
 		t.Fatal(err)
 	}
 	store.SetStarted("s1", at)
@@ -323,7 +323,7 @@ func TestGetRecordingRequiresExternalCheckpointBeforeServingPage(t *testing.T) {
 	audit := &integritySearchAudit{verifyErr: domain.ErrIntegrity}
 	svc := NewRecorderService(store, &sessionAuthz{allow: map[string]bool{"s-page": true}}, audit)
 	at := time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
-	if _, err := svc.Record(context.Background(), []domain.CommandEntry{{SessionID: "s-page", Timestamp: at, Command: "whoami"}}); err != nil {
+	if _, _, err := svc.Record(context.Background(), []domain.CommandEntry{{SessionID: "s-page", Timestamp: at, Command: "whoami"}}); err != nil {
 		t.Fatal(err)
 	}
 	store.SetStarted("s-page", at)
