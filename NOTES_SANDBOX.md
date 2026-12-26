@@ -8452,3 +8452,10 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Effet visible** : `find . -exec sh -c '… {}' \;` est refusé sous une politique qui refuse, car le nom du fichier devient du code du shell. `coproc` suivi d'une redirection l'est aussi, à cause de l'analyseur.
 - **Prouvé** : trente cas ajoutés à `judge_test.go`, tous rouges avant la correction ; formes vérifiées dans un vrai bash. 22 mutations, 21 tuées ; la dernière retire une copie défensive sans effet sur le verdict.
 - **Vu une fois, non reproduit** : après un refus dans une construction puis Ctrl-C, bash a perdu la première lettre d'une commande permise (`echo` lu `cho`) malgré l'espace ajouté devant. Aucune commande interdite n'est partie en 1 200 essais de la même suite.
+
+## 26 décembre 2026 — Le SFTP du navigateur était refusé dès que le mTLS est actif (ADR-0202, ADR-0050)
+
+- **Trouvé** en relisant les routes internes pour ADR-0235 : `GET /internal/v1/sftp` n'avait pas de ligne dans les règles d'appelants du SSH Proxy. Avec `INTERNAL_TLS=required`, la valeur par défaut, la Gateway recevait 403 : l'explorateur SFTP du navigateur ne s'ouvrait jamais. Le parcours réel d'ADR-0202 tourne sans mTLS et ne le voyait pas.
+- **Corrigé** : la route est ouverte à la Gateway seule, comme le terminal.
+- **Prouvé** : `TestEveryRegisteredRouteHasACaller` lit maintenant les routes dans `http.go` au lieu d'une liste tenue à la main. Le parcours mTLS sur neuf processus réels vérifie que la Gateway atteint le proxy et que le Vault est refusé. Les trois tests étaient rouges avant la correction.
+- **Limite** : le transfert complet d'un fichier par le navigateur n'est toujours pas rejoué sous mTLS ; seul l'accès à la route l'est.
