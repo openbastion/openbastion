@@ -86,6 +86,27 @@ var contractPairs = []contractPair{
 	{"services/recording-audit/command-recorder/internal/interfaces/http.go", "commandEntryRequest", "proto/recording/v1/recording.proto", "CommandEntry", nil, nil},
 	{"services/recording-audit/command-recorder/internal/interfaces/http.go", "entryOutcome", "proto/recording/v1/recording.proto", "StatementOutcome", nil, nil},
 	{"services/recording-audit/command-recorder/internal/interfaces/http.go", "recordResponse", "proto/recording/v1/recording.proto", "StreamAck", nil, nil},
+	// The Database Proxy (ADR-0237): its establish request names neither the target nor its account.
+	{"services/proxy/database-proxy/internal/interfaces/control_http.go", "establishSessionRequest", "proto/proxy/v1/proxy_control.proto", "EstablishSessionRequest",
+		map[string]string{"ttl_seconds": whyTTL}, notForDatabases},
+	{"services/access/session-broker/internal/infrastructure/proxy_client.go", "establishDatabaseSessionRequestBody", "proto/proxy/v1/proxy_control.proto", "EstablishSessionRequest",
+		map[string]string{"ttl_seconds": whyTTL}, notForDatabases},
+	{"services/proxy/database-proxy/internal/interfaces/control_http.go", "establishSessionResponse", "proto/proxy/v1/proxy_control.proto", "EstablishSessionResponse",
+		nil, map[string]string{"command_policy_sha256": "a database has no command lines (ADR-0228)"}},
+	{"services/proxy/database-proxy/internal/interfaces/control_http.go", "revokeSessionRequest", "proto/proxy/v1/proxy_control.proto", "TerminateSessionRequest",
+		map[string]string{"ttl_seconds": "how long the proxy must remember the revocation (ADR-0018)"}, map[string]string{"context": whyContext}},
+	{"services/proxy/database-proxy/internal/interfaces/control_http.go", "revokeSessionResponse", "proto/proxy/v1/proxy_control.proto", "TerminateSessionResponse",
+		map[string]string{"tickets_revoked": "what was cut, for the Broker's log", "connections_cut": "what was cut, for the Broker's log"},
+		map[string]string{"terminated": "the status says it: 200 only once nothing of the session is open (ADR-0018)"}},
+	{"services/proxy/database-proxy/internal/infrastructure/vault_client.go", "fetchCredentialRequestBody", "proto/vault/v1/vault.proto", "FetchCredentialRequest",
+		nil, map[string]string{"ssh_public_key": "a database takes no SSH certificate (ADR-0226)"}},
+	{"services/proxy/database-proxy/internal/infrastructure/vault_client.go", "fetchCredentialResponseBody", "proto/vault/v1/vault.proto", "FetchCredentialResponse",
+		nil, map[string]string{"valid_until": "the material is good for one connection; the scope's end was checked when it was redeemed", "host_key": "a database is known by its TLS certificate",
+			"kerberos_realm": whyKerberosRDP, "kerberos_kdcs": whyKerberosRDP, "windows_logon_domain": whyKerberosRDP}},
+	{"services/proxy/database-proxy/internal/infrastructure/recorder_client.go", "wireEntry", "proto/recording/v1/recording.proto", "CommandEntry", nil, nil},
+	{"services/proxy/database-proxy/internal/infrastructure/recorder_client.go", "wireOutcome", "proto/recording/v1/recording.proto", "StatementOutcome", nil, nil},
+	{"services/proxy/database-proxy/internal/infrastructure/audit_client.go", "emitEventRequestBody", "proto/audit/v1/audit.proto", "EmitEventRequest",
+		map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature}},
 	// The clients' side of the same routes (they built their bodies as maps before).
 	{"services/access/session-broker/internal/infrastructure/proxy_client.go", "establishSessionRequestBody", "proto/proxy/v1/proxy_control.proto", "EstablishSessionRequest",
 		map[string]string{"ttl_seconds": whyTTL}, map[string]string{"context": whyContext, "expires_at": whyExpiresAt}},
@@ -332,10 +353,6 @@ var notMirrored = map[string]string{
 	"authentication/DirectoryEntryConfig":                  "idem",
 	"session-broker/secretInjectionOutcomeUnknownBody":     "HTTP error response DTO for the proxy client; carries the explicit outcome_unknown status and operation ID",
 	"session-broker/secretInjectionOutcomeUnknownResponse": "Broker REST response DTO; an HTTP-facing status not represented by the empty gRPC success response",
-	"database-proxy/establishSessionRequest":               "private Session Broker-to-Database Proxy HTTP/JSON control contract for PostgreSQL sessions (ADR-0139); exact gRPC contract is intentionally deferred until the cross-service contract increment",
-	"database-proxy/establishSessionResponse":              "private Database Proxy HTTP/JSON response carrying only the proxy endpoint and opaque one-use ticket (ADR-0139); exact gRPC contract is intentionally deferred",
-	"database-proxy/revokeSessionRequest":                  "private Session Broker-to-Database Proxy HTTP/JSON revocation request (ADR-0139); exact gRPC contract is intentionally deferred",
-	"database-proxy/revokeSessionResponse":                 "private Database Proxy HTTP/JSON revocation counts (ADR-0139); exact gRPC contract is intentionally deferred",
 	"rdp-vnc-proxy/establishShadowRequest":                 "ADR-0205 Session Broker-to-Proxy mTLS HTTP/JSON request for a one-use read-only observer ticket; documented in docs/api/rest/session-shadow-internal.md, no Protobuf RPC added",
 	"rdp-vnc-proxy/establishShadowResponse":                "ADR-0205 Proxy-only capability response returned to Session Broker over mTLS; never returned to the browser or Gateway public API",
 	"rdp-vnc-proxy/revokeShadowRequest":                    "ADR-0205 Session Broker-to-Proxy mTLS HTTP/JSON revocation request; documented in docs/api/rest/session-shadow-internal.md, no Protobuf RPC added",
@@ -403,6 +420,17 @@ func goJSONFields(t *testing.T, root, file string) map[string][]string {
 // them for an SSH account, and the SSH proxy has nothing to do with them.
 const whyKerberosRDP = "Kerberos is for RDP accounts only (ADR-0100): the Vault never sets it on an SSH account"
 const whyDatabase = "only the Database Proxy opens a database (ADR-0237)"
+
+// notForDatabases are the fields of EstablishSessionRequest a Database Proxy is not told.
+var notForDatabases = map[string]string{
+	"context": whyContext, "expires_at": whyExpiresAt, "account_id": "the Vault knows the account of the scope; the proxy has no use for its name",
+	"target_host": "the target comes from the Vault, with the secret (ADR-0237)", "target_user": "idem",
+	"break_glass":         "an emergency never opens a database (ADR-0237)",
+	"clipboard_to_target": whyNoClipboard, "clipboard_from_target": whyNoClipboard, "screen_channel": whyNoScreen, "color_depth": whyNoScreen,
+	"browser_sftp_upload_enabled": "SSH only (ADR-0202)", "browser_sftp_download_enabled": "SSH only (ADR-0202)",
+	"ssh_tunnel_allowed": "SSH only (ADR-0204)", "ssh_tunnel_policy": "SSH only (ADR-0204)", "command_policy": "SSH only (ADR-0228)",
+}
+
 const whyBrowserSFTP = "Browser SFTP is SSH-only (ADR-0202): RDP/VNC proxies do not accept browser SFTP grants"
 
 func TestContract_EveryInternalRouteCarriesTheFieldsOfItsProtoMessage_OrSaysWhyNot(t *testing.T) {

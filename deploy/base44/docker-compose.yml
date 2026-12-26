@@ -461,6 +461,62 @@ services:
       retries: 24
       start_period: 120s
 
+  # What the preview opens a database on (ADR-0237): a PostgreSQL of its own, TLS only, never the
+  # platform's.
+  database-target:
+    image: openbastion-postgres:16
+    build:
+      context: ../..
+      dockerfile: deploy/docker-compose/postgres/Dockerfile
+    restart: on-failure
+    entrypoint: ["sh", "/deploy/database-target.sh"]
+    environment:
+      POSTGRES_PASSWORD: demo-database-superuser
+      APP_PASSWORD: demo-database
+    volumes:
+      - ./database-target.sh:/deploy/database-target.sh:ro
+      - database-target-key:/key
+      - database-target-trust:/trust
+      - database-target:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: the server that runs the first scripts listens on the local socket only.
+      test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-U", "shop_app", "-d", "shop"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    networks: [internal]
+
+  # Opens the database and records each statement before sending it (ADR-0237).
+  database-proxy:
+    <<: *go
+    command: ["go", "run", "github.com/openbastion/openbastion/services/proxy/database-proxy/cmd/database-proxy"]
+    environment:
+      <<: *go-env
+      PORT: "8092"
+      VAULT_URL: https://password-vault:8081
+      AUDIT_URL: https://audit-service:8082
+      COMMAND_RECORDER_URL: https://command-recorder:8087
+      DATABASE_PROXY_PUBLIC_ENDPOINT: database-proxy:8092
+      DATABASE_ENGINES: postgresql
+      TARGET_TLS_ROOTS_FILE: /trust/cert.pem
+    volumes:
+      - ../..:/src
+      - {type: volume, source: pki, target: /pki, read_only: true, volume: {subpath: database-proxy}}
+      - {type: volume, source: database-target-trust, target: /trust, read_only: true}
+    depends_on:
+      proto: {condition: service_completed_successfully}
+      pki: {condition: service_completed_successfully}
+      password-vault: {condition: service_healthy}
+      audit-service: {condition: service_healthy}
+      command-recorder: {condition: service_healthy}
+      database-target: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8092"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 120s
+
   # What the preview opens an SSH session on: a pretend shell, nothing typed is executed (ADR-0033).
   # Its host key derives from this password, and seed.sh pins it: change both together.
   demo-ssh-target:
@@ -558,6 +614,7 @@ services:
       WORKFLOW_SERVICE_URL: https://workflow-service:8091
       SSH_PROXY_URL: https://ssh-proxy:8085
       RDP_VNC_PROXY_URLS: https://rdp-vnc-proxy:8090
+      DATABASE_PROXY_URLS: https://database-proxy:8092
       # A user's current state and roles, asked again at connect and while a session is open (ADR-0223).
       AUTHENTICATION_URL: https://authentication:8086
       SESSION_REEVALUATION_SECONDS: ${SESSION_REEVALUATION_SECONDS:-60}
@@ -712,10 +769,12 @@ services:
       OPERATOR_PASSWORD: openbastion-demo
       VNC_TARGET_PASSWORD: demo-vnc
       SSH_TARGET_PASSWORD: demo-ssh-preview
+      DATABASE_TARGET_PASSWORD: demo-database
     volumes:
       - ../..:/src
       - {type: volume, source: pki, target: /pki, read_only: true, volume: {subpath: admin-cli}}
       - {type: volume, source: screen-target-trust, target: /trust, read_only: true}
+      - {type: volume, source: database-target-trust, target: /database-trust, read_only: true}
     depends_on:
       proto: {condition: service_completed_successfully}
       pki: {condition: service_completed_successfully}
@@ -723,6 +782,7 @@ services:
       api-gateway: {condition: service_healthy}
       vnc-target: {condition: service_healthy}
       demo-ssh-target: {condition: service_healthy}
+      database-target: {condition: service_healthy}
     healthcheck:
       # The only state this job has: its seeding ran to completion.
       test: ["CMD", "test", "-f", "/tmp/openbastion-seeded"]
@@ -740,6 +800,9 @@ volumes:
   seaweedfs-data:
   screen-target-key:
   screen-target-trust:
+  database-target:
+  database-target-key:
+  database-target-trust:
   node_modules:
   icons_node_modules:
   user_portal_dist:

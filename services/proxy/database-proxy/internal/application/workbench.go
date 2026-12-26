@@ -98,6 +98,7 @@ const (
 	EndMalformed     = "malformed_message"
 	EndRevoked       = "revoked"
 	EndExpired       = "expired"
+	EndUnavailable   = "unavailable" // the Vault, or a cause that has no word of its own
 )
 
 var (
@@ -369,5 +370,5 @@ func EndCode(err error) string {
 	case errors.As(err, &coded):
 		return coded.ScreenEndCode()
 	}
-	return EndClosed
+	return EndUnavailable
 }

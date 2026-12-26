@@ -180,16 +180,18 @@ func (c *ProxyClientHTTPClient) establishSessionWithPolicies(ctx context.Context
 	return out.ProxyEndpoint, out.ConnectionTicket, nil
 }
 
+type establishDatabaseSessionRequestBody struct {
+	SessionID       string `json:"session_id"`
+	ActorID         string `json:"actor_id"`
+	Protocol        string `json:"protocol"`
+	VaultScopeToken string `json:"vault_scope_token"`
+	TTLSeconds      int    `json:"ttl_seconds"`
+}
+
 // EstablishDatabaseSession asks a Database Proxy for a ticket. It is told nothing of the target
 // (ADR-0237 §18).
 func (c *ProxyClientHTTPClient) EstablishDatabaseSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration) (string, string, error) {
-	body, err := json.Marshal(struct {
-		SessionID       string `json:"session_id"`
-		ActorID         string `json:"actor_id"`
-		Protocol        string `json:"protocol"`
-		VaultScopeToken string `json:"vault_scope_token"`
-		TTLSeconds      int    `json:"ttl_seconds"`
-	}{sessionID, holderID, protocol, scopeToken, int(ttl.Seconds())})
+	body, err := json.Marshal(establishDatabaseSessionRequestBody{sessionID, holderID, protocol, scopeToken, int(ttl.Seconds())})
 	if err != nil {
 		return "", "", err
 	}

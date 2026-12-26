@@ -283,3 +283,24 @@ func TestConnect_ADatabaseTicketIsNeverGivenToANativeClient(t *testing.T) {
 		t.Errorf("no dialer: %d", w.Code)
 	}
 }
+
+func TestWorkbench_AnotherOriginOpensNothing(t *testing.T) {
+	proxy := newTestDatabaseProxy(t)
+	c := newWorkbenchClient(t, proxy)
+	c.ticket(c.connect().AttachID)
+	_, resp, err := websocket.Dial(context.Background(), c.public+"/sessions/s1/workbench", &websocket.DialOptions{
+		HTTPHeader: http.Header{"Cookie": {c.cookie.Name + "=" + c.cookie.Value}, "Origin": {"https://evil.example"}}, Subprotocols: []string{workbench.BrowserSubprotocol}})
+	if err == nil || resp == nil || resp.StatusCode != http.StatusForbidden || len(proxy.dialed) != 0 {
+		t.Fatalf("%v, %v, %d dial(s)", err, resp, len(proxy.dialed))
+	}
+}
+
+func TestWorkbench_TheConnectionsOfAPersonAreRateLimited(t *testing.T) {
+	proxy := newTestDatabaseProxy(t)
+	c := newWorkbenchClient(t, proxy)
+	for c.g.workbenchAttaches.AllowUpgrade("alice", time.Now()) {
+	}
+	if got := c.read(c.open(c.ticket(c.connect().AttachID))); got != `{"type":"end","code":"rate_limited"}` || len(proxy.dialed) != 0 {
+		t.Fatalf("%s, %d dial(s)", got, len(proxy.dialed))
+	}
+}

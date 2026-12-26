@@ -13,6 +13,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/openbastion/openbastion/pkg/proxycore"
+	"github.com/openbastion/openbastion/pkg/targetdial"
 	"github.com/openbastion/openbastion/pkg/workbench"
 	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/application"
 	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/domain"
@@ -28,11 +29,16 @@ type platform struct {
 	recorded []string
 	down     bool // the recorder
 	openErr  error
+	vaultErr error
+	auditErr error
 	secrets  [][]byte
 	closed   int
 }
 
 func (p *platform) FetchCredential(context.Context, string, string) (proxycore.Fetched, error) {
+	if p.vaultErr != nil {
+		return proxycore.Fetched{}, p.vaultErr
+	}
 	return proxycore.Fetched{Type: "password", Material: []byte(canary), TargetHost: "db.internal:5432", TargetUser: "app", TargetDatabase: "crm", DatabaseMode: "read_only"}, nil
 }
 
@@ -46,6 +52,9 @@ func (p *platform) EmitEvent(_ context.Context, action, _, _ string, _ bool) err
 	return p.note(action)
 }
 func (p *platform) AuditOpened(_ context.Context, _, protocol, mode string) error {
+	if p.auditErr != nil {
+		return p.auditErr
+	}
 	return p.note("opened " + protocol + " " + mode)
 }
 func (p *platform) AuditTargetRefused(context.Context, string, map[string]string) error {
@@ -261,13 +270,28 @@ func TestWorkbench_ALostRecorderCutsTheWholeSession(t *testing.T) {
 
 func TestWorkbench_AFifthConnectionIsRefusedWithoutOpeningTheTarget(t *testing.T) {
 	r := newRig(t)
+	var conns []*websocket.Conn
 	for range workbench.MaxConnectionsPerSession {
 		conn, _ := r.dial(r.ticket("s1"))
 		r.read(conn)
+		conns = append(conns, conn)
 	}
 	conn, _ := r.dial(r.ticket("s1"))
 	if got := r.read(conn); got != `{"type":"end","code":"too_many_connections"}` || len(r.p.secrets) != 4 {
 		t.Fatalf("%s; %d targets opened", got, len(r.p.secrets))
+	}
+	// The place of one that ended is given to the next.
+	conns[0].CloseNow()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		conn, _ := r.dial(r.ticket("s1"))
+		if strings.Contains(r.read(conn), "ready") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the place was not given back")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
@@ -277,6 +301,43 @@ func TestWorkbench_ATargetThatRefusesIsNamedByItsCode(t *testing.T) {
 	conn, _ := r.dial(r.ticket("s1"))
 	if got := r.read(conn); got != `{"type":"end","code":"pin_mismatch"}` {
 		t.Fatal(got)
+	}
+}
+
+// A session that never opened is not told as one that was closed.
+func TestWorkbench_AVaultThatRefusesIsNotAPlainEnd(t *testing.T) {
+	r := newRig(t)
+	r.p.vaultErr = errors.New("fetch-credential: status 503")
+	conn, _ := r.dial(r.ticket("s1"))
+	if got := r.read(conn); got != `{"type":"end","code":"unavailable"}` || len(r.p.secrets) != 0 {
+		t.Fatal(got)
+	}
+}
+
+func TestWorkbench_AnOpeningThatIsNotAuditedIsUndone(t *testing.T) {
+	r := newRig(t)
+	r.p.auditErr = errors.New("down")
+	conn, _ := r.dial(r.ticket("s1"))
+	if got := r.read(conn); got != `{"type":"end","code":"audit_unavailable"}` {
+		t.Fatal(got)
+	}
+	r.p.mu.Lock()
+	defer r.p.mu.Unlock()
+	if r.p.closed != 1 {
+		t.Fatalf("%d connection(s) closed", r.p.closed)
+	}
+}
+
+// ADR-0222: an address the installation refuses is audited, and its rule is not told to the browser.
+func TestWorkbench_ARefusedAddressIsAudited(t *testing.T) {
+	r := newRig(t)
+	r.p.openErr = &proxycore.ScreenFailure{Code: "target_refused", Err: &targetdial.RefusedError{}}
+	conn, _ := r.dial(r.ticket("s1"))
+	if got := r.read(conn); got != `{"type":"end","code":"target_refused"}` {
+		t.Fatal(got)
+	}
+	if got := r.p.seen(func() []string { return r.p.events }); !strings.Contains(got, "refused") {
+		t.Fatalf("events: %s", got)
 	}
 }
 

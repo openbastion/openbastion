@@ -545,6 +545,40 @@ services:
       session-broker: {condition: service_healthy}
       video-recorder: {condition: service_healthy}
 
+  # Optional proxy of the database workbench (ADR-0237). Enable --profile database, and set
+  # DATABASE_TARGET_CA_FILE to an explicit PEM trust bundle for the database servers.
+  database-proxy:
+    profiles: [database]
+    <<: *service
+    entrypoint: ["/usr/local/bin/database-proxy"]
+    environment:
+      <<: *tls
+      PORT: "8092"
+      VAULT_URL: https://password-vault:8081
+      AUDIT_URL: https://audit-service:8082
+      COMMAND_RECORDER_URL: https://command-recorder:8087
+      DATABASE_PROXY_PUBLIC_ENDPOINT: database-proxy:8092
+      # The engines served; one that is not named is refused at connect.
+      DATABASE_ENGINES: ${DATABASE_ENGINES-postgresql}
+      TARGET_TLS_ROOTS_FILE: /run/secrets/database-target-ca
+      # The addresses a target may have (ADR-0222): exceptions to what is refused by default, and more to refuse.
+      TARGET_ALLOWED_CIDRS: ${TARGET_ALLOWED_CIDRS:-}
+      TARGET_DENIED_CIDRS: ${TARGET_DENIED_CIDRS:-}
+    secrets: [database-target-ca]
+    volumes:
+      - {type: volume, source: pki, target: /pki, read_only: true, volume: {subpath: database-proxy}}
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/database-proxy", "probe", "--port", "8092", "--path", "/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 10s
+    depends_on:
+      pki: {condition: service_completed_successfully}
+      password-vault: {condition: service_started}
+      audit-service: {condition: service_healthy}
+      command-recorder: {condition: service_healthy}
+
   workflow-service:
     <<: *service
     entrypoint: ["/usr/local/bin/workflow-service"]
@@ -584,6 +618,7 @@ services:
       WORKFLOW_SERVICE_URL: https://workflow-service:8091
       SSH_PROXY_URL: https://ssh-proxy:8085
       RDP_VNC_PROXY_URL: https://rdp-vnc-proxy:8090
+      DATABASE_PROXY_URL: https://database-proxy:8092
       # A user's current state and roles, asked again at connect and while a session is open (ADR-0223).
       AUTHENTICATION_URL: https://authentication:8086
       SESSION_REEVALUATION_SECONDS: ${SESSION_REEVALUATION_SECONDS:-60}
@@ -716,6 +751,8 @@ networks:
 secrets:
   screen-target-ca:
     file: ${SCREEN_TARGET_CA_FILE:-/dev/null}
+  database-target-ca:
+    file: ${DATABASE_TARGET_CA_FILE:-/dev/null}
   video-recorder-transit-token:
     file: ${VIDEO_RECORDER_TRANSIT_TOKEN_FILE:-/dev/null}
   video-recorder-transit-ca:

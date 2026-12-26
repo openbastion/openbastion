@@ -21,8 +21,24 @@ type VaultClient struct {
 
 const maxCredentialResponse = 1 << 20
 
+type fetchCredentialRequestBody struct {
+	ScopeToken     string `json:"scope_token"`
+	CallingProxyID string `json:"calling_proxy_id"`
+}
+
+type fetchCredentialResponseBody struct {
+	CredentialType       string `json:"credential_type"`
+	CredentialMaterial   []byte `json:"credential_material"`
+	TargetHost           string `json:"target_host"`
+	TargetUser           string `json:"target_user"`
+	TLSCertificateSHA256 string `json:"tls_certificate_sha256"`
+	TargetDomain         string `json:"target_domain"`
+	DatabaseName         string `json:"database_name"`
+	DatabaseMode         string `json:"database_mode"`
+}
+
 func (c *VaultClient) FetchCredential(ctx context.Context, scopeToken, callingProxyID string) (proxycore.Fetched, error) {
-	body, err := json.Marshal(map[string]string{"scope_token": scopeToken, "calling_proxy_id": callingProxyID})
+	body, err := json.Marshal(fetchCredentialRequestBody{ScopeToken: scopeToken, CallingProxyID: callingProxyID})
 	if err != nil {
 		return proxycore.Fetched{}, err
 	}
@@ -43,16 +59,7 @@ func (c *VaultClient) FetchCredential(ctx context.Context, scopeToken, callingPr
 	if len(data) > maxCredentialResponse {
 		return proxycore.Fetched{}, fmt.Errorf("fetch-credential: response exceeds limit")
 	}
-	var out struct {
-		CredentialType       string `json:"credential_type"`
-		CredentialMaterial   []byte `json:"credential_material"`
-		TargetHost           string `json:"target_host"`
-		TargetUser           string `json:"target_user"`
-		TLSCertificateSHA256 string `json:"tls_certificate_sha256"`
-		TargetDomain         string `json:"target_domain"`
-		DatabaseName         string `json:"database_name"`
-		DatabaseMode         string `json:"database_mode"`
-	}
+	var out fetchCredentialResponseBody
 	if err := json.Unmarshal(data, &out); err != nil {
 		securemem.Zero(out.CredentialMaterial)
 		return proxycore.Fetched{}, fmt.Errorf("fetch-credential: unreadable response")

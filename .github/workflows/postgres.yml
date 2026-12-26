@@ -9,6 +9,8 @@ permissions:
 env:
   GO_VERSION: "1.27.5"
   GOPROXY: "https://proxy.golang.org|direct"
+  # The targets of the database workbench are servers of the runner's own PostgreSQL (ADR-0237): never skipped here.
+  REQUIRE_POSTGRES_SERVER: "1"
   PURGE: TRUNCATE policies, privileged_accounts, vault_secrets, vault_scope_grants, users, oidc_login_attempts, session_shadow_audit_outbox, sessions, session_alerts, session_alert_detection_outbox, audit_events, alert_outbox, mfa_challenges, mfa_enrollment_codes, mfa_webauthn_credentials, identity_provider_bindings RESTART IDENTITY CASCADE;
 jobs:
   postgres-core:

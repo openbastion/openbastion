@@ -93,9 +93,9 @@ func (m *Memory) Acquire(ctx context.Context, n int64) (release func(), err erro
 			for i, w := range m.waiting {
 				if w == turn {
 					m.waiting = append(m.waiting[:i], m.waiting[i+1:]...)
+					break
 				}
 			}
-			m.wakeLocked() // the turn may have been given meanwhile
 			m.mu.Unlock()
 			return nil, ctx.Err()
 		}

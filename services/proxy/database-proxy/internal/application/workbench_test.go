@@ -41,7 +41,10 @@ type recorder struct {
 	fail    func(Entry) error
 }
 
-func (r *recorder) Record(_ context.Context, e Entry) error {
+func (r *recorder) Record(ctx context.Context, e Entry) error {
+	if ctx.Err() != nil { // as a request that never leaves
+		return ctx.Err()
+	}
 	if r.fail != nil {
 		if err := r.fail(e); err != nil {
 			return err
@@ -63,9 +66,13 @@ type target struct {
 	*journal
 	tx   string
 	lost bool
+	left time.Duration // that the last statement was given
 }
 
 func (c *target) Execute(ctx context.Context, statement string, _ engine.Limits) engine.Answer {
+	if until, ok := ctx.Deadline(); ok {
+		c.left = time.Until(until)
+	}
 	c.add("run:" + statement)
 	switch statement {
 	case "BEGIN":
@@ -156,7 +163,13 @@ func (b *bench) result(t *testing.T) workbench.Result {
 	case r := <-b.browser.out:
 		return r
 	case err := <-b.ended:
-		t.Fatalf("ended with %v; %s", err, b)
+		b.ended <- err // still to be read
+		select {
+		case r := <-b.browser.out: // written before the end
+			return r
+		default:
+			t.Fatalf("ended with %v; %s", err, b)
+		}
 	case <-time.After(5 * time.Second):
 		t.Fatalf("no answer; %s", b)
 	}
@@ -364,5 +377,21 @@ func TestServe_ATimeoutStops(t *testing.T) {
 	b.query("q1", "wait")
 	if r := b.result(t); r.State != engine.StateCancelled {
 		t.Fatalf("%+v", r)
+	}
+}
+
+func TestServe_TheTimeAskedIsWithinTheInstallations(t *testing.T) {
+	b := open(t, func(b *bench) { b.work.Settings.MaxTimeout = 2 * time.Minute })
+	b.browser.in <- `{"type":"query","id":"q1","text":"x","timeoutSeconds":900}`
+	b.result(t)
+	if b.target.left > 2*time.Minute || b.target.left < time.Minute {
+		t.Fatalf("given %v", b.target.left)
+	}
+}
+
+// A result is counted as it is sent: an escape would make six bytes of one.
+func TestEncode_WritesOneByteForOne(t *testing.T) {
+	if got, err := encode("<&>"); err != nil || string(got) != `"<&>"` {
+		t.Fatalf("%s, %v", got, err)
 	}
 }

@@ -142,10 +142,11 @@ func TestPostgreSQL_ReadOnlyRefusesAnAccountThatCanDoMore(t *testing.T) {
 		"by a role it can only take":         "CREATE ROLE middle; GRANT pg_execute_server_program TO middle; GRANT middle TO app WITH INHERIT FALSE;",
 		"a member of a superuser":            "CREATE ROLE boss SUPERUSER; GRANT boss TO app;",
 		"a function granted to it by itself": "GRANT EXECUTE ON FUNCTION pg_read_file(text) TO app;",
+		"a large object from a file":         "GRANT EXECUTE ON FUNCTION lo_import(text) TO app;",
 	} {
 		t.Run(name, func(t *testing.T) {
 			account(t, grant)
-			defer server.Psql(t, "REVOKE EXECUTE ON FUNCTION pg_read_file(text) FROM app")
+			defer server.Psql(t, "REVOKE EXECUTE ON FUNCTION pg_read_file(text), lo_import(text) FROM app")
 			if c, err := postgres(t).Open(context.Background(), credential(t, nil)); c != nil || failureCode(err) != CodeAccountTooWide {
 				t.Fatalf("err = %v, want %s", err, CodeAccountTooWide)
 			}
@@ -268,5 +269,27 @@ func TestPostgreSQL_WhatDoesNotOpenSaysWhy(t *testing.T) {
 				t.Fatal("the error holds the secret")
 			}
 		})
+	}
+}
+
+// Nothing of a read-only statement stays: not even a setting, which a commit would keep.
+func TestPostgreSQL_ReadOnlyKeepsNothingOfAStatement(t *testing.T) {
+	account(t, "")
+	c := connect(t, nil)
+	if a := c.Execute(context.Background(), "SET work_mem = '77MB'", limits); a.State != StateOK {
+		t.Fatalf("%+v", a)
+	}
+	if a := c.Execute(context.Background(), "SHOW work_mem", limits); a.State != StateOK || a.Rows[0][0].Text == "77MB" {
+		t.Fatalf("%+v", a)
+	}
+}
+
+// The target's own time limit is an error of the target: nobody cancelled anything here.
+func TestPostgreSQL_ATimeLimitOfTheTargetIsNotACancellation(t *testing.T) {
+	account(t, "")
+	c := connect(t, writes)
+	c.Execute(context.Background(), "SET statement_timeout = 50", limits)
+	if a := c.Execute(context.Background(), "SELECT pg_sleep(5)", limits); a.State != StateError || a.Code != "57014" {
+		t.Fatalf("%+v", a)
 	}
 }
