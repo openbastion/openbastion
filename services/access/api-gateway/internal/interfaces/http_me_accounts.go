@@ -26,6 +26,8 @@ type usableAccountsBody struct {
 		Name             string `json:"name"`
 		Protocol         string `json:"protocol"`
 		ApprovalRequired bool   `json:"approvalRequired"`
+		// Unmet: the kinds of conditions that close the account for now (ADR-0236 §14); absent, it is open.
+		Unmet []string `json:"unmet,omitempty"`
 	} `json:"accounts"`
 	Truncated bool `json:"truncated"`
 }
@@ -55,6 +57,7 @@ func (g *GatewayServer) handleMeAccounts(w http.ResponseWriter, r *http.Request,
 		http.Error(w, "accounts unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	id.Access.Write(upstream.Header)
 	resp, err := g.httpClient.Do(upstream)
 	if err != nil {
 		http.Error(w, "accounts unavailable", http.StatusServiceUnavailable)

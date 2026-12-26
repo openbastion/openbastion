@@ -24,7 +24,13 @@ const MaxForwardedHops = 32
 // The zero value, and a nil *ProxyTrust, trust nobody.
 type ProxyTrust struct {
 	trusted []netip.Prefix
+	// declared: somebody said what stands in front of this Gateway, be it nothing (NoProxy).
+	declared bool
 }
+
+// NoProxy is the value of TRUSTED_PROXY_CIDRS that says there is no reverse proxy: the peer is the
+// client. Left empty, nobody said it (ADR-0236 §5).
+const NoProxy = "none"
 
 // ParseTrustedProxies reads the value of TRUSTED_PROXY_CIDRS: addresses and CIDR
 // networks separated by commas. An empty value trusts nobody. Everything doubtful is
@@ -36,7 +42,10 @@ func ParseTrustedProxies(list string) (*ProxyTrust, error) {
 	if strings.TrimSpace(list) == "" {
 		return &ProxyTrust{}, nil
 	}
-	t := &ProxyTrust{}
+	t := &ProxyTrust{declared: true}
+	if strings.TrimSpace(list) == NoProxy {
+		return t, nil
+	}
 	for i, raw := range strings.Split(list, ",") {
 		entry := strings.TrimSpace(raw)
 		if entry == "" {
@@ -84,6 +93,9 @@ func parseTrustedEntry(entry string) (netip.Prefix, error) {
 	return p, nil
 }
 
+// Declared says whether what stands in front of the Gateway was said: without it, no address is sure.
+func (t *ProxyTrust) Declared() bool { return t != nil && t.declared }
+
 // Entries is what is trusted, for the line the Gateway writes when it starts.
 func (t *ProxyTrust) Entries() []string {
 	if t == nil {
@@ -117,8 +129,32 @@ func (t *ProxyTrust) ClientKey(remoteAddr string, forwardedFor []string) string 
 	if !ok {
 		return remoteAddr
 	}
+	if a, ok := t.client(peer, forwardedFor); ok {
+		return addressKey(a)
+	}
+	return addressKey(peer)
+}
+
+// ClientAddress is the whole address of the client, for the conditions of access (ADR-0236 §5); invalid
+// when it is not sure. Where ClientKey falls back to the peer, there is none: the address of a proxy, the
+// same for everybody and often in an allowed network, is nobody's.
+func (t *ProxyTrust) ClientAddress(remoteAddr string, forwardedFor []string) netip.Addr {
+	peer, ok := parsePeer(remoteAddr)
+	if !ok || !t.Declared() {
+		return netip.Addr{}
+	}
+	a, ok := t.client(peer, forwardedFor)
+	if !ok {
+		return netip.Addr{}
+	}
+	return a.WithZone("").Unmap()
+}
+
+// client is the first address, from the peer leftwards, that is not a declared proxy; false when the
+// chain ends, or cannot be read, before one.
+func (t *ProxyTrust) client(peer netip.Addr, forwardedFor []string) (netip.Addr, bool) {
 	if !t.contains(peer) {
-		return addressKey(peer)
+		return peer, true
 	}
 	hops := 0
 	for i := len(forwardedFor) - 1; i >= 0; i-- {
@@ -127,14 +163,14 @@ func (t *ProxyTrust) ClientKey(remoteAddr string, forwardedFor []string) string 
 			cut := strings.LastIndexByte(rest, ',')
 			hops++
 			if hops > MaxForwardedHops {
-				return addressKey(peer)
+				return netip.Addr{}, false
 			}
 			a, ok := parseForwarded(rest[cut+1:])
 			if !ok {
-				return addressKey(peer)
+				return netip.Addr{}, false
 			}
 			if !t.contains(a) {
-				return addressKey(a)
+				return a, true
 			}
 			if cut < 0 {
 				break
@@ -142,7 +178,7 @@ func (t *ProxyTrust) ClientKey(remoteAddr string, forwardedFor []string) string 
 			rest = rest[:cut]
 		}
 	}
-	return addressKey(peer)
+	return netip.Addr{}, false
 }
 
 // parsePeer reads RemoteAddr: "ip:port", "[ipv6]:port" or, failing that, a bare address.

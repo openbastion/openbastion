@@ -112,7 +112,7 @@ func runService() {
 	authClient := &infrastructure.AuthenticationHTTPClient{BaseURL: authenticationURL, Client: upstreams}
 	// Per client address (ADR-0015), before the token is looked at. Behind a reverse
 	// proxy the "client address" is the one TRUSTED_PROXY_CIDRS lets the Gateway read
-	// from X-Forwarded-For; with none declared it is the peer's, which for everybody
+	// from X-Forwarded-For; when it is empty, or NoProxy, it is the peer's, which for everybody
 	// is the proxy's.
 	//   - login: a burst of 5, then ONE a minute. Deliberately much stricter than the
 	//     rest, since login is the one endpoint reachable without already holding a
@@ -344,7 +344,10 @@ func runService() {
 	log.Printf("  PUT /vault/accounts/{id}/approval: at most %d at once per user, then %d per minute (this process only; an action refused for it never reaches the Vault)", vaultActionBurst, vaultActionRate)
 	if entries := trust.Entries(); len(entries) > 0 {
 		log.Printf("  client address: X-Forwarded-For is believed only from %s, read from the right up to the first address that is not one of them; from any other peer it is ignored", strings.Join(entries, ", "))
+	} else if trust.Declared() {
+		log.Printf("  client address: the address of the peer (TRUSTED_PROXY_CIDRS says there is no reverse proxy)")
 	} else {
+		log.Printf("  client address: not sure, so not given to the conditions of access: a policy that names a network gives nothing until TRUSTED_PROXY_CIDRS lists the reverse proxies, or says %s (ADR-0236)", application.NoProxy)
 		log.Printf("  client address: the address of the peer (TRUSTED_PROXY_CIDRS is not set): behind a reverse proxy, every user then shares one bucket of the limits below")
 	}
 	log.Printf("  per client address: login %d at once, then %d per minute; authenticated requests %d at once, then %d per minute (this process only)", loginBurst, loginRate, requestBurst, requestRate)
