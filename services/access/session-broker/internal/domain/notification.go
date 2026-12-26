@@ -16,6 +16,9 @@ const (
 	NotifyApprovalRequested = "approval.requested"
 	NotifyApprovalApproved  = "approval.approved"
 	NotifyApprovalRejected  = "approval.rejected"
+
+	// A command line of a session waits for another person (ADR-0228 § 8). Never the line.
+	NotifyCommandReviewRequested = "command_review.requested"
 )
 
 // ApprovalNotification is what a notification may say. It names the request and the
@@ -35,6 +38,9 @@ type ApprovalNotification struct {
 	// Ticket is the reference the requester gave (ADR-0067), in the format the platform
 	// declared: shown to the approver, never checked against the ticketing system.
 	Ticket string
+	// Program is the program that the rule of the command policy names, for a command review; it is
+	// not what the operator typed.
+	Program string
 	// ExpiresAt is the deadline for a decision while the request is pending, and the
 	// end of the session once it has been approved.
 	ExpiresAt time.Time

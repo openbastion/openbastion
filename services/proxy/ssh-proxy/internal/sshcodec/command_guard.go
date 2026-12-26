@@ -34,7 +34,8 @@ type CommandLines interface {
 type CommandPolicy struct {
 	Policy  cmdpolicy.Policy
 	Audit   CommandAuditor
-	ActorID string // whose session it is, from the Session Broker
+	ActorID string          // whose session it is, from the Session Broker
+	Reviews CommandReviewer // mandatory for a policy with "review"
 }
 
 const (
@@ -90,6 +91,13 @@ type commandGuard struct {
 	everInterrupted bool   // a Ctrl-C was sent in this session
 	begun           bool   // a part of the line being typed is at the target
 	typed           []byte // its keys, erasures included, under a blocking policy
+
+	lock  sync.Locker     // of the operator's input: write and the others run under it
+	held  *heldLine       // the line another person is deciding of; nothing is sent meanwhile
+	block recordedBlock   // the construct being typed, as the recording has it
+	last  <-chan struct{} // closed when the previous review is over at the Session Broker
+
+	reviewEvery, reviewFor time.Duration
 }
 
 // newCommandGuard returns nil when the policy changes nothing to a session, and an error when it
@@ -106,12 +114,15 @@ func (c *Codec) newCommandGuard(ctx context.Context, operator io.Writer) (*comma
 	if !ok || c.Commands.Audit == nil || c.Commands.ActorID == "" || c.SessionID == "" || c.AccountID == "" {
 		return nil, errors.New("sshcodec: a command policy needs the recording tap, the audit, and the actor, session and account it is for")
 	}
+	if policy.Reviews() && c.Commands.Reviews == nil {
+		return nil, errors.New("sshcodec: a command policy with a review needs the Session Broker")
+	}
 	digest, err := policy.Digest()
 	if err != nil {
 		return nil, err
 	}
 	g := &commandGuard{ctx: ctx, policy: c.Commands, digest: digest, sessionID: c.SessionID, accountID: c.AccountID,
-		blocking: policy.Blocking(), judge: judge.New(policy), lines: lines, operator: operator, now: time.Now, pause: time.Sleep}
+		blocking: policy.Blocking(), judge: judge.New(policy), lines: lines, operator: operator, now: time.Now, pause: time.Sleep, lock: new(sync.Mutex), reviewEvery: reviewPoll, reviewFor: reviewLimit}
 	g.policy.Policy = policy
 	return g, nil
 }
@@ -120,6 +131,9 @@ func (c *Codec) newCommandGuard(ctx context.Context, operator io.Writer) (*comma
 // line is recorded, judged, and signalled if need be. An error ends the session: the recorder did
 // not acknowledge a line (ADR-0008), or the target is gone.
 func (g *commandGuard) write(p []byte, target io.Writer) error {
+	if g.held != nil {
+		return g.whileHeld(p, target)
+	}
 	if g.dropping {
 		now := g.now()
 		quiet := now.Sub(g.lastInput) >= refusalQuiet
@@ -131,7 +145,7 @@ func (g *commandGuard) write(p []byte, target io.Writer) error {
 	}
 	var out []byte // accepted, not sent yet: never more than the line being typed
 	ring := g.blocking && g.keys.start()
-	for _, b := range p {
+	for i, b := range p {
 		send := []byte{b}
 		if g.blocking {
 			pass, bell := g.keys.next(b)
@@ -189,12 +203,17 @@ func (g *commandGuard) write(p []byte, target io.Writer) error {
 			begun := g.begun
 			keepsMore := begun && g.mayKeepMore(line)
 			g.begun, g.typed = false, g.typed[:0]
-			if refusal := g.submitted(line, afterInterrupt); refusal != "" {
+			refusal, review := g.submitted(line, afterInterrupt, inConstruct)
+			if refusal != "" {
 				return g.refuse(refusal, inConstruct, begun, target)
 			}
 			if keepsMore {
 				g.shield = g.shield || g.everInterrupted
 				out = append(append(out[:0], g.discardKeys()...), line.Text...)
+			}
+			if review != nil {
+				g.hold(&heldLine{review: *review, keys: append(out, send...), inConstruct: inConstruct, begun: begun}, target)
+				return g.whileHeld(p[i+1:], target)
 			}
 			if err := g.send(append(out, send...), target); err != nil {
 				return err
@@ -354,8 +373,11 @@ func (g *commandGuard) interrupt(keys []byte, target io.Writer) error {
 }
 
 // submitted decides of a line that the recorder has acknowledged. It returns why the line is
-// refused, for the operator, or nothing when it may run.
-func (g *commandGuard) submitted(line proxycore.SubmittedLine, afterInterrupt bool) (refusal string) {
+// refused, for the operator, or the review it waits for, or nothing when it may run.
+func (g *commandGuard) submitted(line proxycore.SubmittedLine, afterInterrupt, inConstruct bool) (refusal string, review *CommandReview) {
+	if !line.Secret {
+		g.block.add(line, inConstruct)
+	}
 	var v judge.Verdict
 	if line.Secret {
 		v = g.judge.Secret(line.Text)
@@ -377,30 +399,33 @@ func (g *commandGuard) submitted(line proxycore.SubmittedLine, afterInterrupt bo
 	g.tooLong = false
 
 	effect := v.Effect(g.blocking) // the decision a trial of the policy gives too
-	if effect == judge.Refused && v.Outcome.Severity() > cmdpolicy.Alert.Severity() {
+	if effect == judge.Refused && v.Outcome.Severity() > cmdpolicy.Review.Severity() {
 		g.auditRefusal(g.ruleDetails(v))
 		if v.Rule == judge.Otherwise {
-			return "this command is not among those the account's command policy allows"
+			return "this command is not among those the account's command policy allows", nil
 		}
-		return fmt.Sprintf("rule %d of the account's command policy refuses %q", v.Rule, g.policy.Policy.Rules[v.Rule-1].Command)
+		return fmt.Sprintf("rule %d of the account's command policy refuses %q", v.Rule, g.policy.Policy.Rules[v.Rule-1].Command), nil
 	}
 	if effect == judge.Refused {
 		g.auditRefusal(map[string]string{"rule": "unreadable", "reason": v.Unreadable})
-		return v.Unreadable + ", and the account's command policy refuses what the proxy cannot read"
+		return v.Unreadable + ", and the account's command policy refuses what the proxy cannot read", nil
+	}
+	if effect == judge.Reviewed {
+		return g.reviewOf(v, line)
 	}
 	const notSignalled = "the command must be signalled, and the audit does not answer"
 	if v.Unreadable != "" && !g.unverified {
 		if g.emit("session.command_unverified", map[string]string{"reason": v.Unreadable}, true) != nil {
-			return notSignalled
+			return notSignalled, nil
 		}
 		g.unverified = true
 	}
 	if effect == judge.Alerted {
 		if g.emit("session.command_alerted", g.ruleDetails(v), true) != nil {
-			return notSignalled
+			return notSignalled, nil
 		}
 	}
-	return ""
+	return "", nil
 }
 
 // ruleDetails names the rule, by its rank and its program. Both come from the policy: nothing the
@@ -418,7 +443,8 @@ func (g *commandGuard) auditRefusal(details map[string]string) {
 }
 
 func (g *commandGuard) emit(action string, details map[string]string, success bool) error {
-	ctx, cancel := context.WithTimeout(g.ctx, commandAuditTimeout)
+	// A session that is cut still says what it did not run.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(g.ctx), commandAuditTimeout)
 	defer cancel()
 	details["account_id"], details["policy_sha256"] = g.accountID, g.digest
 	err := g.policy.Audit.EmitEventWithDetails(ctx, g.policy.ActorID, action, "session", g.sessionID, details, success)
@@ -454,13 +480,16 @@ func (g *commandGuard) refuse(why string, inConstruct, begun bool, target io.Wri
 	return nil
 }
 
-// pendingLine says whether the operator has typed something they did not submit: a secret typed
-// after it would run it.
-func (g *commandGuard) pendingLine() bool { return g.lines.Pending() > 0 }
+// pendingLine says whether a line is at the target, or on its way, that did not run: one the
+// operator did not submit, or one that waits for its review. A secret typed after it would run it.
+func (g *commandGuard) pendingLine() bool { return g.held != nil || g.lines.Pending() > 0 }
 
 // end erases, when the operator's input ends, a line they did not submit: a shell may run what is
 // left at the end of its input.
 func (g *commandGuard) end(target io.Writer) {
+	if g.held != nil {
+		_ = g.giveUp(reviewAbandoned, target)
+	}
 	if g.blocking && (g.pendingLine() || g.interrupted) {
 		g.shield = false
 		_ = g.discard(target)

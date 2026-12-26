@@ -48,6 +48,12 @@ Un client SSH ne reçoit plus le texte de l'erreur réseau (« connection refuse
 - Une politique `deny` trop large coupe désormais les sessions en cours en une minute environ. Vérifiez sa portée avant de l'ajouter.
 - La migration `017_session_reevaluations.sql` ajoute une table et ne demande pas de fenêtre de maintenance.
 
+### Faire approuver une commande SSH (`review`, ADR-0228)
+
+- **Donnez `SESSION_BROKER_URL` au SSH Proxy**, et ouvrez-lui le réseau vers le port du Session Broker (8084 par défaut). Les fichiers Compose livrés le font. Sans cela, toute ligne sous `review` est refusée ; rien d'autre ne change.
+- **Mettez à jour le Vault en dernier**, après Workflow Service, Command Recorder, Session Broker, SSH Proxy et Gateway : lui seul permet d'enregistrer `review`, et un proxy plus ancien refuserait la connexion à ces comptes. Avant de revenir en arrière, retirez `review` des politiques.
+- Accordez `command:review` sur `command-review:account:{id}` avant de poser la première règle : sans approbateur, `review` vaut `deny`.
+
 ### Coupure en quelques secondes : les changements sont signalés
 
 - **Donnez `SESSION_BROKER_URL` à Authentication, Authorization et au Password Vault**, et ouvrez-leur le réseau vers le port du Session Broker (8084 par défaut). Les fichiers Compose livrés le font. Sans cela, rien ne tombe en panne : la coupure attend le balayage, et chaque service écrit une fois dans son journal qu'il ne peut pas prévenir le Broker.

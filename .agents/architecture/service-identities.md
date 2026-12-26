@@ -23,7 +23,7 @@ session-broker ──mTLS──► workflow-service (création idempotente, list
                ├──────► audit-service (emit-event)
                └──────► ssh-proxy (establish-session)
 ssh-proxy ──► password-vault (fetch-credential) · audit-service · command-recorder
-ssh-proxy ──► session-broker (revue d'une commande, ADR-0228 (c) : route ouverte, le proxy ne l'appelle pas encore)
+ssh-proxy ──► session-broker (revue d'une commande, ADR-0228 (c))
 password-vault, command-recorder ──► authorization
 authorization, authentication, password-vault ──► session-broker (reevaluate-sessions, ADR-0223)
 command-recorder, video-recorder ──► audit-service

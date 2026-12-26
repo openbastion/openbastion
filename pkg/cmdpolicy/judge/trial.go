@@ -13,17 +13,20 @@ import (
 type Effect string
 
 const (
-	Sent    Effect = "sent"
-	Alerted Effect = "alerted" // signalled to the audit, then sent
-	Refused Effect = "refused"
+	Sent     Effect = "sent"
+	Alerted  Effect = "alerted"  // signalled to the audit, then sent
+	Reviewed Effect = "reviewed" // sent only if another person approves it (ADR-0228 § 8)
+	Refused  Effect = "refused"
 )
 
 // Effect is the decision of the SSH Proxy, and the answer of a trial: a line that cannot be read is
 // refused by a blocking policy only (ADR-0228 § 4 and 5).
 func (v Verdict) Effect(blocking bool) Effect {
 	switch {
-	case v.Outcome.Severity() > cmdpolicy.Alert.Severity(), v.Unreadable != "" && blocking:
+	case v.Outcome.Severity() > cmdpolicy.Review.Severity(), v.Unreadable != "" && blocking:
 		return Refused
+	case v.Outcome == cmdpolicy.Review:
+		return Reviewed
 	case v.Outcome == cmdpolicy.Alert:
 		return Alerted
 	}

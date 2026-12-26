@@ -147,3 +147,18 @@ flowchart TD
 **Livré** : la demande, la décision et la consommation unique dans le Workflow Service ; les rangs et la lecture des seules lignes en revue dans le Command Recorder ; les routes du Session Broker. Le Vault refuse toujours `review` : rien ne s'en sert avant (c2). Contrats : `docs/architecture/command-review-contracts.md`.
 
 **Prouvé** : voir `NOTES_SANDBOX.md`, 25 décembre 2026.
+
+## Incrément (c2) mis en œuvre (26 décembre 2026)
+
+**Livré** : le Vault accepte `review`. Le SSH Proxy retient l'Entrée, demande la revue au Session Broker et ne transmet la ligne que sur `granted`. La Gateway ouvre `/command-reviews` (liste, lecture avec les lignes, approbation, rejet). Le webhook d'ADR-0012 annonce `command_review.requested`. L'essai d'une politique rend `reviewed`, et l'éditeur de l'Admin UI connaît l'issue. Restent les écrans de revue (c3).
+
+**Précisé, renversable** :
+
+- le proxy demande où en est la revue chaque seconde, et cesse après 5 min 10 s ;
+- pendant l'attente, seul Ctrl-C est lu ; ce qui suit la décision est jeté jusqu'à 250 ms de silence ;
+- une ligne que l'enregistrement ne montrerait pas exactement est refusée sans demande (`review_not_shown`) : caractère non imprimable, ligne vide ou retrait dans une construction, plus de 64 lignes ;
+- une construction tapée ligne à ligne peut demander deux approbations, pour la ligne puis pour l'ensemble ;
+- une demande dont la réponse s'est perdue est annulée (`answer_lost`), et la ligne refusée ;
+- une politique qui porte `review` ôte du terminal les mêmes touches qu'un `deny`.
+
+**Prouvé** : voir `NOTES_SANDBOX.md`, 26 décembre 2026.

@@ -33,7 +33,7 @@ Deux règles guident l'ordre de livraison :
 | Domaine | Composants inclus |
 |---|---|
 | Périmètre & Accès | API Gateway, Authentication Service, Authorization Service (RBAC simple), Session Broker |
-| Proxy | **SSH/SFTP/SCP Proxy** (rsync par SSH depuis ADR-0082), avec tunnels TCP locaux bornés par allowlist de compte et capacité de session (ADR-0204), et politiques de commande par compte (ADR-0228 : `allow`, `alert`, `deny`, avec essai d'une ligne dans l'Admin UI ; revue à venir) |
+| Proxy | **SSH/SFTP/SCP Proxy** (rsync par SSH depuis ADR-0082), avec tunnels TCP locaux bornés par allowlist de compte et capacité de session (ADR-0204), et politiques de commande par compte (ADR-0228 : `allow`, `alert`, `review`, `deny`, avec essai d'une ligne dans l'Admin UI ; approbation par l'API, écran à venir) |
 | Vault | Password Vault (rotation manuelle, post-usage et planifiée — cette dernière par un balayage du Vault, ADR-0040, en attendant le Scheduler complet) |
 | Enregistrement & Audit | Session Recorder, Command Recorder, Audit Service |
 | Fédération d'identité | OIDC Connector uniquement (MFA délégué au fournisseur d'identité externe) |

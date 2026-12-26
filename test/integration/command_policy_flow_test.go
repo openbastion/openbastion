@@ -99,8 +99,8 @@ func TestCommandPolicyFlow_ARealBashRunsWhatThePolicyLets_AcrossRealProcesses(t 
 	if code, answer := setPolicy("operator", policy); code != http.StatusForbidden {
 		t.Fatalf("without the right: %d %s", code, answer)
 	}
-	if code, answer := setPolicy("admin", strings.Replace(policy, "alert", "review", 1)); code != http.StatusBadRequest || !strings.Contains(answer, "not available yet") {
-		t.Fatalf("review: %d %s", code, answer)
+	if code, answer := setPolicy("admin", strings.Replace(policy, "alert", "later", 1)); code != http.StatusBadRequest || !strings.Contains(answer, "outcome is") {
+		t.Fatalf("an outcome that nothing applies: %d %s", code, answer)
 	}
 	before, open := connect() // before the policy
 	typeKeys(open, "touch one\r")

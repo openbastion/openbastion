@@ -83,11 +83,18 @@ func (b *guardBench) events() (out []string) {
 func (b *guardBench) press(t testing.TB, chunks ...string) {
 	t.Helper()
 	for _, c := range chunks {
-		b.clock = b.clock.Add(time.Second)
-		if err := b.guard.write([]byte(c), b); err != nil {
+		if err := b.enter(c, time.Second); err != nil {
 			t.Fatal(err)
 		}
 	}
+}
+
+// enter sends one chunk, after a pause.
+func (b *guardBench) enter(chunk string, after time.Duration) error {
+	b.guard.lock.Lock()
+	defer b.guard.lock.Unlock()
+	b.clock = b.clock.Add(after)
+	return b.guard.write([]byte(chunk), b)
 }
 
 func rules(otherwise cmdpolicy.Outcome, r ...string) cmdpolicy.Policy {

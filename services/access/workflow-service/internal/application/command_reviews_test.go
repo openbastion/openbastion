@@ -132,7 +132,7 @@ func TestCommandReview_WhatIsNotWellAskedIsRefused(t *testing.T) {
 		"rule 0":                   func(in *domain.CreateApprovalInput) { in.Command.Rule = 0 },
 		"rule 65":                  func(in *domain.CreateApprovalInput) { in.Command.Rule = 65 },
 		"no program":               func(in *domain.CreateApprovalInput) { in.Command.Program = "" },
-		"a long program":           func(in *domain.CreateApprovalInput) { in.Command.Program = strings.Repeat("a", 129) },
+		"a long program":           func(in *domain.CreateApprovalInput) { in.Command.Program = strings.Repeat("a", 201) },
 		"a program with a newline": func(in *domain.CreateApprovalInput) { in.Command.Program = "a\nb" },
 		"line 0":                   func(in *domain.CreateApprovalInput) { in.Command.FirstSequence = 0 },
 		"lines out of order":       func(in *domain.CreateApprovalInput) { in.Command.FirstSequence = 2 },
@@ -147,7 +147,7 @@ func TestCommandReview_WhatIsNotWellAskedIsRefused(t *testing.T) {
 		}
 	}
 	in := f.input("rev")
-	in.Command.LastSequence, in.Command.Rule = 64, 64
+	in.Command.LastSequence, in.Command.Rule, in.Command.Program = 64, 64, strings.Repeat("a", 200)
 	if _, err := f.service.CreateApprovalRequest(context.Background(), in); err != nil {
 		t.Errorf("at the bounds: %v", err)
 	}

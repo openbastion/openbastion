@@ -1,6 +1,7 @@
 package proxycore
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -43,10 +44,51 @@ func TestRecordingTap_KeystrokeGivesTheSubmittedLine(t *testing.T) {
 			continue
 		}
 		for i := range got {
+			got[i].Recorded = "" // TestRecordingTap_KeystrokeSaysWhereTheLineIsRecorded
 			if got[i] != tc.want[i] {
 				t.Errorf("%s: line %d is %.60q %+v", name, i, got[i].Text, got[i])
 			}
 		}
+	}
+}
+
+type sequencedRecorder struct {
+	scriptedBatchRecorder
+	last map[string]int64
+}
+
+func (r *sequencedRecorder) RecordSequencedBatch(ctx context.Context, entries []CommandEntry) (map[string]int64, error) {
+	return r.last, r.RecordBatch(ctx, entries)
+}
+
+func TestRecordingTap_KeystrokeSaysWhereTheLineIsRecorded(t *testing.T) {
+	type place struct {
+		recorded string
+		sequence int64
+	}
+	for name, tc := range map[string]struct {
+		recorder BatchRecorder
+		keys     string
+		want     place
+	}{
+		"a line":            {&sequencedRecorder{last: map[string]int64{"s1": 7, "s2": 9}}, " ls \r", place{"ls", 7}},
+		"no line":           {&sequencedRecorder{last: map[string]int64{"s1": 7}}, "\r", place{}},
+		"of another":        {&sequencedRecorder{last: map[string]int64{"s2": 9}}, "ls\r", place{"ls", 0}},
+		"an older recorder": {&scriptedBatchRecorder{}, "ls\r", place{"ls", 0}},
+	} {
+		tap := NewRequiredRecordingTap(tc.recorder, "s1")
+		var got SubmittedLine
+		for _, b := range []byte(tc.keys) {
+			got, _, _ = tap.Keystroke(b)
+		}
+		if (place{got.Recorded, got.Sequence}) != tc.want {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+	best := NewRecordingTap(discardRecorder{}, "s1")
+	_, _, _ = best.Keystroke('l')
+	if got, submitted, _ := best.Keystroke('\r'); !submitted || got.Recorded != "" || got.Sequence != 0 {
+		t.Errorf("not acknowledged: %+v", got)
 	}
 }
 
