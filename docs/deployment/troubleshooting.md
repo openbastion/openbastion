@@ -195,6 +195,16 @@
 | Un client tiers de `/sessions/{id}/screen` est fermé au plus tard cinq secondes après l'ouverture, sans image | Il s'appuie sur l'ancien contrat : le cookie `ob_screen_attach` n'existe plus et le cookie seul n'ouvre plus d'écran | Demander un ticket par `POST /sessions/{id}/attach-ticket` avec l'`attachId` rendu par `connect`, puis envoyer `{"type":"attach","ticket":"…"}` en premier message texte |
 | `POST /sessions/{id}/attach-ticket` répond `401` ou `409` pour un écran, avec plusieurs réplicas du Gateway | Le registre des écrans est en mémoire, dans le Gateway qui a répondu à `connect` ; Redis ne porte que les terminaux SSH (ADR-0215) | Garder l'affinité de `connect`, `attach-ticket` et de l'Upgrade `/screen` vers le même réplica ; après un redémarrage, refaire `connect` |
 
+### Politiques de commande SSH (ADR-0228)
+
+| Symptôme | Cause probable | Action |
+|---|---|---|
+| **Toutes** les connexions SSH échouent après une mise à jour ; le journal du Broker dit « connect unavailable at stage session_or_policy » | Le Vault est plus ancien que le Broker et ne donne pas la politique du compte, ou il ne répond pas | Mettre le Vault à jour, puis vérifier `GET /vault/v1/accounts/{id}` : le champ `commandPolicy` doit y être |
+| Seules les connexions aux comptes qui ont une politique échouent, avec « connect unavailable at stage proxy_establish » | Un SSH Proxy plus ancien ne confirme pas qu'il applique la politique | Mettre à jour tous les SSH Proxy |
+| L'opérateur lit « openbastion: refused, nothing was run: … » | La politique du compte refuse la ligne ; la raison suit : la règle, `not among those … allows` (`otherwise`), ou une ligne que le proxy ne sait pas lire | Attendu. Essayer la ligne dans « Commandes SSH » du compte, puis corriger la règle si elle est trop large |
+| Le terminal sonne ; Tab, les flèches ou les lettres accentuées ne font rien | Le compte a une politique qui refuse : ces touches ne partent pas vers la cible | Attendu. Taper la ligne en entier, sans lettre hors ASCII, ou n'employer que `alert` sur ce compte |
+| « the command must be signalled, and the audit does not answer » | L'Audit Service ne répond pas : une commande en `alert` ne part pas sans sa trace | Rétablir l'Audit Service, puis retaper la ligne |
+
 ### Registre des rattachements SSH Web (ADR-0215)
 
 | Symptôme | Cause probable | Action |

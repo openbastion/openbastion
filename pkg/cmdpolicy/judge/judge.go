@@ -28,6 +28,8 @@ const (
 	// maxWork bounds the words compared for one text: launchers that launch launchers would
 	// otherwise be read again and again.
 	maxWork = 1 << 17
+	// maxRecovered bounds the missing ends that the parser puts in an unfinished text.
+	maxRecovered = 100
 )
 
 // Otherwise is the rank of a verdict that no rule gave: the policy's outcome for the rest.
@@ -43,6 +45,11 @@ const (
 	UnreadableHistory  = "the line recalls the history of the shell"
 	UnreadableLength   = "the line is too long"
 	UnreadableNesting  = "too many constructs are open or nested"
+	// UnreadableLetter is the proxy's: under a blocking policy it does not send such a letter. In a
+	// locale of one byte per character, the usual one of a server where none is set, readline takes
+	// each byte of it for a Meta key: "ü" alone recalls the oldest command of the history. The locale of
+	// the target is not known. The line is refused rather than sent without it: it would be another one.
+	UnreadableLetter = "it holds a letter outside ASCII, which a shell may take for a key"
 )
 
 // Verdict is what a policy says of a line.
@@ -111,9 +118,17 @@ func (j *Judge) Line(line string) Verdict {
 		file, state := parse(text + "\n")
 		if state == invalid {
 			mainInvalid = mainInvalid || c.main && c.text != ""
+			if c.main && strings.Contains(c.text, "`") {
+				// bash reads what is between backquotes on its own: what fails there stops nothing.
+				understood = true
+				total.unreadable(UnreadableSyntax)
+			}
 			continue
 		}
 		understood = understood || c.main || state == complete
+		if state == incomplete && c.main {
+			j.unfinished(text+"\n", total)
+		}
 		if state == complete {
 			one := newReading(j.policy)
 			one.file(file, 0)
@@ -154,6 +169,30 @@ func (j *Judge) Line(line string) Verdict {
 		total.unreadable(UnreadableSyntax)
 	}
 	return j.verdict(total)
+}
+
+// unfinished judges what is already there of a text that waits for its end, as far as it can refuse
+// the line: the parser may wait where bash does not, and bash would then run what was never judged.
+// The rest of the text cannot change a command that is refused, nor make a computed name readable. An
+// alert, or a command that no rule names, waits for the end: it may be abandoned.
+func (j *Judge) unfinished(text string, total *reading) {
+	file, state := parse(text, syntax.RecoverErrors(maxRecovered))
+	if state == invalid { // no end can mend it: bash runs a program named "if" in "> log if ls"
+		total.unreadable(UnreadableSyntax)
+		return
+	}
+	if file == nil {
+		return
+	}
+	one := newReading(j.policy)
+	one.partial = true
+	one.file(file, 0)
+	total.unreadable(one.why)
+	for rule := range one.matched {
+		if rule != Otherwise && j.outcome(rule).Severity() > cmdpolicy.Alert.Severity() {
+			total.matched[rule] = true
+		}
+	}
 }
 
 // Secret judges what was typed at a prompt that looks like one for a secret. Only a rule that names
@@ -204,18 +243,18 @@ const (
 
 // parse reads a text as bash. The parser is fed what an operator types: a panic in it must end
 // neither the session nor those of the others, and is a text that is not understood.
-func parse(text string) (file *syntax.File, state parseState) {
+func parse(text string, options ...syntax.ParserOption) (file *syntax.File, state parseState) {
 	defer func() {
 		if recover() != nil {
 			file, state = nil, invalid
 		}
 	}()
-	file, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(text), "")
+	file, err := syntax.NewParser(append(options, syntax.Variant(syntax.LangBash))...).Parse(strings.NewReader(text), "")
 	switch {
 	case err == nil:
 		return file, complete
 	case syntax.IsIncomplete(err):
-		return nil, incomplete
+		return file, incomplete
 	}
 	return nil, invalid
 }
@@ -304,6 +343,7 @@ type reading struct {
 	policy  cmdpolicy.Policy
 	matched map[int]bool // the ranks of the rules met; Otherwise for a command no rule names
 	why     string       // the first reason why something could not be read
+	partial bool         // the text waits for its end: what does not parse in it may still do
 	nested  int
 	work    int
 }
@@ -345,14 +385,62 @@ func (r *reading) file(f *syntax.File, depth int) {
 			r.command([]word{{text: "let", known: true}, {}}, depth)
 		case *syntax.TimeClause:
 			r.command([]word{{text: "time", known: true}}, depth)
+			r.after(n.Stmt, depth, func(w word) bool { return w.text == "--" })
 		case *syntax.CoprocClause:
 			r.command([]word{{text: "coproc", known: true}}, depth)
 			if n.Stmt != nil && len(n.Stmt.Redirs) > 0 {
 				r.unreadable(UnreadableSyntax) // the parser takes the 2 of "coproc 2>&1 reboot" for the command
 			}
+			// Nor does it see that A=b is not the command of "coproc A=b reboot", and that a name is
+			// one in front of a construct only.
+			r.after(n.Stmt, depth, func(w word) bool { return assignment(w.text) })
+			if n.Name != nil {
+				if rest, simple := simpleStart(n.Stmt); simple {
+					r.command(append([]word{wordOf(n.Name)}, rest...), depth)
+				}
+			}
 		}
 		return true
 	})
+}
+
+// after judges a simple command that the parser takes to begin with words that are no part of it.
+func (r *reading) after(s *syntax.Stmt, depth int, skipped func(word) bool) {
+	if s == nil {
+		return
+	}
+	call, ok := s.Cmd.(*syntax.CallExpr)
+	if !ok {
+		return
+	}
+	words := make([]word, len(call.Args))
+	for i, w := range call.Args {
+		words[i] = wordOf(w)
+	}
+	if i := slices.IndexFunc(words, func(w word) bool { return !skipped(w) }); i > 0 {
+		r.command(words[i:], depth)
+	}
+}
+
+// simpleStart gives the first words of a statement that does not begin with a construct: an unknown one
+// where the parser made something else of them.
+func simpleStart(s *syntax.Stmt) (words []word, simple bool) {
+	for s != nil {
+		switch c := s.Cmd.(type) {
+		case *syntax.BinaryCmd:
+			s = c.X
+			continue
+		case *syntax.CallExpr:
+			for _, w := range c.Args {
+				words = append(words, wordOf(w))
+			}
+			return words, true
+		case *syntax.TimeClause, *syntax.CoprocClause, *syntax.DeclClause, *syntax.LetClause, nil:
+			return []word{{}}, true
+		}
+		return nil, false
+	}
+	return nil, false
 }
 
 // text judges a text that a command of the line gives to a shell.
@@ -367,7 +455,9 @@ func (r *reading) text(w word, depth int) {
 	}
 	f, state := parse(w.text)
 	if state != complete {
-		r.unreadable(UnreadableText)
+		if !r.partial {
+			r.unreadable(UnreadableText)
+		}
 		return
 	}
 	r.file(f, depth+1)

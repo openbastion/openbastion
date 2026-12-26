@@ -614,7 +614,7 @@ func (w *serializedSSHInput) TypeSecret(ctx context.Context, secret []byte) erro
 	}
 	if w.guard != nil {
 		// The Enter that ends the secret would run what the operator typed before it, unjudged.
-		if w.guard.pendingLine() {
+		if w.guard.pendingLine() || w.guard.openConstruct() {
 			return proxycore.ErrSecretInjectionInvalid
 		}
 		if err := w.guard.beforeSecret(w.writer); err != nil {
