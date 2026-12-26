@@ -135,6 +135,27 @@ func TestCompose_TheMVPJourneyOnARealDockerComposeStack(t *testing.T) {
 		}
 	})
 
+	// ADR-0235: from a container of the same network, the services answer on no port. The two public
+	// ones prove that the probe sees an open port.
+	t.Run("no internal service has a port open on the network", func(t *testing.T) {
+		out := run("", "run", "--rm", "--no-deps", "-T", "--entrypoint", "bash", "postgres", "-c", `
+for host in api-gateway ssh-proxy authentication authorization password-vault audit-service command-recorder workflow-service session-broker; do
+  getent hosts "$host" >/dev/null || echo "unknown $host"
+  for port in 2222 $(seq 8080 8092); do
+    (exec 3<>"/dev/tcp/$host/$port") 2>/dev/null && echo "open $host:$port"
+  done
+done; true`)
+		var got []string
+		for _, line := range strings.Split(out, "\n") {
+			if strings.HasPrefix(line, "open ") || strings.HasPrefix(line, "unknown ") {
+				got = append(got, strings.TrimSpace(line))
+			}
+		}
+		if want := []string{"open api-gateway:8080", "open ssh-proxy:2222"}; !slices.Equal(got, want) {
+			t.Fatalf("on the internal network: %q, want %q", got, want)
+		}
+	})
+
 	t.Run("each service holds its own key and the authority's certificate, never the authority's key", func(t *testing.T) {
 		out := run("", "run", "--rm", "--no-deps", "-T", "--entrypoint", "sh", "-v", "obcompose-test_pki:/look:ro", "pki",
 			"-c", "cd /look && find . -type f | sort")
@@ -235,7 +256,7 @@ PGPASSWORD="$PW" psql "host=postgres dbname=session_broker user=session_broker s
 	cliUser := func(name, password, roles string) {
 		t.Helper()
 		out := run(password+"\n", "run", "--rm", "-T", "cli", "user", "create",
-			"-authn", "https://authentication:8086", "-username", name, "-roles", roles)
+			"-authn", "unix:///run/openbastion/authentication/internal.sock", "-username", name, "-roles", roles)
 		if !strings.Contains(out, "user "+name+" created") {
 			t.Fatalf("cli user create %s: %s", name, out)
 		}
@@ -306,7 +327,7 @@ PGPASSWORD="$PW" psql "host=postgres dbname=session_broker user=session_broker s
 	}
 	verifyChain := func(t *testing.T) {
 		t.Helper()
-		out := run("", "run", "--rm", "-T", "cli", "audit", "verify-chain", "-audit", "https://audit-service:8082")
+		out := run("", "run", "--rm", "-T", "cli", "audit", "verify-chain", "-audit", "unix:///run/openbastion/audit-service/internal.sock")
 		if !strings.Contains(out, "the audit chain verifies") {
 			t.Fatalf("cli audit verify-chain: %s", out)
 		}

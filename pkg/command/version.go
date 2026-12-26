@@ -78,7 +78,7 @@ func NewProbeCommand(probe Probe) *cobra.Command {
 			return probe(ctx, port, path)
 		},
 	}
-	cmd.Flags().IntVar(&port, "port", 0, "Port HTTP du service, sur 127.0.0.1 (par défaut : l'adresse de INTERNAL_LISTEN ou PORT)")
+	cmd.Flags().IntVar(&port, "port", 0, "Port HTTP du service, sur 127.0.0.1 (par défaut : l'adresse où le service écoute)")
 	cmd.Flags().StringVar(&path, "path", "/healthz", "Chemin interrogé")
 	cmd.Flags().DurationVar(&timeout, "timeout", 3*time.Second, "Délai de la réponse")
 	return cmd

@@ -67,13 +67,13 @@ func runService() {
 
 	// The creation of a policy is written to the audit (ADR-0225 §9): an allow before it exists, so no
 	// audit, no allow; a deny with it, then sent until it is taken. Not needed to start nor to answer.
-	audit, err := rt.Upstream(mtls.AuditService, mustEnv("AUDIT_URL", rt.DefaultURL("127.0.0.1:8082")))
+	audit, err := rt.Upstream(mtls.AuditService, mustEnv("AUDIT_URL", rt.DefaultAddress(mtls.AuditService, "127.0.0.1:8082")))
 	if err != nil {
 		log.Fatalf("authorization: %v", err)
 	}
 	// Creating an allow (ADR-0232) and withdrawing a deny (ADR-0231) need the second factor of their
 	// author, which the Authentication Service checks. Not needed to start, to answer nor to create a deny.
-	authn, err := rt.Upstream(mtls.Authentication, mustEnv("AUTHENTICATION_URL", rt.DefaultURL("127.0.0.1:8086")))
+	authn, err := rt.Upstream(mtls.Authentication, mustEnv("AUTHENTICATION_URL", rt.DefaultAddress(mtls.Authentication, "127.0.0.1:8086")))
 	if err != nil {
 		log.Fatalf("authorization: %v", err)
 	}
@@ -109,7 +109,7 @@ func runService() {
 	if poolDB != nil {
 		// A right that may be gone is told to the Session Broker, which asks again (ADR-0223 §4). It is
 		// not needed to start nor to answer: its sweep finds the same thing later.
-		broker, err := rt.Upstream(mtls.SessionBroker, mustEnv("SESSION_BROKER_URL", rt.DefaultURL("127.0.0.1:8084")))
+		broker, err := rt.Upstream(mtls.SessionBroker, mustEnv("SESSION_BROKER_URL", rt.DefaultAddress(mtls.SessionBroker, "127.0.0.1:8084")))
 		if err != nil {
 			log.Fatalf("authorization: %v", err)
 		}

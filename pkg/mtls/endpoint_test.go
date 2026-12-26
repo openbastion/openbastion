@@ -150,11 +150,11 @@ func TestGRPCPeer_AnImpostorOnTheSocketIsUnmasked(t *testing.T) {
 }
 
 func TestGRPCListenFromEnv(t *testing.T) {
-	rt, _ := runtimes(t, mtls.VideoRecorder)
+	rt, disabled := runtimes(t, mtls.VideoRecorder)
 	t.Setenv("INTERNAL_LISTEN", "unix://"+vaultSocket)
 	t.Setenv("PORT", "8088")
 	for _, c := range []struct{ listen, port, want string }{ // "" is refused
-		{"", "", "tcp://:8089"},
+		{"", "", "unix:///run/openbastion/video-recorder/grpc.sock"},
 		{"", "9000", "tcp://:9000"},
 		{"unix:///run/grpc.sock", "", "unix:///run/grpc.sock"},
 		{"unix:///run/grpc.sock", "8089", ""},
@@ -169,6 +169,11 @@ func TestGRPCListenFromEnv(t *testing.T) {
 		if err != nil && (!strings.Contains(err.Error(), "GRPC_LISTEN") || strings.Contains(err.Error(), "INTERNAL_LISTEN")) {
 			t.Errorf("the refusal does not name GRPC_LISTEN: %v", err)
 		}
+	}
+	t.Setenv("GRPC_LISTEN", "")
+	t.Setenv("GRPC_PORT", "")
+	if got, err := disabled.GRPCListenFromEnv("8089"); err != nil || got.String() != "tcp://:8089" {
+		t.Errorf("without mutual TLS: %q, %v", got, err)
 	}
 }
 

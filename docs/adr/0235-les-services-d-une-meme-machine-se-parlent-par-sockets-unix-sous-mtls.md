@@ -1,6 +1,6 @@
 # ADR-0235 — Sur une même machine, les services se parlent par sockets Unix sous mTLS ; le port TCP se demande par son nom
 
-**Statut** `Accepté` · 26 décembre 2026 · complète ADR-0010, ADR-0033, ADR-0050 et ADR-0190 sans les remplacer. Demandé par Bony Kiss le 26 décembre 2026 : « Mon but principal est de fermé les ports (limités au maximum) sur une même machine au profit des sockets sous mTLS obligatoirement, comme pour DOCKER_HOST multi-protocol ». Accepté par Bony Kiss le 26 décembre 2026 (choix « Accepter, socket par défaut »). Mise en œuvre en trois PR ; les deux premières sont livrées : tous les ports internes peuvent se fermer, à la demande, par `INTERNAL_LISTEN` et `GRPC_LISTEN`.
+**Statut** `Accepté` · 26 décembre 2026 · complète ADR-0010, ADR-0033, ADR-0050 et ADR-0190 sans les remplacer. Demandé par Bony Kiss le 26 décembre 2026 : « Mon but principal est de fermé les ports (limités au maximum) sur une même machine au profit des sockets sous mTLS obligatoirement, comme pour DOCKER_HOST multi-protocol ». Accepté par Bony Kiss le 26 décembre 2026 (choix « Accepter, socket par défaut »). Mis en œuvre en trois PR, toutes livrées : la socket est le défaut, Docker Compose compris.
 
 **Contexte** — Chaque service interne écoute en TCP sur toutes les interfaces de son conteneur (`:PORT`). Dans `deploy/docker-compose/`, tout tourne sur un seul hôte, et le réseau `internal` porte :
 
@@ -24,7 +24,7 @@
 
 Onze ports internes peuvent donc se fermer. Ils exigent déjà le mTLS et une liste d'appelants par route (ADR-0010). Mais tout conteneur du réseau, et l'hôte lui-même, peut ouvrir une connexion vers chacun et atteindre sa pile TLS.
 
-PostgreSQL et Redis ont été mesurés le 26 décembre 2026, TLS activé. PostgreSQL 16.16 répond `S` (TLS accepté) à une demande de TLS en TCP, et `N` (refusé) sur sa socket ; `libpq` y ignore `sslmode` ([documentation](https://www.postgresql.org/docs/16/libpq-connect.html)). Redis 7.0.15 répond en clair sur sa socket, et une poignée de main TLS n'y aboutit pas. Compose utilise Redis 8.12, pas mesuré ici : la PR 3 le vérifiera sur cette image. Les passer en socket retirerait le chiffrement et l'authentification exigés par ADR-0189 et ADR-0215.
+PostgreSQL et Redis ont été mesurés le 26 décembre 2026, TLS activé. PostgreSQL 16.16 répond `S` (TLS accepté) à une demande de TLS en TCP, et `N` (refusé) sur sa socket ; `libpq` y ignore `sslmode` ([documentation](https://www.postgresql.org/docs/16/libpq-connect.html)). Redis 7.0.15 répond en clair sur sa socket, et une poignée de main TLS n'y aboutit pas. Même résultat sur l'image de Compose, Redis 8.12.2 : `PONG` en clair, sans certificat, sur la socket ; la poignée de main TLS y reste sans réponse alors qu'elle aboutit sur le port. Les passer en socket retirerait le chiffrement et l'authentification exigés par ADR-0189 et ADR-0215.
 
 **Décision**
 
@@ -89,12 +89,13 @@ PostgreSQL et Redis ont été mesurés le 26 décembre 2026, TLS activé. Postgr
 - (−) **Les ports 8080 et 2222 restent.** La Gateway derrière un proxy inverse local pourrait écouter sur une socket, mais son écouteur public est en HTTP sans mTLS, et ses limites par adresse lisent l'adresse IP du pair (ADR-0015). Ce serait une autre décision.
 - (−) Rien ne change pour Kubernetes ni pour plusieurs machines.
 - (−) Le fichier Compose grossit : une ligne de montage par liaison. Un montage oublié rend un service injoignable, d'où le test du point 7.
-- (−) Une installation hors Compose qui comptait sur les ports par défaut, sans `PORT`, passe aux sockets avec la PR 3. Elle doit créer `/run/openbastion` ou fixer `PORT`.
+- (−) Une installation hors Compose qui comptait sur les ports par défaut, sans `PORT`, passe aux sockets. Elle doit créer `/run/openbastion/<service>` ou fixer `PORT` ([mise à jour](../deployment/upgrades.md)).
 - (−) Avec plusieurs proxys (`SSH_PROXY_URLS`), l'adresse choisit le proxy de chaque session (ADR-0046) : changer d'adresse pendant une session ouverte peut l'attribuer à un autre. Terminer les sessions avant la bascule.
 - (−) Une Gateway ancienne refuse une adresse `unix://` donnée par un Broker nouveau. Les deux se mettent à jour ensemble, ce que fait Compose.
 - (−) Diagnostic : `curl` demande `--unix-socket`, et une capture réseau ne voit plus ces échanges.
 - (−) Base44 garde ses ports : c'est un bac à sable, dont les sondes passent par `/dev/tcp`.
-- (−) **Non éprouvé** : Docker réel (pas de démon dans le bac à sable), donc les sous-répertoires de volume et l'ordre de démarrage ; SELinux et AppArmor ; un hôte autre que Linux. La CI jouera Compose avec la PR 3.
+- (+) **Éprouvé sur de vrais conteneurs** (Docker 29.10) : la pile Compose démarre, le parcours complet passe, et depuis un conteneur du même réseau seuls 8080 et 2222 répondent (`TestCompose_TheMVPJourneyOnARealDockerComposeStack`).
+- (−) **Non éprouvé** : SELinux et AppArmor ; un hôte autre que Linux ; Prometheus sur une socket.
 
 **Alternatives envisagées**
 

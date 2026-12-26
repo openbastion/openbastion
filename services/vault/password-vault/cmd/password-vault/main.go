@@ -52,7 +52,7 @@ func runService() {
 	if err != nil {
 		log.Fatalf("%v", err)
 	}
-	authorizationURL := mustEnv("AUTHORIZATION_URL", rt.DefaultURL("127.0.0.1:8083"))
+	authorizationURL := mustEnv("AUTHORIZATION_URL", rt.DefaultAddress(mtls.Authorization, "127.0.0.1:8083"))
 	dsn := os.Getenv("DATABASE_URL")
 	kmsKeyHex := os.Getenv("KMS_KEY_HEX")
 
@@ -94,7 +94,7 @@ func runService() {
 	// Rotation reaches the target (ADR-0037): the Vault logs in over SSH with the account's
 	// reconciliation account, and writes every rotation to the audit — before it touches the
 	// target, fail-closed.
-	auditURL := mustEnv("AUDIT_URL", rt.DefaultURL("127.0.0.1:8082"))
+	auditURL := mustEnv("AUDIT_URL", rt.DefaultAddress(mtls.AuditService, "127.0.0.1:8082"))
 	auditService, err := rt.Upstream(mtls.AuditService, auditURL)
 	if err != nil {
 		log.Fatalf("password-vault: %v", err)
@@ -160,7 +160,7 @@ func runService() {
 	if poolDB != nil {
 		// A right that may be gone is told to the Session Broker, which asks again (ADR-0223 §4). It is
 		// not needed to start nor to answer: its sweep finds the same thing later.
-		broker, err := rt.Upstream(mtls.SessionBroker, mustEnv("SESSION_BROKER_URL", rt.DefaultURL("127.0.0.1:8084")))
+		broker, err := rt.Upstream(mtls.SessionBroker, mustEnv("SESSION_BROKER_URL", rt.DefaultAddress(mtls.SessionBroker, "127.0.0.1:8084")))
 		if err != nil {
 			log.Fatalf("password-vault: %v", err)
 		}

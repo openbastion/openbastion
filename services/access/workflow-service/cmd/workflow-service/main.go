@@ -37,9 +37,9 @@ func runService() {
 		}
 		return u
 	}
-	authentication := upstream(mtls.Authentication, env("AUTHENTICATION_URL", rt.DefaultURL("127.0.0.1:8086")))
-	authorization := upstream(mtls.Authorization, env("AUTHORIZATION_URL", rt.DefaultURL("127.0.0.1:8083")))
-	auditService := upstream(mtls.AuditService, env("AUDIT_URL", rt.DefaultURL("127.0.0.1:8082")))
+	authentication := upstream(mtls.Authentication, env("AUTHENTICATION_URL", rt.DefaultAddress(mtls.Authentication, "127.0.0.1:8086")))
+	authorization := upstream(mtls.Authorization, env("AUTHORIZATION_URL", rt.DefaultAddress(mtls.Authorization, "127.0.0.1:8083")))
+	auditService := upstream(mtls.AuditService, env("AUDIT_URL", rt.DefaultAddress(mtls.AuditService, "127.0.0.1:8082")))
 
 	var poolDB *sql.DB
 	var poolConfig dbpool.Config

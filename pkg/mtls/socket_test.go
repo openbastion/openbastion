@@ -277,7 +277,7 @@ func TestProbeSelf_FollowsTheListenAddress(t *testing.T) {
 		{"unix://" + socket + ",unix://" + socket + ".other", "", false},
 		{"unix://" + socket + ".other,unix://" + socket, "", false},
 		{"unix://" + socket, number, false}, // the service would not have started
-		{"", "", false},
+		{"", "", false},                     // nobody on the default socket yet
 	} {
 		t.Setenv("INTERNAL_LISTEN", c.listen)
 		t.Setenv("PORT", c.port)
@@ -285,8 +285,23 @@ func TestProbeSelf_FollowsTheListenAddress(t *testing.T) {
 		if (err == nil) != c.up {
 			t.Errorf("INTERNAL_LISTEN=%q PORT=%q: %v, want up %t", c.listen, c.port, err, c.up)
 		}
-		if c.listen+c.port == "" && err != nil && !strings.Contains(err.Error(), "--port") {
-			t.Errorf("told of no address: %v, want what is missing", err)
-		}
+	}
+	dir := socketDir(t)
+	t.Setenv("INTERNAL_LISTEN", "")
+	t.Setenv("PORT", "")
+	t.Setenv("INTERNAL_SOCKET_DIR", dir)
+	must(t, os.Mkdir(filepath.Join(dir, mtls.PasswordVault), 0o750))
+	settings := e.settingsFor(mtls.PasswordVault)
+	settings.SocketDir = dir
+	rt, err := mtls.SetupWith(mtls.PasswordVault, settings)
+	must(t, err)
+	serveOn(t, rt, "")
+	t.Setenv("PORT", "")
+	if err := mtls.ProbeSelf(context.Background(), mtls.PasswordVault, 0, "/healthz"); err != nil {
+		t.Errorf("told nothing, the service and its probe do not meet: %v", err)
+	}
+	t.Setenv("INTERNAL_TLS", "disabled")
+	if err := mtls.ProbeSelf(context.Background(), mtls.PasswordVault, 0, "/healthz"); err == nil || !strings.Contains(err.Error(), "--port") {
+		t.Errorf("without mutual TLS, told of no address: %v, want what is missing", err)
 	}
 }

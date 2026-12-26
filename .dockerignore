@@ -1,5 +1,6 @@
 .git
 .pki
+.run
 **/.env
 deploy/docker-compose/.env
 web/admin-ui/node_modules
