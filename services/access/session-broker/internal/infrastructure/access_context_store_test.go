@@ -48,12 +48,16 @@ func accessContextContract(t *testing.T, store domain.SessionRepository) *domain
 	if got := read(); got.Access != next.Access || !got.ExpiresAt.Equal(now.Add(30*time.Minute)) {
 		t.Fatalf("after a connect: %+v", got)
 	}
-	next.ExpiresAt = now.Add(8 * time.Hour)
+	next.Access.SecondFactor, next.ExpiresAt = true, now.Add(8*time.Hour)
 	if ok, err := store.SaveIfStatus(ctx, &next, domain.StatusActive); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
-	if got := read(); !got.ExpiresAt.Equal(now.Add(30 * time.Minute)) {
-		t.Fatalf("an open session was made longer: %v", got.ExpiresAt)
+	if got := read(); !got.ExpiresAt.Equal(now.Add(30*time.Minute)) || got.Access != next.Access {
+		t.Fatalf("an open session was made longer, or its facts were lost: %+v", got)
+	}
+	next.Access.SecondFactor = false // what the integrity of the row is then tried on
+	if ok, err := store.SaveIfStatus(ctx, &next, domain.StatusActive); !ok || err != nil {
+		t.Fatal(ok, err)
 	}
 	return read()
 }

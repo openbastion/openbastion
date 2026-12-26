@@ -277,6 +277,7 @@ available Redis endpoint with the same TLS, ACL, namespace and no-fallback guara
 | `OB_BIND` | `127.0.0.1` | address the two ports are published on |
 | `OB_GATEWAY_PORT` | `8080` | public API |
 | `OB_SSH_PORT` | `2222` | SSH proxy |
+| `TRUSTED_PROXY_CIDRS` | unset | The reverse proxies in front of the Gateway, as it sees them, or `none` if there is none ([client address](../../docs/deployment/configuration.md)). Unset, no policy limited to a network opens anything (ADR-0236). Before writing `none`, check that Docker does not rewrite the source address of the published port: every client would then have the address of the bridge |
 | `OB_CERT_TTL` | `720h` | lifetime of the services' certificates |
 | `AUDIT_ARCHIVE_DIR`, `AUDIT_RETENTION_MONTHS` | off | audit retention (ADR-0032): `/var/lib/openbastion/archives` and a number of months |
 | `WEB_SSH_TERMINAL_ENABLED` | `false` | enable the browser SSH terminal after Redis secrets are initialized |

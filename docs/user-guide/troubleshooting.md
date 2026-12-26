@@ -3,6 +3,14 @@
 **Ma demande a été refusée, pourquoi ?**
 Vous n'avez probablement pas de politique vous donnant droit à ce compte précis. Contactez votre administrateur — ce n'est pas quelque chose que vous pouvez contourner ou forcer depuis votre côté, par conception.
 
+**Ma demande est refusée à cause de l'horaire, du réseau ou du second facteur : que faire ?**
+Votre administrateur a limité cet accès (ADR-0236).
+- **Horaire** : réessayez dans la plage prévue. Une session déjà ouverte se ferme à la fin de la plage ; son échéance est affichée dès l'ouverture.
+- **Réseau** : reconnectez-vous depuis le réseau attendu.
+- **Second facteur** : déconnectez-vous, puis reconnectez-vous en donnant votre code ou votre clé. Un appareil de confiance ou un code de récupération ne suffit pas ici.
+
+OpenBastion ne dit ni l'horaire ni le réseau : demandez-les à votre administrateur.
+
 **Puis-je voir le mot de passe du compte cible ?**
 Non, jamais, pour personne — pas même pour un administrateur. C'est le principe fondateur du système (Zero Standing Privilege), pas un bug ni une restriction qu'on pourrait lever sur demande.
 

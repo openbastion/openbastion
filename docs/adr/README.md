@@ -73,7 +73,7 @@ Les règles que tout le reste respecte : secrets, enregistrement, refus.
 | 7 | [ADR-0225](0225-une-decision-s-explique-et-une-politique-s-essaie-avant-d-etre-creee.md) | Une décision d'accès s'explique, et une politique s'essaie avant d'être créée | Accepté, mis en œuvre |
 | 8 | [ADR-0231](0231-une-politique-se-retire-et-retirer-un-refus-demande-un-second-facteur.md) | Une politique se retire par l'API et l'écran ; retirer un refus demande un second facteur | Accepté, mis en œuvre |
 | 9 | [ADR-0232](0232-creer-une-politique-qui-donne-un-acces-demande-un-second-facteur.md) | Créer une politique qui donne un accès demande un second facteur | Accepté, mis en œuvre |
-| 10 | [ADR-0236](0236-une-politique-qui-donne-un-acces-peut-porter-des-conditions.md) | Une politique qui donne un accès peut porter des conditions : horaire, réseau, second facteur | Accepté |
+| 10 | [ADR-0236](0236-une-politique-qui-donne-un-acces-peut-porter-des-conditions.md) | Une politique qui donne un accès peut porter des conditions : horaire, réseau, second facteur | Accepté, mis en œuvre |
 
 ### 4. Identité et authentification
 
@@ -642,4 +642,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0233](0233-une-connexion-rdp-ne-se-ferme-qu-une-fois-la-session-windows-ouverte.md) | Une connexion RDP que l'opérateur quitte ne se ferme qu'une fois la session Windows ouverte | Accepté, mis en œuvre | Proxy écran RDP et VNC |
 | [ADR-0234](0234-une-session-changee-pendant-une-panne-de-l-audit-se-repare-par-ses-revisions-signees.md) | Une session changée pendant une panne de l'Audit se répare par ses révisions signées | Accepté, mis en œuvre | Sessions : cycle de vie et contrôle |
 | [ADR-0235](0235-les-services-d-une-meme-machine-se-parlent-par-sockets-unix-sous-mtls.md) | Sur une même machine, les services se parlent par sockets Unix sous mTLS ; le port TCP se demande par son nom | Accepté | Communication entre services |
-| [ADR-0236](0236-une-politique-qui-donne-un-acces-peut-porter-des-conditions.md) | Une politique qui donne un accès peut porter des conditions : horaire, réseau, second facteur | Accepté | Invariants de sécurité transverses |
+| [ADR-0236](0236-une-politique-qui-donne-un-acces-peut-porter-des-conditions.md) | Une politique qui donne un accès peut porter des conditions : horaire, réseau, second facteur | Accepté, mis en œuvre | Invariants de sécurité transverses |

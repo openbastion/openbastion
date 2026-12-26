@@ -105,6 +105,7 @@ func TestAccountsHTTP(t *testing.T) {
 	step(proof, `{"actor_user_id":"u_adm","creates":`+under+`}`, 400, "creates_conditional")
 	step(proof, `{"actor_user_id":"u_adm","creates_conditional":`+policy+`}`, 400, "creates_conditional")
 	step(proof, `{"actor_user_id":"u_adm","creates":`+policy+`,"creates_conditional":`+under+`}`, 400, "creates_conditional")
+	step(proof, `{"actor_user_id":"u_adm","creates":`+under+`,"creates_conditional":`+under+`}`, 400, "creates_conditional")
 
 	audit.down = true
 	step("/auth/v1/users/activation-code", `{"username":"dba","reason":"lost the password"}`, 503, "nothing was done")

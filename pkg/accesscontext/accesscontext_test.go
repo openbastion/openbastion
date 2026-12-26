@@ -36,7 +36,9 @@ func TestWhatCannotBeReadIsNotKnown(t *testing.T) {
 	if got.SourceAddress.IsValid() || !got.SecondFactor {
 		t.Errorf("a bad address: %+v", got)
 	}
-	if got := (JSON{SourceAddress: "::ffff:192.0.2.1"}).Facts().SourceAddress; got != netip.MustParseAddr("192.0.2.1") {
-		t.Errorf("an IPv4 written in IPv6: %s", got)
+	for text, want := range map[string]string{"::ffff:192.0.2.1": "192.0.2.1", "fe80::1%eth0": "fe80::1"} { // no network holds an address with a zone
+		if got := (JSON{SourceAddress: text}).Facts().SourceAddress; got != netip.MustParseAddr(want) {
+			t.Errorf("%s: %s", text, got)
+		}
 	}
 }

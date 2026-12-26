@@ -370,13 +370,14 @@ export default {
   },
   // Access conditions (ADR-0236): the server says which one is missing, never its hours or networks.
   conditions: {
-    kinds: { time: "hours", network: "network", second_factor: "second factor" },
+    kinds: { time: "hours", network: "network", second_factor: "second factor", unknown: "unreadable condition" },
     closed: "not open now ({{kinds}})",
     refused: "Access refused for now: {{why}}.",
     why: {
       time: "it is not open at this time",
       network: "it is not open from this network",
       second_factor: "it needs a second factor given at sign-in, and a trusted device is not enough",
+      unknown: "its conditions cannot be read; tell an administrator",
     },
   },
   policies: {

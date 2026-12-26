@@ -24,7 +24,7 @@ strict_defaults:
   CLIENT_LOGIN_RATE_PER_MINUTE: {min: 1, max: 60}
   CLIENT_REQUEST_BURST:    {min: 1, max: 10000}
   CLIENT_REQUEST_RATE_PER_MINUTE: {min: 1, max: 6000}
-  TRUSTED_PROXY_CIDRS:     {default: "personne", note: "ADR-0015 ; une confiance trop large est fatale"}
+  TRUSTED_PROXY_CIDRS:     {default: "personne", note: "ADR-0015 ; une confiance trop large est fatale ; none : aucun proxy inverse. Absente, une politique limitée à un réseau n'ouvre rien (ADR-0236)"}
   SSH_PROXY_URLS:          {default: "SSH_PROXY_URL, une instance", min: 1, max: 16, service: session-broker, note: "ADR-0046 ; avec SSH_PROXY_URL, doublon ou entrée illisible : fatal ; révocation confirmée par toutes"}
   SSH_PUBLIC_ENDPOINT:     {default: "127.0.0.1:SSH_PORT", format: "hôte:port", service: ssh-proxy, note: "ADR-0046 ; illisible : fatal"}
   TRANSIT_TOKEN_RELOAD_SECONDS: {default: 30, min: 1, max: 3600, service: "password-vault, command-recorder, video-recorder", note: "ADR-0056 ; un nouveau jeton n'est pris qu'accepté par Transit"}

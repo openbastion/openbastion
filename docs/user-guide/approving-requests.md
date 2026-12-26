@@ -12,6 +12,7 @@ Ouvrez le portail (`/portal/`), rubrique **Approbations**. La page « Demandes �
 - **Décider** : « Approuver » ou « Rejeter » ouvre une confirmation qui nomme le compte et dit ce qui suit. Approuvée, la session devient active tout de suite pour le demandeur, pour la durée demandée. Rejetée, la demande est refusée définitivement : le demandeur devra en faire une autre.
 - **Après la décision** : la demande quitte la liste. Approuver ne vous ouvre pas la session : seul le demandeur peut s'y connecter.
 - **Si le portail ne sait pas** si la décision a été prise (pas de réponse, erreur inattendue), il relit la liste. Vérifiez-la avant de décider à nouveau.
+- **Si l'accès du demandeur est limité** à un horaire, un réseau ou un second facteur et que la condition n'est pas remplie maintenant, l'approbation est refusée. La demande reste en attente jusqu'à son échéance.
 - **Si la demande n'est plus là** (déjà décidée par quelqu'un d'autre, ou échue) : le portail le dit et relit la liste.
 
 Chaque décision est enregistrée à votre nom dans l'audit.

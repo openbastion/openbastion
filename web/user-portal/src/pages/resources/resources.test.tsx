@@ -154,14 +154,15 @@ describe("User Portal — UP-02, home and resources", () => {
 
   // ADR-0236: the account stays in the catalogue, and says what closes it now.
   it("lists an account that is not open now, and still lets it be asked for", async () => {
-    const { api } = fakeApi({ ...login, "GET /me/accounts": { body: { accounts: [{ ...acc("acc_db1", "Base de prod"), unmet: ["time", "network"] }, acc("acc_web", "Serveur web")], truncated: false } } });
+    const { api } = fakeApi({ ...login, "GET /me/accounts": { body: { accounts: [{ ...acc("acc_db1", "Base de prod"), unmet: ["time", "network"] }, acc("acc_web", "Serveur web"), { ...acc("acc_z", "Zone"), unmet: ["unknown"] }], truncated: false } } });
     render(<App api={api} />);
     signIn();
-    await screen.findByText(/2 comptes utilisables/);
+    await screen.findByText(/3 comptes utilisables/);
     openResources();
     const rows = (await screen.findAllByRole("row")).slice(1).map((row) => row.textContent);
     expect(rows[0]).toContain("pas ouvert maintenant il n'est pas ouvert à cette heure ; il n'est pas ouvert depuis ce réseau");
     expect(rows[1]).not.toContain("pas ouvert maintenant");
+    expect(rows[2]).toContain("ses conditions ne peuvent pas être lues");
     fireEvent.click(screen.getByRole("button", { name: "Base de prod" }));
     expect((await screen.findByText(/Cet accès n'est pas ouvert maintenant/)).textContent).toContain("à cette heure");
   });

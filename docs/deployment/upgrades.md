@@ -87,6 +87,15 @@ Un client SSH ne reçoit plus le texte de l'erreur réseau (« connection refuse
 - **L'onglet `Utilisateurs` de l'Admin UI** paraît pour qui a le droit de lire les comptes, et `J'ai un code d'activation` sur les pages de connexion. Une Gateway plus ancienne que l'Admin UI laisse l'onglet caché.
 - **La migration 021 répare aussi l'observation d'une session** (Shadow, ADR-0205) : sur PostgreSQL, son second facteur échouait toujours.
 
+## ADR-0236 — une politique peut porter des conditions
+
+- **Mettez à jour dans cet ordre : Authentication, Authorization (toutes les répliques), Session Broker, Password Vault, Gateway, Admin UI et User Portal.** Un Vault à jour devant une ancienne Authorization répond `503` au catalogue des comptes (`GET /me/accounts`). Dans un autre ordre, les autres accès tiennent.
+- **Ne créez de politique à conditions qu'une fois tout à jour.** Une ancienne Authorization ne la voit pas et n'accorde rien par elle. Un ancien Broker reste juste sur le droit, mais ne ferme pas la session à la fin de l'horaire annoncée, et ne laisse pas passer l'urgence.
+- **Pour limiter un accès à un réseau, réglez `TRUSTED_PROXY_CIDRS`** : vos proxys inverses, ou `none` s'il n'y en a pas ([`configuration.md`](configuration.md)). Docker Compose la transmet maintenant.
+- **Pour exiger un second facteur, chacun doit se reconnecter** : un jeton d'avant la mise à jour ne dit pas qu'il en a eu un.
+- Migrations sans fenêtre de maintenance : `007` d'Authorization ajoute une table et une colonne ; `022_session_access_context.sql` du Session Broker ajoute trois colonnes avec valeur par défaut. Sans politique à conditions, rien ne change.
+- **Revenir en arrière** : retirez d'abord les politiques à conditions. Une ancienne Authorization les ignore, donc personne n'entre par elles. Un ancien Broker ne vérifie pas les sessions qui ont gardé des faits de requête : terminez-les avant.
+
 ## ADR-0232 — créer une politique `allow` demande le second facteur
 
 - **Donnez `AUTHENTICATION_URL` à l'Authorization Service** si ce n'est pas fait (ADR-0231). Sans cela, **aucun `allow` ne se crée** (`503`), même dans une installation sans second facteur.

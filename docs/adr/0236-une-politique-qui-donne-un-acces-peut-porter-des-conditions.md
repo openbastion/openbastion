@@ -1,6 +1,6 @@
 # ADR-0236 — Une politique qui donne un accès peut porter des conditions : horaire, réseau, second facteur
 
-**Statut** `Accepté` · proposé et accepté le 26 décembre 2026 par le propriétaire du projet (« Accepter ADR-0236 »), avec les cinq propositions de fin de document. Rien n'est encore mis en œuvre.
+**Statut** `Accepté, mis en œuvre` · proposé et accepté le 26 décembre 2026 par le propriétaire du projet (« Accepter ADR-0236 »), avec les cinq propositions de fin de document. Mis en œuvre le même jour ; précisions en fin de document.
 
 **Contexte** — GAP-006. Une politique lie un rôle, une ressource et une action, et rien d'autre. « Les astreintes ouvrent la production la nuit », « la production ne s'ouvre que depuis le réseau d'administration » ou « jamais sans second facteur » ne peuvent pas s'écrire.
 
@@ -143,3 +143,12 @@ sequenceDiagram
 | 3 | Le break-glass passe-t-il outre les conditions de `session:create` ? | oui, audité et revu ; sinon il ne sert plus la nuit |
 | 4 | Un appareil de confiance remplit-il `secondFactor` ? | non |
 | 5 | L'utilisateur refusé lit-il quelle sorte de condition a manqué ? | oui, sans l'horaire ni le réseau ; qui a volé un jeton l'apprend aussi |
+
+**Précisions apportées par la mise en œuvre** (26 décembre 2026)
+
+- **Les faits ne sont gardés avec la session que s'ils servent** (points 7 et 8) : quand une politique à conditions a compté dans la décision, quand la session est ouverte pour autrui, ou quand elle en gardait déjà. Une adresse est une donnée personnelle, et un Broker d'avant ne sait pas vérifier une ligne qui en porte une : sans condition, rien ne change pour lui. Conséquence : rendre conditionnelle une politique qui ne l'était pas coupe les sessions ouvertes sous elle dès qu'elle exige un réseau ou un second facteur, puisque leurs faits sont inconnus.
+- **Les faits voyagent dans un en-tête**, `X-Openbastion-Access-Context`, et non dans le corps : une Gateway d'avant relaie le corps d'un client, jamais ses en-têtes. Pendant une mise à jour, un client ne peut donc pas parler à la place de la Gateway.
+- **La création passe par une route interne à part**, `POST /authz/v1/policies/conditional` : une Authorization d'avant ignorerait un champ de plus et créerait la politique sans ses conditions.
+- **Un code de récupération ne remplit pas `secondFactor`** (point 6) : il remplace un facteur perdu.
+- **`capabilities` d'une version d'avant refuse le champ `context`** : Authorization se met à jour avant le Vault, sinon le catalogue des comptes répond `503`.
+- **`unmet` réunit ce qui manque à toutes les politiques qui ouvriraient**, et non à la plus proche. `unknown` désigne une condition écrite par une version plus récente.

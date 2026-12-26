@@ -965,6 +965,7 @@ const fr = {
       time: "il n'est pas ouvert à cette heure",
       network: "il n'est pas ouvert depuis ce réseau",
       second_factor: "il demande un second facteur présenté à la connexion, et un appareil de confiance ne suffit pas",
+      unknown: "ses conditions ne peuvent pas être lues ; signalez-le à votre administrateur",
     },
   },
   catalogue: {

@@ -615,6 +615,7 @@ export const en: Record<string, string> = {
   "pas ouvert maintenant": "not open now",
   "il n'est pas ouvert à cette heure": "it is not open at this time",
   "il n'est pas ouvert depuis ce réseau": "it is not open from this network",
+  "ses conditions ne peuvent pas être lues ; signalez-le à votre administrateur": "its conditions cannot be read; tell your administrator",
   "il demande un second facteur présenté à la connexion, et un appareil de confiance ne suffit pas": "it needs a second factor given at sign-in, and a trusted device is not enough",
 };
 

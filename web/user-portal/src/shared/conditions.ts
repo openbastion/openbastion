@@ -3,7 +3,8 @@ import { text } from "./text";
 
 // The conditions of an access (ADR-0236): the server names the kinds that are not met, never their
 // hours or their networks.
-export const conditionKinds = ["time", "network", "second_factor"] as const;
+// unknown: written by a later version of the server, which then lets nobody in by it.
+export const conditionKinds = ["time", "network", "second_factor", "unknown"] as const;
 export type ConditionKind = (typeof conditionKinds)[number];
 
 export const validKinds = (value: unknown): value is ConditionKind[] =>

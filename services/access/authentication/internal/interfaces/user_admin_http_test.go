@@ -69,6 +69,9 @@ func TestUserAdministrationHTTP(t *testing.T) {
 	_ = json.Unmarshal([]byte(step("/auth/v1/login", `{"username":"dba","password":"dba-pass"}`, 200, "")), &login)
 	verify := `{"token":"` + login.AccessToken + `"}`
 	step("/auth/v1/verify", verify, 200, `"roles":["dba"],"secondFactor":false`)
+	owner, _ := store.GetByUsername(context.Background(), "dba")
+	strong, _ := infrastructure.NewTokenIssuer(key).Issue(owner.ID, owner.Username, owner.Roles, owner.TokenEpoch, true, time.Now().Add(time.Hour)) // ADR-0236
+	step("/auth/v1/verify", `{"token":"`+strong+`"}`, 200, `"roles":["dba"],"secondFactor":true`)
 	users.down = true
 	step("/auth/v1/verify", verify, 503, "cannot be checked now")
 	step("/auth/v1/verify", `{"token":"forged"}`, 401, "")

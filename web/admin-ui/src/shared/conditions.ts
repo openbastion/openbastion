@@ -2,7 +2,8 @@ import { ApiError } from "./api";
 
 // The conditions of a policy (ADR-0236): the kinds the API names when one is not met. It never says
 // which hours or which networks.
-export const conditionKinds = ["time", "network", "second_factor"] as const;
+// unknown: written by a later version of the server, which then lets nobody in by it.
+export const conditionKinds = ["time", "network", "second_factor", "unknown"] as const;
 export type ConditionKind = (typeof conditionKinds)[number];
 
 export const validKinds = (value: unknown): value is ConditionKind[] =>

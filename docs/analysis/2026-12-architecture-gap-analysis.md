@@ -94,7 +94,7 @@ Le diagramme est une vue conceptuelle des responsabilités. Les flèches ne cons
 | GAP-003 | Workflow non générique | N+1 spécialisé livré | Surpromesse de fonctions avancées | Contrat générique avant extension |
 | GAP-004 | ~~Enregistrements sans preuve de séquence complète~~ | Fermé par ADR-0218 (accepté le 20 décembre 2026) : chaîne des entrées du Command Recorder, manifeste vidéo, checkpoints externes vérifiés avant replay | ~~Suppression/réordonnancement non détecté~~ | Voir [`2026-12-recording-integrity-audit.md`](2026-12-recording-integrity-audit.md) |
 | GAP-005 | Immutabilité d'archives non démontrée | Hash/checkpoint/lecture de retour présents ; ADR-0219 et ADR-0220 (acceptés) couvrent le bucket vidéo verrouillé en Compliance, et excluent explicitement les archives d'audit et le fichier d'ancres | Suppression externe possible selon backend et IAM | Définir backend WORM, séparation des rôles et restauration ; pour les archives d'audit, voir [ADR-0230](../adr/0230-les-points-de-controle-et-les-archives-d-audit-sont-signes-et-copies-dans-un-stockage-verrouille.md), mis en œuvre le 23 décembre 2026, désactivé par défaut : tête de la chaîne et archives signées et copiées dans un bucket verrouillé |
-| GAP-006 | Modèle Authorization limité | rôle + ressource + action + wildcard terminal | Besoin de contexte fin non couvert par le modèle actuel | [ADR-0236](../adr/0236-une-politique-qui-donne-un-acces-peut-porter-des-conditions.md) accepté le 26 décembre 2026, pas encore mis en œuvre : conditions d'horaire, de réseau et de second facteur sur un `allow` ; pas de ReBAC |
+| GAP-006 | Modèle Authorization limité | rôle + ressource + action + wildcard terminal, et trois conditions sur un `allow` de session | Refermé pour l'horaire, le réseau et le second facteur | [ADR-0236](../adr/0236-une-politique-qui-donne-un-acces-peut-porter-des-conditions.md) accepté et livré le 26 décembre 2026 : conditions d'horaire, de réseau et de second facteur sur un `allow` ; pas de ReBAC |
 | GAP-007 | Multi-tenancy non démontré | Schéma MVP sans isolation tenant complète | Fuite inter-tenant | Modèle de menace et preuve d'isolation |
 | GAP-008 | Agent Framework à concevoir | Concept cible | Contournement ou compromission d'agent | Contrat d'enrôlement, mTLS, révocation, tunnels |
 | GAP-009 | Search avancé cible | PostgreSQL source de vérité, OpenSearch cible | Recherche non homogène / index incohérent | Projection reconstructible, outbox et backfill |
@@ -261,7 +261,7 @@ flowchart LR
     G13 --> AG["GAP-008 agents"]
     G13 --> G18["GAP-018 certificats SSH<br/>ADR-0226"]
     G14["GAP-014 reevaluation<br/>ADR-0223"] --> G15["GAP-015 sessions actives<br/>ADR-0224"]
-    G06["GAP-006 ABAC"] -. "conditions, plus tard" .-> G17["GAP-017 explication<br/>ADR-0225"]
+    G06["GAP-006 conditions<br/>ADR-0236"] -. "contexte supposé" .-> G17["GAP-017 explication<br/>ADR-0225"]
     G06 --> G14
     G21["GAP-021 annuaire<br/>ADR-0229"] --> G14
     G16["GAP-016 journal lisible<br/>ADR-0212"] --> G19["GAP-019 SIEM<br/>ADR-0227"]

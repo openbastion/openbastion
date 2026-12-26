@@ -371,13 +371,14 @@ export default {
   },
   // Les conditions d'accès (ADR-0236) : le serveur dit laquelle manque, jamais ses horaires ni ses réseaux.
   conditions: {
-    kinds: { time: "horaire", network: "réseau", second_factor: "second facteur" },
+    kinds: { time: "horaire", network: "réseau", second_factor: "second facteur", unknown: "condition illisible" },
     closed: "pas ouvert maintenant ({{kinds}})",
     refused: "Accès refusé pour l'instant : {{why}}.",
     why: {
       time: "il n'est pas ouvert à cette heure",
       network: "il n'est pas ouvert depuis ce réseau",
       second_factor: "il demande un second facteur présenté à la connexion, et un appareil de confiance ne suffit pas",
+      unknown: "ses conditions ne peuvent pas être lues ; signalez-le à un administrateur",
     },
   },
   policies: {

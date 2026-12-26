@@ -542,7 +542,7 @@ describe("the conditions of a policy (ADR-0236)", () => {
   });
 
   it("shows no policy whose conditions it does not know", () => {
-    for (const conditions of [{}, null, { country: "FR" }, { unreadable: false }, { time: { ...office.time, days: ["lundi"] } }, { networks: [] }, { secondFactor: "optional" }]) {
+    for (const conditions of [{}, null, { country: "FR" }, { unreadable: false }, { time: { ...office.time, days: ["lundi"] } }, { time: { ...office.time, days: [] } }, { networks: [] }, { secondFactor: "optional" }]) {
       expect(validPolicyPage({ ...page, items: [{ ...open, conditions }] }, 1), JSON.stringify(conditions)).toBe(false);
     }
   });
@@ -626,6 +626,8 @@ describe("the conditions of a policy (ADR-0236)", () => {
   it("believes no answer that contradicts itself about them", () => {
     const answer = { allowed: false, outcome: "conditions_not_met", unmet: ["time"], roles: [], policies: [], totalPolicies: 0 };
     expect(validExplanation(answer, false)).toBe(true);
+    // Written by a later version of the server: it closes the access, and must not hide the rest.
+    expect(validExplanation({ ...answer, unmet: ["unknown"], policies: [{ policy: { ...open, conditions: { unreadable: true } }, part: "unmet", unmet: ["unknown"] }], totalPolicies: 1 }, false)).toBe(true);
     for (const change of [{ unmet: undefined }, { unmet: [] }, { unmet: ["country"] }, { allowed: true, outcome: "allowed" }, { allowedUntil: "2026-12-28T17:00:00Z" }, { policies: [{ policy: open, part: "unmet", unmet: ["x"] }], totalPolicies: 1 }]) {
       expect(validExplanation({ ...answer, ...change }, false), JSON.stringify(change)).toBe(false);
     }
