@@ -134,6 +134,8 @@ describe("User Portal — UP-02, home and resources", () => {
     ["an account with a field the contract does not have", { accounts: [{ ...acc("acc_a", "A"), host: "10.0.4.12" }], truncated: false }],
     ["an account without approvalRequired", { accounts: [{ id: "acc_a", name: "A", protocol: "ssh" }], truncated: false }],
     ["an approvalRequired that is not a boolean", { accounts: [{ ...acc("acc_a", "A"), approvalRequired: "no" }], truncated: false }],
+    ["a condition this portal does not know", { accounts: [{ ...acc("acc_a", "A"), unmet: ["country"] }], truncated: false }],
+    ["no condition where one is said to close it", { accounts: [{ ...acc("acc_a", "A"), unmet: [] }], truncated: false }],
     ["an empty identifier", { accounts: [acc("", "A")], truncated: false }],
     ["the same identifier twice", { accounts: [acc("acc_a", "A"), acc("acc_a", "B")], truncated: false }],
     ["more accounts than the contract allows", { accounts: Array.from({ length: MaxCatalogue + 1 }, (_, i) => acc(`acc_${i}`, `n${i}`)), truncated: false }],
@@ -148,6 +150,21 @@ describe("User Portal — UP-02, home and resources", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("Vos comptes ne peuvent pas être lus pour l'instant. Réessayez plus tard.");
     openResources();
     expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  // ADR-0236: the account stays in the catalogue, and says what closes it now.
+  it("lists an account that is not open now, and still lets it be asked for", async () => {
+    const { api } = fakeApi({ ...login, "GET /me/accounts": { body: { accounts: [{ ...acc("acc_db1", "Base de prod"), unmet: ["time", "network"] }, acc("acc_web", "Serveur web"), { ...acc("acc_z", "Zone"), unmet: ["unknown"] }], truncated: false } } });
+    render(<App api={api} />);
+    signIn();
+    await screen.findByText(/3 comptes utilisables/);
+    openResources();
+    const rows = (await screen.findAllByRole("row")).slice(1).map((row) => row.textContent);
+    expect(rows[0]).toContain("pas ouvert maintenant il n'est pas ouvert à cette heure ; il n'est pas ouvert depuis ce réseau");
+    expect(rows[1]).not.toContain("pas ouvert maintenant");
+    expect(rows[2]).toContain("ses conditions ne peuvent pas être lues");
+    fireEvent.click(screen.getByRole("button", { name: "Base de prod" }));
+    expect((await screen.findByText(/Cet accès n'est pas ouvert maintenant/)).textContent).toContain("à cette heure");
   });
 
   it("accepts exactly the contract's bound", () => {

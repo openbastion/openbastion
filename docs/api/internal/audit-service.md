@@ -51,7 +51,8 @@ curl --fail --silent --show-error \
   --cacert .pki/ca.pem \
   --cert .pki/admin-cli/cert.pem \
   --key .pki/admin-cli/key.pem \
-  'https://127.0.0.1:8082/audit/v1/secret-injections?limit=100'
+  --unix-socket /run/openbastion/audit-service/internal.sock \
+  'https://audit-service/audit/v1/secret-injections?limit=100'
 ```
 
 
@@ -122,7 +123,8 @@ curl --fail --silent --show-error \
   --cacert .pki/ca.pem --cert .pki/admin-cli/cert.pem --key .pki/admin-cli/key.pem \
   -H 'Content-Type: application/json' \
   -d '{"from":"2026-11-01T00:00:00Z","to":"2026-12-01T00:00:00Z"}' \
-  'https://127.0.0.1:8082/audit/v1/reports/privileged-activity'
+  --unix-socket /run/openbastion/audit-service/internal.sock \
+  'https://audit-service/audit/v1/reports/privileged-activity'
 ```
 
 ## `POST /audit/v1/me/activity` (ADR-0163)

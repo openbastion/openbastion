@@ -48,8 +48,11 @@ func runService() {
 		log.Fatalf("%v", err)
 	}
 
-	port := mustEnv("PORT", "8081")
-	authorizationURL := mustEnv("AUTHORIZATION_URL", rt.DefaultURL("127.0.0.1:8083"))
+	listen, err := rt.ListenFromEnv("8081")
+	if err != nil {
+		log.Fatalf("%v", err)
+	}
+	authorizationURL := mustEnv("AUTHORIZATION_URL", rt.DefaultAddress(mtls.Authorization, "127.0.0.1:8083"))
 	dsn := os.Getenv("DATABASE_URL")
 	kmsKeyHex := os.Getenv("KMS_KEY_HEX")
 
@@ -81,18 +84,18 @@ func runService() {
 		log.Printf("password-vault: DATABASE_URL not set, using in-memory storage (dev/test only)")
 	}
 
-	authzClient, err := rt.Client(mtls.Peer{URL: authorizationURL, Service: mtls.Authorization})
+	authorization, err := rt.Upstream(mtls.Authorization, authorizationURL)
 	if err != nil {
 		log.Fatalf("password-vault: %v", err)
 	}
-	authz := &infrastructure.AuthorizationHTTPClient{BaseURL: authorizationURL, Client: authzClient}
+	authz := &infrastructure.AuthorizationHTTPClient{BaseURL: authorization.BaseURL, Client: authorization.Client}
 	svc := application.NewVaultService(accounts, secrets, scopes, kms, authz)
 
 	// Rotation reaches the target (ADR-0037): the Vault logs in over SSH with the account's
 	// reconciliation account, and writes every rotation to the audit — before it touches the
 	// target, fail-closed.
-	auditURL := mustEnv("AUDIT_URL", rt.DefaultURL("127.0.0.1:8082"))
-	auditClient, err := rt.Client(mtls.Peer{URL: auditURL, Service: mtls.AuditService})
+	auditURL := mustEnv("AUDIT_URL", rt.DefaultAddress(mtls.AuditService, "127.0.0.1:8082"))
+	auditService, err := rt.Upstream(mtls.AuditService, auditURL)
 	if err != nil {
 		log.Fatalf("password-vault: %v", err)
 	}
@@ -102,7 +105,7 @@ func runService() {
 		log.Fatalf("password-vault: %v", err)
 	}
 	log.Printf("password-vault: target addresses: exceptions %s (TARGET_ALLOWED_CIDRS), also refused %s (TARGET_DENIED_CIDRS)", targetPolicy.Allowed(), targetPolicy.Denied())
-	audit := &infrastructure.AuditHTTPClient{BaseURL: auditURL, Client: auditClient}
+	audit := &infrastructure.AuditHTTPClient{BaseURL: auditService.BaseURL, Client: auditService.Client}
 	svc.WithRotation(infrastructure.SSHTargetChanger{Policy: targetPolicy}, audit)
 	go targetPolicy.Announce(context.Background(), func(ctx context.Context, details map[string]string) error {
 		return audit.EmitEventWithDetails(ctx, "", "vault.target_policy_loaded", "service", "password-vault", details, true)
@@ -147,7 +150,7 @@ func runService() {
 	srv := interfaces.NewHTTPServer(svc)
 	// Under mutual TLS, who redeems a scope is whoever the certificate says.
 	srv.CallerFromCertificate = rt.Enabled()
-	log.Printf("password-vault listening on :%s (HTTP/JSON — see /NOTES_SANDBOX.md)", port)
+	log.Printf("password-vault listening on %s (HTTP/JSON — see /NOTES_SANDBOX.md)", listen)
 	log.Printf("  -> authorization: %s", authorizationURL)
 	log.Printf("  -> audit:         %s (rotations; the targets are reached over SSH, their pinned host keys verified — ADR-0037, ADR-0039)", auditURL)
 	if poolDB != nil {
@@ -157,16 +160,15 @@ func runService() {
 	if poolDB != nil {
 		// A right that may be gone is told to the Session Broker, which asks again (ADR-0223 §4). It is
 		// not needed to start nor to answer: its sweep finds the same thing later.
-		brokerURL := mustEnv("SESSION_BROKER_URL", rt.DefaultURL("127.0.0.1:8084"))
-		brokerClient, err := rt.Client(mtls.Peer{URL: brokerURL, Service: mtls.SessionBroker})
+		broker, err := rt.Upstream(mtls.SessionBroker, mustEnv("SESSION_BROKER_URL", rt.DefaultAddress(mtls.SessionBroker, "127.0.0.1:8084")))
 		if err != nil {
 			log.Fatalf("password-vault: %v", err)
 		}
-		go infrastructure.Changes.Run(context.Background(), poolDB, brokerClient, brokerURL)
-		log.Printf("password-vault: changes of access are told to the Session Broker at %s (ADR-0223)", brokerURL)
+		go infrastructure.Changes.Run(context.Background(), poolDB, broker.Client, broker.BaseURL)
+		log.Printf("password-vault: changes of access are told to the Session Broker at %s (ADR-0223)", broker.Address)
 	}
 	routes := srv.Routes()
-	log.Fatal(rt.ListenAndServe(":"+port, routes, interfaces.CallerRules()))
+	log.Fatal(rt.ListenAndServe(listen, routes, interfaces.CallerRules()))
 }
 
 func redactDSN(dsn string) string {

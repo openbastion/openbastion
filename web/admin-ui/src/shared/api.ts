@@ -2,6 +2,8 @@
 // only (ADR-0036 rule 5): never in localStorage, sessionStorage or a cookie — a script injected
 // into the page finds nothing to read back.
 
+import type { ConditionKind } from "./conditions";
+
 export class ApiError extends Error {
   // body: the answer decoded as JSON, when it is — a login that needs a second factor carries its
   // challenge there (ADR-0062).
@@ -176,7 +178,7 @@ export interface SSHTunnelPolicy {
   destinations: { host: string; port: number }[];
 }
 
-export type CommandOutcome = "allow" | "alert" | "deny";
+export type CommandOutcome = "allow" | "alert" | "review" | "deny";
 
 // The command policy of an SSH account (ADR-0228): a guard-rail against mistakes, applied by the SSH
 // Proxy. `otherwise` is what becomes of a command that no rule names.
@@ -187,7 +189,7 @@ export interface CommandPolicy {
 
 // What the proxy would do with one line, answered by the proxy's own code.
 export interface CommandTrial {
-  effect: "sent" | "alerted" | "refused";
+  effect: "sent" | "alerted" | "reviewed" | "refused";
   rule: number; // the rank of the rule that decided, 0 when none did
   otherwise: boolean;
   unreadable: string; // why the line could not be read, empty when it was
@@ -485,6 +487,7 @@ export const terminationOutcomes = ["terminated", "forbidden", "not_found", "not
 export type TerminationOutcome = (typeof terminationOutcomes)[number];
 
 // GET /me/accounts (ADR-0161): the accounts the caller may open a session on, as the
-// Authorization Service decides — never a target address or a login name.
-export interface UsableAccount { id: string; name: string; protocol: string; approvalRequired: boolean }
+// Authorization Service decides — never a target address or a login name. unmet: the conditions that close
+// the account now (ADR-0236).
+export interface UsableAccount { id: string; name: string; protocol: string; approvalRequired: boolean; unmet?: ConditionKind[] }
 export interface UsableAccounts { accounts: UsableAccount[]; truncated: boolean }

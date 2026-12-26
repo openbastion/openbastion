@@ -99,8 +99,8 @@ func TestCommandPolicyFlow_ARealBashRunsWhatThePolicyLets_AcrossRealProcesses(t 
 	if code, answer := setPolicy("operator", policy); code != http.StatusForbidden {
 		t.Fatalf("without the right: %d %s", code, answer)
 	}
-	if code, answer := setPolicy("admin", strings.Replace(policy, "alert", "review", 1)); code != http.StatusBadRequest || !strings.Contains(answer, "not available yet") {
-		t.Fatalf("review: %d %s", code, answer)
+	if code, answer := setPolicy("admin", strings.Replace(policy, "alert", "later", 1)); code != http.StatusBadRequest || !strings.Contains(answer, "outcome is") {
+		t.Fatalf("an outcome that nothing applies: %d %s", code, answer)
 	}
 	before, open := connect() // before the policy
 	typeKeys(open, "touch one\r")
@@ -175,6 +175,10 @@ func TestCommandPolicyFlow_ARealBashRunsWhatThePolicyLets_AcrossRealProcesses(t 
 		if !strings.Contains(recorded, line) {
 			t.Errorf("%q is not in the recording:\n%s", line, recorded)
 		}
+	}
+	// Whoever reads the recording must know what did not run: five lines, and one not signalled.
+	if n := strings.Count(recorded, "[the line above was refused and not run: "); n != 6 {
+		t.Errorf("%d refusals in the recording, want 6:\n%s", n, recorded)
 	}
 }
 

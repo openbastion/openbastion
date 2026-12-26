@@ -188,10 +188,14 @@ func TestOwedAudit_OneAtATime_OldestFirst_ARefusedOneGoesBehind_AndKeptUntilTake
 		ctx := context.Background()
 		id := newUser(t, s)
 		details := map[string]string{"reason": "é \"quoted\"", "user_id": id}
-		for i := range 3 {
-			if err := s.DisableUser(ctx, id, time.Now(), domain.AuditEvent{ActorID: "admin-cli", Action: fmt.Sprint("e", i), ResourceType: "account", ResourceID: id, Details: details}); err != nil {
+		owe := func(action string) {
+			t.Helper()
+			if err := s.DisableUser(ctx, id, time.Now(), domain.AuditEvent{ActorID: "admin-cli", Action: action, ResourceType: "account", ResourceID: id, Details: details}); err != nil {
 				t.Fatal(err)
 			}
+		}
+		for i := range 3 {
+			owe(fmt.Sprint("e", i))
 		}
 		next := func(lease time.Duration) domain.AuditEvent {
 			t.Helper()
@@ -201,8 +205,7 @@ func TestOwedAudit_OneAtATime_OldestFirst_ARefusedOneGoesBehind_AndKeptUntilTake
 			}
 			return e
 		}
-		const lease = 300 * time.Millisecond
-		first := next(lease)
+		first := next(time.Minute)
 		if first.Action != "e0" || first.ActorID != "admin-cli" || first.ResourceType != "account" || first.ResourceID != id || !reflect.DeepEqual(first.Details, details) {
 			t.Fatalf("%+v", first)
 		}
@@ -219,8 +222,16 @@ func TestOwedAudit_OneAtATime_OldestFirst_ARefusedOneGoesBehind_AndKeptUntilTake
 		if e, due, _ := s.NextOwedAudit(ctx, time.Minute); due {
 			t.Fatalf("given twice within its lease: %+v", e)
 		}
-		time.Sleep(lease + 50*time.Millisecond)
-		if e := next(time.Minute); e.Seq != first.Seq {
+		// The short lease comes last: nothing after it has to finish before it ends, however slow the
+		// machine is.
+		const lease = 50 * time.Millisecond
+		owe("e3")
+		refused := next(lease)
+		if refused.Action != "e3" {
+			t.Fatalf("%+v", refused)
+		}
+		time.Sleep(2 * lease)
+		if e := next(time.Minute); e.Seq != refused.Seq {
 			t.Fatalf("not sent, and not given again: %+v", e)
 		}
 	})
@@ -309,23 +320,23 @@ func TestPostgres_AnAccountDisabledByHand_ItsTokensStayRefusedOnceEnabled(t *tes
 	key, _ := infrastructure.GenerateSigningKey()
 	tokens := infrastructure.NewTokenIssuer(key)
 	svc := application.NewAuthenticationService(s, infrastructure.Argon2Hasher{}, tokens, time.Hour).WithUserAdministration(s)
-	token, err := tokens.Issue(id, id, []string{"dba"}, 0, time.Now().Add(time.Hour))
+	token, err := tokens.Issue(id, id, []string{"dba"}, 0, false, time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := svc.VerifyToken(ctx, token); err != nil {
+	if _, _, _, _, err := svc.VerifyToken(ctx, token); err != nil {
 		t.Fatalf("before: %v", err)
 	}
 	if _, err := db.Exec(`UPDATE users SET disabled_at = now() WHERE id = $1`, id); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := svc.VerifyToken(ctx, token); !errors.Is(err, application.ErrTokenRevoked) {
+	if _, _, _, _, err := svc.VerifyToken(ctx, token); !errors.Is(err, application.ErrTokenRevoked) {
 		t.Fatalf("disabled by hand: %v", err)
 	}
 	if done, err := svc.EnableUser(ctx, "admin-cli", id, "came back to the team"); err != nil || !done {
 		t.Fatalf("enable: %v %v", done, err)
 	}
-	if _, _, _, err := svc.VerifyToken(ctx, token); !errors.Is(err, application.ErrTokenRevoked) {
+	if _, _, _, _, err := svc.VerifyToken(ctx, token); !errors.Is(err, application.ErrTokenRevoked) {
 		t.Fatalf("then enabled: %v", err)
 	}
 }

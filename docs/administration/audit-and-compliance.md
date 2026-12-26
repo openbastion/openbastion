@@ -244,7 +244,7 @@ Le CLI d'administration peut rapprocher les événements `session.secret_injecti
 
 ```sh
 openbastion-cli audit secret-injections \
-  -audit https://audit-service:8082 \
+  -audit unix:///run/openbastion/audit-service/internal.sock \
   -limit 100 \
   -output table
 ```
@@ -253,7 +253,7 @@ Le CLI utilise `INTERNAL_TLS=required` (défaut), `TLS_CERT_FILE`, `TLS_KEY_FILE
 
 ```sh
 openbastion-cli audit secret-injections \
-  -audit https://audit-service:8082 \
+  -audit unix:///run/openbastion/audit-service/internal.sock \
   -limit 100 \
   -before 0123456789abcdef0123456789abcdef \
   -output json
@@ -316,8 +316,11 @@ curl --fail --silent --show-error \
   --cacert .pki/ca.pem --cert .pki/admin-cli/cert.pem --key .pki/admin-cli/key.pem \
   -H 'Content-Type: application/json' \
   -d '{"from":"2026-11-01T00:00:00Z","to":"2026-12-01T00:00:00Z"}' \
-  https://audit-service:8082/audit/v1/reports/privileged-activity
+  --unix-socket /run/openbastion/audit-service/internal.sock \
+  https://audit-service/audit/v1/reports/privileged-activity
 ```
+
+Si l'Audit Service écoute sur un port (`PORT`), retirer `--unix-socket` et donner `https://audit-service:8082`.
 
 - **Chaque lecture est écrite dans la chaîne** avant d'être servie (`audit.activity_report.served`, avec l'empreinte du rapport). Lire un relevé laisse donc une trace, au nom de `admin-cli` ou de l'utilisateur que la Gateway a vérifié.
 - **Vérifier un relevé reçu** : la même période redonne la même empreinte (`report_digest`), même après archivage des mois qu'elle couvre. Une empreinte différente pour la même période signifie qu'un événement de la période a changé, été ajouté ou été retiré : vérifier alors la chaîne avec `verify-chain`.
@@ -329,6 +332,8 @@ curl --fail --silent --show-error \
 L’Audit Service transforme en arrière-plan les événements sources authentifiés du catalogue v3 en occurrences opérateur. La source reste dans la chaîne signée ; la projection `session_alerts` ne contient que l’identifiant de session, la règle/version, la sévérité et un résumé constant. La file de détection est distincte de la file webhook `alert_outbox`.
 
 Le catalogue v3 ajoute les politiques de commande SSH (ADR-0228) : `session.command-alerted` (haute) et `session.command-refused` (moyenne), émises par le SSH Proxy seulement.
+
+Une ligne à approuver laisse `session.command_review_requested`, puis `_approved` ou `_rejected` (acteur : qui a décidé), `_granted` quand elle est utilisée, `_expired` ou `_cancelled` sinon, et `recording.command_reviewed` à chaque lecture. Si elle ne part pas, `session.command_refused` en donne la raison (`review_…`) et le `review_id`. Aucun de ces événements ne porte la ligne. Ils ne lèvent pas d'alerte, sauf `session.command_refused`.
 
 Le worker vérifie la chaîne avant traitement. En cas d’erreur, l’élément reste dans `session_alert_detection_outbox` et sa prochaine tentative est différée ; une saturation à 4 096 éléments refuse atomiquement un nouvel événement source candidat, conformément au fail-closed. Surveillez les erreurs `session alert detection worker unavailable` et la croissance de cette table.
 

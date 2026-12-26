@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/accesscontext"
 	"github.com/openbastion/openbastion/services/access/authorization/internal/application"
 	"github.com/openbastion/openbastion/services/access/authorization/internal/domain"
 	"github.com/openbastion/openbastion/services/access/authorization/internal/infrastructure"
@@ -365,13 +366,13 @@ func TestCapabilities_AnswersEachQuestionInOrder(t *testing.T) {
 		{Resource: "vault:account-admin:", Action: "vault:account:delete", Prefix: true}, // denied everywhere
 		{Resource: "authz:policy-admin", Action: "authz:policy:create"},                  // nothing
 		{Resource: "vault:account-admin:acc_2", Action: "vault:account:rotate"},          // exact: not this one
-	})
+	}, accesscontext.Facts{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []bool{true, true, false, false, false}
 	for i := range want {
-		if got[i] != want[i] {
+		if got[i].Allowed != want[i] {
 			t.Fatalf("answers %v, want %v", got, want)
 		}
 	}
@@ -380,21 +381,21 @@ func TestCapabilities_AnswersEachQuestionInOrder(t *testing.T) {
 func TestCapabilities_RefusesAnUnboundedOrEmptyListAndFailsClosed(t *testing.T) {
 	svc := newTestService()
 	ctx := context.Background()
-	if _, err := svc.Capabilities(ctx, []string{"ops"}, nil); !errors.Is(err, application.ErrInvalidCapabilityQuery) {
+	if _, err := svc.Capabilities(ctx, []string{"ops"}, nil, accesscontext.Facts{}); !errors.Is(err, application.ErrInvalidCapabilityQuery) {
 		t.Fatalf("no query: %v", err)
 	}
 	many := make([]application.CapabilityQuery, application.MaxCapabilityQueries+1)
 	for i := range many {
 		many[i] = application.CapabilityQuery{Resource: "r", Action: "a"}
 	}
-	if _, err := svc.Capabilities(ctx, []string{"ops"}, many); !errors.Is(err, application.ErrInvalidCapabilityQuery) {
+	if _, err := svc.Capabilities(ctx, []string{"ops"}, many, accesscontext.Facts{}); !errors.Is(err, application.ErrInvalidCapabilityQuery) {
 		t.Fatalf("%d queries: %v", len(many), err)
 	}
-	if _, err := svc.Capabilities(ctx, []string{"ops"}, []application.CapabilityQuery{{Resource: "", Action: "a"}}); !errors.Is(err, application.ErrInvalidCapabilityQuery) {
+	if _, err := svc.Capabilities(ctx, []string{"ops"}, []application.CapabilityQuery{{Resource: "", Action: "a"}}, accesscontext.Facts{}); !errors.Is(err, application.ErrInvalidCapabilityQuery) {
 		t.Fatalf("empty resource: %v", err)
 	}
 	broken := application.NewAuthorizationService(erroringPolicyRepository{}, &fakeAudit{}).WithProofs(noFactor{})
-	if got, err := broken.Capabilities(ctx, []string{"platform-admin"}, []application.CapabilityQuery{{Resource: "r", Action: "a"}}); err == nil || got != nil {
+	if got, err := broken.Capabilities(ctx, []string{"platform-admin"}, []application.CapabilityQuery{{Resource: "r", Action: "a"}}, accesscontext.Facts{}); err == nil || got != nil {
 		t.Fatalf("a failing store must answer nothing: %v %v", got, err)
 	}
 }

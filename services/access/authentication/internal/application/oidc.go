@@ -364,7 +364,7 @@ func (s *AuthenticationService) FinishOIDCFor(ctx context.Context, code, state, 
 	if err == nil {
 		// The provider's second factor is its own (ADR-0035): an auth.login, written first (ADR-0064),
 		// which says the application it returned to (ADR-0169).
-		token, expiresIn, err = s.issueWith(ctx, u, roles, ActionLogin, map[string]string{"application": a.Application})
+		token, expiresIn, err = s.issueWith(ctx, u, roles, ActionLogin, false, map[string]string{"application": a.Application})
 	}
 	if errors.Is(err, ErrAccountDisabled) { // disabled here, whatever its provider says (ADR-0229 §1)
 		r := refusal.because(reasonAccountDisabled)

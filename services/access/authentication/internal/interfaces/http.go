@@ -219,9 +219,10 @@ type verifyRequest struct {
 }
 
 type verifyResponse struct {
-	UserID   string   `json:"userId"`
-	Username string   `json:"username"`
-	Roles    []string `json:"roles"`
+	UserID       string   `json:"userId"`
+	Username     string   `json:"username"`
+	Roles        []string `json:"roles"`
+	SecondFactor bool     `json:"secondFactor"` // given at the login of this token (ADR-0236)
 }
 
 func (s *HTTPServer) handleVerify(w http.ResponseWriter, r *http.Request) {
@@ -230,7 +231,7 @@ func (s *HTTPServer) handleVerify(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	userID, username, roles, err := s.svc.VerifyToken(r.Context(), req.Token)
+	userID, username, roles, secondFactor, err := s.svc.VerifyToken(r.Context(), req.Token)
 	if errors.Is(err, application.ErrTokenCheckUnavailable) { // not a refusal of the token (ADR-0229 §2)
 		log.Printf("authentication: %v", err)
 		http.Error(w, "the token cannot be checked now", http.StatusServiceUnavailable)
@@ -241,7 +242,7 @@ func (s *HTTPServer) handleVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(verifyResponse{UserID: userID, Username: username, Roles: roles})
+	_ = json.NewEncoder(w).Encode(verifyResponse{UserID: userID, Username: username, Roles: roles, SecondFactor: secondFactor})
 }
 
 // -- GET /auth/v1/oidc, POST /auth/v1/oidc/start and /auth/v1/oidc/callback (ADR-0035, ADR-0076) ----

@@ -4,9 +4,9 @@
 // installation cannot do through the public API: create the first users, and verify the audit
 // chain.
 //
-//	openbastion-cli user create -authn https://authentication:8086 -username alice -roles platform-admin,vault-admin < password
-//	openbastion-cli user disable -authn https://authentication:8086 -username alice -reason "left the company"
-//	openbastion-cli audit verify-chain -audit https://audit-service:8082
+//	openbastion-cli user create -authn unix:///run/openbastion/authentication/internal.sock -username alice -roles platform-admin,vault-admin < password
+//	openbastion-cli user disable -authn unix:///run/openbastion/authentication/internal.sock -username alice -reason "left the company"
+//	openbastion-cli audit verify-chain -audit unix:///run/openbastion/audit-service/internal.sock
 //
 // A password is read from standard input, never from an argument (an argument is in the
 // process list and the shell history).
@@ -34,16 +34,18 @@ func main() {
 	}
 }
 
-// client is an http.Client that reaches exactly one peer, which must prove it is `service`.
-func client(url, service string) (*http.Client, error) {
+// client is an http.Client that reaches exactly one peer, which must prove it is `service`, and what
+// its URLs begin with: address, or https://<service> for a Unix socket (ADR-0235).
+func client(address, service string) (*http.Client, string, error) {
 	rt, err := mtls.Setup(mtls.AdminCLI)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if !rt.Enabled() {
-		return nil, errors.New("INTERNAL_TLS must be required: the internal routes are reached only under the admin-cli identity")
+		return nil, "", errors.New("INTERNAL_TLS must be required: the internal routes are reached only under the admin-cli identity")
 	}
-	return rt.Client(mtls.Peer{URL: url, Service: service})
+	u, err := rt.Upstream(service, address)
+	return u.Client, u.BaseURL, err
 }
 
 func userCreate(authn, username, display, roles string, stdin io.Reader, stdout io.Writer) error {
@@ -62,7 +64,7 @@ func userCreate(authn, username, display, roles string, stdin io.Reader, stdout 
 		display = username
 	}
 	list := roleList(roles)
-	c, err := client(authn, mtls.Authentication)
+	c, authn, err := client(authn, mtls.Authentication)
 	if err != nil {
 		return err
 	}
@@ -153,7 +155,7 @@ func userChange(authn, route, username string, body map[string]any, reason strin
 	if authn == "" || username == "" || reason == "" {
 		return errors.New(name + " needs -authn, -username and -reason")
 	}
-	c, err := client(authn, mtls.Authentication)
+	c, authn, err := client(authn, mtls.Authentication)
 	if err != nil {
 		return err
 	}
@@ -187,7 +189,7 @@ func verifyChain(audit string, stdout io.Writer) error {
 	if audit == "" {
 		return errors.New("audit verify-chain needs -audit")
 	}
-	c, err := client(audit, mtls.AuditService)
+	c, audit, err := client(audit, mtls.AuditService)
 	if err != nil {
 		return err
 	}
@@ -222,7 +224,7 @@ func mfaEnrollmentCode(authn, local, directory, directoryID string, stdout io.Wr
 			source = "ldap:" + directoryID
 		}
 	}
-	c, err := client(authn, mtls.Authentication)
+	c, authn, err := client(authn, mtls.Authentication)
 	if err != nil {
 		return err
 	}
@@ -264,7 +266,7 @@ func authUnlock(authn, username, directory, directoryID string, stdout io.Writer
 			source = "ldap:" + directoryID
 		}
 	}
-	c, err := client(authn, mtls.Authentication)
+	c, authn, err := client(authn, mtls.Authentication)
 	if err != nil {
 		return err
 	}
@@ -297,7 +299,7 @@ func mfaReset(authn, username string, stdout io.Writer) error {
 	if authn == "" || username == "" {
 		return errors.New("mfa reset needs -authn and -username")
 	}
-	c, err := client(authn, mtls.Authentication)
+	c, authn, err := client(authn, mtls.Authentication)
 	if err != nil {
 		return err
 	}
@@ -320,7 +322,7 @@ func mfaKeys(authn, username string, stdout io.Writer) error {
 	if authn == "" || username == "" {
 		return errors.New("mfa keys needs -authn and -username")
 	}
-	c, err := client(authn, mtls.Authentication)
+	c, authn, err := client(authn, mtls.Authentication)
 	if err != nil {
 		return err
 	}
@@ -376,7 +378,7 @@ func mfaRevokeKey(authn, username, key string, stdout io.Writer) error {
 	if authn == "" || username == "" || key == "" {
 		return errors.New("mfa revoke-key needs -authn, -username and -key")
 	}
-	c, err := client(authn, mtls.Authentication)
+	c, authn, err := client(authn, mtls.Authentication)
 	if err != nil {
 		return err
 	}

@@ -33,9 +33,9 @@ func runService() {
 		log.Fatalf("%v", err)
 	}
 
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8082"
+	listen, err := rt.ListenFromEnv("8082")
+	if err != nil {
+		log.Fatalf("%v", err)
 	}
 
 	var poolDB *sql.DB
@@ -148,7 +148,7 @@ func runService() {
 
 	srv := interfaces.NewHTTPServer(svc)
 
-	log.Printf("audit-service listening on :%s (HTTP/JSON — see /NOTES_SANDBOX.md)", port)
+	log.Printf("audit-service listening on %s (HTTP/JSON — see /NOTES_SANDBOX.md)", listen)
 	if poolDB != nil {
 		metrics := dbpool.MetricsHandler("audit-service", poolDB, poolConfig)
 		if remote {
@@ -161,7 +161,7 @@ func runService() {
 		log.Printf("audit-service: PostgreSQL pool max_open=%d max_idle=%d", poolConfig.MaxOpenConns, poolConfig.MaxIdleConns)
 	}
 	routes := srv.Routes()
-	log.Fatal(rt.ListenAndServe(":"+port, routes, interfaces.CallerRules()))
+	log.Fatal(rt.ListenAndServe(listen, routes, interfaces.CallerRules()))
 }
 
 func redactDSN(dsn string) string {

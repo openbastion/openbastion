@@ -23,8 +23,8 @@ type PasswordHasher interface {
 // struct, so this layer stays independent of how infrastructure encodes
 // a token on the wire (see infrastructure.TokenIssuer's doc comment).
 type TokenIssuer interface {
-	Issue(userID, username string, roles []string, epoch int64, expiresAt time.Time) (token string, err error)
-	Verify(token string) (userID, username string, roles []string, epoch int64, expiresAt time.Time, err error)
+	Issue(userID, username string, roles []string, epoch int64, secondFactor bool, expiresAt time.Time) (token string, err error)
+	Verify(token string) (userID, username string, roles []string, epoch int64, secondFactor bool, expiresAt time.Time, err error)
 }
 
 var ErrInvalidCredentials = errors.New("invalid username or password")

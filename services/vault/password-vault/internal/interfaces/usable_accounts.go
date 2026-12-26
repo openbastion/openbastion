@@ -5,16 +5,18 @@ import (
 	"log"
 	"net/http"
 
+	"github.com/openbastion/openbastion/pkg/accesscontext"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/application"
 )
 
 // usableAccountJSON is all an operator's catalogue says of an account (ADR-0161): built from
 // domain.AccountSummary, which holds nothing else.
 type usableAccountJSON struct {
-	ID               string `json:"id"`
-	Name             string `json:"name"`
-	Protocol         string `json:"protocol"`
-	ApprovalRequired bool   `json:"approvalRequired"`
+	ID               string   `json:"id"`
+	Name             string   `json:"name"`
+	Protocol         string   `json:"protocol"`
+	ApprovalRequired bool     `json:"approvalRequired"`
+	Unmet            []string `json:"unmet,omitempty"` // the kinds of conditions not met now (ADR-0236)
 }
 
 type usableAccountsResponse struct {
@@ -35,7 +37,12 @@ func (s *HTTPServer) handleUsableAccounts(w http.ResponseWriter, r *http.Request
 		http.Error(w, "only actorRoles is accepted", http.StatusBadRequest)
 		return
 	}
-	accounts, truncated, err := s.svc.UsableAccounts(r.Context(), splitCommaList(q.Get("actorRoles")))
+	var known *accesscontext.Facts
+	if r.Header.Get(accesscontext.Header) != "" {
+		facts := accesscontext.Read(r.Header)
+		known = &facts
+	}
+	accounts, truncated, err := s.svc.UsableAccounts(r.Context(), known, splitCommaList(q.Get("actorRoles")))
 	switch {
 	case errors.Is(err, application.ErrTooManyAccounts):
 		http.Error(w, "too_many_accounts", http.StatusUnprocessableEntity)
@@ -47,7 +54,7 @@ func (s *HTTPServer) handleUsableAccounts(w http.ResponseWriter, r *http.Request
 	}
 	out := usableAccountsResponse{Accounts: make([]usableAccountJSON, 0, len(accounts)), Truncated: truncated}
 	for _, a := range accounts {
-		out.Accounts = append(out.Accounts, usableAccountJSON{ID: a.ID, Name: a.Name, Protocol: a.Protocol, ApprovalRequired: a.ApprovalRequired})
+		out.Accounts = append(out.Accounts, usableAccountJSON{ID: a.ID, Name: a.Name, Protocol: a.Protocol, ApprovalRequired: a.ApprovalRequired, Unmet: a.Unmet})
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, out)

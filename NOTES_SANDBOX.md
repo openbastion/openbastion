@@ -8437,6 +8437,33 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : l'essai demande le droit de modifier la politique, n'est pas audité et ne consomme pas le budget de modification des comptes.
 - **Limites** : l'essai ne couvre ni une invite de mot de passe, ni une ligne complétée ou rappelée. `review` (c) n'existe pas.
 
+## 25 décembre 2026 — La revue d'une commande SSH, les services, incrément (c1) (ADR-0228)
+
+- **Décision du propriétaire** : toute personne qui tient le droit `command-review:account:{id}` approuve, jamais le titulaire ni l'initiateur de la session.
+- **Livré** : Workflow Service (demande `command` sans approbateur désigné, liste, décision, consommation unique ; migration `004`), Command Recorder (`last_sequences`, lecture des seules lignes en revue), Session Broker (routes du SSH Proxy et de la Gateway). **Personne ne les appelle encore** : le Vault refuse toujours `review`.
+- **Prouvé** : `TestCommandReviewFlow`, huit processus réels en mTLS, en mémoire et sur PostgreSQL : deux personnes exclues bien qu'elles aient le droit ou un droit voisin, une approbation qui sert une fois, chaque route refusée aux autres identités, puis Authentication, Workflow et Audit arrêtés l'un après l'autre sans qu'une ligne parte. Huit réclamations simultanées, une seule accordée, dans les deux magasins et dans le Broker. 51 mutations, 51 tuées, dont cinq après un test ajouté ou resserré.
+- **Choix renversables** : l'événement `approved` du Broker suit la décision (celui du Workflow Service la précède) ; une minute de marge entre les horloges ; `409` pour une revue déjà finie ; 500 revues examinées au plus par liste.
+- **Limites** : le SSH Proxy, la Gateway, la notification (c2) et les écrans (c3) n'existent pas. Si la réponse à une création se perd, la session garde une demande en attente jusqu'à l'annulation ou l'échéance.
+
+## 26 décembre 2026 — La revue d'une commande SSH, le parcours, incrément (c2) (ADR-0228)
+
+- **Livré** : le Vault accepte `review`. Le SSH Proxy retient l'Entrée jusqu'à la décision d'une autre personne, et ne transmet la ligne que sur `granted`. La Gateway ouvre `/command-reviews` : liste, lecture avec les lignes, approbation, rejet. Webhook `command_review.requested`. L'essai rend `reviewed`, et l'éditeur de l'Admin UI connaît l'issue : sans cela, ouvrir une politique avec `review` l'aurait enregistrée sous une autre issue.
+- **Trouvé en testant** : une ligne abandonnée pouvait encore consommer une approbation arrivée au même instant. Elle ne partait pas, mais l'audit disait « accordée ». Corrigé.
+- **Prouvé** : `TestCommandReviewFlow_ARealBashWaitsForAnotherPerson`, neuf services en mTLS, la Gateway et un vrai bash : la ligne approuvée s'exécute ; celles qui sont rejetée, abandonnée par Ctrl-C, tapée pendant l'attente, ou d'une session terminée ne s'exécutent pas. Workflow Service puis Session Broker réellement arrêtés : la ligne en attente reste, une nouvelle est refusée, la session continue. Le titulaire, qui a pourtant le droit, reçoit `404`. La ligne n'est ni dans le webhook ni dans les journaux des services. 52 mutations, 52 tuées, dont onze après un test ajouté ou resserré. Tests du garde-fou répétés avec `-race`. Admin UI : 712 tests.
+- **Suite d'intégration complète** (26 min, PostgreSQL réel) : 186 réussis, 52 sautés, 9 échecs. Huit demandent Docker, absent ici. Le neuvième (`TestScreenFlow_VNCInAHeadlessBrowser`) venait d'un `web/user-portal/dist` local périmé : il passe après reconstruction. À faire avant cette suite : `make ui-build`.
+- **Non prouvé avec un vrai bash** : l'arrêt d'Authentication, d'Authorization et de l'Audit Service pendant une revue. Pour Authentication et l'Audit Service, `TestCommandReviewFlow` montre que le Broker répond `503`, et le proxy traite tout `503` de la même façon.
+- **Choix renversables** : une question par seconde, 5 min 10 s au plus ; 250 ms de silence après la décision ; ligne refusée sans demande si l'enregistrement ne la montre pas exactement ; annulation `answer_lost` ; mêmes touches retirées qu'avec `deny`.
+- **Après l'intégration de la PR 694** : une ligne avec une lettre hors ASCII est refusée avant toute demande de revue ; l'essai ne nomme pas une règle `review` comme cause du refus d'une ligne illisible ; une ligne qui attendait à la fin de la session est marquée « refusée, non exécutée » dans l'enregistrement, comme les autres.
+- **Limites** : pas d'écran de revue (c3), l'API seulement. Une construction tapée ligne à ligne peut demander deux approbations. L'approbateur lit la ligne, pas le script qu'elle appelle.
+
+## 26 décembre 2026 — La revue d'une commande SSH, les écrans, incrément (c3) (ADR-0228)
+
+- **Livré** : les commandes à approuver se lisent et se décident dans le User Portal (« Approbations ») et dans l'Admin UI (onglet « Commandes à approuver » des sessions, capacité `sessions.reviewCommands`). Un seul composant, `CommandReviews` de `@openbastion/ui`. ADR-0228 est mis en œuvre en entier.
+- **Règle tenue** : rien ne s'approuve sans avoir été lu ici, à la révision lue. Une ligne illisible ou qui contient un caractère invisible ne peut qu'être rejetée. Une décision dont la réponse se perd n'est jamais renvoyée.
+- **Prouvé** : `TestCommandReviewFlow_ARealBashWaitsForAnotherPerson/on_the_screens`, neuf services en mTLS, un vrai bash et un vrai Chromium. La ligne approuvée dans le portail s'exécute, celle rejetée dans l'Admin UI non, et la ligne n'est pas dans la page avant d'être demandée. À 390 px, elle tient dans la largeur. Admin UI : 758 tests. User Portal : 402 tests. 34 mutations du composant : 31 tuées d'emblée, une après un test resserré ; une retirait un code sans effet, supprimé depuis ; la dernière est sans effet possible.
+- **Choix renversables** : liste relue toutes les dix secondes, sauf page cachée ; confirmation pour approuver, pas pour rejeter ; la liste entière est refusée si une seule entrée sort du contrat.
+- **Limites** : le parcours dans un navigateur se saute sans Chrome ou sans `make ui-build`. Le badge « caractères non ASCII » ne sert plus que de garde : depuis la PR 694, le proxy refuse ces lignes avant toute revue. L'approbateur voit l'identifiant du titulaire, pas son nom.
+
 ## 25 décembre 2026 — Politiques de commande SSH : cinq formes que le juge ne voyait pas (ADR-0228)
 
 - **Trouvé** en jouant sur ce juge les tests d'une seconde mise en œuvre d'ADR-0228 (PR 678, fermée au profit de la 677). Une commande interdite passait sans être vue, ou sans être dite illisible, dans : `trap 'reboot' EXIT`, `fc -s reb`, `xargs -I{} {}`, `find . -exec {} \;`, `coproc 2>&1 reboot`. Deux autres du même ordre : `bash -c + 'reboot'` et `su root -- -c reboot`.
@@ -8444,3 +8471,66 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Effet visible** : `find . -exec sh -c '… {}' \;` est refusé sous une politique qui refuse, car le nom du fichier devient du code du shell. `coproc` suivi d'une redirection l'est aussi, à cause de l'analyseur.
 - **Prouvé** : trente cas ajoutés à `judge_test.go`, tous rouges avant la correction ; formes vérifiées dans un vrai bash. 22 mutations, 21 tuées ; la dernière retire une copie défensive sans effet sur le verdict.
 - **Vu une fois, non reproduit** : après un refus dans une construction puis Ctrl-C, bash a perdu la première lettre d'une commande permise (`echo` lu `cho`) malgré l'espace ajouté devant. Aucune commande interdite n'est partie en 1 200 essais de la même suite.
+
+## 26 décembre 2026 — CI Windows : le téléchargement de gopher-rdp est relancé quand le réseau tombe
+
+- **Constat** : le 21 décembre 2026, le job 156715914684 a échoué parce que github.com n'a pas répondu pendant 134 s à l'unique `git fetch` de `gopher-rdp.sh`. Tous ses tests RDP avaient réussi. Seul cas trouvé dans les passages en échec depuis le 7 décembre.
+- **Corrigé** : cinq essais de 60 s au plus, séparés de pauses de 5, 10, 20 et 40 s, soit 6 min 15 s au pire. Le commit reste épinglé et vérifié. Si aucun essai n'aboutit, l'étape échoue toujours, et le journal dit chaque essai.
+- **Prouvé** : `.github/scripts/test-gopher-rdp-fetch.sh`, sans réseau, joué par le job « Changes » de la CI ; rouge sur l'ancien script ; 9 mutations, toutes tuées. Un vrai `git fetch` coupé par `timeout` devant un serveur muet ne laisse pas de verrou, et l'essai suivant aboutit.
+- **Limites** : toute erreur de `git fetch` est relancée, même une erreur définitive (commit disparu), qui échoue donc 75 s plus tard. Les modules Go du client ne sont pas couverts par cette relance.
+
+## 26 décembre 2026 — Politiques de commande SSH : ce que la PR 678 vérifiait et pas `main` (ADR-0228)
+
+- **Trouvé** en passant sur `main` les tests de la PR 678, fermée au profit de la 677. Son tirage au hasard fait exécuter à un vrai bash des lignes que le juge laisse passer : sur 40 tirages (166 080 lignes exécutées), 15 lignes interdites passaient sans être vues. Et dans une locale `C`, `POSIX` ou absente, taper `ü`, `¼` ou `Ƽ` puis Entrée sous une politique qui refuse exécutait la plus ancienne commande de l'historique, sans qu'elle soit jugée.
+- **Corrigé dans la lecture** : `eval --`, `time --`, `coproc A=b …`, le premier mot de `coproc x … | y`, un accent grave mal fermé, et les textes que l'analyseur croit inachevés alors que bash les exécute (`> log if ls`).
+- **Corrigé dans le terminal** : lettres hors ASCII non transmises et ligne refusée ; secret non injecté dans une construction ouverte ; refus écrit dans l'enregistrement ; refus audité même si la session est en train d'être coupée.
+- **Corrigé dans l'essai de l'écran (b)** : il connaît les lettres hors ASCII, et ne nomme plus une règle `allow` ou `alert` comme cause du refus d'une ligne illisible.
+- **Prouvé** : `TestLine_BashRunsNothingTheJudgeDidNotSee` reprend le tirage (10 000 textes en CI, `JUDGE_SEED` pour d'autres) ; 301 tirages de suite (1 031 697 lignes exécutées par bash), aucune ligne interdite passée. `TestGuard_ALetterIsNotAKeyOfARealShell` montre que la commande part sans garde-fou et pas avec. 30 mutations, toutes tuées, dont deux après un cas ajouté.
+- **Effet visible** : `if $X` ou `if true; then reboot` est refusé tout de suite, sans attendre la fin. Une ligne accentuée permise est refusée aussi, quelle que soit la locale de la cible.
+- **Non repris de la 678** : bloquer Ctrl-D dans une construction ouverte (on ne pourrait plus finir un `cat` après une apostrophe) ; tenir pour illisible toute option inconnue d'un lanceur (`main` la lit des deux façons).
+
+## 26 décembre 2026 — Le SFTP du navigateur était refusé dès que le mTLS est actif (ADR-0202, ADR-0050)
+
+- **Trouvé** en relisant les routes internes pour ADR-0235 : `GET /internal/v1/sftp` n'avait pas de ligne dans les règles d'appelants du SSH Proxy. Avec `INTERNAL_TLS=required`, la valeur par défaut, la Gateway recevait 403 : l'explorateur SFTP du navigateur ne s'ouvrait jamais. Le parcours réel d'ADR-0202 tourne sans mTLS et ne le voyait pas.
+- **Corrigé** : la route est ouverte à la Gateway seule, comme le terminal.
+- **Prouvé** : `TestEveryRegisteredRouteHasACaller` lit maintenant les routes dans `http.go` au lieu d'une liste tenue à la main. Le parcours mTLS sur neuf processus réels vérifie que la Gateway atteint le proxy et que le Vault est refusé. Les trois tests étaient rouges avant la correction.
+- **Limite** : le transfert complet d'un fichier par le navigateur n'est toujours pas rejoué sous mTLS ; seul l'accès à la route l'est.
+- **Test voisin réparé, sans lien avec la route** : `TestOwedAudit_OneAtATime…` (Authentication) a échoué une fois en CI : il supposait cinq requêtes en moins de 300 ms, la durée du bail. Le bail court vient maintenant en dernier et plus rien ne doit finir avant lui. Avec 400 ms ajoutées, l'ancien test échoue comme en CI et le nouveau passe ; quatre mutations de la requête SQL, toutes tuées.
+
+## 26 décembre 2026 — Les services peuvent se parler par sockets Unix, première PR (ADR-0235)
+
+- **Décision du propriétaire** : fermer les ports internes d'une même machine au profit de sockets, mTLS obligatoire, socket par défaut.
+- **Livré** : `INTERNAL_LISTEN` et les adresses `unix://` et `tcp://` dans `pkg/mtls`, tous les services, la sonde et `openbastion-cli`. **Le défaut n'a pas encore changé** : sans réglage, chaque service garde son port.
+- **Prouvé** : `TestSockets_ASessionAcrossRealProcessesWithoutTheirPorts`, neuf processus réels : création de comptes par la CLI, connexion, politique, session SSH, enregistrement relu, chaîne d'audit vérifiée. Selon le noyau, seuls les ports demandés pour la Gateway et le SSH Proxy sont ouverts. L'Audit Service tué reprend sa socket ; un second exemplaire est refusé. 40 mutations sur `pkg/mtls`, toutes tuées, dont trois après un test ajouté.
+- **Choix renversables** : `INTERNAL_LISTEN` n'accepte pas `https://` ; `/tmp`, même avec son bit collant, est refusé comme répertoire ; la perte d'un seul écouteur arrête le service ; la sonde sans `--port` exige une réponse de chaque adresse.
+- **Limites** : les adresses des proxys et le gRPC du Video Recorder restent en TCP jusqu'à la deuxième PR. Le mode `0660` est posé juste après la création de la socket : pendant cet instant, seuls le répertoire et le mTLS la protègent.
+
+## 26 décembre 2026 — Un accès peut dépendre de l'horaire, du réseau et du second facteur (ADR-0236)
+
+- **Livré**, les trois incréments ensemble : un `allow` d'ouverture de session ou d'urgence peut porter un horaire, des réseaux et un second facteur. La session se ferme au plus tard à la fin de l'horaire, annoncée dès l'ouverture. L'Admin UI écrit les conditions, les montre et permet de supposer une requête ; le portail garde un compte fermé dans la liste et dit pourquoi. Aucune dépendance nouvelle. Migrations Authorization 007 et Session Broker 022 ; module `pkg/accesscontext`.
+- **Un fait inconnu refuse** : l'adresse n'est donnée que si `TRUSTED_PROXY_CIDRS` est réglée, `none` disant qu'il n'y a pas de proxy. Docker Compose ne transmettait pas cette variable ; il le fait maintenant.
+- **Prouvé** : `TestAccessConditions_AcrossRealProcesses_OverMutualTLS` (services réels, mTLS, PostgreSQL, vrai shell SSH) : adresse et en-têtes forgés, proxy non déclaré, contexte écrit dans le corps, connexion depuis ailleurs, shell fermé à la fin de l'horaire, urgence hors horaire, audit. Minuit, changement d'heure et fuseaux en test unitaire, et accord des quatre réponses d'Authorization sur des politiques tirées au hasard. 92 mutations Go et 26 d'écran, toutes tuées, dont onze après un cas ajouté dans la dernière passe.
+- **Trouvé par la suite d'intégration, corrigé** : les nouveaux champs de `check-access` arrêtaient l'approbation et la hiérarchie (`503`), car la Gateway et le Workflow Service refusent un champ inconnu. Une ancienne Gateway aurait eu la même panne pendant une mise à jour. Ils ne sont plus rendus qu'à qui envoie un `context`.
+- **Trouvé en relisant les écrans, corrigé** : une condition écrite par une version plus récente (`unknown`) faisait rejeter toute la réponse par les deux interfaces, catalogue des comptes compris.
+- **Choix renversables** : seize réseaux par politique ; faits gardés avec la session seulement quand ils servent (précisé dans l'ADR) ; un code de récupération ne remplit pas `secondFactor`.
+- **Lors d'une mise à jour** : Authentication, puis Authorization, avant le reste ; pas de politique à conditions avant la fin. Voir `docs/deployment/upgrades.md`.
+- **Limites** : l'adresse du client SSH n'est pas comparée à celle de la session ; rendre conditionnelle une politique coupe des sessions dont les faits n'ont pas été gardés ; un compte OIDC ne remplit jamais `secondFactor`. Le mélange de versions est vérifié en test unitaire (réponses `400` et `404`, table à part), pas avec d'anciens binaires. `docker compose` et les cibles RDP n'ont pas été joués ici : la CI les joue.
+
+## 26 décembre 2026 — Tous les ports internes peuvent se fermer, deuxième PR (ADR-0235)
+
+- **Livré** : le Broker accepte `unix://` pour les proxys SSH et RDP/VNC, et transmet cette adresse à la Gateway (terminal, SFTP, écran, observation, prise de contrôle). Le Video Recorder écoute son gRPC sur une socket (`GRPC_LISTEN`), le proxy RDP/VNC et la Gateway l'y joignent. **Le défaut ne change toujours pas.**
+- **Prouvé** : sur processus réels, une session SSH, un terminal dans le navigateur et un écran VNC enregistré puis relu à l'identique. Selon le noyau, seuls s'ouvrent le port de la Gateway et le port SSH (`TestSockets_ASessionAcrossRealProcessesWithoutTheirPorts`, `TestScreenFlow_VNCAcrossRealProcessesWithoutTheirPorts`, celui-ci avec PostgreSQL). Les cinq canaux vers les proxys et le gRPC passent par de vraies sockets sous mTLS dans les tests de la Gateway, où un autre service à la même place est refusé. 36 mutations, toutes tuées.
+- **Ajouté à l'ADR** : `INTERNAL_SOCKET_DIR`, pour une installation dont les sockets ne sont pas sous `/run/openbastion`. La Gateway refuse toute autre socket que lui désignerait le Broker.
+- **Choix renversables** : dans `SSH_PROXY_URLS`, deux adresses du même hôte et du même port comptent pour la même instance, même si leur chemin diffère ; le proxy RDP/VNC annonce par défaut la première adresse où il écoute.
+- **Limites** : l'observation et la prise de contrôle ont été jouées de bout en bout par des ports, et par socket seulement au niveau de la Gateway et du Broker. Le stockage S3 est simulé dans le parcours de l'écran, et la cible VNC aussi.
+
+## 26 décembre 2026 — La socket est le défaut, Docker Compose n'a plus de port interne, troisième PR (ADR-0235)
+
+- **Livré** : sous mTLS et sans réglage, chaque service interne écoute sur `/run/openbastion/<service>/internal.sock` et y cherche ses pairs. `PORT` redonne un port. Dans Compose, dix services perdent leurs onze ports ; un volume `sockets` donne à chacun son répertoire, et à ses appelants ce répertoire en lecture seule. `make run-*` fait de même sous `.run/`.
+- **Prouvé sur de vrais conteneurs, dans ce bac à sable** : les deux tests de la pile Compose passent (parcours SSH ; écran VNC avec enregistrement, prise de contrôle et relecture). Depuis un conteneur du même réseau, treize ports essayés sur neuf services : seuls 8080 et 2222 répondent. Sur processus réels, les parcours SSH et VNC n'ont plus que `INTERNAL_SOCKET_DIR` à donner. Le parcours SSH passe aussi par une commande approuvée par une autre personne (ADR-0228, incrément c2).
+- **Tenu par un test sans Docker** : `TestCompose_AServiceReachesOnlyTheSocketsOfThoseThatAdmitIt` lit `callers.go` et le fichier Compose, et refuse un montage en trop, un montage oublié, un port interne. 23 mutations, toutes tuées.
+- **Redis 8.12.2 vérifié** : sa socket répond en clair et sans certificat, il garde donc son port, comme PostgreSQL.
+- **Docker marche ici** : `dockerd --storage-driver=vfs`, et `docker pull` passe le mandataire. Seul `--build` n'a pas été essayé : les images de cet essai ont été assemblées à partir de binaires compilés hors de Docker. La CI, elle, construit les vraies.
+- **Effet hors de Compose** : un service lancé sans `PORT` n'ouvre plus son port. `docs/deployment/upgrades.md` dit quoi faire avant la mise à jour ; Kubernetes et plusieurs machines doivent donner `PORT`.
+- **Choix renversables** : les adresses sont écrites dans le fichier Compose bien qu'elles soient les défauts, pour qu'on les voie ; le Video Recorder refuse deux écouteurs à la même adresse, et non plus deux numéros de port égaux.
+- **Limites** : non essayé avec SELinux, AppArmor, un hôte autre que Linux, ni Prometheus lisant une socket. Base44 garde ses ports.

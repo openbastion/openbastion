@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/accesscontext"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/application"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 )
@@ -76,6 +77,7 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/healthz", s.handleHealthz)
 	mux.HandleFunc("/internal/v1/shadow-ended", s.handleShadowEnded)
 	mux.HandleFunc("/internal/v1/takeover-ended", s.handleTakeoverProxyEnded)
+	s.commandReviewRoutes(mux)
 	mux.HandleFunc(reevaluatePath, s.handleReevaluateSessions)
 	if s.metrics != nil {
 		mux.Handle("/metrics", s.metrics)
@@ -200,6 +202,7 @@ func (s *HTTPServer) handleSessionsCollection(w http.ResponseWriter, r *http.Req
 	}
 	var sess *domain.Session
 	var err error
+	ctx := accesscontext.With(r.Context(), accesscontext.Read(r.Header)) // the Gateway's (ADR-0236)
 	minutes := 0
 	switch {
 	case req.DurationMinutes != nil:
@@ -208,13 +211,16 @@ func (s *HTTPServer) handleSessionsCollection(w http.ResponseWriter, r *http.Req
 		minutes = domain.DefaultSessionMinutes
 	}
 	if req.BreakGlass {
-		sess, err = s.svc.CreateBreakGlassSession(r.Context(), req.RequestedBy, req.ActorRoles, req.PrivilegedAccountID, req.Protocol, req.Justification, minutes)
+		sess, err = s.svc.CreateBreakGlassSession(ctx, req.RequestedBy, req.ActorRoles, req.PrivilegedAccountID, req.Protocol, req.Justification, minutes)
 	} else {
 		ticket := application.ApprovalTicketInput{IsString: len(req.Ticket) == 0}
 		if len(req.Ticket) > 0 && req.Ticket[0] == '"' {
 			ticket.IsString = json.Unmarshal(req.Ticket, &ticket.Value) == nil
 		}
-		sess, err = s.svc.CreateSessionWithTicketInput(r.Context(), req.RequestedBy, req.ActorRoles, req.PrivilegedAccountID, req.Protocol, req.Justification, ticket, minutes)
+		sess, err = s.svc.CreateSessionWithTicketInput(ctx, req.RequestedBy, req.ActorRoles, req.PrivilegedAccountID, req.Protocol, req.Justification, ticket, minutes)
+	}
+	if writeConditionsNotMet(w, err) {
+		return
 	}
 	switch {
 	case err == nil:
@@ -579,14 +585,15 @@ func (s *HTTPServer) handleConnect(w http.ResponseWriter, r *http.Request, sessi
 	var proxyControlEndpoint string
 	var browserSFTPPolicy *domain.BrowserSFTPPolicy
 	var err error
+	ctx := accesscontext.With(r.Context(), accesscontext.Read(r.Header)) // the Gateway's (ADR-0236)
 	if req.Transport == "web_sftp" {
 		var policy domain.BrowserSFTPPolicy
-		proxyEndpoint, ticket, protocol, expiresAt, proxyControlEndpoint, policy, err = s.svc.ConnectDetailsWithBrowserSFTP(r.Context(), sessionID, req.CallerID, choice)
+		proxyEndpoint, ticket, protocol, expiresAt, proxyControlEndpoint, policy, err = s.svc.ConnectDetailsWithBrowserSFTP(ctx, sessionID, req.CallerID, choice)
 		if err == nil {
 			browserSFTPPolicy = &policy
 		}
 	} else {
-		proxyEndpoint, ticket, protocol, expiresAt, proxyControlEndpoint, err = s.svc.ConnectDetailsWithProxyControl(r.Context(), sessionID, req.CallerID, choice)
+		proxyEndpoint, ticket, protocol, expiresAt, proxyControlEndpoint, err = s.svc.ConnectDetailsWithProxyControl(ctx, sessionID, req.CallerID, choice)
 	}
 	if err != nil {
 		if errors.Is(err, domain.ErrUnavailable) || errors.Is(err, domain.ErrRecordingUnavailable) {
@@ -594,7 +601,7 @@ func (s *HTTPServer) handleConnect(w http.ResponseWriter, r *http.Request, sessi
 			// internal addresses or identifiers from a dependency.
 			log.Printf("session-broker: connect unavailable at stage %s", connectFailureStage(err))
 		}
-		if writeMetadataError(w, err) {
+		if writeMetadataError(w, err) || writeConditionsNotMet(w, err) {
 			return
 		}
 		switch {
@@ -795,7 +802,7 @@ func (s *HTTPServer) decide(w http.ResponseWriter, r *http.Request, sessionID st
 		return
 	}
 	sess, err := decide(r.Context(), sessionID, req.DecidedBy, req.ActorRoles)
-	if writeMetadataError(w, err) {
+	if writeMetadataError(w, err) || writeConditionsNotMet(w, err) {
 		return
 	}
 	switch {
@@ -950,6 +957,23 @@ func (s *HTTPServer) handleSearch(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(out)
+}
+
+// writeConditionsNotMet answers an access refused by its conditions (ADR-0236 §14), and says whether it
+// did: which kinds, never which hours, which networks, nor which policy.
+func writeConditionsNotMet(w http.ResponseWriter, err error) bool {
+	var refused *domain.ConditionsNotMetError
+	if !errors.As(err, &refused) {
+		return false
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusForbidden)
+	_ = json.NewEncoder(w).Encode(struct {
+		codedError
+		Unmet []string `json:"unmet"`
+	}{codedError{domain.CodeConditionsNotMet, "the conditions of this access are not met"}, refused.Unmet})
+	return true
 }
 
 // writeMetadataError answers a session whose row was not attested (ADR-0116), and says whether it

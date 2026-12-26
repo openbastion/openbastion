@@ -90,11 +90,11 @@ Le diagramme est une vue conceptuelle des responsabilités. Les flèches ne cons
 | ID | Écart | État observé | Risque | Action |
 |---|---|---|---|---|
 | GAP-001 | Documentation de maturité désynchronisée | known-gaps contredit certains services et proxys présents | Décisions et communication fondées sur une information obsolète | Réconcilier doc avec code, tests, configuration et ADR |
-| GAP-002 | Database Proxy non opérationnel | Parser/contrôle/tickets présents, listener/upstream absents | Exposition prématurée ou faux sentiment de capacité | Terminer le parcours TLS/Vault/Recorder/upstream |
+| GAP-002 | Database Proxy non opérationnel | Parser/contrôle/tickets présents, listener/upstream absents | Exposition prématurée ou faux sentiment de capacité | Terminer le parcours TLS/Vault/Recorder/upstream ; [ADR-0237](../adr/0237-une-base-de-donnees-s-interroge-depuis-la-console-et-le-proxy-parle-seul-a-la-cible.md) accepté le 26 décembre 2026 : ateliers dans la console d'abord, clients natifs ensuite |
 | GAP-003 | Workflow non générique | N+1 spécialisé livré | Surpromesse de fonctions avancées | Contrat générique avant extension |
 | GAP-004 | ~~Enregistrements sans preuve de séquence complète~~ | Fermé par ADR-0218 (accepté le 20 décembre 2026) : chaîne des entrées du Command Recorder, manifeste vidéo, checkpoints externes vérifiés avant replay | ~~Suppression/réordonnancement non détecté~~ | Voir [`2026-12-recording-integrity-audit.md`](2026-12-recording-integrity-audit.md) |
 | GAP-005 | Immutabilité d'archives non démontrée | Hash/checkpoint/lecture de retour présents ; ADR-0219 et ADR-0220 (acceptés) couvrent le bucket vidéo verrouillé en Compliance, et excluent explicitement les archives d'audit et le fichier d'ancres | Suppression externe possible selon backend et IAM | Définir backend WORM, séparation des rôles et restauration ; pour les archives d'audit, voir [ADR-0230](../adr/0230-les-points-de-controle-et-les-archives-d-audit-sont-signes-et-copies-dans-un-stockage-verrouille.md), mis en œuvre le 23 décembre 2026, désactivé par défaut : tête de la chaîne et archives signées et copiées dans un bucket verrouillé |
-| GAP-006 | Modèle Authorization limité | rôle + ressource + action + wildcard terminal | Besoin de contexte fin non couvert par le modèle actuel | ADR ABAC/ReBAC centralisé |
+| GAP-006 | Modèle Authorization limité | rôle + ressource + action + wildcard terminal, et trois conditions sur un `allow` de session | Refermé pour l'horaire, le réseau et le second facteur | [ADR-0236](../adr/0236-une-politique-qui-donne-un-acces-peut-porter-des-conditions.md) accepté et livré le 26 décembre 2026 : conditions d'horaire, de réseau et de second facteur sur un `allow` ; pas de ReBAC |
 | GAP-007 | Multi-tenancy non démontré | Schéma MVP sans isolation tenant complète | Fuite inter-tenant | Modèle de menace et preuve d'isolation |
 | GAP-008 | Agent Framework à concevoir | Concept cible | Contournement ou compromission d'agent | Contrat d'enrôlement, mTLS, révocation, tunnels |
 | GAP-009 | Search avancé cible | PostgreSQL source de vérité, OpenSearch cible | Recherche non homogène / index incohérent | Projection reconstructible, outbox et backfill |
@@ -108,7 +108,7 @@ Le diagramme est une vue conceptuelle des responsabilités. Les flèches ne cons
 | GAP-017 | Pas d'explication ni de simulation de décision | Le PDP rend allow/deny sans la politique décisive | Support et revue d'accès à l'aveugle | [ADR-0225](../adr/0225-une-decision-s-explique-et-une-politique-s-essaie-avant-d-etre-creee.md) accepté le 24 décembre 2026 ; (a) livré : création auditée, verrouillage de l'auteur refusé, refus sans nom ; (b) livré : liste, explication et simulation par l'API ; (c) livré : écran ; ne dépend pas de GAP-006 |
 | GAP-018 | Mot de passe seul vers les cibles SSH | Pas de certificat signé par session | Secret statique à faire tourner | [ADR-0226](../adr/0226-une-session-ssh-s-ouvre-avec-un-certificat-ephemere-propre-au-compte.md) accepté le 24 décembre 2026 et livré |
 | GAP-019 | Pas d'export SIEM général | Outbox limitée aux webhooks d'alerte | Corrélation impossible, perte non détectable côté SIEM | [ADR-0227](../adr/0227-le-journal-d-audit-s-exporte-vers-un-siem-dans-l-ordre-et-une-perte-s-y-voit.md) accepté et livré : export, reprise, alertes, vérification hors ligne, collecteur éprouvé et règles SIEM |
-| GAP-020 | Pas de politique de commande | Commandes enregistrées et cherchables, ni filtrées ni mises en revue | Aucun frein aux commandes destructives, pas de quatre yeux | ADR-0228 accepté, à mettre en œuvre |
+| GAP-020 | Politique de commande partielle | Commandes SSH permises, signalées, refusées ou mises en revue par compte (ADR-0228) | Aucun de cet écart | ADR-0228 livré : incréments (a), (b) et (c) |
 | GAP-021 | Utilisateurs gérés par la CLI seulement | `user disable`, `enable` et `set-roles` livrés (ADR-0229 (a)) : refus à chaque connexion et à chaque requête. Annuaires LDAP et AD relus toutes les 15 minutes (ADR-0229 (b)). Routes publiques, droit par rôle, second facteur et code d'activation (ADR-0229 (c)). Écran de l'Admin UI (ADR-0229 (d)). Le mapping des groupes vers les rôles existe (`role_map_file`), contrairement à la première version de cette ligne | Un groupe retiré chez un fournisseur OIDC n'a d'effet qu'à la connexion suivante | [ADR-0229](../adr/0229-un-utilisateur-se-desactive-et-ses-roles-se-reverifient-tant-que-son-jeton-vit.md) accepté et livré ; complète GAP-010 |
 
 ## 4. Dépendances et ordre de résolution
@@ -261,7 +261,7 @@ flowchart LR
     G13 --> AG["GAP-008 agents"]
     G13 --> G18["GAP-018 certificats SSH<br/>ADR-0226"]
     G14["GAP-014 reevaluation<br/>ADR-0223"] --> G15["GAP-015 sessions actives<br/>ADR-0224"]
-    G06["GAP-006 ABAC"] -. "conditions, plus tard" .-> G17["GAP-017 explication<br/>ADR-0225"]
+    G06["GAP-006 conditions<br/>ADR-0236"] -. "contexte supposé" .-> G17["GAP-017 explication<br/>ADR-0225"]
     G06 --> G14
     G21["GAP-021 annuaire<br/>ADR-0229"] --> G14
     G16["GAP-016 journal lisible<br/>ADR-0212"] --> G19["GAP-019 SIEM<br/>ADR-0227"]

@@ -41,7 +41,7 @@ const request = (id: string, over: Record<string, unknown> = {}) => ({
 const page = (items: unknown[], extra: Record<string, unknown> = {}) => ({ body: { items, page: 1, pageSize: 100, totalItems: items.length, ...extra } });
 
 async function openApprovals(routes: Record<string, Answer | Answer[]>) {
-  const fake = fakeApi({ "POST /auth/login": { body: { accessToken: token } }, "GET /me/accounts": { body: { accounts: [], truncated: false } }, ...routes });
+  const fake = fakeApi({ "POST /auth/login": { body: { accessToken: token } }, "GET /me/accounts": { body: { accounts: [], truncated: false } }, "GET /command-reviews": page([]), ...routes });
   const view = render(<App api={fake.api} />);
   fireEvent.change(screen.getByLabelText("Identifiant"), { target: { value: "manager" } });
   fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
@@ -177,12 +177,13 @@ describe("User Portal — UP-06, approvals", () => {
 
   it.each([
     [403, {}, /refuse cette décision/, 1],
+    [403, {}, /il n'est pas ouvert à cette heure/, 1, { code: "access_conditions_not_met", message: "u_carol", unmet: ["time"] }],
     [429, { "Retry-After": "9" }, /réessayez dans 9 s/, 1],
     [503, {}, /La décision n'a pas été prise/, 1],
     [409, {}, /n'attend plus de décision/, 2],
     [404, {}, /n'existe plus/, 2],
-  ])("says a refused decision (%i) in its own words, and never sends it again", async (status, headers, why, listReads) => {
-    const { calls } = await openApprovals({ "GET /sessions": [page([request("s1")]), page([])], "POST /sessions/s1/approve": { status, headers, body: "approver u_carol lacks policy" } });
+  ])("says a refused decision (%i) in its own words, and never sends it again", async (status, headers, why, listReads, body: unknown = "approver u_carol lacks policy") => {
+    const { calls } = await openApprovals({ "GET /sessions": [page([request("s1")]), page([])], "POST /sessions/s1/approve": { status, headers, body } });
     await waitFor(() => expect(items()).toHaveLength(1));
     fireEvent.click(screen.getByRole("button", { name: "Approuver la demande s1" }));
     fireEvent.click(screen.getByRole("button", { name: "Approuver la demande" }));
@@ -198,5 +199,38 @@ describe("User Portal — UP-06, approvals", () => {
     const { calls } = await openApprovals({ "GET /sessions": { hang: true } });
     fireEvent.click(within(screen.getByRole("navigation", { name: "Rubriques" })).getByText("Accueil"));
     expect(reads(calls)[0].signal?.aborted).toBe(true);
+  });
+});
+
+// ADR-0228 (c3). The rule of the component is tested in the Admin UI (SessionCommandReviews.test.tsx);
+// here, that the portal's page holds it, with the caller's identity and its own words.
+describe("User Portal — the commands to approve", () => {
+  const id = "a".repeat(32);
+  const review = (over: Record<string, unknown> = {}) => ({ id, sessionId: "sess_1", accountId: "acc_db1", requesterId: "u_alice", rule: 1, program: "reboot", status: "pending", createdAt: soon, expiresAt: soon, revision: 1, ...over });
+
+  it("reads a line, then approves it", async () => {
+    const { calls } = await openApprovals({
+      "GET /sessions": page([request("s1")]), "GET /command-reviews": [page([review()]), page([])],
+      [`GET /command-reviews/${id}`]: { body: { ...review(), lines: ["sudo reboot"] } }, [`POST /command-reviews/${id}/approve`]: { body: review({ status: "approved" }) },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: `Lire la commande ${id}` }));
+    expect(await screen.findByText("sudo reboot")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: `Approuver la commande ${id}` }));
+    expect(screen.getByText(/dans la session de u_alice sur acc_db1/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Approuver la ligne" }));
+    expect(await screen.findByText(/Commande approuvée sur acc_db1/)).toBeTruthy();
+    expect(calls.filter((c) => c.method === "POST" && c.path.startsWith("/command-reviews")).map((c) => [c.path, c.body, c.auth])).toEqual([[`/command-reviews/${id}/approve`, '{"revision":1}', `Bearer ${token}`]]);
+    expect(items()).toHaveLength(1); // the session requests are still there
+  });
+
+  it("does not believe a list that holds the caller's own command", async () => {
+    await openApprovals({ "GET /sessions": page([]), "GET /command-reviews": page([review({ requesterId: me })]) });
+    expect(await screen.findByText(/commandes à approuver ne peuvent pas être lues/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: `Lire la commande ${id}` })).toBeNull();
+  });
+
+  it("keeps the session requests when the commands cannot be read", async () => {
+    await openApprovals({ "GET /sessions": page([request("s1")]), "GET /command-reviews": { status: 503 } });
+    await waitFor(() => expect(items()).toHaveLength(1));
   });
 });

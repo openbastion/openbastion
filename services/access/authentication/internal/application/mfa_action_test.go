@@ -45,7 +45,7 @@ func TestMFAActionStepUp_TOTPProducesOnlyBoundSingleUseActionGrant(t *testing.T)
 	if err != nil || grant.Grant == "" || grant.ExpiresIn != application.MFAActionGrantTTL {
 		t.Fatalf("step-up: %+v %v", grant, err)
 	}
-	if _, _, _, _, _, err := w.tokens.Verify(grant.Grant); err == nil {
+	if _, _, _, _, _, _, err := w.tokens.Verify(grant.Grant); err == nil {
 		t.Fatal("an action grant was accepted as a login token")
 	}
 

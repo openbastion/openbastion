@@ -58,14 +58,14 @@ func runService() {
 	}
 
 	port := mustEnv("PORT", "8080")
-	authenticationURL := mustEnv("AUTHENTICATION_URL", rt.DefaultURL("127.0.0.1:8086"))
-	sessionBrokerURL := mustEnv("SESSION_BROKER_URL", rt.DefaultURL("127.0.0.1:8084"))
-	vaultURL := mustEnv("VAULT_URL", rt.DefaultURL("127.0.0.1:8081"))
-	authorizationURL := mustEnv("AUTHORIZATION_URL", rt.DefaultURL("127.0.0.1:8083"))
-	workflowServiceURL := mustEnv("WORKFLOW_SERVICE_URL", rt.DefaultURL("127.0.0.1:8091"))
-	commandRecorderURL := mustEnv("COMMAND_RECORDER_URL", rt.DefaultURL("127.0.0.1:8087"))
-	auditURL := mustEnv("AUDIT_URL", rt.DefaultURL("127.0.0.1:8082"))
-	videoRecorderGRPCURL := mustEnv("VIDEO_RECORDER_GRPC_URL", rt.DefaultURL("127.0.0.1:8089"))
+	authenticationURL := mustEnv("AUTHENTICATION_URL", rt.DefaultAddress(mtls.Authentication, "127.0.0.1:8086"))
+	sessionBrokerURL := mustEnv("SESSION_BROKER_URL", rt.DefaultAddress(mtls.SessionBroker, "127.0.0.1:8084"))
+	vaultURL := mustEnv("VAULT_URL", rt.DefaultAddress(mtls.PasswordVault, "127.0.0.1:8081"))
+	authorizationURL := mustEnv("AUTHORIZATION_URL", rt.DefaultAddress(mtls.Authorization, "127.0.0.1:8083"))
+	workflowServiceURL := mustEnv("WORKFLOW_SERVICE_URL", rt.DefaultAddress(mtls.WorkflowService, "127.0.0.1:8091"))
+	commandRecorderURL := mustEnv("COMMAND_RECORDER_URL", rt.DefaultAddress(mtls.CommandRecorder, "127.0.0.1:8087"))
+	auditURL := mustEnv("AUDIT_URL", rt.DefaultAddress(mtls.AuditService, "127.0.0.1:8082"))
+	videoRecorderGRPCURL := mustEnv("VIDEO_RECORDER_GRPC_URL", rt.DefaultGRPCAddress(mtls.VideoRecorder, "127.0.0.1:8089"))
 	videoRecorderClient, err := infrastructure.NewVideoRecorderGRPCClient(rt, videoRecorderGRPCURL)
 	if err != nil {
 		log.Fatalf("api-gateway: Video Recorder client: %v", err)
@@ -108,11 +108,20 @@ func runService() {
 	if err != nil {
 		log.Fatalf("api-gateway: %v", err)
 	}
+	// What the URLs of its requests begin with: a peer on a Unix socket has a name of its own (ADR-0235).
+	origin := func(address, service string) string {
+		o, err := rt.Origin(mtls.Peer{URL: address, Service: service})
+		if err != nil {
+			log.Fatalf("api-gateway: %v", err)
+		}
+		return o
+	}
+	authenticationOrigin := origin(authenticationURL, mtls.Authentication)
 
-	authClient := &infrastructure.AuthenticationHTTPClient{BaseURL: authenticationURL, Client: upstreams}
+	authClient := &infrastructure.AuthenticationHTTPClient{BaseURL: authenticationOrigin, Client: upstreams}
 	// Per client address (ADR-0015), before the token is looked at. Behind a reverse
 	// proxy the "client address" is the one TRUSTED_PROXY_CIDRS lets the Gateway read
-	// from X-Forwarded-For; with none declared it is the peer's, which for everybody
+	// from X-Forwarded-For; when it is empty, or NoProxy, it is the peer's, which for everybody
 	// is the proxy's.
 	//   - login: a burst of 5, then ONE a minute. Deliberately much stricter than the
 	//     rest, since login is the one endpoint reachable without already holding a
@@ -154,7 +163,8 @@ func runService() {
 	default:
 		log.Fatal("api-gateway: SCREEN_ATTACH_COOKIE_SECURE must be true (default) or false (development only)")
 	}
-	srv := interfaces.NewGatewayServer(authClient, requestLimiter, loginLimiter, authenticationURL, sessionBrokerURL, vaultURL, authorizationURL, commandRecorderURL).
+	srv := interfaces.NewGatewayServer(authClient, requestLimiter, loginLimiter, authenticationOrigin, origin(sessionBrokerURL, mtls.SessionBroker), origin(vaultURL, mtls.PasswordVault),
+		origin(authorizationURL, mtls.Authorization), origin(commandRecorderURL, mtls.CommandRecorder)).
 		WithHTTPClient(upstreams).
 		WithScreenAttach(&infrastructure.ScreenWebSocketDialer{Runtime: rt}, screenCookieSecure).
 		WithScreenOrigins(screenOrigins(os.Getenv("SCREEN_ALLOWED_ORIGINS"))).
@@ -163,8 +173,8 @@ func runService() {
 		WithVaultAccountActionLimiter(application.NewVaultAccountActionLimiter(vaultActionBurst, vaultActionRate)).
 		WithProxyTrust(trust).
 		WithVideoRecorderClient(videoRecorderClient).
-		WithAuditServiceURL(auditURL).
-		WithWorkflowServiceURL(workflowServiceURL).
+		WithAuditServiceURL(origin(auditURL, mtls.AuditService)).
+		WithWorkflowServiceURL(origin(workflowServiceURL, mtls.WorkflowService)).
 		WithSnippetStore(snippetStore)
 
 	// Shadow app-ticket state is isolated from SSH terminal state and shared across
@@ -344,7 +354,10 @@ func runService() {
 	log.Printf("  PUT /vault/accounts/{id}/approval: at most %d at once per user, then %d per minute (this process only; an action refused for it never reaches the Vault)", vaultActionBurst, vaultActionRate)
 	if entries := trust.Entries(); len(entries) > 0 {
 		log.Printf("  client address: X-Forwarded-For is believed only from %s, read from the right up to the first address that is not one of them; from any other peer it is ignored", strings.Join(entries, ", "))
+	} else if trust.Declared() {
+		log.Printf("  client address: the address of the peer (TRUSTED_PROXY_CIDRS says there is no reverse proxy)")
 	} else {
+		log.Printf("  client address: not sure, so not given to the conditions of access: a policy that names a network gives nothing until TRUSTED_PROXY_CIDRS lists the reverse proxies, or says %s (ADR-0236)", application.NoProxy)
 		log.Printf("  client address: the address of the peer (TRUSTED_PROXY_CIDRS is not set): behind a reverse proxy, every user then shares one bucket of the limits below")
 	}
 	log.Printf("  per client address: login %d at once, then %d per minute; authenticated requests %d at once, then %d per minute (this process only)", loginBurst, loginRate, requestBurst, requestRate)

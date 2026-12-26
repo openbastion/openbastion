@@ -21,7 +21,7 @@ const created: Session = {
 };
 const all = { "sessions.create": true, "sessions.createOnBehalf": true, "sessions.breakglass": true, "users.read": true };
 
-function form(routes: Routes = {}, granted: Record<string, boolean> = all) {
+function form(routes: Routes = {}, granted: Record<string, boolean> = all, account: { id: string; protocol: string } | null = { id: "acc_1", protocol: "ssh" }) {
   const fake = fakeApi({
     "GET /me/accounts": { body: { truncated: false, accounts: [{ id: "acc_1", name: "db", protocol: "ssh", approvalRequired: false }] } },
     "GET /directory/users/search": { body: people([user("user_admin", "Ada"), user("user_dylan", "Dylan")]) },
@@ -32,7 +32,7 @@ function form(routes: Routes = {}, granted: Record<string, boolean> = all) {
   render(
     <SignedInContext.Provider value={{ api: fake.api, who, signOut: () => {} }}>
       <CapabilitiesContext.Provider value={capabilitiesFrom("ready", granted)}>
-        <SessionRequest onDone={onDone} initialAccount={{ id: "acc_1", protocol: "ssh" }} />
+        <SessionRequest onDone={onDone} initialAccount={account ?? undefined} />
       </CapabilitiesContext.Provider>
     </SignedInContext.Provider>,
   );
@@ -89,6 +89,13 @@ describe("the request form, for somebody else", () => {
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posts()[0].path).toBe("/sessions");
     expect(JSON.stringify(posts()[0].body)).not.toContain("dylan");
+  });
+
+  it("does not say an account is closed to somebody else because it is closed to the caller (ADR-0236)", async () => {
+    form({ "GET /me/accounts": { body: { truncated: false, accounts: [{ id: "acc_1", name: "db", protocol: "ssh", approvalRequired: false, unmet: ["time"] }] } } }, all, null);
+    await waitFor(() => expect(document.body.textContent).toContain("pas ouvert maintenant"));
+    forSomebody();
+    expect(document.body.textContent).not.toContain("pas ouvert maintenant");
   });
 
   it("offers nothing but this to who cannot open their own session", () => {

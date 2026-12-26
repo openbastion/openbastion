@@ -96,7 +96,7 @@ func TestAccountLookup_GetCommandPolicy(t *testing.T) {
 		t.Fatalf("%+v, %v", got, err)
 	}
 	for _, answer = range []string{`{}`, `{"commandPolicy":null}`, `{"commandPolicy":{"otherwise":"allow"}}`, `{"commandPolicy":{"rules":[]}}`,
-		`{"commandPolicy":{"rules":[],"otherwise":"later"}}`, `{"commandPolicy":{"rules":[{"command":"reboot","outcome":"review"}],"otherwise":"allow"}}`, `no`} {
+		`{"commandPolicy":{"rules":[],"otherwise":"later"}}`, `{"commandPolicy":{"rules":[{"command":"reboot","outcome":"later"}],"otherwise":"allow"}}`, `no`} {
 		if got, err := client.GetCommandPolicy(context.Background(), "a"); err == nil {
 			t.Errorf("%s: %+v", answer, got)
 		}

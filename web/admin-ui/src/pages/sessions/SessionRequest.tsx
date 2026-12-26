@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Button, Checkbox, FormField, Input, Select, Textarea, hintClass } from "@openbastion/ui";
 import { ApiError, Session, UsableAccount, UsableAccounts } from "../../shared/api";
+import { unmetOf, validKinds } from "../../shared/conditions";
 import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
 import { FormCard } from "../../shared/ui/FormCard";
@@ -52,7 +53,7 @@ function validCatalogue(v: unknown): v is UsableAccounts {
   const c = v as Record<string, unknown>;
   return typeof c.truncated === "boolean" && Array.isArray(c.accounts) && c.accounts.every((a) => {
     const x = a as Record<string, unknown>;
-    return !!x && typeof x.id === "string" && x.id !== "" && typeof x.name === "string" && typeof x.protocol === "string" && typeof x.approvalRequired === "boolean";
+    return !!x && typeof x.id === "string" && x.id !== "" && typeof x.name === "string" && typeof x.protocol === "string" && typeof x.approvalRequired === "boolean" && (x.unmet === undefined || validKinds(x.unmet));
   });
 }
 
@@ -154,6 +155,10 @@ export function SessionRequest({ onDone, onCancel, initialAccount }: { onDone: (
         setError(new Error(t(`sessions.onBehalf.refusals.${refusal}`)));
         return;
       }
+      if (unmetOf(err)) { // refused, and nothing was created
+        setError(err);
+        return;
+      }
       const detail = err instanceof ApiError ? `${err.status} — ${err.message}` : String((err as Error)?.message ?? err);
       setError(new Error(`${t(onBehalf ? "sessions.onBehalf.errors.uncertain" : "sessions.request.errors.server")} (${detail})`));
     } finally {
@@ -215,7 +220,7 @@ export function SessionRequest({ onDone, onCancel, initialAccount }: { onDone: (
             <option value="">{t("sessions.request.accountChoice")}</option>
             {offered.map((a) => (
               <option key={a.id} value={a.id}>
-                {a.name} ({a.id}) — {a.protocol.toUpperCase()}{a.approvalRequired ? ` — ${t("sessions.request.approvalRequired")}` : ""}
+                {a.name} ({a.id}) — {a.protocol.toUpperCase()}{a.approvalRequired ? ` — ${t("sessions.request.approvalRequired")}` : ""}{a.unmet && !onBehalf ? ` — ${t("conditions.closed", { kinds: a.unmet.map((kind) => t(`conditions.kinds.${kind}`)).join(", ") })}` : ""}
               </option>
             ))}
           </Select>

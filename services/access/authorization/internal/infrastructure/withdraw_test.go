@@ -149,6 +149,12 @@ func TestProofHTTPClient_OnlyA204IsAProof(t *testing.T) {
 		t.Fatalf("%v %s", err, got)
 	}
 	status, body = 400, "actor_user_id, policy_id and reason are required" // an Authentication Service of before ADR-0232
+	// Conditions go in another field, which an earlier version refuses rather than ignores (ADR-0236).
+	_ = c.ProveCreation(context.Background(), "u", domain.Policy{Name: "n", Role: "r", ResourcePattern: "x", ActionPattern: "y", Effect: "allow",
+		Conditions: domain.ReadConditions([]byte(`{"secondFactor":"required"}`))}, []byte(`{"code":"1"}`))
+	if got != `POST /auth/v1/internal/policy-proof {"actor_user_id":"u","creates_conditional":{"name":"n","role":"r","resource_pattern":"x","action_pattern":"y","effect":"allow","conditions":"{\"secondFactor\":\"required\"}"},"proof":{"code":"1"}}` {
+		t.Fatalf("a policy with conditions: %s", got)
+	}
 	if err := c.ProveCreation(context.Background(), "u", domain.Policy{Name: "n"}, nil); err == nil || errors.As(err, new(*application.ProofRefusedError)) {
 		t.Fatal(err)
 	}

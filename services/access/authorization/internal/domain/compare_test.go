@@ -110,7 +110,7 @@ func TestEvaluate_IsTheRule_AndSaysWhatEachPolicyDoes(t *testing.T) {
 		} else if granted {
 			want = domain.OutcomeAllowed
 		}
-		e := domain.Evaluate(policies, resource, action)
+		e := domain.Evaluate(policies, resource, action, domain.Facts{})
 		if e.Outcome != want || len(e.Applied) != covering {
 			t.Fatalf("%s %s: %+v, want %s with %d policies", resource, action, e, want, covering)
 		}
@@ -133,7 +133,7 @@ func TestEvaluate_IsTheRule_AndSaysWhatEachPolicyDoes(t *testing.T) {
 		t.Fatalf("%v %v: not every case was drawn", seen, parts)
 	}
 	// An effect that is neither, which the database refuses, grants nothing.
-	if e := domain.Evaluate([]*domain.Policy{{ResourcePattern: "*", ActionPattern: "*", Effect: "Allow"}}, "a", "r"); e.Outcome != domain.OutcomeNoPolicy {
+	if e := domain.Evaluate([]*domain.Policy{{ResourcePattern: "*", ActionPattern: "*", Effect: "Allow"}}, "a", "r", domain.Facts{}); e.Outcome != domain.OutcomeNoPolicy {
 		t.Fatalf("%+v", e)
 	}
 }

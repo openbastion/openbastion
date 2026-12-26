@@ -16,6 +16,8 @@ type Runtime struct {
 	service string
 	mode    Mode
 	creds   *Credentials
+	// socketDir is where another service may send this one to a socket (UpstreamAt).
+	socketDir string
 }
 
 // Setup reads the environment (INTERNAL_TLS, TLS_*) and establishes the
@@ -35,7 +37,13 @@ func SetupWith(service string, s Settings) (*Runtime, error) {
 	if !ValidServiceName(service) {
 		return nil, fmt.Errorf("mtls: %q is not a valid service name", service)
 	}
-	rt := &Runtime{service: service, mode: s.Mode}
+	rt := &Runtime{service: service, mode: s.Mode, socketDir: s.SocketDir}
+	if rt.socketDir == "" {
+		rt.socketDir = DefaultSocketDir
+	}
+	if err := checkSocketPath(rt.socketDir); err != nil {
+		return nil, fmt.Errorf("%s: INTERNAL_SOCKET_DIR=%q: %w", service, rt.socketDir, err)
+	}
 	if s.Mode == Disabled {
 		log.Printf("%s: WARNING INTERNAL_TLS=disabled — calls between services are neither encrypted nor authenticated, and any caller may claim any identity. Development only; never in production", service)
 		return rt, nil
@@ -60,22 +68,61 @@ func (rt *Runtime) Enabled() bool { return rt.mode == Required }
 // Credentials exposes the identity (nil when disabled), for tests and diagnostics.
 func (rt *Runtime) Credentials() *Credentials { return rt.creds }
 
-// DefaultURL is the URL a peer listening on hostPort is reached at when no
-// environment variable says otherwise: https under mutual TLS, http otherwise.
-func (rt *Runtime) DefaultURL(hostPort string) string {
+// DefaultAddress is where service is reached when no environment variable says otherwise: the
+// socket it listens on by default under mutual TLS (ADR-0235), hostPort in plain HTTP otherwise.
+func (rt *Runtime) DefaultAddress(service, hostPort string) string {
+	return rt.defaultAddress(service, internalSocket, hostPort)
+}
+
+// DefaultGRPCAddress is DefaultAddress for a service's gRPC listener.
+func (rt *Runtime) DefaultGRPCAddress(service, hostPort string) string {
+	return rt.defaultAddress(service, grpcSocket, hostPort)
+}
+
+func (rt *Runtime) defaultAddress(service, socket, hostPort string) string {
 	if rt.Enabled() {
-		return "https://" + hostPort
+		return "unix://" + rt.socket(service, socket)
 	}
 	return "http://" + hostPort
 }
 
-// Client returns the HTTP client for reaching the given peers. When mutual TLS is
-// disabled it is http.DefaultClient, as before.
+// Client returns the HTTP client for reaching the given peers, whose URLs begin with their Origin.
+// When mutual TLS is disabled it is http.DefaultClient, as before.
 func (rt *Runtime) Client(peers ...Peer) (*http.Client, error) {
 	if !rt.Enabled() {
+		for _, p := range peers {
+			if _, err := targetOf(p, rt.mode); err != nil {
+				return nil, err
+			}
+		}
 		return http.DefaultClient, nil
 	}
 	return rt.creds.Client(peers...)
+}
+
+// Origin is the base of the URLs a Client uses for p: https://<service> when p is on a Unix socket,
+// its own https://host:port otherwise (http:// when mutual TLS is disabled).
+func (rt *Runtime) Origin(p Peer) (string, error) {
+	t, err := targetOf(p, rt.mode)
+	return t.origin, err
+}
+
+// Upstream is one peer, ready to be called.
+type Upstream struct {
+	Address string // as configured: what to say in a log
+	BaseURL string // what the URLs of its requests begin with
+	Client  *http.Client
+}
+
+// Upstream reaches one service at the address it was configured with.
+func (rt *Runtime) Upstream(service, address string) (Upstream, error) {
+	p := Peer{URL: address, Service: service}
+	origin, err := rt.Origin(p)
+	if err != nil {
+		return Upstream{}, err
+	}
+	client, err := rt.Client(p)
+	return Upstream{Address: address, BaseURL: origin, Client: client}, err
 }
 
 // GRPCServerTLS returns the TLS configuration for an internal gRPC listener.
@@ -131,15 +178,6 @@ func (rt *Runtime) ServePublic(addr string, h http.Handler) error {
 		Handler:           h,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
-	}
-	return srv.ListenAndServe()
-}
-
-// ListenAndServe serves h on addr until it fails.
-func (rt *Runtime) ListenAndServe(addr string, h http.Handler, rules []Rule) error {
-	srv := rt.Server(addr, h, rules)
-	if rt.Enabled() {
-		return srv.ListenAndServeTLS("", "")
 	}
 	return srv.ListenAndServe()
 }

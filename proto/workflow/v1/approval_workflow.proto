@@ -26,6 +26,8 @@ service ApprovalWorkflow {
   rpc ApproveRequest(DecideApprovalRequest) returns (ApprovalRequest);
   rpc RejectRequest(DecideApprovalRequest) returns (ApprovalRequest);
   rpc CancelRequest(CancelApprovalRequest) returns (ApprovalRequest);
+  // ConsumeRequest utilise, une seule fois, l'approbation d'une ligne de commande (ADR-0228 (c)).
+  rpc ConsumeRequest(GetApprovalRequestRequest) returns (ApprovalRequest);
 }
 
 enum ApprovalRequestStatus {
@@ -111,7 +113,7 @@ message DeleteManagerRequest {
 message CreateApprovalRequestRequest {
   openbastion.common.v1.RequestContext context = 1;
   string request_id = 2;          // stable, equal to session id
-  string resource_type = 3;       // initialement "session" uniquement
+  string resource_type = 3;       // "session" ou "command" (ADR-0228 (c))
   string resource_id = 4;
   string requester_user_id = 5;   // recopié depuis la session Broker durable, jamais du client
   string account_id = 6;
@@ -119,10 +121,16 @@ message CreateApprovalRequestRequest {
   google.protobuf.Timestamp decision_expires_at = 8;
   string idempotency_key = 9;     // stable across retries
   string initiator_user_id = 10;  // administrateur qui a ouvert la session pour requester_user_id (ADR-0207) ; vide sinon
+  // Revue d'une ligne de commande (ADR-0228 (c)), vide pour une session. Jamais la ligne elle-même.
+  string session_id = 11;
+  int32 rule = 12;             // rang de la règle dans la politique, à partir de 1
+  string program = 13;         // programme que la règle nomme
+  int64 first_sequence = 14;   // rangs de la ligne dans l'enregistrement
+  int64 last_sequence = 15;
 }
 
 message GetApprovalRequestRequest {
-  openbastion.common.v1.RequestContext context = 1;
+  openbastion.common.v1.RequestContext context = 1; // avec un acteur : seulement une revue de commande qu'il peut décider
   string request_id = 2;
 }
 
@@ -130,6 +138,7 @@ message ListPendingApprovalsRequest {
   openbastion.common.v1.RequestContext context = 1;
   int32 page = 2;
   int32 page_size = 3;
+  string resource_type = 4; // vide : "session"
 }
 
 message ListPendingApprovalsResponse {
@@ -170,4 +179,11 @@ message ApprovalRequest {
   string decision_reason = 14;
   int64 revision = 15;
   string initiator_user_id = 16;  // ne décide jamais, pas plus que requester_user_id (ADR-0207) ; vide sinon
+  // Revue d'une ligne de commande (ADR-0228 (c)), vide pour une session. Jamais la ligne elle-même.
+  string session_id = 17;
+  int32 rule = 18;             // rang de la règle dans la politique, à partir de 1
+  string program = 19;         // programme que la règle nomme
+  int64 first_sequence = 20;   // rangs de la ligne dans l'enregistrement
+  int64 last_sequence = 21;
+  google.protobuf.Timestamp consumed_at = 22; // quand l'approbation d'une ligne a servi
 }

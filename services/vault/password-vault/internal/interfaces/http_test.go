@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/accesscontext"
 	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/application"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/domain"
@@ -25,22 +26,22 @@ func (allowAll) CheckAccess(context.Context, []string, string, string) (bool, st
 	return true, "", nil
 }
 
-func (a allowAll) AllowedExact(ctx context.Context, roles []string, action string, resources []string) ([]bool, error) {
+func (a allowAll) AllowedExact(ctx context.Context, _ *accesscontext.Facts, roles []string, action string, resources []string) ([]bool, [][]string, error) {
 	return exactByCheck(ctx, a, roles, action, resources)
 }
 
 func exactByCheck(ctx context.Context, c interface {
 	CheckAccess(context.Context, []string, string, string) (bool, string, error)
-}, roles []string, action string, resources []string) ([]bool, error) {
+}, roles []string, action string, resources []string) ([]bool, [][]string, error) {
 	out := make([]bool, len(resources))
 	for i, r := range resources {
 		ok, _, err := c.CheckAccess(ctx, roles, r, action)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		out[i] = ok
 	}
-	return out, nil
+	return out, nil, nil
 }
 
 // vaultWithScope returns a server and a scope token authorized for ssh-proxy.
@@ -294,7 +295,7 @@ func (leakyAuthz) CheckAccess(context.Context, []string, string, string) (bool, 
 	return false, "", errors.New(leak)
 }
 
-func (a leakyAuthz) AllowedExact(ctx context.Context, roles []string, action string, resources []string) ([]bool, error) {
+func (a leakyAuthz) AllowedExact(ctx context.Context, _ *accesscontext.Facts, roles []string, action string, resources []string) ([]bool, [][]string, error) {
 	return exactByCheck(ctx, a, roles, action, resources)
 }
 
@@ -361,7 +362,7 @@ func (denyAll) CheckAccess(context.Context, []string, string, string) (bool, str
 	return false, "no policy grants it", nil
 }
 
-func (a denyAll) AllowedExact(ctx context.Context, roles []string, action string, resources []string) ([]bool, error) {
+func (a denyAll) AllowedExact(ctx context.Context, _ *accesscontext.Facts, roles []string, action string, resources []string) ([]bool, [][]string, error) {
 	return exactByCheck(ctx, a, roles, action, resources)
 }
 
@@ -587,7 +588,7 @@ func TestCommandPolicy_OverHTTP(t *testing.T) {
 	}
 	for invalid, why := range map[string]string{
 		`{"commandPolicy":{"rules":[{"command":"/sbin/reboot","outcome":"deny"}],"otherwise":"allow"}}`: "is a path",
-		`{"commandPolicy":{"rules":[{"command":"reboot","outcome":"review"}],"otherwise":"allow"}}`:     "not available yet",
+		`{"commandPolicy":{"rules":[{"command":"reboot","outcome":"later"}],"otherwise":"allow"}}`:      "outcome is",
 		`{"commandPolicy":{"rules":[],"otherwise":"allow"},"targetHost":"x"}`:                           "requires",
 		`{"commandPolicy":{"otherwise":"allow"}}`:                                                       "requires",
 		`{"commandPolicy":{"rules":[]}}`:                                                                "requires",
@@ -607,10 +608,11 @@ func TestCommandPolicy_OverHTTP(t *testing.T) {
 	try := func(path, policy, lines string) *httptest.ResponseRecorder {
 		return call(http.MethodPost, path, `{"commandPolicy":`+policy+`,"lines":`+lines+`,"actorRoles":["vault-admin"]}`)
 	}
-	const other = `{"rules":[{"command":"id","outcome":"alert"},{"command":"reboot","outcome":"deny"}],"otherwise":"allow"}`
-	if rec := try(trial, other, `["id","ls; reboot","systemctl stop x","if $X"]`); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"results":[`+
+	const other = `{"rules":[{"command":"id","outcome":"alert"},{"command":"reboot","outcome":"deny"},{"command":"halt","outcome":"review"}],"otherwise":"allow"}`
+	if rec := try(trial, other, `["halt","id","ls; reboot","systemctl stop x","if $X","if true; then"]`); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"results":[{"effect":"reviewed","rule":3,"otherwise":false,"unreadable":"","open":false},`+
 		`{"effect":"alerted","rule":1,"otherwise":false,"unreadable":"","open":false},{"effect":"refused","rule":2,"otherwise":false,"unreadable":"","open":false},`+
-		`{"effect":"sent","rule":0,"otherwise":false,"unreadable":"","open":false},{"effect":"sent","rule":0,"otherwise":false,"unreadable":"","open":true}]}` {
+		`{"effect":"sent","rule":0,"otherwise":false,"unreadable":"","open":false},{"effect":"refused","rule":0,"otherwise":false,"unreadable":"the name of a command is computed","open":false},`+
+		`{"effect":"sent","rule":0,"otherwise":false,"unreadable":"","open":true}]}` {
 		t.Errorf("a trial: %d %s", rec.Code, rec.Body.String())
 	}
 	if rec := call(http.MethodGet, "/vault/v1/accounts/ssh-acc", ""); !strings.Contains(rec.Body.String(), some) {

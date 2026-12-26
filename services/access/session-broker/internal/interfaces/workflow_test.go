@@ -28,7 +28,7 @@ func (f *testWorkflow) CreateApprovalRequest(_ context.Context, in domain.Workfl
 		return &copy, nil
 	}
 	now := time.Now().UTC()
-	r := domain.WorkflowApprovalRequest{RequestID: in.RequestID, ResourceType: in.ResourceType, ResourceID: in.ResourceID, RequesterUserID: in.RequesterUserID, AccountID: in.AccountID, TicketReference: in.TicketReference, ApproverUserID: "bob", HierarchyRevision: 1, Status: domain.WorkflowApprovalPending, DecisionExpiresAt: in.DecisionExpiresAt, CreatedAt: now, Revision: 1}
+	r := domain.WorkflowApprovalRequest{RequestID: in.RequestID, ResourceType: in.ResourceType, ResourceID: in.ResourceID, RequesterUserID: in.RequesterUserID, AccountID: in.AccountID, TicketReference: in.TicketReference, ApproverUserID: "bob", HierarchyRevision: 1, Status: domain.WorkflowApprovalPending, DecisionExpiresAt: in.DecisionExpiresAt, CreatedAt: now, Revision: 1, InitiatorUserID: in.InitiatorUserID, Command: in.Command}
 	f.requests[in.RequestID] = r
 	copy := r
 	return &copy, nil
@@ -70,7 +70,7 @@ func (f *testWorkflow) DecideApprovalRequest(_ context.Context, id, actorID stri
 	if r.Revision != expected || r.Status != domain.WorkflowApprovalPending {
 		return nil, domain.ErrConflict
 	}
-	if r.ApproverUserID != actorID || actorID == r.RequesterUserID {
+	if r.Command == nil && r.ApproverUserID != actorID || actorID == r.RequesterUserID {
 		return nil, domain.ErrForbidden
 	}
 	now := time.Now().UTC()
@@ -96,6 +96,40 @@ func (f *testWorkflow) CancelApprovalRequest(_ context.Context, id string, expec
 	f.requests[id] = r
 	copy := r
 	return &copy, nil
+}
+
+func (f *testWorkflow) ListPendingCommandReviews(_ context.Context, actorID string, page, pageSize int) (domain.WorkflowApprovalPage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := domain.WorkflowApprovalPage{Page: page, PageSize: pageSize}
+	for _, r := range f.requests {
+		if r.Command != nil && r.Status == domain.WorkflowApprovalPending && r.RequesterUserID != actorID {
+			out.Items = append(out.Items, r)
+		}
+	}
+	out.TotalItems = len(out.Items)
+	return out, nil
+}
+
+func (f *testWorkflow) DecidableCommandReview(ctx context.Context, id, _ string) (*domain.WorkflowApprovalRequest, error) {
+	r, err := f.GetApprovalRequest(ctx, id)
+	if err == nil && r.Status != domain.WorkflowApprovalPending {
+		return nil, domain.ErrConflict
+	}
+	return r, err
+}
+
+func (f *testWorkflow) ConsumeCommandReview(_ context.Context, id string) (*domain.WorkflowApprovalRequest, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r, ok := f.requests[id]
+	if !ok || r.Status != domain.WorkflowApprovalApproved || r.ConsumedAt != nil {
+		return nil, domain.ErrConflict
+	}
+	now := time.Now().UTC()
+	r.ConsumedAt = &now
+	f.requests[id] = r
+	return &r, nil
 }
 
 func (f *testWorkflow) ResolveApprover(context.Context, string) (string, error) {

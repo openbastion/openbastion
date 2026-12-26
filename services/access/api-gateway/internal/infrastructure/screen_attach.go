@@ -6,10 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
-	"net/url"
-	"strings"
 	"sync"
 	"time"
 
@@ -259,26 +256,13 @@ func (d *ScreenWebSocketDialer) Dial(ctx context.Context, endpoint, ticket strin
 	if d == nil || d.Runtime == nil || ticket == "" {
 		return nil, ErrScreenAttachInvalid
 	}
-	host, _, err := net.SplitHostPort(endpoint)
-	if err != nil || host == "" || strings.ContainsAny(endpoint, "/?#@") {
-		return nil, ErrScreenAttachInvalid
-	}
-	scheme := "https"
-	if !d.Runtime.Enabled() {
-		scheme = "http"
-	}
-	base := scheme + "://" + endpoint
-	u, err := url.Parse(base)
-	if err != nil || u.Host != endpoint {
-		return nil, ErrScreenAttachInvalid
-	}
-	client, err := d.Runtime.Client(mtls.Peer{URL: base, Service: mtls.RDPVNCProxy})
+	proxy, err := d.Runtime.UpstreamAt(mtls.RDPVNCProxy, endpoint)
 	if err != nil {
-		return nil, err
+		return nil, ErrScreenAttachInvalid
 	}
 	headers := http.Header{}
 	headers.Set("Authorization", "Bearer "+ticket)
-	conn, _, err := websocket.Dial(ctx, base+"/internal/v1/screen", &websocket.DialOptions{HTTPClient: client, HTTPHeader: headers, Subprotocols: []string{"openbastion.screen.v1"}})
+	conn, _, err := websocket.Dial(ctx, proxy.BaseURL+"/internal/v1/screen", &websocket.DialOptions{HTTPClient: proxy.Client, HTTPHeader: headers, Subprotocols: []string{"openbastion.screen.v1"}})
 	if err != nil {
 		return nil, fmt.Errorf("screen proxy attach failed")
 	}
@@ -292,26 +276,13 @@ func (d *ScreenWebSocketDialer) DialTakeover(ctx context.Context, endpoint, tick
 	if d == nil || d.Runtime == nil || ticket == "" {
 		return nil, ErrScreenAttachInvalid
 	}
-	host, _, err := net.SplitHostPort(endpoint)
-	if err != nil || host == "" || strings.ContainsAny(endpoint, "/?#@") {
-		return nil, ErrScreenAttachInvalid
-	}
-	scheme := "https"
-	if !d.Runtime.Enabled() {
-		scheme = "http"
-	}
-	base := scheme + "://" + endpoint
-	u, err := url.Parse(base)
-	if err != nil || u.Host != endpoint {
-		return nil, ErrScreenAttachInvalid
-	}
-	client, err := d.Runtime.Client(mtls.Peer{URL: base, Service: mtls.RDPVNCProxy})
+	proxy, err := d.Runtime.UpstreamAt(mtls.RDPVNCProxy, endpoint)
 	if err != nil {
-		return nil, err
+		return nil, ErrScreenAttachInvalid
 	}
 	headers := http.Header{}
 	headers.Set("Authorization", "Bearer "+ticket)
-	conn, _, err := websocket.Dial(ctx, base+"/internal/v1/takeover-screen", &websocket.DialOptions{HTTPClient: client, HTTPHeader: headers, Subprotocols: []string{"openbastion.screen.v1"}})
+	conn, _, err := websocket.Dial(ctx, proxy.BaseURL+"/internal/v1/takeover-screen", &websocket.DialOptions{HTTPClient: proxy.Client, HTTPHeader: headers, Subprotocols: []string{"openbastion.screen.v1"}})
 	if err != nil {
 		return nil, fmt.Errorf("takeover screen proxy attach failed")
 	}
@@ -325,25 +296,13 @@ func (d *ScreenWebSocketDialer) DialShadow(ctx context.Context, endpoint, ticket
 	if d == nil || d.Runtime == nil || ticket == "" {
 		return nil, ErrScreenAttachInvalid
 	}
-	host, _, err := net.SplitHostPort(endpoint)
-	if err != nil || host == "" || strings.ContainsAny(endpoint, "/?#@") {
-		return nil, ErrScreenAttachInvalid
-	}
-	scheme := "https"
-	if !d.Runtime.Enabled() {
-		scheme = "http"
-	}
-	base := scheme + "://" + endpoint
-	if u, err := url.Parse(base); err != nil || u.Host != endpoint {
-		return nil, ErrScreenAttachInvalid
-	}
-	client, err := d.Runtime.Client(mtls.Peer{URL: base, Service: mtls.RDPVNCProxy})
+	proxy, err := d.Runtime.UpstreamAt(mtls.RDPVNCProxy, endpoint)
 	if err != nil {
-		return nil, err
+		return nil, ErrScreenAttachInvalid
 	}
 	headers := http.Header{}
 	headers.Set("Authorization", "Bearer "+ticket)
-	conn, _, err := websocket.Dial(ctx, base+"/internal/v1/shadow-screen", &websocket.DialOptions{HTTPClient: client, HTTPHeader: headers, Subprotocols: []string{"openbastion.shadow.v1"}})
+	conn, _, err := websocket.Dial(ctx, proxy.BaseURL+"/internal/v1/shadow-screen", &websocket.DialOptions{HTTPClient: proxy.Client, HTTPHeader: headers, Subprotocols: []string{"openbastion.shadow.v1"}})
 	if err != nil {
 		return nil, fmt.Errorf("Shadow screen proxy attach failed")
 	}

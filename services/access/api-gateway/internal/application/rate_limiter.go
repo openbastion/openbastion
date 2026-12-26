@@ -24,7 +24,7 @@ var ErrVerifierUnavailable = errors.New("the token cannot be checked now")
 //
 // ErrVerifierUnavailable says the answer is not known, never that the token is refused.
 type TokenVerifier interface {
-	VerifyToken(ctx context.Context, token string) (userID, username string, roles []string, err error)
+	VerifyToken(ctx context.Context, token string) (userID, username string, roles []string, secondFactor bool, err error)
 }
 
 // RateLimiter is an in-memory token bucket per key — the client IP for the

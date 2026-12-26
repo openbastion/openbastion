@@ -7,7 +7,6 @@ import (
 	"crypto/x509"
 	"fmt"
 	"log"
-	"net/http"
 	"os"
 	"os/signal"
 	"strconv"
@@ -43,26 +42,31 @@ func runService() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	port := env("PORT", "8090")
-	vaultURL := env("VAULT_URL", rt.DefaultURL("127.0.0.1:8081"))
-	auditURL := env("AUDIT_URL", rt.DefaultURL("127.0.0.1:8082"))
-	sessionBrokerURL := env("SESSION_BROKER_URL", rt.DefaultURL("127.0.0.1:8084"))
-	recorderURL := env("VIDEO_RECORDER_GRPC_URL", rt.DefaultURL("127.0.0.1:8089"))
-	endpoint := env("RDP_VNC_PROXY_PUBLIC_ENDPOINT", "127.0.0.1:"+port)
-	if strings.Contains(endpoint, "://") {
-		log.Fatal("RDP_VNC_PROXY_PUBLIC_ENDPOINT must be host:port, not a URL")
+	listen, err := rt.ListenFromEnv("8090")
+	if err != nil {
+		log.Fatal(err)
 	}
-	peer := func(url, service string) *http.Client {
-		c, e := rt.Client(mtls.Peer{URL: url, Service: service})
+	vaultURL := env("VAULT_URL", rt.DefaultAddress(mtls.PasswordVault, "127.0.0.1:8081"))
+	auditURL := env("AUDIT_URL", rt.DefaultAddress(mtls.AuditService, "127.0.0.1:8082"))
+	sessionBrokerURL := env("SESSION_BROKER_URL", rt.DefaultAddress(mtls.SessionBroker, "127.0.0.1:8084"))
+	recorderURL := env("VIDEO_RECORDER_GRPC_URL", rt.DefaultGRPCAddress(mtls.VideoRecorder, "127.0.0.1:8089"))
+	// Where the Gateway attaches a screen: on the same machine, where this proxy listens.
+	endpoint := env("RDP_VNC_PROXY_PUBLIC_ENDPOINT", listen.Endpoint())
+	if _, err := mtls.EndpointAddress(endpoint); err != nil {
+		log.Fatalf("rdp-vnc-proxy: RDP_VNC_PROXY_PUBLIC_ENDPOINT must be host:port or unix:///path, not a URL: %v", err)
+	}
+	upstream := func(address, service string) mtls.Upstream {
+		u, e := rt.Upstream(service, address)
 		if e != nil {
 			log.Fatalf("rdp-vnc-proxy: %v", e)
 		}
-		return c
+		return u
 	}
-	vault := &infrastructure.VaultCredentialHTTPClient{BaseURL: vaultURL, Client: peer(vaultURL, mtls.PasswordVault)}
-	audit := &infrastructure.AuditHTTPClient{BaseURL: auditURL, Client: peer(auditURL, mtls.AuditService)}
-	shadowEndReporter := &infrastructure.ShadowEndHTTPClient{BaseURL: sessionBrokerURL, Client: peer(sessionBrokerURL, mtls.SessionBroker)}
-	takeoverEndReporter := &infrastructure.TakeoverEndHTTPClient{BaseURL: sessionBrokerURL, Client: peer(sessionBrokerURL, mtls.SessionBroker)}
+	passwordVault, auditService, broker := upstream(vaultURL, mtls.PasswordVault), upstream(auditURL, mtls.AuditService), upstream(sessionBrokerURL, mtls.SessionBroker)
+	vault := &infrastructure.VaultCredentialHTTPClient{BaseURL: passwordVault.BaseURL, Client: passwordVault.Client}
+	audit := &infrastructure.AuditHTTPClient{BaseURL: auditService.BaseURL, Client: auditService.Client}
+	shadowEndReporter := &infrastructure.ShadowEndHTTPClient{BaseURL: broker.BaseURL, Client: broker.Client}
+	takeoverEndReporter := &infrastructure.TakeoverEndHTTPClient{BaseURL: broker.BaseURL, Client: broker.Client}
 	recorder, err := infrastructure.NewVideoRecorderClient(rt, recorderURL)
 	if err != nil {
 		log.Fatal(err)
@@ -210,8 +214,8 @@ func runService() {
 	defer stop()
 	go targetPolicy.Announce(ctx, audit.AuditTargetPolicy, func(format string, args ...any) { log.Printf("rdp-vnc-proxy: "+format, args...) })
 	serveErr := make(chan error, 1)
-	go func() { serveErr <- rt.ListenAndServe(":"+port, server.Routes(), interfaces.CallerRules()) }()
-	log.Printf("rdp-vnc-proxy: control and screen WebSocket on :%s; VNC enabled; %s (RDP_ENABLED, ADR-0088); pointer drawn %t (SCREEN_DRAW_POINTER, ADR-0091); partial frames %t (SCREEN_PARTIAL_FRAMES, ADR-0092); resize %t (SCREEN_RESIZE, ADR-0095); clipboard %t (SCREEN_CLIPBOARD, ADR-0096); graphics pipeline %t (SCREEN_RDPGFX, ADR-0101)", port, rdpState, drawPointer, partialFrames, resize, clipboard, graphicsPipeline)
+	go func() { serveErr <- rt.ListenAndServe(listen, server.Routes(), interfaces.CallerRules()) }()
+	log.Printf("rdp-vnc-proxy: control and screen WebSocket on %s; VNC enabled; %s (RDP_ENABLED, ADR-0088); pointer drawn %t (SCREEN_DRAW_POINTER, ADR-0091); partial frames %t (SCREEN_PARTIAL_FRAMES, ADR-0092); resize %t (SCREEN_RESIZE, ADR-0095); clipboard %t (SCREEN_CLIPBOARD, ADR-0096); graphics pipeline %t (SCREEN_RDPGFX, ADR-0101)", listen, rdpState, drawPointer, partialFrames, resize, clipboard, graphicsPipeline)
 	log.Printf("rdp-vnc-proxy: Video Recorder %s; target roots loaded from configured PEM file", recorderURL)
 	select {
 	case <-ctx.Done():

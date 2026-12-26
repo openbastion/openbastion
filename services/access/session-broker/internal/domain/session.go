@@ -98,6 +98,9 @@ type Session struct {
 	ReviewedAt    *time.Time
 	ReviewOutcome string
 
+	// Access is what the conditions of access are judged on when nobody is asking (ADR-0236).
+	Access AccessContext
+
 	// ShadowRequestID and ShadowStateDigest bind the current Shadow request and its cumulative
 	// budget to this signed session row (ADR-0205, extension of ADR-0116). The digest is SHA-256
 	// over the canonical request+budget projection. Empty ID and nil digest preserve legacy MACs.

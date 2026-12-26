@@ -115,6 +115,9 @@
 | `POST /policies` répond `428` ou `403 second_factor_not_enrolled` à un `allow` | L'installation a un second facteur : créer un `allow` le demande (ADR-0232) | `428` : renvoyer la même politique avec `proof` ([`access-policies.md`](../administration/access-policies.md)). `403` : enrôler l'administrateur ; un compte OIDC ne le peut pas |
 | `POST /policies` répond `409` « this policy would take away your own right to create policies » | Un `deny` sur l'un de vos rôles couvrirait la création de politiques (ADR-0225) | Restreindre les motifs, ou viser le bon rôle |
 | `POST /policies/{id}/withdraw` répond `503` | Le journal d'Authorization dit « withdrawing a policy failed ». Pour un `deny` : l'Audit Service ou Authentication (`AUTHENTICATION_URL` de l'Authorization Service) ne répond pas, ou Authentication est d'une version d'avant ADR-0231 | Rétablir la dépendance, relire `GET /policies`, puis recommencer : il faut une nouvelle preuve |
+| Une politique limitée à un réseau (`networks`) n'ouvre jamais rien | `TRUSTED_PROXY_CIDRS` n'est pas réglée (le journal de la Gateway dit « client address: not sure ») ou ne nomme pas le proxy qui précède la Gateway ; ou l'adresse que la Gateway voit n'est pas celle que vous croyez (IPv6, traduction d'adresses, Docker) | Régler la variable, `none` sans proxy ([`configuration.md`](configuration.md)). L'adresse lue est dans l'audit : `source_address` de `session.create`, quand une politique à conditions a compté |
+| Une politique avec `secondFactor` refuse quelqu'un qui a un second facteur | Il s'est connecté depuis un appareil de confiance, avec un code de récupération, par OIDC, ou avant la mise à jour | Se déconnecter, puis se reconnecter en donnant son second facteur. Un compte OIDC ne peut pas la remplir |
+| `GET /me/accounts` répond `503` pendant une mise à jour | Le Vault est plus récent qu'Authorization, qui refuse sa question | Mettre Authorization à jour : elle passe avant le Vault ([`upgrades.md`](upgrades.md)) |
 | `POST /policies/{id}/withdraw` répond `403 second_factor_unavailable` ou `second_factor_not_enrolled` | Retirer un `deny` rend un accès et demande un second facteur (ADR-0231) | Configurer le second facteur, ou enrôler l'administrateur. Le `deny` reste en attendant |
 | Le service s'arrête en nommant `MFA_REQUIRED_ROLES` ou `MFA_SECRET_KEY_HEX` | L'une sans l'autre, une clé qui n'a pas 64 chiffres hexadécimaux, ou un nom de rôle invalide | Les deux ensemble ; `openssl rand -hex 32` |
 | Le service s'arrête en nommant `MFA_TRUST_DEVICE_DAYS` | Valeur hors de 0 à 30, ou valeur positive sans MFA natif configuré | Laisser à 0 (désactivé) ou choisir 1 à 30 avec les rôles et clés MFA configurés (ADR-0178) |
@@ -194,6 +197,16 @@
 |---|---|---|
 | Un client tiers de `/sessions/{id}/screen` est fermé au plus tard cinq secondes après l'ouverture, sans image | Il s'appuie sur l'ancien contrat : le cookie `ob_screen_attach` n'existe plus et le cookie seul n'ouvre plus d'écran | Demander un ticket par `POST /sessions/{id}/attach-ticket` avec l'`attachId` rendu par `connect`, puis envoyer `{"type":"attach","ticket":"…"}` en premier message texte |
 | `POST /sessions/{id}/attach-ticket` répond `401` ou `409` pour un écran, avec plusieurs réplicas du Gateway | Le registre des écrans est en mémoire, dans le Gateway qui a répondu à `connect` ; Redis ne porte que les terminaux SSH (ADR-0215) | Garder l'affinité de `connect`, `attach-ticket` et de l'Upgrade `/screen` vers le même réplica ; après un redémarrage, refaire `connect` |
+
+### Politiques de commande SSH (ADR-0228)
+
+| Symptôme | Cause probable | Action |
+|---|---|---|
+| **Toutes** les connexions SSH échouent après une mise à jour ; le journal du Broker dit « connect unavailable at stage session_or_policy » | Le Vault est plus ancien que le Broker et ne donne pas la politique du compte, ou il ne répond pas | Mettre le Vault à jour, puis vérifier `GET /vault/v1/accounts/{id}` : le champ `commandPolicy` doit y être |
+| Seules les connexions aux comptes qui ont une politique échouent, avec « connect unavailable at stage proxy_establish » | Un SSH Proxy plus ancien ne confirme pas qu'il applique la politique | Mettre à jour tous les SSH Proxy |
+| L'opérateur lit « openbastion: refused, nothing was run: … » | La politique du compte refuse la ligne ; la raison suit : la règle, `not among those … allows` (`otherwise`), ou une ligne que le proxy ne sait pas lire | Attendu. Essayer la ligne dans « Commandes SSH » du compte, puis corriger la règle si elle est trop large |
+| Le terminal sonne ; Tab, les flèches ou les lettres accentuées ne font rien | Le compte a une politique qui refuse : ces touches ne partent pas vers la cible | Attendu. Taper la ligne en entier, sans lettre hors ASCII, ou n'employer que `alert` sur ce compte |
+| « the command must be signalled, and the audit does not answer » | L'Audit Service ne répond pas : une commande en `alert` ne part pas sans sa trace | Rétablir l'Audit Service, puis retaper la ligne |
 
 ### Registre des rattachements SSH Web (ADR-0215)
 

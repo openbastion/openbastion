@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Badge, Button, mutedTextClass } from "@openbastion/ui";
+import { Alert, Badge, Button, CommandReviews, mutedTextClass } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
+import { conditionsProblem } from "../../shared/conditions";
 import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
 import { validSession, type MySession } from "../sessions/sessions";
@@ -22,6 +23,8 @@ const when = () => new Intl.DateTimeFormat(localeCode(), { dateStyle: "short", t
 function decisionProblem(err: unknown): Notice {
   const t = text.approvals.errors;
   if (!(err instanceof ApiError)) return { tone: "warning", message: t.ambiguous };
+  const closed = conditionsProblem(err);
+  if (closed) return { tone: "warning", message: closed };
   switch (err.status) {
     case 401: return { tone: "warning", message: text.catalogue.expired };
     case 403: return { tone: "danger", message: t.forbidden };
@@ -91,6 +94,8 @@ export function Approvals({ api, me, onSignOut }: { api: Api; me: string; onSign
         <Button type="button" variant="secondary" disabled={list.phase === "loading" || busy} onClick={load}>{text.resources.reload}</Button>
       </div>
       <p className={mutedTextClass}>{text.approvals.intro}</p>
+      {/* First: a command waits five minutes at most, a session longer (ADR-0228). */}
+      <CommandReviews api={api} me={me} labels={text.commandReviews} locale={localeCode()} onSignOut={onSignOut} signInAgain={text.catalogue.signInAgain} className="grid min-w-0 gap-3 rounded-lg border border-edge p-4" />
       {notice ? <Alert tone={notice.tone}>{notice.message}</Alert> : null}
       {list.phase === "loading" ? <p role="status">{text.approvals.loading}</p> : null}
       {list.phase === "expired" ? (

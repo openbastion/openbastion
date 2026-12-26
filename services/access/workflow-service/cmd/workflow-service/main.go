@@ -26,19 +26,20 @@ func runService() {
 		log.Fatalf("workflow-service: %v", err)
 	}
 
-	port := env("PORT", "8091")
-	authenticationURL := env("AUTHENTICATION_URL", rt.DefaultURL("127.0.0.1:8086"))
-	authorizationURL := env("AUTHORIZATION_URL", rt.DefaultURL("127.0.0.1:8083"))
-	auditURL := env("AUDIT_URL", rt.DefaultURL("127.0.0.1:8082"))
-
-	upstreams, err := rt.Client(
-		mtls.Peer{URL: authenticationURL, Service: mtls.Authentication},
-		mtls.Peer{URL: authorizationURL, Service: mtls.Authorization},
-		mtls.Peer{URL: auditURL, Service: mtls.AuditService},
-	)
+	listen, err := rt.ListenFromEnv("8091")
 	if err != nil {
-		log.Fatalf("workflow-service: upstream mTLS clients: %v", err)
+		log.Fatal(err)
 	}
+	upstream := func(service, address string) mtls.Upstream {
+		u, err := rt.Upstream(service, address)
+		if err != nil {
+			log.Fatalf("workflow-service: upstream mTLS clients: %v", err)
+		}
+		return u
+	}
+	authentication := upstream(mtls.Authentication, env("AUTHENTICATION_URL", rt.DefaultAddress(mtls.Authentication, "127.0.0.1:8086")))
+	authorization := upstream(mtls.Authorization, env("AUTHORIZATION_URL", rt.DefaultAddress(mtls.Authorization, "127.0.0.1:8083")))
+	auditService := upstream(mtls.AuditService, env("AUDIT_URL", rt.DefaultAddress(mtls.AuditService, "127.0.0.1:8082")))
 
 	var poolDB *sql.DB
 	var poolConfig dbpool.Config
@@ -63,9 +64,9 @@ func runService() {
 		log.Printf("workflow-service: DATABASE_URL not set, using in-memory storage (development/test only)")
 	}
 
-	audit := &infrastructure.AuditHTTPClient{BaseURL: auditURL, Client: upstreams}
-	users := &infrastructure.UserDirectoryHTTPClient{BaseURL: authenticationURL, Client: upstreams}
-	authorizer := &infrastructure.AuthorizationHTTPClient{BaseURL: authorizationURL, Client: upstreams}
+	audit := &infrastructure.AuditHTTPClient{BaseURL: auditService.BaseURL, Client: auditService.Client}
+	users := &infrastructure.UserDirectoryHTTPClient{BaseURL: authentication.BaseURL, Client: authentication.Client}
+	authorizer := &infrastructure.AuthorizationHTTPClient{BaseURL: authorization.BaseURL, Client: authorization.Client}
 	svc := application.NewHierarchyService(store, users, authorizer, audit)
 	approvals := application.NewApprovalService(store, store, users, authorizer, audit)
 	dispatcher := application.NewAuditOutboxDispatcher(store, audit)
@@ -80,8 +81,8 @@ func runService() {
 		srv.WithMetrics(dbpool.MetricsHandler("workflow-service", poolDB, poolConfig))
 		log.Printf("workflow-service: PostgreSQL pool max_open=%d max_idle=%d", poolConfig.MaxOpenConns, poolConfig.MaxIdleConns)
 	}
-	log.Printf("workflow-service listening on :%s", port)
-	if err := rt.ListenAndServe(":"+port, srv.Routes(), interfaces.CallerRules()); err != nil {
+	log.Printf("workflow-service listening on %s", listen)
+	if err := rt.ListenAndServe(listen, srv.Routes(), interfaces.CallerRules()); err != nil {
 		log.Fatalf("workflow-service: %v", err)
 	}
 }

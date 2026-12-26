@@ -48,9 +48,15 @@ Un client SSH ne reçoit plus le texte de l'erreur réseau (« connection refuse
 - Une politique `deny` trop large coupe désormais les sessions en cours en une minute environ. Vérifiez sa portée avant de l'ajouter.
 - La migration `017_session_reevaluations.sql` ajoute une table et ne demande pas de fenêtre de maintenance.
 
+### Faire approuver une commande SSH (`review`, ADR-0228)
+
+- **Donnez `SESSION_BROKER_URL` au SSH Proxy**, et ouvrez-lui l'accès au Session Broker (sa socket sur une même machine, son port sinon). Les fichiers Compose livrés le font. Sans cela, toute ligne sous `review` est refusée ; rien d'autre ne change.
+- **Mettez à jour le Vault en dernier**, après Workflow Service, Command Recorder, Session Broker, SSH Proxy et Gateway : lui seul permet d'enregistrer `review`, et un proxy plus ancien refuserait la connexion à ces comptes. Avant de revenir en arrière, retirez `review` des politiques.
+- Accordez `command:review` sur `command-review:account:{id}` avant de poser la première règle : sans approbateur, `review` vaut `deny`.
+
 ### Coupure en quelques secondes : les changements sont signalés
 
-- **Donnez `SESSION_BROKER_URL` à Authentication, Authorization et au Password Vault**, et ouvrez-leur le réseau vers le port du Session Broker (8084 par défaut). Les fichiers Compose livrés le font. Sans cela, rien ne tombe en panne : la coupure attend le balayage, et chaque service écrit une fois dans son journal qu'il ne peut pas prévenir le Broker.
+- **Donnez `SESSION_BROKER_URL` à Authentication, Authorization et au Password Vault**, et ouvrez-leur l'accès au Session Broker (sa socket sur une même machine, son port sinon). Les fichiers Compose livrés le font. Sans cela, rien ne tombe en panne : la coupure attend le balayage, et chaque service écrit une fois dans son journal qu'il ne peut pas prévenir le Broker.
 - L'ordre de mise à jour ci-dessus ne change pas. Un Broker plus ancien refuse ces appels ; les changements lui sont représentés pendant une heure.
 - Quatre migrations ajoutent des tables, sans fenêtre de maintenance : `018_reevaluation_requests.sql` (Broker), `004_access_changes.sql` (Authorization), `018_access_changes.sql` (Authentication), `014_access_changes.sql` (Vault).
 - Une politique `deny` trop large coupe maintenant les sessions en cours en une ou deux secondes, au lieu d'une minute.
@@ -81,6 +87,15 @@ Un client SSH ne reçoit plus le texte de l'erreur réseau (« connection refuse
 - **L'onglet `Utilisateurs` de l'Admin UI** paraît pour qui a le droit de lire les comptes, et `J'ai un code d'activation` sur les pages de connexion. Une Gateway plus ancienne que l'Admin UI laisse l'onglet caché.
 - **La migration 021 répare aussi l'observation d'une session** (Shadow, ADR-0205) : sur PostgreSQL, son second facteur échouait toujours.
 
+## ADR-0236 — une politique peut porter des conditions
+
+- **Mettez à jour dans cet ordre : Authentication, Authorization (toutes les répliques), Session Broker, Password Vault, Gateway, Admin UI et User Portal.** Un Vault à jour devant une ancienne Authorization répond `503` au catalogue des comptes (`GET /me/accounts`). Dans un autre ordre, les autres accès tiennent.
+- **Ne créez de politique à conditions qu'une fois tout à jour.** Une ancienne Authorization ne la voit pas et n'accorde rien par elle. Un ancien Broker reste juste sur le droit, mais ne ferme pas la session à la fin de l'horaire annoncée, et ne laisse pas passer l'urgence.
+- **Pour limiter un accès à un réseau, réglez `TRUSTED_PROXY_CIDRS`** : vos proxys inverses, ou `none` s'il n'y en a pas ([`configuration.md`](configuration.md)). Docker Compose la transmet maintenant.
+- **Pour exiger un second facteur, chacun doit se reconnecter** : un jeton d'avant la mise à jour ne dit pas qu'il en a eu un.
+- Migrations sans fenêtre de maintenance : `007` d'Authorization ajoute une table et une colonne ; `022_session_access_context.sql` du Session Broker ajoute trois colonnes avec valeur par défaut. Sans politique à conditions, rien ne change.
+- **Revenir en arrière** : retirez d'abord les politiques à conditions. Une ancienne Authorization les ignore, donc personne n'entre par elles. Un ancien Broker ne vérifie pas les sessions qui ont gardé des faits de requête : terminez-les avant.
+
 ## ADR-0232 — créer une politique `allow` demande le second facteur
 
 - **Donnez `AUTHENTICATION_URL` à l'Authorization Service** si ce n'est pas fait (ADR-0231). Sans cela, **aucun `allow` ne se crée** (`503`), même dans une installation sans second facteur.
@@ -96,6 +111,13 @@ Un client SSH ne reçoit plus le texte de l'erreur réseau (« connection refuse
 - **Créez la politique `authz:policy:withdraw`** pour vos administrateurs (commande dans [`access-policies.md`](../administration/access-policies.md#retirer-une-politique-adr-0231)). L'amorçage ne la donne pas.
 - La migration `006_withdrawn_policies.sql` d'Authorization ajoute une table ; la migration `023_policy_withdrawal_step_up.sql` d'Authentication remplace une contrainte d'une petite table de défis. Pas de fenêtre de maintenance.
 - Un réplica d'Authorization d'avant la mise à jour n'applique pas une politique retirée : elle a quitté la table qu'il lit.
+
+## ADR-0228 — les politiques de commande SSH
+
+- **Mettez à jour dans cet ordre : Vault, tous les SSH Proxy, Session Broker, Gateway, Admin UI.** Un nouveau Broker devant un ancien Vault refuse **toute** connexion SSH, même sans politique. Devant un ancien proxy, il refuse les comptes qui ont une politique.
+- **N'enregistrez pas de politique avant la fin de la mise à jour** : un ancien Broker l'ignore, et la session s'ouvre sans elle.
+- La migration `017_command_policy.sql` ajoute au Vault une colonne avec valeur par défaut (tout est permis). Rien ne change pour les comptes existants.
+- Avant de mettre un `deny` sur un compte, prévenez ses opérateurs : complétion, historique, éditeurs et lettres accentuées ne passent plus. Voir [Politique de commande SSH](../administration/privileged-accounts.md#politique-de-commande-ssh-adr-0228).
 
 ## ADR-0227 — le journal d'audit peut partir vers un SIEM
 
@@ -147,3 +169,22 @@ La migration `021_session_metadata_unattested.sql` ajoute une table au Session B
 - **Mettez à jour tous les réplicas du Session Broker, l'Audit Service en marche.** Un ancien réplica n'écrit pas les nouvelles entrées : une session qu'il change pendant une panne reste bloquée comme avant.
 - Les sessions déjà bloquées avant la mise à jour le restent.
 - L'Audit Service n'a pas à être mis à jour.
+
+## ADR-0235 — les services d'une même machine passent des ports aux sockets Unix
+
+**Avec Docker Compose** : terminez les sessions ouvertes, puis lancez le `up` habituel. Les dix services internes n'ouvrent plus de port ; 8080 et 2222 ne changent pas. Les commandes `openbastion-cli` prennent la nouvelle adresse :
+
+```sh
+-authn unix:///run/openbastion/authentication/internal.sock
+-audit unix:///run/openbastion/audit-service/internal.sock
+```
+
+- **Mettez à jour tous les services ensemble**, ce que fait `up`. Une ancienne Gateway refuse la socket que donne un nouveau Session Broker.
+- **Si vous avez votre propre fichier Compose**, ou un fichier de surcharge avec `PORT` ou des adresses `https://…:808x`, il continue de fonctionner tant que le service et ses appelants gardent tous les deux le port. Un `PORT` donné à un seul côté rend le service injoignable.
+
+**Sans Docker Compose**, un service sans `PORT` ne s'ouvre plus sur son port habituel. Avant de mettre à jour, choisissez :
+
+- **garder les ports** : donnez `PORT` à chaque service interne (et `GRPC_PORT` au Video Recorder), et à chaque appelant l'adresse `https://hôte:port` de ses pairs, y compris sur `127.0.0.1`. **C'est le seul choix sur plusieurs machines ou sur Kubernetes** ;
+- **passer aux sockets** : créez `/run/openbastion/<service>`, en `0750`, un par service ([configuration](configuration.md#adresses-internes--port-ou-socket-unix-adr-0235)).
+
+Un service à qui il manque les deux refuse de démarrer et le dit dans son journal. Les sondes sans `--port` suivent d'elles-mêmes. Pour revenir en arrière, remettez `PORT` et les adresses `https://`.

@@ -11,7 +11,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -267,7 +266,7 @@ func (c *Credentials) serverTLS(alpn string) *tls.Config {
 
 // Peer names a service a client will talk to and the identity it must prove.
 type Peer struct {
-	URL     string // https://host:port
+	URL     string // https://host:port, tcp://host:port or unix:///path (ADR-0235)
 	Service string // the identity the server must present
 }
 
@@ -280,26 +279,16 @@ type Peer struct {
 // It refuses plaintext and any address that is not a registered peer, and it
 // ignores HTTP(S)_PROXY — internal traffic never goes through an egress proxy.
 func (c *Credentials) Client(peers ...Peer) (*http.Client, error) {
-	byAddr := make(map[string]string, len(peers))
+	byAddr := make(map[string]target, len(peers))
 	for _, p := range peers {
-		u, err := url.Parse(p.URL)
-		if err != nil || u.Host == "" {
-			return nil, fmt.Errorf("mtls: peer %q has no usable URL %q", p.Service, p.URL)
+		t, err := targetOf(p, Required)
+		if err != nil {
+			return nil, err
 		}
-		if u.Scheme != "https" {
-			return nil, fmt.Errorf("mtls: peer %q is reached at %q, but INTERNAL_TLS requires https — fix the URL, or set INTERNAL_TLS=disabled for development", p.Service, p.URL)
+		if prev, dup := byAddr[t.addr]; dup && (prev.service != t.service || prev.dial != t.dial) {
+			return nil, fmt.Errorf("mtls: %s is registered as both %q at %s and %q at %s", t.addr, prev.service, prev.dial, t.service, t.dial)
 		}
-		if !ValidServiceName(p.Service) {
-			return nil, fmt.Errorf("mtls: %q is not a valid service name", p.Service)
-		}
-		addr := u.Host
-		if u.Port() == "" {
-			addr = net.JoinHostPort(u.Hostname(), "443")
-		}
-		if prev, dup := byAddr[addr]; dup && prev != p.Service {
-			return nil, fmt.Errorf("mtls: %s is registered as both %q and %q", addr, prev, p.Service)
-		}
-		byAddr[addr] = p.Service
+		byAddr[t.addr] = t
 	}
 
 	td := c.settings.TrustDomain
@@ -309,8 +298,8 @@ func (c *Credentials) Client(peers ...Peer) (*http.Client, error) {
 		DialContext: func(context.Context, string, string) (net.Conn, error) {
 			return nil, errors.New("mtls: refusing a plaintext connection between services")
 		},
-		DialTLSContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			want, ok := byAddr[addr]
+		DialTLSContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
+			peer, ok := byAddr[addr]
 			if !ok {
 				return nil, fmt.Errorf("mtls: %s is not a registered peer of this service", addr)
 			}
@@ -333,13 +322,13 @@ func (c *Credentials) Client(peers ...Peer) (*http.Client, error) {
 					if err != nil {
 						return err
 					}
-					if got != want {
-						return fmt.Errorf("mtls: %s answered as %q, expected %q", addr, got, want)
+					if got != peer.service {
+						return fmt.Errorf("mtls: %s answered as %q, expected %q", peer.dial, got, peer.service)
 					}
 					return nil
 				},
 			}
-			return (&tls.Dialer{NetDialer: dialer, Config: cfg}).DialContext(ctx, network, addr)
+			return (&tls.Dialer{NetDialer: dialer, Config: cfg}).DialContext(ctx, peer.network, peer.dial)
 		},
 		TLSHandshakeTimeout: 5 * time.Second,
 		IdleConnTimeout:     30 * time.Second,
@@ -353,21 +342,12 @@ func (c *Credentials) Client(peers ...Peer) (*http.Client, error) {
 // OpenBastion service identity. The client certificate is refreshed at each
 // handshake, so service certificate rotation does not require a process restart.
 func (c *Credentials) GRPCClientTLS(peer Peer) (*tls.Config, error) {
-	u, err := url.Parse(peer.URL)
-	if err != nil || u.Host == "" {
-		return nil, fmt.Errorf("mtls: peer %q has no usable URL %q", peer.Service, peer.URL)
+	t, err := grpcTargetOf(peer, Required)
+	if err != nil {
+		return nil, err
 	}
-	if u.Scheme != "https" {
-		return nil, fmt.Errorf("mtls: peer %q is reached at %q, but INTERNAL_TLS requires https", peer.Service, peer.URL)
-	}
-	if u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
-		return nil, fmt.Errorf("mtls: gRPC peer %q URL must not contain credentials, a path, query, or fragment", peer.Service)
-	}
-	if !ValidServiceName(peer.Service) {
-		return nil, fmt.Errorf("mtls: %q is not a valid service name", peer.Service)
-	}
-	host := u.Hostname()
-	if host == "" {
+	host, _, err := net.SplitHostPort(t.addr)
+	if err != nil || host == "" {
 		return nil, fmt.Errorf("mtls: peer %q has no host", peer.Service)
 	}
 	m := c.current()
@@ -389,7 +369,7 @@ func (c *Credentials) GRPCClientTLS(peer Peer) (*tls.Config, error) {
 				return err
 			}
 			if got != peer.Service {
-				return fmt.Errorf("mtls: %s answered as %q, expected %q", u.Host, got, peer.Service)
+				return fmt.Errorf("mtls: %s answered as %q, expected %q", t.dial, got, peer.Service)
 			}
 			return nil
 		},

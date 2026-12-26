@@ -44,10 +44,11 @@ type listPoliciesRequestBody struct {
 
 type explainRequestBody struct {
 	policyActorJSON
-	UserID   string   `json:"userId"`
-	Roles    []string `json:"roles"`
-	Resource string   `json:"resource"`
-	Action   string   `json:"action"`
+	UserID   string          `json:"userId"`
+	Roles    []string        `json:"roles"`
+	Resource string          `json:"resource"`
+	Action   string          `json:"action"`
+	Context  json.RawMessage `json:"context,omitempty"` // the request supposed (ADR-0236 §15)
 }
 
 type simulateRequestBody struct {
@@ -55,6 +56,7 @@ type simulateRequestBody struct {
 	Policy    json.RawMessage `json:"policy,omitempty"`
 	Withdraw  json.RawMessage `json:"withdraw,omitempty"`
 	Questions json.RawMessage `json:"questions,omitempty"`
+	Context   json.RawMessage `json:"context,omitempty"`
 }
 
 type withdrawRequestBody struct {
@@ -96,15 +98,16 @@ func (g *GatewayServer) listPolicies(w http.ResponseWriter, r *http.Request, id 
 
 func (g *GatewayServer) handleExplainPolicies(w http.ResponseWriter, r *http.Request, id identity) {
 	var req struct {
-		UserID   *string   `json:"userId"`
-		Roles    *[]string `json:"roles"`
-		Resource string    `json:"resource"`
-		Action   string    `json:"action"`
+		UserID   *string         `json:"userId"`
+		Roles    *[]string       `json:"roles"`
+		Resource string          `json:"resource"`
+		Action   string          `json:"action"`
+		Context  json.RawMessage `json:"context"`
 	}
 	if !readPolicyBody(w, r, &req) {
 		return
 	}
-	ask := explainRequestBody{policyActorJSON: policyActor(id), Resource: req.Resource, Action: req.Action}
+	ask := explainRequestBody{policyActorJSON: policyActor(id), Resource: req.Resource, Action: req.Action, Context: req.Context}
 	switch {
 	case (req.UserID == nil) == (req.Roles == nil), req.UserID != nil && !userAccountIDPattern.MatchString(*req.UserID):
 		http.Error(w, "either userId or roles is required, not both", http.StatusBadRequest)
@@ -133,6 +136,7 @@ func (g *GatewayServer) handleSimulatePolicy(w http.ResponseWriter, r *http.Requ
 		Policy    json.RawMessage `json:"policy"`
 		Withdraw  json.RawMessage `json:"withdraw"`
 		Questions json.RawMessage `json:"questions"`
+		Context   json.RawMessage `json:"context"`
 	}
 	if !readPolicyBody(w, r, &req) {
 		return
@@ -141,7 +145,7 @@ func (g *GatewayServer) handleSimulatePolicy(w http.ResponseWriter, r *http.Requ
 		http.Error(w, "either policy or withdraw is required, not both", http.StatusBadRequest)
 		return
 	}
-	g.askPolicies(w, r, "simulate", simulateRequestBody{policyActorJSON: policyActor(id), Policy: req.Policy, Withdraw: req.Withdraw, Questions: req.Questions}, nil)
+	g.askPolicies(w, r, "simulate", simulateRequestBody{policyActorJSON: policyActor(id), Policy: req.Policy, Withdraw: req.Withdraw, Questions: req.Questions, Context: req.Context}, nil)
 }
 
 // handleWithdrawPolicy serves POST /policies/{policyId}/withdraw. The second factor of a deny is

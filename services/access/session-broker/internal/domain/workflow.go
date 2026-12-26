@@ -22,6 +22,7 @@ type WorkflowApprovalInput struct {
 	TicketReference   string
 	DecisionExpiresAt time.Time
 	IdempotencyKey    string
+	Command           *CommandReview // ADR-0228 (c); nil for a session
 }
 
 type WorkflowApprovalRequest struct {
@@ -41,6 +42,24 @@ type WorkflowApprovalRequest struct {
 	DecidedBy         string
 	DecisionReason    string
 	Revision          uint64
+	Command           *CommandReview
+	ConsumedAt        *time.Time
+}
+
+// The two kinds of request.
+const (
+	WorkflowSession = "session"
+	WorkflowCommand = "command"
+)
+
+// CommandReview is what a request says of the command line it is for (ADR-0228 § 8): never the line,
+// only which rule holds it and where the recording has it.
+type CommandReview struct {
+	SessionID     string
+	Rule          int // its rank in the policy, from 1
+	Program       string
+	FirstSequence int64
+	LastSequence  int64
 }
 
 type WorkflowApprovalPage struct {

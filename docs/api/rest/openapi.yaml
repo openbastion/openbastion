@@ -35,6 +35,7 @@ tags:
   - name: policies
   - name: audit
   - name: snippets
+  - name: command-reviews
 
 paths:
   /auth/login:
@@ -1350,9 +1351,14 @@ paths:
             `^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`, ADR-0012 —, justification
             trop courte, durée hors limite, aucune politique sur
             `breakglass:account:*`). Le corps dit laquelle.
+            Ou les conditions de l'accès ne sont pas remplies maintenant
+            (ADR-0236) : `access_conditions_not_met`, avec leurs sortes.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Error" }
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/AccessConditionsNotMet"
+                  - $ref: "#/components/schemas/Error"
         "400":
           description: >
             Le ticket manque, n'est pas une chaîne, ou ne respecte pas le format
@@ -2080,9 +2086,15 @@ paths:
             sort du profil du compte (ADR-0132), ou le droit qui a ouvert la
             session a disparu depuis (ADR-0223) : le message contient alors
             `access_revoked`, sans nommer la politique, et le refus est audité.
+            Ou les conditions de l'accès ne sont pas remplies pour cette
+            requête (ADR-0236) : `access_conditions_not_met`, avec leurs
+            sortes ; la session reste ouverte à une tentative qui les remplit.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Error" }
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/AccessConditionsNotMet"
+                  - $ref: "#/components/schemas/Error"
         "429":
           description: >
             Débit (ADR-0016) : « too many session actions from this user (at
@@ -2168,9 +2180,15 @@ paths:
             demande reste en attente et peut être rejetée). Le refus est
             audité (`session.breakglass_approved`, `session.approval_approved` ou
             `workflow.approval_decision_denied`, échec selon le type de demande).
+            Ou les conditions de l'accès du demandeur ne sont pas remplies en ce
+            moment (ADR-0236) : `access_conditions_not_met`, et la demande reste
+            en attente.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Error" }
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/AccessConditionsNotMet"
+                  - $ref: "#/components/schemas/Error"
         "429":
           description: >
             Débit (ADR-0016) : « too many session actions from this user (at
@@ -3452,6 +3470,8 @@ paths:
         paramètre : l'appelant est celui du jeton. Un compte du catalogue peut encore être refusé
         à la création pour une autre raison qu'une politique (cible non épinglée, quota,
         approbation exigée). Jamais de liste partielle : si une décision manque, 503.
+        Un compte que seules des conditions d'accès ferment maintenant (ADR-0236) est dans la
+        liste, avec `unmet` : la création de session y serait refusée.
       operationId: listMyUsableAccounts
       security:
         - bearerAuth: []
@@ -3480,6 +3500,9 @@ paths:
                         name: { type: string }
                         protocol: { type: string }
                         approvalRequired: { type: boolean }
+                        unmet:
+                          allOf: [{ $ref: "#/components/schemas/UnmetConditions" }]
+                          description: Présent quand le compte est fermé maintenant, et pourquoi
                   truncated: { type: boolean, description: Vrai quand d'autres comptes utilisables n'ont pas été rendus }
         '400': { description: Un paramètre a été fourni }
         '401': { description: Jeton absent ou invalide }
@@ -4007,6 +4030,109 @@ paths:
             des lectures qu'elle divulgue n'a pas pu être écrite dans
             l'audit : rien n'est servi, et la réponse ne dit rien des
             enregistrements.
+
+  /command-reviews:
+    get:
+      tags: [command-reviews]
+      summary: Liste les lignes de commande SSH que l'appelant peut approuver (ADR-0228)
+      description: >
+        Les lignes en attente sur les comptes où l'appelant a le droit
+        `command-review:account:{accountId}`, action `command:review`, sauf
+        celles de ses propres sessions. Une ligne n'est jamais donnée ici : elle se
+        lit sur l'examen lui-même. Réponse sans cache.
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200":
+          description: Une page, la plus ancienne demande d'abord
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items, page, pageSize, totalItems, truncated]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/CommandReview" } }
+                  page: { type: integer }
+                  pageSize: { type: integer }
+                  totalItems: { type: integer }
+                  truncated: { type: boolean, description: "D'autres demandes attendent, au-delà de ce que le service lit." }
+        "400": { description: Pagination invalide. }
+        "401": { description: Jeton absent ou invalide. }
+        "503": { description: Un service nécessaire est indisponible. }
+
+  /command-reviews/{reviewId}:
+    parameters:
+      - name: reviewId
+        in: path
+        required: true
+        schema: { type: string, pattern: "^[0-9a-f]{32}$" }
+    get:
+      tags: [command-reviews]
+      summary: Lit une ligne de commande à approuver (ADR-0228)
+      description: >
+        L'examen et ses lignes, telles que l'enregistrement les a. Sans toutes ses
+        lignes, aucun examen n'est rendu. La lecture est auditée. Réponse sans cache.
+      responses:
+        "200":
+          description: L'examen, avec `lines`
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CommandReview" }
+        "401": { description: Jeton absent ou invalide. }
+        "403": { description: "L'appelant n'a plus le droit de lire ces lignes." }
+        "404": { description: "Examen inconnu, ou que l'appelant n'a pas le droit de voir." }
+        "502": { description: La réponse d'un service interne est incomplète. }
+        "503": { description: Un service nécessaire est indisponible. }
+
+  /command-reviews/{reviewId}/approve:
+    parameters:
+      - name: reviewId
+        in: path
+        required: true
+        schema: { type: string, pattern: "^[0-9a-f]{32}$" }
+    post:
+      tags: [command-reviews]
+      summary: Approuve une ligne de commande, qui s'exécute une fois (ADR-0228)
+      description: >
+        Qui décide vient du jeton vérifié. La personne qui tient la session, et celle
+        qui l'a ouverte pour elle, ne peuvent pas décider. L'approbation vaut pour
+        cette ligne, une fois, dans cette session.
+      requestBody: &commandReviewDecision
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision]
+              properties:
+                revision: { type: integer, minimum: 1, description: "La révision lue : une décision déjà prise est refusée." }
+      responses: &commandReviewDecided
+        "200":
+          description: La décision est prise
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CommandReview" }
+        "400": { description: Corps invalide. }
+        "401": { description: Jeton absent ou invalide. }
+        "404": { description: "Examen inconnu, ou que l'appelant n'a pas le droit de décider." }
+        "409": { description: "Déjà décidé, abandonné ou expiré, ou session finie." }
+        "429": { description: Le budget d'actions de l'utilisateur est épuisé. }
+        "503": { description: "Un service nécessaire est indisponible ; relire l'examen avant de recommencer." }
+
+  /command-reviews/{reviewId}/reject:
+    parameters:
+      - name: reviewId
+        in: path
+        required: true
+        schema: { type: string, pattern: "^[0-9a-f]{32}$" }
+    post:
+      tags: [command-reviews]
+      summary: Rejette une ligne de commande, qui ne s'exécute pas (ADR-0228)
+      requestBody: *commandReviewDecision
+      responses: *commandReviewDecided
 
   /snippets:
     get:
@@ -4538,10 +4664,11 @@ paths:
         Remplace la politique de commande du compte. C'est un garde-fou contre les
         erreurs, pas une frontière de sécurité : un opérateur décidé le contourne.
         Le SSH Proxy juge chaque ligne avant de transmettre l'Entrée. Une politique
-        qui contient `deny` ôte du terminal les touches que le proxy ne suit pas
+        qui contient `deny` ou `review` ôte du terminal les touches que le proxy ne suit pas
         (Tab, flèches, historique) et refuse une ligne illisible. L'issue la plus
-        sévère l'emporte. L'issue `review` est réservée et refusée (`400`) pour
-        l'instant. Les connexions en cours gardent leur politique ; la nouvelle vaut
+        sévère l'emporte : `deny`, puis `review`, `alert` et `allow`. Une ligne sous
+        `review` attend cinq minutes au plus qu'une autre personne l'approuve
+        (`/command-reviews`). Les connexions en cours gardent leur politique ; la nouvelle vaut
         pour les suivantes. Réservé à l'administrateur du compte
         (`vault:account:command-policy`), audité avant persistance
         (`vault.command_policy_set`) ; l'identité et les rôles viennent du jeton vérifié.
@@ -4820,7 +4947,7 @@ paths:
         Un `allow` donne un accès : dans une installation qui a un second facteur, il en demande un à
         chaque création, lié à l'appelant et à la politique entière (ADR-0232). Sans second facteur
         dans l'installation, il est créé, et l'événement porte `second_factor` à `none`. Un `deny` n'en
-        demande jamais.
+        demande jamais. La preuve couvre aussi `conditions` (ADR-0236).
       requestBody:
         required: true
         content:
@@ -4847,7 +4974,9 @@ paths:
             `breakglass-*`) est refusé : un `allow` accorde le break-glass seulement si son motif
             commence par `breakglass:` ou `breakglass-approve:` (ADR-0191). De même un `effect`
             autre que `allow` ou `deny`, et un nom, un rôle ou un motif vide, de plus de 256 octets
-            ou avec un caractère de contrôle (ADR-0225).
+            ou avec un caractère de contrôle (ADR-0225). De même des `conditions` illisibles, sur un
+            `deny`, ou sur une action autre que `session:create` et `session:breakglass` écrites
+            exactement (ADR-0236).
         "403":
           description: >-
             L'appelant ne peut pas créer de politique ; le corps dit pourquoi et le refus est écrit à
@@ -4856,8 +4985,8 @@ paths:
             expirée, déjà servie, ou d'une autre politique). Rien n'est créé.
         "409":
           description: >-
-            Une politique pour ce rôle, ces motifs de ressource et d’action et cet effet existe déjà
-            (ADR-0043, ADR-0114) ; ou ce `deny` retirerait à son auteur le droit de créer des
+            Une politique pour ce rôle, ces motifs de ressource et d’action, cet effet et ces conditions
+            existe déjà (ADR-0043, ADR-0114, ADR-0236) ; ou ce `deny` retirerait à son auteur le droit de créer des
             politiques, ce qu'il ne pourrait plus défaire (ADR-0225). Le corps dit lequel. Aucun second
             facteur n'est demandé avant ces refus.
         "428":
@@ -4881,8 +5010,9 @@ paths:
         Requiert `authz:policy:read` sur `authz:policy-admin` et, pour un `userId`,
         `directory:user:read` sur `directory:user-admin`. La réponse est celle que les politiques
         donnent maintenant, aux rôles que le compte a maintenant. Elle ne dit pas qu'une session
-        s'ouvrira : l'approbation, l'épinglage de la cible, les quotas et le second facteur se
-        décident ailleurs. Écrite à l'audit (`authz.decision_explained`) avant d'être rendue.
+        s'ouvrira : l'approbation, l'épinglage de la cible et les quotas se décident ailleurs.
+        `context` suppose la requête que des conditions jugeraient (ADR-0236) : son heure, son adresse
+        et son second facteur ; sans lui, maintenant, d'une adresse inconnue et sans second facteur. Écrite à l'audit (`authz.decision_explained`) avant d'être rendue.
       requestBody:
         required: true
         content:
@@ -5719,6 +5849,7 @@ components:
             sessions.breakglass: false
             sessions.approve: false
             sessions.reviewBreakGlass: false
+            sessions.reviewCommands: false
             sessions.read: false
             sessions.terminate: false
             secrets.inject: false
@@ -5941,15 +6072,33 @@ components:
             required: [command, outcome]
             properties:
               command: { type: string, minLength: 1, maxLength: 200, example: "systemctl stop", description: "Un programme, sans chemin, et ses premiers mots : 8 mots au plus. Ni option, ni guillemet, ni joker." }
-              outcome: { type: string, enum: [allow, alert, deny] }
+              outcome: { type: string, enum: [allow, alert, review, deny], description: "`review` : la ligne attend qu'une autre personne l'approuve (`/command-reviews`)." }
         otherwise: { type: string, enum: [allow, deny], description: "Issue d'une commande qu'aucune règle ne nomme ; `deny` fait de la politique la liste des commandes permises." }
+
+    CommandReview:
+      type: object
+      additionalProperties: false
+      required: [id, sessionId, accountId, requesterId, rule, program, status, createdAt, expiresAt, revision]
+      properties:
+        id: { type: string, pattern: "^[0-9a-f]{32}$" }
+        sessionId: { type: string }
+        accountId: { type: string }
+        requesterId: { type: string, description: "Qui tient la session." }
+        initiatorId: { type: string, description: "Qui l'a ouverte, si c'est quelqu'un d'autre (ADR-0207)." }
+        rule: { type: integer, minimum: 1, maximum: 64, description: "Rang de la règle qui demande l'approbation." }
+        program: { type: string, description: "Le programme que la règle nomme." }
+        status: { type: string }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        revision: { type: integer, minimum: 1 }
+        lines: { type: array, maxItems: 64, items: { type: string }, description: "Ce qui attend, tel que tapé ; seulement quand on lit un examen." }
 
     CommandTrial:
       type: object
       additionalProperties: false
       required: [effect, rule, otherwise, unreadable, open]
       properties:
-        effect: { type: string, enum: [sent, alerted, refused], description: "Transmise ; signalée à l'audit puis transmise ; refusée." }
+        effect: { type: string, enum: [sent, alerted, reviewed, refused], description: "Transmise ; signalée à l'audit puis transmise ; retenue jusqu'à l'approbation d'une autre personne ; refusée." }
         rule: { type: integer, minimum: 0, maximum: 64, description: "Rang de la règle qui a décidé ; 0 si aucune." }
         otherwise: { type: boolean, description: "Refusée parce qu'aucune règle ne nomme une de ses commandes." }
         unreadable: { type: string, description: "Pourquoi la ligne n'a pas pu être lue ; vide si elle l'a été. Avec `sent` ou `alerted`, la session serait marquée non vérifiée." }
@@ -6212,6 +6361,17 @@ components:
         resourcePattern: { type: string, example: "vault:account:prod-*" }
         actionPattern: { type: string, example: "session:create", description: "ADR-0114 : obligatoire. Valeur exacte ou joker final ; * doit être explicitement demandé et justifié." }
         effect: { type: string, enum: [allow, deny] }
+        conditions:
+          description: >-
+            Absent, la politique vaut toujours. Dans une réponse, `{"unreadable": true}` : des conditions
+            écrites par une version plus récente ; la politique n'accorde alors rien
+          oneOf:
+            - $ref: "#/components/schemas/PolicyConditions"
+            - type: object
+              additionalProperties: false
+              required: [unreadable]
+              properties:
+                unreadable: { type: boolean, enum: [true], readOnly: true }
 
     Policy:
       allOf:
@@ -6224,14 +6384,72 @@ components:
 
     PolicyOutcome:
       type: string
-      enum: [allowed, denied_by_policy, no_policy]
-      description: "Permis ; refusé par une politique `deny` ; refusé parce qu'aucune politique ne le permet"
+      enum: [allowed, denied_by_policy, no_policy, conditions_not_met]
+      description: >-
+        Permis ; refusé par une politique `deny` ; refusé parce qu'aucune politique ne le permet ; refusé
+        parce que les conditions de celles qui le permettraient ne sont pas remplies (ADR-0236)
 
     PolicyQuestionRoles:
       type: array
       minItems: 1
       maxItems: 32
       items: { type: string, minLength: 1, maxLength: 256 }
+
+    PolicyConditions:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: >-
+        ADR-0236. Sur un `allow` de `session:create` ou de `session:breakglass` seulement. Toutes doivent
+        être remplies ; un fait inconnu ne remplit rien.
+      properties:
+        time:
+          type: object
+          additionalProperties: false
+          required: [days, from, to, timeZone]
+          description: >-
+            Une plage de certains jours. `to` avant `from` : elle passe minuit et appartient au jour où elle
+            commence. Une session ouverte par cette politique se ferme au plus tard à la fin de la plage.
+          properties:
+            days: { type: array, minItems: 1, maxItems: 7, uniqueItems: true, items: { type: string, enum: [mon, tue, wed, thu, fri, sat, sun] } }
+            from: { type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$', example: "08:00" }
+            to: { type: string, pattern: '^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$', example: "18:00" }
+            timeZone: { type: string, example: "Europe/Paris", description: "Nom de la base IANA" }
+        networks:
+          type: array
+          minItems: 1
+          maxItems: 16
+          description: Adresses ou réseaux CIDR, sans bits d'hôte, jamais toutes les adresses
+          items: { type: string, example: "10.20.0.0/16" }
+        secondFactor:
+          type: string
+          enum: [required]
+          description: Un second facteur donné à cette connexion ; ni un appareil de confiance, ni une connexion OIDC
+
+    UnmetConditions:
+      type: array
+      minItems: 1
+      description: Les sortes de conditions qui manquent (ADR-0236), jamais leurs valeurs
+      items:
+        type: string
+        enum: [time, network, second_factor, unknown]
+
+    AccessConditionsNotMet:
+      type: object
+      required: [code, message, unmet]
+      properties:
+        code: { type: string, enum: [access_conditions_not_met] }
+        message: { type: string }
+        unmet: { $ref: "#/components/schemas/UnmetConditions" }
+
+    SupposedContext:
+      type: object
+      additionalProperties: false
+      description: La requête supposée (ADR-0236 §15)
+      properties:
+        at: { type: string, format: date-time, description: "Absent : maintenant" }
+        sourceAddress: { type: string, example: "10.20.3.4", description: "Absente : inconnue" }
+        secondFactor: { type: boolean, default: false }
 
     ExplainPolicyRequest:
       type: object
@@ -6246,6 +6464,7 @@ components:
         roles: { $ref: "#/components/schemas/PolicyQuestionRoles" }
         resource: { type: string, minLength: 1, maxLength: 256, example: "vault:account:prod-db-01", description: "Exacte, sans joker" }
         action: { type: string, minLength: 1, maxLength: 256, example: "session:create", description: "Exacte, sans joker" }
+        context: { $ref: "#/components/schemas/SupposedContext" }
 
     PolicyExplanation:
       type: object
@@ -6253,6 +6472,10 @@ components:
       properties:
         allowed: { type: boolean }
         outcome: { $ref: "#/components/schemas/PolicyOutcome" }
+        unmet:
+          allOf: [{ $ref: "#/components/schemas/UnmetConditions" }]
+          description: Avec `conditions_not_met`, chaque sorte de condition qui manque à l'une des politiques qui ouvriraient
+        allowedUntil: { type: string, format: date-time, description: "Permis par un horaire : sa fin" }
         userId: { type: string, description: "Pour une question sur un compte" }
         userActive: { type: boolean, description: "Pour une question sur un compte : faux, il ne peut pas se connecter, quoi que disent les politiques" }
         roles: { type: array, items: { type: string }, description: "Les rôles pris en compte" }
@@ -6267,11 +6490,12 @@ components:
               policy: { $ref: "#/components/schemas/Policy" }
               part:
                 type: string
-                enum: [decides, overridden, inert]
+                enum: [decides, overridden, inert, unmet]
                 description: >-
                   `decides` : elle donne la réponse, seule ou avec d'autres ; `overridden` : un `allow`
                   annulé par un `deny` ; `inert` : un `allow` qui n'ouvre pas le break-glass, faute de
-                  le nommer (ADR-0191)
+                  le nommer (ADR-0191) ; `unmet` : un `allow` dont une condition n'est pas remplie (ADR-0236)
+              unmet: { $ref: "#/components/schemas/UnmetConditions" }
         totalPolicies: { type: integer, minimum: 0 }
 
     SimulatePolicyRequest:
@@ -6284,6 +6508,7 @@ components:
       properties:
         policy: { $ref: "#/components/schemas/PolicyInput" }
         withdraw: { type: string, minLength: 1, maxLength: 256, description: "L'identifiant d'une politique en vigueur (ADR-0231)" }
+        context: { $ref: "#/components/schemas/SupposedContext" }
         questions:
           type: array
           maxItems: 100
@@ -6324,10 +6549,10 @@ components:
       properties:
         refusal:
           type: string
-          enum: [invalid_effect, invalid_text, invalid_pattern, break_glass_not_named, right_missing, locks_author_out, already_exists, not_found]
+          enum: [invalid_effect, invalid_text, invalid_pattern, break_glass_not_named, invalid_conditions, right_missing, locks_author_out, already_exists, not_found]
           description: >-
             Pourquoi la création, ou le retrait, serait refusé à l'appelant ; absent, il aurait lieu. Avec
-            l'une des quatre premières valeurs, personne ne peut la créer et le reste est vide ou inchangé.
+            l'une des cinq premières valeurs, personne ne peut la créer et le reste est vide ou inchangé.
             Un retrait ne donne que `right_missing`, `locks_author_out` et `not_found`.
         redundant:
           allOf: [{ $ref: "#/components/schemas/Policy" }]

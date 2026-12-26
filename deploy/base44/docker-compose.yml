@@ -492,6 +492,7 @@ services:
       VAULT_URL: https://password-vault:8081
       AUDIT_URL: https://audit-service:8082
       RECORDER_URL: https://command-recorder:8087
+      SESSION_BROKER_URL: https://session-broker:8084 # asked for the review of a command line (ADR-0228)
       RECORDING_POLICY: required
       # The address connect hands out: the port below, on the machine that runs the preview.
       SSH_PUBLIC_ENDPOINT: localhost:2222

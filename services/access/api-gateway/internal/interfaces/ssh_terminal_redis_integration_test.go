@@ -132,7 +132,7 @@ func TestGatewaySSHTerminalRedisCrossReplicaRevocation(t *testing.T) {
 
 	connectResponse := httptest.NewRecorder()
 	connectRequest := httptest.NewRequest(http.MethodPost, "/sessions/"+sessionID+"/connect", strings.NewReader(`{"transport":"web_terminal"}`))
-	gatewayA.handleConnectAction(connectResponse, connectRequest, broker.URL, sessionID, userID)
+	gatewayA.handleConnectAction(connectResponse, connectRequest, broker.URL, sessionID, identity{UserID: userID})
 	if connectResponse.Code != http.StatusOK || strings.Contains(connectResponse.Body.String(), brokerTicket) || strings.Contains(connectResponse.Body.String(), proxyEndpoint) {
 		t.Fatalf("connect response leaked private proxy data: status=%d body=%s", connectResponse.Code, connectResponse.Body.String())
 	}

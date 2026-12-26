@@ -165,6 +165,7 @@ func TestWebAuthn_AStrictRoleCanOnlyEnrollAKey_AndOnlyAKeyGivesItAToken(t *testi
 	if err != nil || token == "" {
 		t.Fatalf("the account's key: %v", err)
 	}
+	saysSecondFactor(t, w.tokens, token, true)
 	// The challenge is spent.
 	if _, _, err := w.svc.VerifyWebAuthn(ctx, c.Challenge, answer(ch.WebAuthnSession, "key-1")); !errors.Is(err, application.ErrMFARejected) {
 		t.Fatalf("a spent challenge: %v", err)

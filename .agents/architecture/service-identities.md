@@ -23,6 +23,7 @@ session-broker ──mTLS──► workflow-service (création idempotente, list
                ├──────► audit-service (emit-event)
                └──────► ssh-proxy (establish-session)
 ssh-proxy ──► password-vault (fetch-credential) · audit-service · command-recorder
+ssh-proxy ──► session-broker (revue d'une commande, ADR-0228 (c))
 password-vault, command-recorder ──► authorization
 authorization, authentication, password-vault ──► session-broker (reevaluate-sessions, ADR-0223)
 command-recorder, video-recorder ──► audit-service
@@ -33,7 +34,9 @@ rdp-vnc-proxy ──► video-recorder (flux gRPC)
 admin-cli ──► authentication (création utilisateur) · audit-service (vérification chaîne)
 ```
 
-Ports par défaut : Gateway 8080, Vault 8081, Audit 8082, Authorization 8083, Broker 8084, SSH Proxy 8085 (API) + 2222 (SSH), Authentication 8086, Command Recorder 8087, Video Recorder HTTP 8088/gRPC 8089, Workflow Service 8091, SeaweedFS S3/TLS 8333, PostgreSQL 5432 (TLS 1.3 seul sur le réseau, ADR-0189). La source de vérité des appelants autorisés est `callers.go`, pas ce schéma.
+**Sous mTLS, un service interne écoute sur `/run/openbastion/<service>/internal.sock` (gRPC du Video Recorder : `grpc.sock`), et n'ouvre un port que si `PORT` le demande (ADR-0235).** Ajouter un appelant dans `callers.go` demande son montage dans `deploy/docker-compose/docker-compose.yml` : `TestCompose_AServiceReachesOnlyTheSocketsOfThoseThatAdmitIt` compare les deux.
+
+Ports habituels, pris par défaut avec `INTERNAL_TLS=disabled` : Gateway 8080, Vault 8081, Audit 8082, Authorization 8083, Broker 8084, SSH Proxy 8085 (API) + 2222 (SSH), Authentication 8086, Command Recorder 8087, Video Recorder HTTP 8088/gRPC 8089, Workflow Service 8091, SeaweedFS S3/TLS 8333, PostgreSQL 5432 (TLS 1.3 seul sur le réseau, ADR-0189). La source de vérité des appelants autorisés est `callers.go`, pas ce schéma.
 
 ## Workflow Service (ADR-0138)
 
@@ -43,4 +46,6 @@ Ports par défaut : Gateway 8080, Vault 8081, Audit 8082, Authorization 8083, Br
 - Gateway : seul `api-gateway` appelle les routes internes de gestion de hiérarchie.
 - Session Broker : seul `session-broker` appelle les routes internes de création idempotente, de lecture de file et de décision d'approbation ; le dispatch est alimenté par son outbox durable.
 - Session Broker, `POST /internal/v1/reevaluate-sessions` (ADR-0223) : `authorization` pour `policy`, `authentication` pour `user`, `password-vault` pour `account`, et rien d'autre ; l'appel ne porte aucune décision et n'est jamais nécessaire à l'émetteur.
+- Session Broker, `/internal/v1/command-reviews` (ADR-0228 (c)) : `ssh-proxy` seul demande, réclame et abandonne la revue d'une ligne ; `/command-reviews` : `api-gateway` seul. Le proxy n'appelle jamais le Workflow Service, et la consommation d'une approbation est réservée à `session-broker`.
+- Command Recorder, `GET /recorder/v1/sessions/{id}/reviewed-lines` : `api-gateway` seul, sous le droit `command-review:account:{id}`.
 - Aucun accès SQL inter-service ; chaque service garde sa propre base.

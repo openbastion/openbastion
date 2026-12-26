@@ -52,6 +52,47 @@ La preuve vaut pour vous, pour cette politique exacte, une seule fois. Un code T
 
 **Avant d'activer le second facteur**, vérifiez qu'un administrateur des politiques pourra s'enrôler. **Dans l'Admin UI**, une fenêtre montre la politique et demande la preuve.
 
+## Limiter un accès : horaire, réseau, second facteur (ADR-0236)
+
+Un `allow` peut ne valoir que dans certaines conditions. Exemple : la production, en semaine, depuis le réseau d'administration, avec un second facteur.
+
+```sh
+curl -X POST https://bastion.example.com/api/v1/policies \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{
+    "name": "dba-prod-en-journee",
+    "role": "dba",
+    "resourcePattern": "vault:account:prod-*",
+    "actionPattern": "session:create",
+    "effect": "allow",
+    "conditions": {
+      "time": {"days": ["mon","tue","wed","thu","fri"], "from": "08:00", "to": "18:00", "timeZone": "Europe/Paris"},
+      "networks": ["10.20.0.0/16"],
+      "secondFactor": "required"
+    }
+  }'
+```
+
+| Condition | Remplie quand | À savoir |
+|---|---|---|
+| `time` | L'heure du serveur est dans la plage | `to` avant `from` passe minuit : `22:00`–`06:00` le vendredi finit samedi à 6 h. La session se ferme au plus tard à la fin de la plage, et l'échéance est annoncée à l'ouverture |
+| `networks` | L'adresse du client est dans l'un des réseaux, 16 au plus | Exige `TRUSTED_PROXY_CIDRS` ([`configuration.md`](../deployment/configuration.md)). Sans elle, rien ne s'ouvre |
+| `secondFactor` | Un second facteur a été donné à cette connexion | Ni un appareil de confiance, ni un code de récupération, ni une connexion OIDC |
+
+- **Toutes les conditions d'une politique** doivent être remplies. Si **une seule** politique de la personne ouvre, l'accès s'ouvre.
+- **Une politique sans condition l'emporte donc.** Pour restreindre un accès existant, créez la politique limitée, puis retirez l'ancienne. L'essai le signale : `redundant`.
+- **Seulement sur un `allow`** de `session:create` ou de `session:breakglass`, écrits exactement. Ailleurs : `400`. L'administration d'OpenBastion ne peut pas se fermer par un horaire.
+- **Les conditions sont revérifiées** à la création, à chaque connexion, à l'approbation, puis par la réévaluation des sessions ouvertes. Une demande approuvée hors horaire est refusée et reste en attente.
+- **Restreindre une politique coupe des sessions ouvertes** : celles qui ne remplissent pas les nouvelles conditions, et celles ouvertes sous l'ancienne politique dont l'adresse et le second facteur n'ont pas été gardés.
+
+**L'urgence (break-glass) passe outre les conditions de `session:create`.** Un `deny` et l'absence de politique refusent toujours. L'audit porte `conditions_waived`, et la revue après l'incident reste due. Pour limiter l'urgence elle-même, mettez des conditions sur sa propre politique (`session:breakglass`).
+
+**Ouvrir pour un tiers** (ADR-0207) est accepté même si une condition manque : c'est la connexion du bénéficiaire qui la vérifie, sur lui.
+
+**La personne refusée** lit la sorte de condition qui manque (horaire, réseau, second facteur), jamais sa valeur. L'audit porte `conditions_unmet`. L'adresse et le second facteur y sont écrits seulement quand une politique à conditions a compté.
+
+**Dans l'Admin UI** : le formulaire de création, la liste, et « Pourquoi cet accès ? », où vous supposez une heure, une adresse et un second facteur. Par l'API, c'est le champ `context` d'`explain` et de `simulate`.
+
 ## Lire, expliquer, essayer (ADR-0225)
 
 Ces trois lectures demandent un droit que la politique d'amorçage ne contient pas. L'administrateur se le donne :
@@ -77,7 +118,7 @@ curl -X POST https://bastion.example.com/api/v1/policies/explain \
   -d '{"roles": ["dba"], "resource": "vault:account:prod-db-01", "action": "session:create"}'
 ```
 
-La réponse donne `outcome` (`allowed`, `denied_by_policy`, `no_policy`) et chaque politique qui couvre la question, avec sa part : `decides` (elle donne la réponse), `overridden` (un `allow` annulé par un `deny`), `inert` (un `allow` large qui n'ouvre pas le break-glass, faute de le nommer).
+La réponse donne `outcome` (`allowed`, `denied_by_policy`, `no_policy`, `conditions_not_met`) et chaque politique qui couvre la question, avec sa part : `decides` (elle donne la réponse), `overridden` (un `allow` annulé par un `deny`), `inert` (un `allow` large qui n'ouvre pas le break-glass, faute de le nommer), `unmet` (un `allow` dont une condition n'est pas remplie). Sans `context`, la question est posée maintenant, d'une adresse inconnue et sans second facteur.
 
 L'essai rend le motif pour lequel la création serait refusée (`refusal`), la politique qui fait déjà la même chose (`redundant`), celles d'effet contraire qui se croisent avec elle (`overlaps`) et, pour chaque question, la réponse avant et après. Celles d'un autre rôle (`otherRoles`) ne comptent que pour qui porte les deux rôles.
 
@@ -85,7 +126,7 @@ L'essai rend le motif pour lequel la création serait refusée (`refusal`), la p
 
 **Trois limites à garder en tête :**
 
-- « Autorisé » ne veut pas dire que la session s'ouvrira : l'approbation, l'épinglage de la cible, les quotas et le second facteur se décident ailleurs.
+- « Autorisé » ne veut pas dire que la session s'ouvrira : l'approbation, l'épinglage de la cible et les quotas se décident ailleurs.
 - La réponse vaut pour maintenant. Un refus d'hier s'explique avec les politiques et les rôles d'aujourd'hui, et un rôle gagné n'entre dans le jeton qu'à la connexion suivante.
 - Une ressource ou un compte cible qui n'existe pas reçoit une réponse aussi : Authorization ne connaît que les noms.
 

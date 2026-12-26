@@ -20,6 +20,7 @@ func CallerRules() []mtls.Rule {
 		{Method: http.MethodPost, Path: "/internal/v1/approval-requests/{request_id}/approve", Template: true, Callers: []string{mtls.SessionBroker}},
 		{Method: http.MethodPost, Path: "/internal/v1/approval-requests/{request_id}/reject", Template: true, Callers: []string{mtls.SessionBroker}},
 		{Method: http.MethodPost, Path: "/internal/v1/approval-requests/{request_id}/cancel", Template: true, Callers: []string{mtls.SessionBroker}},
+		{Method: http.MethodPost, Path: "/internal/v1/approval-requests/{request_id}/consume", Template: true, Callers: []string{mtls.SessionBroker}},
 		{Method: http.MethodGet, Path: "/metrics", Callers: []string{mtls.Any}},
 		{Path: "/healthz", Callers: []string{mtls.Any}},
 	}

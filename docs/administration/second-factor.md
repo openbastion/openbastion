@@ -21,12 +21,12 @@ Un utilisateur sans second facteur qui se connecte reçoit `enrollment_required`
 
 ```sh
 # un compte local, par son nom
-openbastion-cli mfa enrollment-code -authn https://authentication:8086 -local alice
+openbastion-cli mfa enrollment-code -authn unix:///run/openbastion/authentication/internal.sock -local alice
 # un compte d'annuaire, par son nom de connexion (sAMAccountName ou uid) : le compte ldap:<id>
 # n'existe qu'après sa première connexion
-openbastion-cli mfa enrollment-code -authn https://authentication:8086 -directory alice
+openbastion-cli mfa enrollment-code -authn unix:///run/openbastion/authentication/internal.sock -directory alice
 # plusieurs annuaires (IDENTITY_PROVIDERS_FILE, ADR-0076) : l'alice de l'annuaire corp-ad, pas une autre
-openbastion-cli mfa enrollment-code -authn https://authentication:8086 -directory alice -directory-id corp-ad
+openbastion-cli mfa enrollment-code -authn unix:///run/openbastion/authentication/internal.sock -directory alice -directory-id corp-ad
 ```
 
 Le code est **affiché une seule fois**, vaut **24 heures**, sert **une fois** ; un nouveau code annule le précédent. Remettez-le à l'utilisateur **par un autre canal** que son mot de passe (en personne, par téléphone). L'utilisateur saisit ce code dans l'Admin UI, reçoit son secret (base32 et URI `otpauth://`, à recopier dans son application : pas de QR code), puis saisit un premier code pour confirmer. Le code d'enrôlement est alors brûlé.
@@ -36,7 +36,7 @@ Un compte déjà enrôlé ne peut pas être réenrôlé, même avec un code vala
 ## Appareil perdu
 
 ```sh
-openbastion-cli mfa reset -authn https://authentication:8086 -username alice     # ldap:<id> pour un compte d'annuaire
+openbastion-cli mfa reset -authn unix:///run/openbastion/authentication/internal.sock -username alice     # ldap:<id> pour un compte d'annuaire
 ```
 
 Le secret, les clés et les **codes de récupération** sont oubliés ; l'utilisateur se réenrôle avec un nouveau code.
@@ -63,6 +63,8 @@ C'est un moyen de plus de passer le second facteur, **qui ne résiste pas à l'h
 - À la connexion locale ou LDAP, le mot de passe reste obligatoire. La confiance ne dispense que du second facteur, si le jeton appartient au compte et n'a pas expiré. L'expiration est fixe : un usage ne la prolonge pas. OIDC ne passe jamais par ce mécanisme.
 - **Jamais pour un rôle strict** (`MFA_PHISHING_RESISTANT_ROLES`) : WebAuthn reste obligatoire. À sa prochaine connexion, un compte devenu strict perd ses appareils de confiance.
 - Le titulaire voit les appareils et leur expiration dans `Profil` et peut retirer chacun. `openbastion-cli mfa reset` efface aussi les appareils de confiance. La création, la révocation et la suppression liée à un rôle strict sont auditées avant mutation ; si l'audit échoue, l'action échoue.
+
+- **Un appareil de confiance ne remplit pas la condition `secondFactor` d'une politique** (ADR-0236) : elle demande que le second facteur ait été donné à cette connexion.
 
 **Risque accepté :** un malware qui vole à la fois le mot de passe et le cookie du profil peut contourner le second facteur pendant la période restante. N'activez cette option que si ce compromis est acceptable ; elle reste désactivée par défaut et n'est jamais offerte aux rôles stricts.
 
@@ -115,10 +117,10 @@ TOTP arrête un mot de passe volé, pas l'hameçonnage : un faux site qui relaie
 - **Une clé perdue**, parmi plusieurs : l'administrateur la révoque seule, les autres restent ; si c'était la dernière d'un rôle strict, l'enrôlement est redemandé à la connexion suivante.
 
 ```sh
-openbastion-cli mfa keys -authn https://authentication:8086 -username alice
+openbastion-cli mfa keys -authn unix:///run/openbastion/authentication/internal.sock -username alice
 #   q2Lr…Xw  name "YubiKey du bureau"  enrolled 2026-11-01T09:12:03Z  last used 2026-11-01T10:40:51Z
 #   9fTn…Aq  name ""  enrolled 2026-11-01T09:20:44Z  last used never
-openbastion-cli mfa revoke-key -authn https://authentication:8086 -username alice -key q2Lr…Xw
+openbastion-cli mfa revoke-key -authn unix:///run/openbastion/authentication/internal.sock -username alice -key q2Lr…Xw
 ```
 
 **Le nom d'une clé** (ADR-0175) : son titulaire le donne à l'enrôlement (champ facultatif de l'assistant) et le change dans le portail (`Profil`, « Renommer »). Il sert à reconnaître la clé à révoquer ; il ne décide rien, et c'est le texte de l'utilisateur : un nom trompeur (« clé de l'administrateur ») reste possible, la date d'ajout et de dernière connexion font foi. La CLI le cite entre guillemets. Un renommage est écrit à l'audit (`auth.device_renamed`, ancien et nouveau nom) **avant** d'être fait. Une clé enrôlée avant ADR-0175 n'a pas de nom (`""`).

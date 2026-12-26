@@ -21,7 +21,7 @@ project:
     internal_messages: docs/api/grpc/README.md
     state_and_limits: NOTES_SANDBOX.md
 
-services:                    # identité mTLS = nom ; ports par défaut (architecture/service-pattern.md)
+services:                    # identité mTLS = nom ; ports habituels, la socket étant le défaut sous mTLS (ADR-0235, architecture/service-pattern.md)
   api-gateway:      {path: services/access/api-gateway,              port: 8080, public: true}
   password-vault:   {path: services/vault/password-vault,            port: 8081}
   audit-service:    {path: services/recording-audit/audit-service,   port: 8082}
@@ -43,6 +43,7 @@ libraries:
   services/proxy/rdp-vnc-proxy: runtime exécutable, tickets à usage unique, relais WebSocket binaire et cycle de vie proxycore ; VNC, et RDP, ouvert par défaut depuis le 13 novembre 2026 (RDP_ENABLED=false au Broker ou au proxy le ferme, ADR-0088)
   pkg/mtls: identité par certificat (ADR-0010) — stdlib seulement
   pkg/migrate: migrations versionnées (ADR-0030) — stdlib seulement
+  pkg/accesscontext: faits d'une requête dont dépendent les conditions d'accès, écrits par la Gateway seule (ADR-0236) — stdlib seulement
   pkg/refusalbudget: budget des refus audités (ADR-0020, ADR-0024) — stdlib seulement
   pkg/accesschange: outbox des changements d'accès signalés au Session Broker (ADR-0223) — stdlib seulement
   pkg/webhook: webhook sortant signé — URL vérifiée et jamais écrite, pas de redirection (ADR-0013, ADR-0045) — stdlib seulement
