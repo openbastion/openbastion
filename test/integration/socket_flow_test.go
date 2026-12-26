@@ -4,12 +4,13 @@
 package integration_test
 
 import (
-	"bufio"
 	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -72,37 +73,44 @@ func (h *socketHost) start(t *testing.T, bin, service string, extraEnv ...string
 	return nil
 }
 
-// tcpPorts is the TCP ports the process listens on, as the kernel has them.
-func (m *mtlsProc) tcpPorts(t *testing.T) []string {
+// tcpPorts is the ports this test's user listens on, as the kernel has them. Not those of one
+// process: the services hide their open files, the test's user included.
+func tcpPorts(t *testing.T) map[string]bool {
 	t.Helper()
-	fds := fmt.Sprintf("/proc/%d/fd", m.cmd.Process.Pid)
-	entries, err := os.ReadDir(fds)
-	if err != nil {
-		t.Fatal(err)
-	}
-	mine := map[string]bool{}
-	for _, e := range entries {
-		if link, err := os.Readlink(filepath.Join(fds, e.Name())); err == nil {
-			mine[link] = true
-		}
-	}
-	var ports []string
-	for _, table := range []string{"tcp", "tcp6"} {
-		f, err := os.Open(fmt.Sprintf("/proc/%d/net/%s", m.cmd.Process.Pid, table))
-		if table == "tcp6" && os.IsNotExist(err) {
+	ports := map[string]bool{}
+	for _, table := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
+		raw, err := os.ReadFile(table)
+		if table == "/proc/net/tcp6" && os.IsNotExist(err) {
 			continue // a kernel with no IPv6
 		}
 		if err != nil {
 			t.Fatal(err)
 		}
-		for lines := bufio.NewScanner(f); lines.Scan(); {
+		for _, line := range strings.Split(string(raw), "\n") {
 			const listening = "0A"
-			if c := strings.Fields(lines.Text()); len(c) > 9 && c[3] == listening && mine["socket:["+c[9]+"]"] {
-				ports = append(ports, c[1])
+			c := strings.Fields(line)
+			if len(c) < 8 || c[3] != listening || c[7] != strconv.Itoa(os.Getuid()) {
+				continue
 			}
+			port, err := strconv.ParseUint(c[1][strings.LastIndex(c[1], ":")+1:], 16, 16)
+			if err != nil {
+				t.Fatalf("%s: %q: %v", table, line, err)
+			}
+			ports[strconv.FormatUint(port, 10)] = true
 		}
-		_ = f.Close()
 	}
+	return ports
+}
+
+// opened is the ports of after that before does not have, in order.
+func opened(before, after map[string]bool) []string {
+	var ports []string
+	for port := range after {
+		if !before[port] {
+			ports = append(ports, port)
+		}
+	}
+	slices.Sort(ports)
 	return ports
 }
 
@@ -120,6 +128,7 @@ func TestSockets_ASessionAcrossRealProcessesWithoutTheirPorts(t *testing.T) {
 	audit, authz, authn := "AUDIT_URL="+h.address(mtls.AuditService), "AUTHORIZATION_URL="+h.address(mtls.Authorization), "AUTHENTICATION_URL="+h.address(mtls.Authentication)
 	vault, workflow, broker := "VAULT_URL="+h.address(mtls.PasswordVault), "WORKFLOW_SERVICE_URL="+h.address(mtls.WorkflowService), "SESSION_BROKER_URL="+h.address(mtls.SessionBroker)
 
+	before := tcpPorts(t)
 	services := map[string]*mtlsProc{
 		mtls.AuditService:    h.start(t, auditBin, mtls.AuditService),
 		mtls.Authorization:   h.start(t, build("services/access/authorization/cmd/authorization"), mtls.Authorization, audit, authn),
@@ -130,18 +139,12 @@ func TestSockets_ASessionAcrossRealProcessesWithoutTheirPorts(t *testing.T) {
 		mtls.SessionBroker: h.start(t, build("services/access/session-broker/cmd/session-broker"), mtls.SessionBroker,
 			authz, vault, audit, workflow, authn, "SSH_PROXY_URL=https://"+sshProxy),
 	}
-	proxy := h.start(t, build("services/proxy/ssh-proxy/cmd/ssh-proxy"), mtls.SSHProxy, vault, audit, "RECORDER_URL="+h.address(mtls.CommandRecorder),
+	h.start(t, build("services/proxy/ssh-proxy/cmd/ssh-proxy"), mtls.SSHProxy, vault, audit, "RECORDER_URL="+h.address(mtls.CommandRecorder),
 		"RECORDING_POLICY=required", "SSH_PORT="+sshPort, "INTERNAL_LISTEN="+h.address(mtls.SSHProxy)+",tcp://"+sshProxy)
 	startService(t, h.root, gatewayBin, "20621", h.p.env(mtls.APIGateway, authn, broker, vault, authz, audit, workflow,
 		"COMMAND_RECORDER_URL="+h.address(mtls.CommandRecorder))...)
-	for service, proc := range services {
-		if ports := proc.tcpPorts(t); len(ports) != 0 {
-			t.Errorf("%s listens on TCP as well: %v", service, ports)
-		}
-	}
-
-	if ports := proxy.tcpPorts(t); len(ports) != 2 {
-		t.Errorf("the SSH Proxy was given two ports, and has %v", ports)
+	if ports := opened(before, tcpPorts(t)); !slices.Equal(ports, []string{"20621", "20622", sshPort}) {
+		t.Errorf("only the Gateway and the SSH Proxy were given ports, and these are open: %v", ports)
 	}
 
 	// The operator's tool takes the same addresses.
