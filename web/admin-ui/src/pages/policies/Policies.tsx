@@ -12,7 +12,8 @@ import { ExplainAccess } from "./ExplainAccess";
 import { PolicyList } from "./PolicyList";
 import { PolicyCreationProof, creationRefusal } from "./PolicyCreationProof";
 import { Trial } from "./Trial";
-import { isExact, validSimulation, type Candidate, type Simulation } from "./policyData";
+import { ConditionFields, SupposedFields } from "./PolicyConditions";
+import { conditionsOf, isExact, mayHaveConditions, noConditions, nothingSupposed, supposed, validSimulation, type Candidate, type Simulation } from "./policyData";
 
 // The "Politiques" tab of Privileged access: the tab carries the heading and the resource patterns.
 // Reading the policies and creating them are two rights (ADR-0225): each part follows its own.
@@ -41,7 +42,9 @@ export function PolicyForm({ onCreated, credentials }: { onCreated?: () => void;
   const { can, visible } = useCapabilities();
   const mayCreate = visible("policies.create"); // else the form only tries
   const [f, setF] = useState(blank);
+  const [conditions, setConditions] = useState(noConditions);
   const [question, setQuestion] = useState(noQuestion);
+  const [context, setContext] = useState(nothingSupposed);
   const [busy, setBusy] = useState<"create" | "try">();
   const [error, setError] = useState<unknown>();
   const [ok, setOk] = useState<string>();
@@ -64,7 +67,19 @@ export function PolicyForm({ onCreated, credentials }: { onCreated?: () => void;
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    void (mayCreate ? create(f) : tryIt());
+    if (!mayCreate) return void tryIt();
+    const policy = written();
+    if (policy) void create(policy);
+  }
+
+  // The policy the form says. Conditions where none can be are said, never left out: without them the
+  // policy would give more than was asked for.
+  function written(): Candidate | undefined {
+    const asked = conditionsOf(conditions);
+    const problem = !asked ? undefined : !mayHaveConditions(f) ? "onlySessions" : conditions.time && conditions.days.length === 0 ? "noDay" : undefined;
+    if (!problem) return asked ? { ...f, conditions: asked } : f;
+    changed();
+    setError(new Error(t(`policies.conditions.errors.${problem}`)));
   }
 
   async function create(policy: Candidate, proof?: Record<string, unknown>) {
@@ -77,6 +92,7 @@ export function PolicyForm({ onCreated, credentials }: { onCreated?: () => void;
       setAsked(undefined);
       setOk(t("policies.created", { name: policy.name }));
       setF(blank);
+      setConditions(noConditions());
       setQuestion(noQuestion);
       onCreated?.();
     } catch (err) {
@@ -91,6 +107,8 @@ export function PolicyForm({ onCreated, credentials }: { onCreated?: () => void;
 
   async function tryIt() {
     if (!form.current?.querySelector("form")?.reportValidity()) return;
+    const policy = written();
+    if (!policy) return;
     changed();
     const request = ++latest.current;
     // Asked of the policy itself when its patterns are exact, else of what was typed for it.
@@ -99,7 +117,7 @@ export function PolicyForm({ onCreated, credentials }: { onCreated?: () => void;
     const asked = resource && action ? { resource, action } : undefined;
     setBusy("try");
     try {
-      const result = await api.request<unknown>("POST", "/policies/simulate", { policy: f, questions: asked ? [{ roles: [f.role], ...asked }] : [] });
+      const result = await api.request<unknown>("POST", "/policies/simulate", { policy, questions: asked ? [{ roles: [f.role], ...asked }] : [], ...supposed(context) });
       if (request !== latest.current) return;
       if (!validSimulation(result, asked ? 1 : 0)) throw new Error(t("policies.unreadable"));
       setTrial({ result, asked });
@@ -147,6 +165,7 @@ export function PolicyForm({ onCreated, credentials }: { onCreated?: () => void;
             <option value="deny">{t("policies.form.deny")}</option>
           </Select>
         </FormField>
+        <ConditionFields value={conditions} onChange={(change) => { changed(); setConditions({ ...conditions, ...change }); }} />
         {can("policies.read") ? (
           <>
             <FormField id="policy-try-resource" label={t("policies.try.resource")} description={t("policies.try.help")}>
@@ -155,6 +174,7 @@ export function PolicyForm({ onCreated, credentials }: { onCreated?: () => void;
             <FormField id="policy-try-action" label={t("policies.try.action")}>
               <Input maxLength={256} value={question.action} onChange={ask("action")} />
             </FormField>
+            <SupposedFields id="policy-try" value={context} onChange={(change) => { changed(); setContext({ ...context, ...change }); }} />
           </>
         ) : null}
       </FormCard>

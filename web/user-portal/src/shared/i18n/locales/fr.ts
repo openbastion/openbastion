@@ -956,6 +956,17 @@ const fr = {
     intro: "Vos clés, passkeys et appareils de confiance. Renommer une clé ne change que son nom ; retirer la confiance d'un appareil fera redemander le second facteur.",
     back: "Retour à la sécurité",
   },
+  // The conditions of an access (ADR-0236): the kind that closes it, never its hours or its networks.
+  conditions: {
+    closed: "pas ouvert maintenant",
+    now: (why: string) => `Cet accès n'est pas ouvert maintenant : ${why}.`,
+    refused: (why: string) => `Accès refusé pour l'instant : ${why}.`,
+    why: {
+      time: "il n'est pas ouvert à cette heure",
+      network: "il n'est pas ouvert depuis ce réseau",
+      second_factor: "il demande un second facteur présenté à la connexion, et un appareil de confiance ne suffit pas",
+    },
+  },
   catalogue: {
     expired: "Votre connexion a expiré.",
     signInAgain: "Se reconnecter",

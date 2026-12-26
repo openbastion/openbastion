@@ -2,6 +2,8 @@
 // only (ADR-0036 rule 5): never in localStorage, sessionStorage or a cookie — a script injected
 // into the page finds nothing to read back.
 
+import type { ConditionKind } from "./conditions";
+
 export class ApiError extends Error {
   // body: the answer decoded as JSON, when it is — a login that needs a second factor carries its
   // challenge there (ADR-0062).
@@ -485,6 +487,7 @@ export const terminationOutcomes = ["terminated", "forbidden", "not_found", "not
 export type TerminationOutcome = (typeof terminationOutcomes)[number];
 
 // GET /me/accounts (ADR-0161): the accounts the caller may open a session on, as the
-// Authorization Service decides — never a target address or a login name.
-export interface UsableAccount { id: string; name: string; protocol: string; approvalRequired: boolean }
+// Authorization Service decides — never a target address or a login name. unmet: the conditions that close
+// the account now (ADR-0236).
+export interface UsableAccount { id: string; name: string; protocol: string; approvalRequired: boolean; unmet?: ConditionKind[] }
 export interface UsableAccounts { accounts: UsableAccount[]; truncated: boolean }
