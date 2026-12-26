@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/domain"
 )
@@ -51,15 +50,6 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/internal/v1/workbench", s.handleWorkbench)
 	mux.HandleFunc("/healthz", s.handleHealthz)
 	return mux
-}
-
-func CallerRules() []mtls.Rule {
-	return []mtls.Rule{
-		{Method: http.MethodPost, Path: "/internal/v1/establish-session", Callers: []string{mtls.SessionBroker}},
-		{Method: http.MethodPost, Path: "/internal/v1/revoke-session", Callers: []string{mtls.SessionBroker}},
-		{Method: http.MethodGet, Path: "/internal/v1/workbench", Callers: []string{mtls.APIGateway}},
-		{Method: http.MethodGet, Path: "/healthz", Callers: []string{mtls.Any}},
-	}
 }
 
 func (s *HTTPServer) handleHealthz(w http.ResponseWriter, r *http.Request) {

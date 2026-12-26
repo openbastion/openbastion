@@ -22,14 +22,17 @@ LDFLAGS := -X github.com/openbastion/openbastion/pkg/buildinfo.Version=$(BUILD_V
 ## identité dans $(PKI_DIR) (voir `make pki`). `make run-X INTERNAL_TLS=disabled`
 ## lance sans certificats, en HTTP clair : développement uniquement, annoncé en
 ## avertissement par chaque service.
+## Sous mTLS, les services se parlent par des sockets Unix sous $(SOCKET_DIR) (ADR-0235) ; sans,
+## par les ports par défaut de chaque cmd/main.go. Aucune adresse n'est donc à donner ici.
 INTERNAL_TLS ?= required
 PKI_DIR ?= .pki
+SOCKET_DIR ?= $(CURDIR)/.run
 ifeq ($(INTERNAL_TLS),disabled)
-SCHEME := http
 tls = INTERNAL_TLS=disabled
+RECORDER_URL ?= http://127.0.0.1:8087
 else
-SCHEME := https
-tls = INTERNAL_TLS=$(INTERNAL_TLS) TLS_CERT_FILE=$(PKI_DIR)/$(1)/cert.pem TLS_KEY_FILE=$(PKI_DIR)/$(1)/key.pem TLS_CA_FILE=$(PKI_DIR)/ca.pem
+RECORDER_URL ?= unix://$(SOCKET_DIR)/command-recorder/internal.sock
+tls = mkdir -p -m 0750 $(SOCKET_DIR)/$(1) && INTERNAL_SOCKET_DIR=$(SOCKET_DIR) INTERNAL_TLS=$(INTERNAL_TLS) TLS_CERT_FILE=$(PKI_DIR)/$(1)/cert.pem TLS_KEY_FILE=$(PKI_DIR)/$(1)/key.pem TLS_CA_FILE=$(PKI_DIR)/ca.pem
 endif
 
 .PHONY: build version version-check test fuzz test-rdp-interop test-rsync-interop test-rdp-recording test-rdp-windows test-video-restore test-integration test-postgres test-compose vuln scan-images scan-postgres-image ui-build ui-build-takeover ui-build-terminal ui-test ui-icons ui-tokens-test vet pki proto-tools proto-gen proto-lint db-pool-budget-check run-vault run-audit run-authorization run-authentication run-broker run-ssh-proxy run-rdp-vnc-proxy run-database-proxy run-recorder run-video-recorder run-workflow-service run-gateway clean license-check adr-index-check help help-check agent-tooling-test
@@ -435,7 +438,7 @@ scan-postgres-image: ## Image PostgreSQL 16 durcie seule, analysée par Trivy (A
 pki: ## Autorité et identités de développement dans PKI_DIR (.pki ; ADR-0010, jamais commité)
 	$(GO) run ./pkg/mtls/cmd/openbastion-pki all --dir $(PKI_DIR)
 
-## Lance chaque service en local (ports par défaut : voir chaque cmd/main.go).
+## Lance chaque service en local.
 ## Sous mTLS (défaut), lancer d'abord `make pki`.
 run-vault: ## Lance le Password Vault en local (mTLS ; INTERNAL_TLS=disabled en dev)
 	$(call tls,password-vault) $(GO) run ./services/vault/password-vault/cmd/password-vault
@@ -450,23 +453,21 @@ run-authentication: ## Lance le service Authentication en local
 # BREAKGLASS_ENABLED=true autorise ce proxy à honorer un break-glass (ADR-0009), voir run-broker.
 # Sous mTLS, l'identité du proxy est celle de son certificat : ne pas fixer PROXY_SERVICE_ID.
 run-ssh-proxy: ## Lance le SSH Proxy en local (enregistrement requis : RECORDER_URL, ADR-0008)
-	$(call tls,ssh-proxy) RECORDER_URL=$(SCHEME)://127.0.0.1:8087 \
+	$(call tls,ssh-proxy) RECORDER_URL=$(RECORDER_URL) \
 		$(GO) run ./services/proxy/ssh-proxy/cmd/ssh-proxy
 # TARGET_TLS_ROOTS_FILE is an explicit trust bundle for graphical targets; no system roots are implicit.
 run-rdp-vnc-proxy: ## Lance le proxy RDP/VNC en local (TARGET_TLS_ROOTS_FILE explicite)
-	$(call tls,rdp-vnc-proxy) VAULT_URL=$(SCHEME)://127.0.0.1:8081 AUDIT_URL=$(SCHEME)://127.0.0.1:8082 \
-		VIDEO_RECORDER_GRPC_URL=$(SCHEME)://127.0.0.1:8089 TARGET_TLS_ROOTS_FILE=$(TARGET_TLS_ROOTS_FILE) \
+	$(call tls,rdp-vnc-proxy) TARGET_TLS_ROOTS_FILE=$(TARGET_TLS_ROOTS_FILE) \
 		$(GO) run ./services/proxy/rdp-vnc-proxy/cmd/rdp-vnc-proxy
 # DATABASE_ENGINES nomme les moteurs servis ; vide, le proxy n'en ouvre aucun (ADR-0237).
 run-database-proxy: ## Lance le Database Proxy en local (PostgreSQL ; TARGET_TLS_ROOTS_FILE explicite, ADR-0237)
-	$(call tls,database-proxy) VAULT_URL=$(SCHEME)://127.0.0.1:8081 AUDIT_URL=$(SCHEME)://127.0.0.1:8082 \
-		COMMAND_RECORDER_URL=$(SCHEME)://127.0.0.1:8087 DATABASE_ENGINES=postgresql TARGET_TLS_ROOTS_FILE=$(TARGET_TLS_ROOTS_FILE) \
+	$(call tls,database-proxy) DATABASE_ENGINES=postgresql TARGET_TLS_ROOTS_FILE=$(TARGET_TLS_ROOTS_FILE) \
 		$(GO) run ./services/proxy/database-proxy/cmd/database-proxy
 run-recorder: ## Lance le Command Recorder en local
-	$(call tls,command-recorder) AUTHORIZATION_URL=$(SCHEME)://127.0.0.1:8083 AUDIT_URL=$(SCHEME)://127.0.0.1:8082 \
+	$(call tls,command-recorder) \
 		$(GO) run ./services/recording-audit/command-recorder/cmd/command-recorder
 run-video-recorder: ## Lance le Video Recorder en local
-	$(call tls,video-recorder) AUTHORIZATION_URL=$(SCHEME)://127.0.0.1:8083 AUDIT_URL=$(SCHEME)://127.0.0.1:8082 \
+	$(call tls,video-recorder) \
 		$(GO) run ./services/recording-audit/video-recorder/cmd/video-recorder
 # BREAKGLASS_MAX_MINUTES=30 active le break-glass (ADR-0009) ; absent ou 0 : désactivé.
 # Une demande break-glass attend l'accord d'une autre personne (ADR-0011) :
@@ -487,8 +488,7 @@ run-broker: ## Lance le Session Broker en local (variables du break-glass commen
 	$(call tls,session-broker) \
 		$(GO) run ./services/access/session-broker/cmd/session-broker
 run-workflow-service: ## Lance le Workflow Service en local
-	$(call tls,workflow-service) AUTHENTICATION_URL=$(SCHEME)://127.0.0.1:8086 \
-		AUTHORIZATION_URL=$(SCHEME)://127.0.0.1:8083 AUDIT_URL=$(SCHEME)://127.0.0.1:8082 \
+	$(call tls,workflow-service) \
 		$(GO) run ./services/access/workflow-service/cmd/workflow-service
 # Le listener public de la Gateway reste en HTTP (le TLS se termine à l'arête) ;
 # elle a une identité pour ses appels sortants.
@@ -506,8 +506,7 @@ run-workflow-service: ## Lance le Workflow Service en local
 # par X-Forwarded-For ; absente : personne, l'adresse du pair fait foi (ADR-0015). 0.0.0.0/0 et
 # les valeurs douteuses arrêtent la Gateway.
 run-gateway: ## Lance l'API Gateway en local (écoute publique en HTTP, TLS terminé à l'arête)
-	$(call tls,api-gateway) COMMAND_RECORDER_URL=$(SCHEME)://127.0.0.1:8087 \
-		WORKFLOW_SERVICE_URL=$(SCHEME)://127.0.0.1:8091 \
+	$(call tls,api-gateway) \
 		$(GO) run ./services/access/api-gateway/cmd/api-gateway
 
 clean: ## Vide les caches de construction et de tests de Go

@@ -183,7 +183,7 @@ func runService() {
 	// login name (pkg/refusalbudget's strict defaults).
 	auditURL := os.Getenv("AUDIT_URL")
 	if auditURL == "" {
-		auditURL = rt.DefaultURL("127.0.0.1:8082")
+		auditURL = rt.DefaultAddress(mtls.AuditService, "127.0.0.1:8082")
 	}
 	audit, err := rt.Upstream(mtls.AuditService, auditURL)
 	if err != nil {
@@ -227,7 +227,7 @@ func runService() {
 		// not needed to start nor to answer: its sweep finds the same thing later.
 		brokerURL := os.Getenv("SESSION_BROKER_URL")
 		if brokerURL == "" {
-			brokerURL = rt.DefaultURL("127.0.0.1:8084")
+			brokerURL = rt.DefaultAddress(mtls.SessionBroker, "127.0.0.1:8084")
 		}
 		broker, err := rt.Upstream(mtls.SessionBroker, brokerURL)
 		if err != nil {

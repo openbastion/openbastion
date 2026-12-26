@@ -12,9 +12,8 @@ import (
 
 // ProbeSelf asks the running service, at path, whether it is up, as the service itself: under its
 // own identity, expecting its own on the other side (a healthcheck in an image with no shell,
-// ADR-0072). It asks 127.0.0.1:port or, when port is 0, every address of INTERNAL_LISTEN or PORT:
-// where the service was told to listen (ADR-0235). Nil means a 200 from each. Only a path of the
-// service's own.
+// ADR-0072). It asks 127.0.0.1:port or, when port is 0, every address the service listens on, read
+// from the same variables (ADR-0235). Nil means a 200 from each. Only a path of the service's own.
 func ProbeSelf(ctx context.Context, service string, port int, path string) error {
 	if port < 0 || port > 65535 || !strings.HasPrefix(path, "/") || strings.ContainsAny(path, "?#") {
 		return fmt.Errorf("mtls: probe of %s: port %d or path %q not usable", service, port, path)
@@ -25,8 +24,8 @@ func ProbeSelf(ctx context.Context, service string, port int, path string) error
 	}
 	l := Listen{{"tcp", ":" + strconv.Itoa(port)}}
 	if port == 0 {
-		if os.Getenv("INTERNAL_LISTEN") == "" && os.Getenv("PORT") == "" {
-			return fmt.Errorf("mtls: probe of %s: --port, INTERNAL_LISTEN or PORT must say where it listens", service)
+		if !rt.Enabled() && os.Getenv("INTERNAL_LISTEN") == "" && os.Getenv("PORT") == "" {
+			return fmt.Errorf("mtls: probe of %s without mutual TLS: --port, INTERNAL_LISTEN or PORT must say where it listens", service)
 		}
 		if l, err = rt.ListenFromEnv(""); err != nil {
 			return err

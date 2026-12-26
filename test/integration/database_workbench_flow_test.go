@@ -163,7 +163,9 @@ func startWorkbenchRig(t *testing.T, base int, adminUI, portal string) *workbenc
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	root, p := repoRoot(t), newTestPKI(t)
+	// The proxy listens where a deployment puts it: on its socket, and its two callers look for it there.
+	host := newSocketHost(t)
+	root, p := host.root, host.p
 	port := func(n int) string { return strconv.Itoa(base + n) }
 	at := func(n int) string { return "https://127.0.0.1:" + port(n) }
 	bin := func(path, name string) string { return buildBinary(t, root, path, name+"-237") }
@@ -193,13 +195,13 @@ func startWorkbenchRig(t *testing.T, base int, adminUI, portal string) *workbenc
 			"DATABASE_URL="+dsn, "KMS_KEY_HEX="+recorderKey, "AUTHORIZATION_URL="+at(2), "AUDIT_URL="+at(1))
 	}
 	recorder := startRecorder()
-	proxy := startMTLSService(t, root, bin("./services/proxy/database-proxy/cmd/database-proxy", "database-proxy"), port(6), p, mtls.DatabaseProxy,
+	proxy := host.start(t, bin("./services/proxy/database-proxy/cmd/database-proxy", "database-proxy"), mtls.DatabaseProxy,
 		"VAULT_URL="+at(4), "AUDIT_URL="+at(1), "COMMAND_RECORDER_URL="+at(5), "DATABASE_ENGINES=postgresql",
-		"TARGET_TLS_ROOTS_FILE="+authority, "TARGET_ALLOWED_CIDRS=127.0.0.0/8", "DATABASE_PROXY_PUBLIC_ENDPOINT=127.0.0.1:"+port(6))
+		"TARGET_TLS_ROOTS_FILE="+authority, "TARGET_ALLOWED_CIDRS=127.0.0.0/8")
 	broker := startMTLSService(t, root, bin("./services/access/session-broker/cmd/session-broker", "session-broker"), port(8), p, mtls.SessionBroker,
 		"AUTHORIZATION_URL="+at(2), "AUTHENTICATION_URL="+at(3), "VAULT_URL="+at(4), "AUDIT_URL="+at(1),
-		"DATABASE_PROXY_URL="+at(6), "BREAKGLASS_MAX_MINUTES=30", "BREAKGLASS_APPROVAL=disabled")
-	gateway := workbenchAPI{t, startService(t, root, bin("./services/access/api-gateway/cmd/api-gateway", "api-gateway"), port(9), p.env(mtls.APIGateway,
+		"INTERNAL_SOCKET_DIR="+host.dir, "BREAKGLASS_MAX_MINUTES=30", "BREAKGLASS_APPROVAL=disabled")
+	gateway := workbenchAPI{t, startService(t, root, bin("./services/access/api-gateway/cmd/api-gateway", "api-gateway"), port(9), p.env(mtls.APIGateway, "INTERNAL_SOCKET_DIR="+host.dir,
 		"AUTHENTICATION_URL="+at(3), "AUTHORIZATION_URL="+at(2), "SESSION_BROKER_URL="+at(8), "VAULT_URL="+at(4),
 		"COMMAND_RECORDER_URL="+at(5), "AUDIT_URL="+at(1), "CLIENT_LOGIN_BURST=100", "SESSION_ACTION_BURST=100", "SESSION_REQUEST_BURST=100", "VAULT_ACCOUNT_ACTION_BURST=50", "ADMIN_UI_DIR="+adminUI, "USER_PORTAL_DIR="+portal)...).baseURL}
 

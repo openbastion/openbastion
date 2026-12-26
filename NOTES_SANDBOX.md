@@ -8523,3 +8523,24 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Ajouté à l'ADR** : `INTERNAL_SOCKET_DIR`, pour une installation dont les sockets ne sont pas sous `/run/openbastion`. La Gateway refuse toute autre socket que lui désignerait le Broker.
 - **Choix renversables** : dans `SSH_PROXY_URLS`, deux adresses du même hôte et du même port comptent pour la même instance, même si leur chemin diffère ; le proxy RDP/VNC annonce par défaut la première adresse où il écoute.
 - **Limites** : l'observation et la prise de contrôle ont été jouées de bout en bout par des ports, et par socket seulement au niveau de la Gateway et du Broker. Le stockage S3 est simulé dans le parcours de l'écran, et la cible VNC aussi.
+
+## 26 décembre 2026 — La socket est le défaut, Docker Compose n'a plus de port interne, troisième PR (ADR-0235)
+
+- **Livré** : sous mTLS et sans réglage, chaque service interne écoute sur `/run/openbastion/<service>/internal.sock` et y cherche ses pairs. `PORT` redonne un port. Dans Compose, dix services perdent leurs onze ports ; un volume `sockets` donne à chacun son répertoire, et à ses appelants ce répertoire en lecture seule. `make run-*` fait de même sous `.run/`.
+- **Prouvé sur de vrais conteneurs, dans ce bac à sable** : les deux tests de la pile Compose passent (parcours SSH ; écran VNC avec enregistrement, prise de contrôle et relecture). Depuis un conteneur du même réseau, treize ports essayés sur neuf services : seuls 8080 et 2222 répondent. Sur processus réels, les parcours SSH et VNC n'ont plus que `INTERNAL_SOCKET_DIR` à donner. Le parcours SSH passe aussi par une commande approuvée par une autre personne (ADR-0228, incrément c2).
+- **Tenu par un test sans Docker** : `TestCompose_AServiceReachesOnlyTheSocketsOfThoseThatAdmitIt` lit `callers.go` et le fichier Compose, et refuse un montage en trop, un montage oublié, un port interne. 23 mutations, toutes tuées.
+- **Redis 8.12.2 vérifié** : sa socket répond en clair et sans certificat, il garde donc son port, comme PostgreSQL.
+- **Docker marche ici** : `dockerd --storage-driver=vfs`, et `docker pull` passe le mandataire. Seul `--build` n'a pas été essayé : les images de cet essai ont été assemblées à partir de binaires compilés hors de Docker. La CI, elle, construit les vraies.
+- **Effet hors de Compose** : un service lancé sans `PORT` n'ouvre plus son port. `docs/deployment/upgrades.md` dit quoi faire avant la mise à jour ; Kubernetes et plusieurs machines doivent donner `PORT`.
+- **Choix renversables** : les adresses sont écrites dans le fichier Compose bien qu'elles soient les défauts, pour qu'on les voie ; le Video Recorder refuse deux écouteurs à la même adresse, et non plus deux numéros de port égaux.
+- **Limites** : non essayé avec SELinux, AppArmor, un hôte autre que Linux, ni Prometheus lisant une socket. Base44 garde ses ports.
+
+## 26 décembre 2026 — Une base PostgreSQL s'interroge depuis la console, première PR (ADR-0237)
+
+- **Livré**, incrément (a) : le Database Proxy a un binaire, un moteur PostgreSQL et un atelier SQL, dans le User Portal et l'Admin UI : explorateur, éditeur, résultats, plan, transactions, modification d'une cellule. Le compte porte sa base et son mode, lecture seule par défaut. Migration Vault 018 ; `pkg/workbench`, `web/packages/workbench`. Éteint par défaut : `DATABASE_ENGINES`, et le profil Compose `database`.
+- **Prouvé sur processus réels** (`TestDatabaseWorkbench_*`) : services sous mTLS, vrai PostgreSQL 16 en TLS, vrai Chrome. Recorder arrêté, la requête n'atteint pas la base ; certificat d'un autre serveur refusé avant tout secret ; mot de passe et données lues absents des sorties des services ; session coupée pendant une requête ; page quittée, connexion fermée ; aucun défaut trouvé par axe à 1400 et 400 px. Le proxy y écoute sur sa socket (ADR-0235).
+- **Mutations** : 18 sur l'écran, 17 tuées ; la dernière est un contrôle redondant du nombre de connexions, déjà tenu par le bouton et par le proxy. Côté Go, la seule survivante est un contrôle redondant aussi.
+- **Trouvé par le vrai navigateur** : l'éditeur n'avait qu'une ligne de haut, sa classe de hauteur ne produisant aucun style dans le thème. Corrigé, avec une assertion.
+- **Choix renversables** : pas de `pgx`, un client écrit ici ; 10 000 requêtes et 32 Mio par session ; les connexions se ferment quand on quitte la page ; les mots de l'atelier vivent dans le paquet partagé ; pas de recherche dans l'éditeur.
+- **Lors d'une mise à jour** : l'atelier demande les nouvelles versions du Vault, du Broker, du Command Recorder et de la Gateway. Un ancien Command Recorder refuse l'entrée typée : la requête ne part pas.
+- **Limites** : PostgreSQL seulement ; mot de passe en ASCII imprimable ; la démonstration Base44 et le profil Compose `database` n'ont pas été joués sous Docker, seulement validés par `docker compose config`.

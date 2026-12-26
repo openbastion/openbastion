@@ -50,13 +50,13 @@ Un client SSH ne reçoit plus le texte de l'erreur réseau (« connection refuse
 
 ### Faire approuver une commande SSH (`review`, ADR-0228)
 
-- **Donnez `SESSION_BROKER_URL` au SSH Proxy**, et ouvrez-lui le réseau vers le port du Session Broker (8084 par défaut). Les fichiers Compose livrés le font. Sans cela, toute ligne sous `review` est refusée ; rien d'autre ne change.
+- **Donnez `SESSION_BROKER_URL` au SSH Proxy**, et ouvrez-lui l'accès au Session Broker (sa socket sur une même machine, son port sinon). Les fichiers Compose livrés le font. Sans cela, toute ligne sous `review` est refusée ; rien d'autre ne change.
 - **Mettez à jour le Vault en dernier**, après Workflow Service, Command Recorder, Session Broker, SSH Proxy et Gateway : lui seul permet d'enregistrer `review`, et un proxy plus ancien refuserait la connexion à ces comptes. Avant de revenir en arrière, retirez `review` des politiques.
 - Accordez `command:review` sur `command-review:account:{id}` avant de poser la première règle : sans approbateur, `review` vaut `deny`.
 
 ### Coupure en quelques secondes : les changements sont signalés
 
-- **Donnez `SESSION_BROKER_URL` à Authentication, Authorization et au Password Vault**, et ouvrez-leur le réseau vers le port du Session Broker (8084 par défaut). Les fichiers Compose livrés le font. Sans cela, rien ne tombe en panne : la coupure attend le balayage, et chaque service écrit une fois dans son journal qu'il ne peut pas prévenir le Broker.
+- **Donnez `SESSION_BROKER_URL` à Authentication, Authorization et au Password Vault**, et ouvrez-leur l'accès au Session Broker (sa socket sur une même machine, son port sinon). Les fichiers Compose livrés le font. Sans cela, rien ne tombe en panne : la coupure attend le balayage, et chaque service écrit une fois dans son journal qu'il ne peut pas prévenir le Broker.
 - L'ordre de mise à jour ci-dessus ne change pas. Un Broker plus ancien refuse ces appels ; les changements lui sont représentés pendant une heure.
 - Quatre migrations ajoutent des tables, sans fenêtre de maintenance : `018_reevaluation_requests.sql` (Broker), `004_access_changes.sql` (Authorization), `018_access_changes.sql` (Authentication), `014_access_changes.sql` (Vault).
 - Une politique `deny` trop large coupe maintenant les sessions en cours en une ou deux secondes, au lieu d'une minute.
@@ -169,3 +169,22 @@ La migration `021_session_metadata_unattested.sql` ajoute une table au Session B
 - **Mettez à jour tous les réplicas du Session Broker, l'Audit Service en marche.** Un ancien réplica n'écrit pas les nouvelles entrées : une session qu'il change pendant une panne reste bloquée comme avant.
 - Les sessions déjà bloquées avant la mise à jour le restent.
 - L'Audit Service n'a pas à être mis à jour.
+
+## ADR-0235 — les services d'une même machine passent des ports aux sockets Unix
+
+**Avec Docker Compose** : terminez les sessions ouvertes, puis lancez le `up` habituel. Les onze services internes n'ouvrent plus de port ; 8080 et 2222 ne changent pas. Les commandes `openbastion-cli` prennent la nouvelle adresse :
+
+```sh
+-authn unix:///run/openbastion/authentication/internal.sock
+-audit unix:///run/openbastion/audit-service/internal.sock
+```
+
+- **Mettez à jour tous les services ensemble**, ce que fait `up`. Une ancienne Gateway refuse la socket que donne un nouveau Session Broker.
+- **Si vous avez votre propre fichier Compose**, ou un fichier de surcharge avec `PORT` ou des adresses `https://…:808x`, il continue de fonctionner tant que le service et ses appelants gardent tous les deux le port. Un `PORT` donné à un seul côté rend le service injoignable.
+
+**Sans Docker Compose**, un service sans `PORT` ne s'ouvre plus sur son port habituel. Avant de mettre à jour, choisissez :
+
+- **garder les ports** : donnez `PORT` à chaque service interne (et `GRPC_PORT` au Video Recorder), et à chaque appelant l'adresse `https://hôte:port` de ses pairs, y compris sur `127.0.0.1`. **C'est le seul choix sur plusieurs machines ou sur Kubernetes** ;
+- **passer aux sockets** : créez `/run/openbastion/<service>`, en `0750`, un par service ([configuration](configuration.md#adresses-internes--port-ou-socket-unix-adr-0235)).
+
+Un service à qui il manque les deux refuse de démarrer et le dit dans son journal. Les sondes sans `--port` suivent d'elles-mêmes. Pour revenir en arrière, remettez `PORT` et les adresses `https://`.

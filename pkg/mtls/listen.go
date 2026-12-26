@@ -26,18 +26,19 @@ func (l Listen) String() string {
 }
 
 // ListenFromEnv reads INTERNAL_LISTEN, unix:///path and tcp://host:port addresses separated by
-// commas, or PORT, a TCP port on every interface, which is defaultPort when neither is set. Both at
-// once is an error: a port nobody meant to leave open must not come from a forgotten variable.
+// commas, or PORT, a TCP port on every interface. Both at once is an error: a port nobody meant to
+// leave open must not come from a forgotten variable. With neither, a service under mutual TLS
+// listens on its socket alone (ADR-0235); without mutual TLS, on defaultPort.
 func (rt *Runtime) ListenFromEnv(defaultPort string) (Listen, error) {
-	return rt.listenFrom("INTERNAL_LISTEN", "PORT", defaultPort)
+	return rt.listenFrom("INTERNAL_LISTEN", "PORT", internalSocket, defaultPort)
 }
 
 // GRPCListenFromEnv is ListenFromEnv for a service's gRPC listener: GRPC_LISTEN or GRPC_PORT.
 func (rt *Runtime) GRPCListenFromEnv(defaultPort string) (Listen, error) {
-	return rt.listenFrom("GRPC_LISTEN", "GRPC_PORT", defaultPort)
+	return rt.listenFrom("GRPC_LISTEN", "GRPC_PORT", grpcSocket, defaultPort)
 }
 
-func (rt *Runtime) listenFrom(listenName, portName, defaultPort string) (Listen, error) {
+func (rt *Runtime) listenFrom(listenName, portName, socket, defaultPort string) (Listen, error) {
 	addresses, port := os.Getenv(listenName), os.Getenv(portName)
 	switch {
 	case addresses != "" && port != "":
@@ -48,6 +49,8 @@ func (rt *Runtime) listenFrom(listenName, portName, defaultPort string) (Listen,
 			return nil, fmt.Errorf("%s: %s: %w — refusing to start", rt.service, listenName, err)
 		}
 		return l, nil
+	case port == "" && rt.Enabled():
+		return parseListen("unix://"+rt.socket(rt.service, socket), rt.mode)
 	case port == "":
 		port = defaultPort
 	}

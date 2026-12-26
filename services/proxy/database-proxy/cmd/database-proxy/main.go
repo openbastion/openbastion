@@ -84,7 +84,7 @@ func runService() {
 		log.Fatalf("database-proxy: DATABASE_PROXY_PUBLIC_ENDPOINT must be host:port or unix:///path, not a URL: %v", err)
 	}
 	upstream := func(variable, fallback, service string) mtls.Upstream {
-		u, err := rt.Upstream(service, env(variable, rt.DefaultURL(fallback)))
+		u, err := rt.Upstream(service, env(variable, rt.DefaultAddress(service, fallback)))
 		if err != nil {
 			log.Fatalf("database-proxy: %v", err)
 		}

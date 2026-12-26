@@ -59,10 +59,10 @@ func runService() {
 	if err != nil {
 		log.Fatalf("%v", err)
 	}
-	vaultURL := mustEnv("VAULT_URL", rt.DefaultURL("127.0.0.1:8081"))
-	auditURL := mustEnv("AUDIT_URL", rt.DefaultURL("127.0.0.1:8082"))
+	vaultURL := mustEnv("VAULT_URL", rt.DefaultAddress(mtls.PasswordVault, "127.0.0.1:8081"))
+	auditURL := mustEnv("AUDIT_URL", rt.DefaultAddress(mtls.AuditService, "127.0.0.1:8082"))
 	// Asked for the review of a command line, and for nothing else (ADR-0228 (c)).
-	brokerURL := mustEnv("SESSION_BROKER_URL", rt.DefaultURL("127.0.0.1:8084"))
+	brokerURL := mustEnv("SESSION_BROKER_URL", rt.DefaultAddress(mtls.SessionBroker, "127.0.0.1:8084"))
 	proxyID := mustEnv("PROXY_SERVICE_ID", mtls.SSHProxy)
 	if rt.Enabled() && proxyID != mtls.SSHProxy {
 		// Under mutual TLS the Vault takes this proxy's identity from its

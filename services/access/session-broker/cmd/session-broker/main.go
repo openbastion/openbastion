@@ -65,14 +65,14 @@ func runService() {
 	if err != nil {
 		log.Fatalf("%v", err)
 	}
-	authzURL := mustEnv("AUTHORIZATION_URL", rt.DefaultURL("127.0.0.1:8083"))
-	authenticationURL := mustEnv("AUTHENTICATION_URL", rt.DefaultURL("127.0.0.1:8086"))
-	vaultURL := mustEnv("VAULT_URL", rt.DefaultURL("127.0.0.1:8081"))
-	auditURL := mustEnv("AUDIT_URL", rt.DefaultURL("127.0.0.1:8082"))
-	workflowURL := mustEnv("WORKFLOW_SERVICE_URL", rt.DefaultURL("127.0.0.1:8091"))
-	sshProxyURLs := proxyURLsFor(rt, mtls.SSHProxy, "SSH_PROXY_URLS", "SSH_PROXY_URL", rt.DefaultURL("127.0.0.1:8085"))
-	vncProxyURLs := proxyURLsFor(rt, mtls.RDPVNCProxy, "RDP_VNC_PROXY_URLS", "RDP_VNC_PROXY_URL", rt.DefaultURL("127.0.0.1:8090"))
-	databaseProxyURLs := proxyURLsFor(rt, mtls.DatabaseProxy, "DATABASE_PROXY_URLS", "DATABASE_PROXY_URL", rt.DefaultURL("127.0.0.1:8092"))
+	authzURL := mustEnv("AUTHORIZATION_URL", rt.DefaultAddress(mtls.Authorization, "127.0.0.1:8083"))
+	authenticationURL := mustEnv("AUTHENTICATION_URL", rt.DefaultAddress(mtls.Authentication, "127.0.0.1:8086"))
+	vaultURL := mustEnv("VAULT_URL", rt.DefaultAddress(mtls.PasswordVault, "127.0.0.1:8081"))
+	auditURL := mustEnv("AUDIT_URL", rt.DefaultAddress(mtls.AuditService, "127.0.0.1:8082"))
+	workflowURL := mustEnv("WORKFLOW_SERVICE_URL", rt.DefaultAddress(mtls.WorkflowService, "127.0.0.1:8091"))
+	sshProxyURLs := proxyURLsFor(rt, mtls.SSHProxy, "SSH_PROXY_URLS", "SSH_PROXY_URL", rt.DefaultAddress(mtls.SSHProxy, "127.0.0.1:8085"))
+	vncProxyURLs := proxyURLsFor(rt, mtls.RDPVNCProxy, "RDP_VNC_PROXY_URLS", "RDP_VNC_PROXY_URL", rt.DefaultAddress(mtls.RDPVNCProxy, "127.0.0.1:8090"))
+	databaseProxyURLs := proxyURLsFor(rt, mtls.DatabaseProxy, "DATABASE_PROXY_URLS", "DATABASE_PROXY_URL", rt.DefaultAddress(mtls.DatabaseProxy, "127.0.0.1:8092"))
 
 	var poolDB *sql.DB
 	var poolConfig dbpool.Config

@@ -34,7 +34,7 @@ Les messages échangés avec le navigateur sont dans `pkg/workbench` ; leur pend
 
 ## Réglages
 
-Port 8092, mTLS. Les variables sont dans [la configuration](../../../docs/deployment/configuration.md) ; `DATABASE_ENGINES` vide, il ne sert aucun moteur.
+Sous mTLS, il écoute sur sa socket, ou sur le port que `PORT` donne (8092 d'habitude). Les variables sont dans [la configuration](../../../docs/deployment/configuration.md) ; `DATABASE_ENGINES` vide, il ne sert aucun moteur.
 
 ## Tests
 

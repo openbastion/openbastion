@@ -182,7 +182,7 @@ echo "head-own-after $(s3 -I https://seaweedfs:8333/openbastion-recordings)"
 	cliUser := func(name, password, roles string) {
 		t.Helper()
 		out := run(t, password+"\n", "run", "--rm", "-T", "cli", "user", "create",
-			"-authn", "https://authentication:8086", "-username", name, "-roles", roles)
+			"-authn", "unix:///run/openbastion/authentication/internal.sock", "-username", name, "-roles", roles)
 		if !strings.Contains(out, "user "+name+" created") {
 			t.Fatalf("cli user create %s: %s", name, out)
 		}
@@ -256,7 +256,7 @@ echo "head-own-after $(s3 -I https://seaweedfs:8333/openbastion-recordings)"
 			gatewayURL: gatewayURL, haGatewayURL: gatewayURL, api: api, haAPI: api, stepUpToken: operatorToken, auditorToken: auditorToken}}
 		admin := &takeoverAdmin{}
 		admin.token, admin.secret, admin.step = enrollSecondFactor(t, gatewayURL, "helper", "helper-password-123", func() string {
-			out := run(t, "", "run", "--rm", "-T", "cli", "mfa", "enrollment-code", "-authn", "https://authentication:8086", "-local", "helper")
+			out := run(t, "", "run", "--rm", "-T", "cli", "mfa", "enrollment-code", "-authn", "unix:///run/openbastion/authentication/internal.sock", "-local", "helper")
 			code := enrollmentCodeIn.FindStringSubmatch(out)
 			if code == nil {
 				t.Fatalf("no enrollment code: %s", out)
@@ -330,7 +330,7 @@ echo "head-own-after $(s3 -I https://seaweedfs:8333/openbastion-recordings)"
 	})
 
 	t.Run("the audit chain verifies, by the CLI", func(t *testing.T) {
-		out := run(t, "", "run", "--rm", "-T", "cli", "audit", "verify-chain", "-audit", "https://audit-service:8082")
+		out := run(t, "", "run", "--rm", "-T", "cli", "audit", "verify-chain", "-audit", "unix:///run/openbastion/audit-service/internal.sock")
 		if !strings.Contains(out, "the audit chain verifies") {
 			t.Fatalf("cli audit verify-chain: %s", out)
 		}
