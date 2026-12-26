@@ -115,7 +115,7 @@ Après `approve`, la session est `active` et la durée demandée court **à part
 
 Ce que la double validation ne fait **pas** : elle ne détecte pas deux comptes tenus par la même personne, ne remplace pas la revue après l'incident (section suivante), n'a qu'un approbateur (pas de quorum), et n'audite pas l'expiration d'une demande non décidée (le statut se lit `expired`).
 
-Le même webhook annonce une ligne de commande SSH à approuver (`command_review.requested`, ADR-0228) : la session, le compte, l'opérateur, l'échéance et `program`, le programme que la règle nomme. Jamais la ligne. Voir [la politique de commande](privileged-accounts.md#politique-de-commande-ssh-adr-0228).
+Le même webhook annonce une ligne de commande SSH à approuver (`command_review.requested`, ADR-0228) : la session, le compte, l'opérateur, l'échéance et `program`, le programme que la règle nomme. Jamais la ligne : elle se lit et se décide dans le User Portal, page « Approbations », ou dans l'Admin UI, onglet « Commandes à approuver » des sessions. Voir [la politique de commande](privileged-accounts.md#politique-de-commande-ssh-adr-0228).
 
 ### La revue après l'incident (ADR-0193)
 

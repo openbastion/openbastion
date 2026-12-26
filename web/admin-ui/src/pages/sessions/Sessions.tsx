@@ -24,6 +24,7 @@ import { SessionAlerts } from "./SessionAlerts";
 import { ActiveSessions } from "./ActiveSessions";
 import { SessionInspectionDrawer } from "./SessionInspectionDrawer";
 import { BreakGlassReviews } from "./BreakGlassReviews";
+import { SessionCommandReviews } from "./SessionCommandReviews";
 import { useDirectoryDisplayNames } from "./useDirectoryDisplayNames";
 import { RecordingPanel } from "../audit/Recording";
 import { useRoutedView } from "../../shared/useRoutedView";
@@ -32,7 +33,7 @@ import { useCapabilities } from "../../shared/capabilities";
 import { GatedButton } from "../../shared/ui/GatedButton";
 import { referenceMetricsClass, referencePillClass, referenceTabCountClass, referenceTabsClass } from "../../shared/ui/reference-classes";
 
-export type View = "live" | "mine" | "history" | "recordings" | "alerts" | "reviews";
+export type View = "live" | "mine" | "history" | "recordings" | "alerts" | "reviews" | "commands";
 
 function formatExpiry(value: string, locale: string): string {
   const date = new Date(value);
@@ -93,8 +94,10 @@ export function Sessions({
   const recordingsShown = visible("recordings.read");
   // ADR-0193: the review queue is for those who hold a review policy; nobody else has one to see.
   const reviewsShown = visible("sessions.reviewBreakGlass");
+  // ADR-0228: the commands that wait for another person, for those who hold that right.
+  const commandsShown = visible("sessions.reviewCommands");
   const [chosenView, setView] = useRoutedView<View>(initialView, routedView, onViewChange);
-  const view: View = (chosenView === "recordings" && !recordingsShown) || (chosenView === "reviews" && !reviewsShown) ? "live" : chosenView;
+  const view: View = (chosenView === "recordings" && !recordingsShown) || (chosenView === "reviews" && !reviewsShown) || (chosenView === "commands" && !commandsShown) ? "live" : chosenView;
   const [requestFormOpen, setRequestFormOpen] = useState(false);
   // The recording screen lives in this page's "Enregistrements" tab: the library opens its
   // replay here instead of sending the operator to another page.
@@ -288,6 +291,8 @@ export function Sessions({
           ? { title: t("sessions.alerts.title"), subtitle: t("sessions.subtitles.alerts") }
           : view === "reviews"
             ? { title: t("sessions.reviews.title"), subtitle: t("sessions.subtitles.reviews") }
+            : view === "commands"
+            ? { title: t("sessions.commandReviews.title"), subtitle: t("sessions.subtitles.commands") }
             : { title: t("sessions.title"), subtitle: t("sessions.subtitles.live") };
 
   const exportAction = (
@@ -361,6 +366,7 @@ export function Sessions({
             {alertSummary && alertSummary.unacknowledged_count > 0 ? <Badge tone="warning" className={alertTabBadgeClass}>{alertSummary.unacknowledged_count}</Badge> : null}
           </TabsTrigger>
           {reviewsShown ? <TabsTrigger value="reviews">{t("sessions.tabs.reviews")}</TabsTrigger> : null}
+          {commandsShown ? <TabsTrigger value="commands">{t("sessions.tabs.commands")}</TabsTrigger> : null}
         </TabsList>
 
         <TabsContent value="live">
@@ -497,6 +503,7 @@ export function Sessions({
         </TabsContent>
         <TabsContent value="alerts"><SessionAlerts onSummaryChange={setAlertSummary} /></TabsContent>
         {reviewsShown ? <TabsContent value="reviews"><BreakGlassReviews /></TabsContent> : null}
+        {commandsShown ? <TabsContent value="commands"><SessionCommandReviews /></TabsContent> : null}
       </Tabs>
       <SessionInspectionDrawer
         sessionId={activeInspectionId ?? null}

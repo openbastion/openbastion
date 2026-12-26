@@ -8456,6 +8456,14 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Après l'intégration de la PR 694** : une ligne avec une lettre hors ASCII est refusée avant toute demande de revue ; l'essai ne nomme pas une règle `review` comme cause du refus d'une ligne illisible ; une ligne qui attendait à la fin de la session est marquée « refusée, non exécutée » dans l'enregistrement, comme les autres.
 - **Limites** : pas d'écran de revue (c3), l'API seulement. Une construction tapée ligne à ligne peut demander deux approbations. L'approbateur lit la ligne, pas le script qu'elle appelle.
 
+## 26 décembre 2026 — La revue d'une commande SSH, les écrans, incrément (c3) (ADR-0228)
+
+- **Livré** : les commandes à approuver se lisent et se décident dans le User Portal (« Approbations ») et dans l'Admin UI (onglet « Commandes à approuver » des sessions, capacité `sessions.reviewCommands`). Un seul composant, `CommandReviews` de `@openbastion/ui`. ADR-0228 est mis en œuvre en entier.
+- **Règle tenue** : rien ne s'approuve sans avoir été lu ici, à la révision lue. Une ligne illisible ou qui contient un caractère invisible ne peut qu'être rejetée. Une décision dont la réponse se perd n'est jamais renvoyée.
+- **Prouvé** : `TestCommandReviewFlow_ARealBashWaitsForAnotherPerson/on_the_screens`, neuf services en mTLS, un vrai bash et un vrai Chromium. La ligne approuvée dans le portail s'exécute, celle rejetée dans l'Admin UI non, et la ligne n'est pas dans la page avant d'être demandée. À 390 px, elle tient dans la largeur. Admin UI : 758 tests. User Portal : 402 tests. 34 mutations du composant : 31 tuées d'emblée, une après un test resserré ; une retirait un code sans effet, supprimé depuis ; la dernière est sans effet possible.
+- **Choix renversables** : liste relue toutes les dix secondes, sauf page cachée ; confirmation pour approuver, pas pour rejeter ; la liste entière est refusée si une seule entrée sort du contrat.
+- **Limites** : le parcours dans un navigateur se saute sans Chrome ou sans `make ui-build`. Le badge « caractères non ASCII » ne sert plus que de garde : depuis la PR 694, le proxy refuse ces lignes avant toute revue. L'approbateur voit l'identifiant du titulaire, pas son nom.
+
 ## 25 décembre 2026 — Politiques de commande SSH : cinq formes que le juge ne voyait pas (ADR-0228)
 
 - **Trouvé** en jouant sur ce juge les tests d'une seconde mise en œuvre d'ADR-0228 (PR 678, fermée au profit de la 677). Une commande interdite passait sans être vue, ou sans être dite illisible, dans : `trap 'reboot' EXIT`, `fc -s reb`, `xargs -I{} {}`, `find . -exec {} \;`, `coproc 2>&1 reboot`. Deux autres du même ordre : `bash -c + 'reboot'` et `su root -- -c reboot`.
@@ -8463,6 +8471,13 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Effet visible** : `find . -exec sh -c '… {}' \;` est refusé sous une politique qui refuse, car le nom du fichier devient du code du shell. `coproc` suivi d'une redirection l'est aussi, à cause de l'analyseur.
 - **Prouvé** : trente cas ajoutés à `judge_test.go`, tous rouges avant la correction ; formes vérifiées dans un vrai bash. 22 mutations, 21 tuées ; la dernière retire une copie défensive sans effet sur le verdict.
 - **Vu une fois, non reproduit** : après un refus dans une construction puis Ctrl-C, bash a perdu la première lettre d'une commande permise (`echo` lu `cho`) malgré l'espace ajouté devant. Aucune commande interdite n'est partie en 1 200 essais de la même suite.
+
+## 26 décembre 2026 — CI Windows : le téléchargement de gopher-rdp est relancé quand le réseau tombe
+
+- **Constat** : le 21 décembre 2026, le job 156715914684 a échoué parce que github.com n'a pas répondu pendant 134 s à l'unique `git fetch` de `gopher-rdp.sh`. Tous ses tests RDP avaient réussi. Seul cas trouvé dans les passages en échec depuis le 7 décembre.
+- **Corrigé** : cinq essais de 60 s au plus, séparés de pauses de 5, 10, 20 et 40 s, soit 6 min 15 s au pire. Le commit reste épinglé et vérifié. Si aucun essai n'aboutit, l'étape échoue toujours, et le journal dit chaque essai.
+- **Prouvé** : `.github/scripts/test-gopher-rdp-fetch.sh`, sans réseau, joué par le job « Changes » de la CI ; rouge sur l'ancien script ; 9 mutations, toutes tuées. Un vrai `git fetch` coupé par `timeout` devant un serveur muet ne laisse pas de verrou, et l'essai suivant aboutit.
+- **Limites** : toute erreur de `git fetch` est relancée, même une erreur définitive (commit disparu), qui échoue donc 75 s plus tard. Les modules Go du client ne sont pas couverts par cette relance.
 
 ## 26 décembre 2026 — Politiques de commande SSH : ce que la PR 678 vérifiait et pas `main` (ADR-0228)
 

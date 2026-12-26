@@ -13,7 +13,7 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 | # | Catégorie | ADR |
 |---|---|---|
 | 1 | [Fondations du code](#1-fondations-du-code) | 7 |
-| 2 | [Communication entre services](#2-communication-entre-services) | 4 |
+| 2 | [Communication entre services](#2-communication-entre-services) | 5 |
 | 3 | [Invariants de sécurité transverses](#3-invariants-de-sécurité-transverses) | 9 |
 | 4 | [Identité et authentification](#4-identité-et-authentification) | 20 |
 | 5 | [Coffre, secrets et confiance dans les cibles](#5-coffre-secrets-et-confiance-dans-les-cibles) | 15 |
@@ -56,6 +56,7 @@ Comment les services se parlent et s'identifient.
 | 2 | [ADR-0010](0010-mtls-interne-l-identite-de-l-appelant-vient-du-certificat-et.md) | mTLS interne : l'identité de l'appelant vient du certificat, et chaque route a sa liste d'appelants | Accepté |
 | 3 | [ADR-0050](0050-le-transport-interne-reste-http-json-sous-mtls.md) | Le transport entre services reste HTTP/JSON sous mTLS, avec les noms des messages de `proto/`, et un test empêche les deux de diverger | Accepté |
 | 4 | [ADR-0190](0190-un-service-se-sonde-par-son-propre-binaire-sous-son-identite-sans-port-de-sante-en-clair.md) | Un service se sonde par son propre binaire, sous son identité ; aucun port de santé sans mTLS | Accepté |
+| 5 | [ADR-0235](0235-les-services-d-une-meme-machine-se-parlent-par-sockets-unix-sous-mtls.md) | Sur une même machine, les services se parlent par sockets Unix sous mTLS ; le port TCP se demande par son nom | Accepté |
 
 ### 3. Invariants de sécurité transverses
 
@@ -176,7 +177,7 @@ Le pipeline proxy partagé, les transferts, la mise à l'échelle et la biblioth
 | 10 | [ADR-0202](0202-l-explorateur-sftp-du-navigateur-passe-par-le-proxy-et-s-audite.md) | L'explorateur SFTP du navigateur passe par le proxy SSH, et chaque fichier s'enregistre | Accepté |
 | 11 | [ADR-0203](0203-les-snippets-sont-gardes-cote-serveur-et-ne-s-executent-jamais-seuls.md) | Les snippets sont gardés côté serveur et ne s'exécutent jamais seuls | Accepté |
 | 12 | [ADR-0204](0204-les-tunnels-ssh-locaux-sont-bornes-par-une-politique-de-compte.md) | Un tunnel SSH ne s'ouvre que par politique de compte, et le bastion reste le seul saut | Accepté |
-| 13 | [ADR-0228](0228-les-politiques-de-commande-ssh-sont-un-garde-fou-applique-par-le-proxy.md) | Les politiques de commande SSH sont un garde-fou appliqué par le proxy ; une ligne qu'il ne sait pas lire est refusée | Accepté, incréments (a), (b), (c1) et (c2) mis en œuvre |
+| 13 | [ADR-0228](0228-les-politiques-de-commande-ssh-sont-un-garde-fou-applique-par-le-proxy.md) | Les politiques de commande SSH sont un garde-fou appliqué par le proxy ; une ligne qu'il ne sait pas lire est refusée | Accepté, mis en œuvre : (a), (b), (c1), (c2) et (c3) |
 
 ### 9. Proxy écran RDP et VNC
 
@@ -632,10 +633,11 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0225](0225-une-decision-s-explique-et-une-politique-s-essaie-avant-d-etre-creee.md) | Une décision d'accès s'explique, et une politique s'essaie avant d'être créée | Accepté, mis en œuvre | Invariants de sécurité transverses |
 | [ADR-0226](0226-une-session-ssh-s-ouvre-avec-un-certificat-ephemere-propre-au-compte.md) | Une session SSH peut s'ouvrir avec un certificat éphémère, propre au compte, à la place d'un mot de passe | Accepté | Coffre, secrets et confiance dans les cibles |
 | [ADR-0227](0227-le-journal-d-audit-s-exporte-vers-un-siem-dans-l-ordre-et-une-perte-s-y-voit.md) | Le journal d'audit s'exporte en continu vers un collecteur SIEM, dans l'ordre, et une perte s'y voit | Accepté, mis en œuvre | Chaîne d'audit |
-| [ADR-0228](0228-les-politiques-de-commande-ssh-sont-un-garde-fou-applique-par-le-proxy.md) | Les politiques de commande SSH sont un garde-fou appliqué par le proxy ; une ligne qu'il ne sait pas lire est refusée | Accepté, incréments (a), (b), (c1) et (c2) mis en œuvre | Proxy SSH |
+| [ADR-0228](0228-les-politiques-de-commande-ssh-sont-un-garde-fou-applique-par-le-proxy.md) | Les politiques de commande SSH sont un garde-fou appliqué par le proxy ; une ligne qu'il ne sait pas lire est refusée | Accepté, mis en œuvre : (a), (b), (c1), (c2) et (c3) | Proxy SSH |
 | [ADR-0229](0229-un-utilisateur-se-desactive-et-ses-roles-se-reverifient-tant-que-son-jeton-vit.md) | Un utilisateur se crée, change de rôles et se désactive par l'API publique ; un compte désactivé n'entre plus, et ses rôles se revérifient tant que son jeton vit | Accepté, mis en œuvre | Identité et authentification |
 | [ADR-0230](0230-les-points-de-controle-et-les-archives-d-audit-sont-signes-et-copies-dans-un-stockage-verrouille.md) | Les points de contrôle et les archives d'audit sont signés par Transit et copiés dans un stockage verrouillé | Accepté | Chaîne d'audit |
 | [ADR-0231](0231-une-politique-se-retire-et-retirer-un-refus-demande-un-second-facteur.md) | Une politique se retire par l'API et l'écran ; retirer un refus demande un second facteur | Accepté, mis en œuvre | Invariants de sécurité transverses |
 | [ADR-0232](0232-creer-une-politique-qui-donne-un-acces-demande-un-second-facteur.md) | Créer une politique qui donne un accès demande un second facteur | Accepté, mis en œuvre | Invariants de sécurité transverses |
 | [ADR-0233](0233-une-connexion-rdp-ne-se-ferme-qu-une-fois-la-session-windows-ouverte.md) | Une connexion RDP que l'opérateur quitte ne se ferme qu'une fois la session Windows ouverte | Accepté, mis en œuvre | Proxy écran RDP et VNC |
 | [ADR-0234](0234-une-session-changee-pendant-une-panne-de-l-audit-se-repare-par-ses-revisions-signees.md) | Une session changée pendant une panne de l'Audit se répare par ses révisions signées | Accepté, mis en œuvre | Sessions : cycle de vie et contrôle |
+| [ADR-0235](0235-les-services-d-une-meme-machine-se-parlent-par-sockets-unix-sous-mtls.md) | Sur une même machine, les services se parlent par sockets Unix sous mTLS ; le port TCP se demande par son nom | Accepté | Communication entre services |
