@@ -188,6 +188,15 @@ func (s *RecorderService) Record(ctx context.Context, entries []domain.CommandEn
 		if e.Timestamp.IsZero() {
 			return 0, nil, fmt.Errorf("%w: entry %d has no timestamp", domain.ErrInvalidEntry, i)
 		}
+		if e.Kind != domain.KindCommand {
+			// Taken as it is or refused: what is recorded of a database session is what is run.
+			if err := e.CheckTyped(); err != nil {
+				return 0, nil, fmt.Errorf("entry %d: %w", i, err)
+			}
+			e.Timestamp = e.Timestamp.UTC().Truncate(time.Microsecond)
+			clean = append(clean, e)
+			continue
+		}
 		command := normalizeCommand(e.Command)
 		if command == "" {
 			return 0, nil, fmt.Errorf("%w: entry %d has an empty command", domain.ErrInvalidEntry, i)
@@ -287,7 +296,11 @@ func (s *RecorderService) FlushPendingCheckpoints(ctx context.Context, limit int
 func normalizeCommand(c string) string {
 	c = strings.ToValidUTF8(c, "�")
 	c = strings.ReplaceAll(c, "\x00", "")
-	c = strings.TrimSpace(c)
+	return cutText(strings.TrimSpace(c))
+}
+
+// cutText keeps at most MaxCommandBytes of c, on a character boundary.
+func cutText(c string) string {
 	if len(c) > MaxCommandBytes {
 		cut := MaxCommandBytes
 		for cut > 0 && !utf8.RuneStart(c[cut]) {

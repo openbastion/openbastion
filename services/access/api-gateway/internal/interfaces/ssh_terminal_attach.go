@@ -12,6 +12,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/openbastion/openbastion/pkg/sftpstream"
 	"github.com/openbastion/openbastion/pkg/terminalstream"
+	"github.com/openbastion/openbastion/services/access/api-gateway/internal/infrastructure"
 )
 
 type terminalAttachTicketRequest struct {
@@ -68,9 +69,9 @@ func (g *GatewayServer) handleSSHTerminalAttachTicket(w http.ResponseWriter, r *
 	_ = json.NewEncoder(w).Encode(terminalAttachTicketResponse{Ticket: ticket, AttachID: body.AttachID, Protocol: "ssh", Channel: channel, ExpiresAt: expires})
 }
 
-// handleScreenAttachTicket delivers the one-use ticket of a screen connection the caller has just
-// opened (ADR-0201). The caller is the verified token's; the cookie is the session's.
-func (g *GatewayServer) handleScreenAttachTicket(w http.ResponseWriter, r *http.Request, id identity, sessionID, cookie string) {
+// handleScreenAttachTicket delivers the one-use ticket of a screen or workbench connection the caller
+// has just opened (ADR-0201). The caller is the verified token's; the cookie is the session's.
+func (g *GatewayServer) handleScreenAttachTicket(w http.ResponseWriter, r *http.Request, attaches *infrastructure.ScreenAttachRegistry, channel string, id identity, sessionID, cookie string) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -80,13 +81,13 @@ func (g *GatewayServer) handleScreenAttachTicket(w http.ResponseWriter, r *http.
 	if !ok {
 		return
 	}
-	ticket, attach, err := g.screenAttaches.IssueAttachTicket(cookie, sessionID, id.UserID, body.AttachID, time.Now())
+	ticket, attach, err := attaches.IssueAttachTicket(cookie, sessionID, id.UserID, body.AttachID, time.Now())
 	if err != nil {
 		http.Error(w, "attach ticket unavailable", http.StatusConflict)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(terminalAttachTicketResponse{Ticket: ticket, AttachID: attach.AttachID, Protocol: attach.Protocol, Channel: "screen", ExpiresAt: attach.ExpiresAt})
+	_ = json.NewEncoder(w).Encode(terminalAttachTicketResponse{Ticket: ticket, AttachID: attach.AttachID, Protocol: attach.Protocol, Channel: channel, ExpiresAt: attach.ExpiresAt})
 }
 
 // readAttachTicketRequest reads the strict body of POST /sessions/{id}/attach-ticket, or answers 400.

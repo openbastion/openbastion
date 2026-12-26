@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"testing"
 )
 
@@ -272,5 +273,38 @@ func TestListener_Admit_CanBeCalledAheadOfServe(t *testing.T) {
 	}
 	if len(audit.events) != 1 || audit.events[0] != "session.recording_unavailable" {
 		t.Fatalf("the refusal must be audited, got %v", audit.events)
+	}
+}
+
+// A database session (ADR-0237): refused without its recorder, before the one-use credential is spent;
+// never waived; its credential carries the mode, and is gone at the end.
+func TestListener_ServeDatabase(t *testing.T) {
+	vault := &fakeVault{material: []byte("ephemeral-secret"), targetDatabase: "crm", databaseMode: "read_only"}
+	gate := &fakeGate{err: errBoom}
+	listener := requiredListener(vault, &fakeAudit{}, gate)
+	meta := SessionMetadata{SessionID: "s1", ScopeToken: "scope"}
+	never := func(context.Context, *Credential) error { t.Error("the target was opened"); return nil }
+	if err := listener.ServeDatabase(context.Background(), meta, never); !errors.Is(err, ErrRecordingUnavailable) || vault.calls != 0 {
+		t.Fatalf("%v, %d fetches", err, vault.calls)
+	}
+	gate.err = nil
+	listener.Recording.BreakGlass, listener.Recording.Sink = true, nil
+	waived := meta
+	waived.BreakGlass = true
+	if err := listener.ServeDatabase(context.Background(), waived, never); !errors.Is(err, ErrNoWaiver) || vault.calls != 0 {
+		t.Fatalf("%v, %d fetches", err, vault.calls)
+	}
+	var kept *Credential
+	if err := listener.ServeDatabase(context.Background(), meta, func(_ context.Context, cred *Credential) error {
+		kept = cred
+		if cred.DatabaseMode != "read_only" || cred.TargetDatabase != "crm" || string(cred.Material()) != "ephemeral-secret" {
+			t.Errorf("%+v", cred)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if kept == nil || kept.DatabaseMode != "" || strings.Contains(string(kept.material), "secret") {
+		t.Fatal("the credential outlived the connection")
 	}
 }

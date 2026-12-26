@@ -236,6 +236,9 @@ func (s *HTTPServer) handleSessionsCollection(w http.ResponseWriter, r *http.Req
 	case errors.Is(err, domain.ErrProtocolMismatch):
 		http.Error(w, domain.ErrProtocolMismatch.Error(), http.StatusConflict)
 		return
+	case errors.Is(err, domain.ErrBreakGlassNotForDatabases):
+		http.Error(w, domain.ErrBreakGlassNotForDatabases.Error(), http.StatusConflict)
+		return
 	case errors.Is(err, domain.ErrBreakGlassNotForScreens):
 		http.Error(w, domain.ErrBreakGlassNotForScreens.Error(), http.StatusConflict)
 		return
@@ -576,7 +579,7 @@ func (s *HTTPServer) handleConnect(w http.ResponseWriter, r *http.Request, sessi
 	if req.Screen != nil {
 		choice = domain.ScreenChoice{Channel: req.Screen.Channel, ColorDepth: req.Screen.ColorDepth}
 	}
-	if req.Transport != "" && req.Transport != "native" && req.Transport != "web_terminal" && req.Transport != "web_sftp" {
+	if req.Transport != "" && req.Transport != "native" && req.Transport != "web_terminal" && req.Transport != "web_sftp" && req.Transport != "workbench" {
 		http.Error(w, "unsupported connect transport", http.StatusBadRequest)
 		return
 	}
@@ -586,7 +589,13 @@ func (s *HTTPServer) handleConnect(w http.ResponseWriter, r *http.Request, sessi
 	var browserSFTPPolicy *domain.BrowserSFTPPolicy
 	var err error
 	ctx := accesscontext.With(r.Context(), accesscontext.Read(r.Header)) // the Gateway's (ADR-0236)
-	if req.Transport == "web_sftp" {
+	if req.Transport == "workbench" {
+		if req.Screen != nil {
+			http.Error(w, "a screen choice is for RDP sessions only", http.StatusBadRequest)
+			return
+		}
+		proxyEndpoint, ticket, protocol, expiresAt, err = s.svc.ConnectWorkbench(ctx, sessionID, req.CallerID)
+	} else if req.Transport == "web_sftp" {
 		var policy domain.BrowserSFTPPolicy
 		proxyEndpoint, ticket, protocol, expiresAt, proxyControlEndpoint, policy, err = s.svc.ConnectDetailsWithBrowserSFTP(ctx, sessionID, req.CallerID, choice)
 		if err == nil {
@@ -623,6 +632,10 @@ func (s *HTTPServer) handleConnect(w http.ResponseWriter, r *http.Request, sessi
 			http.Error(w, domain.ErrAccountTLSNotPinned.Error(), http.StatusConflict)
 		case errors.Is(err, domain.ErrUnsupportedProtocol):
 			http.Error(w, domain.ErrUnsupportedProtocol.Error(), http.StatusConflict)
+		case errors.Is(err, domain.ErrConnectTransport):
+			http.Error(w, domain.ErrConnectTransport.Error(), http.StatusConflict)
+		case errors.Is(err, domain.ErrDatabaseEngineDisabled):
+			http.Error(w, domain.ErrDatabaseEngineDisabled.Error(), http.StatusConflict)
 		case errors.Is(err, domain.ErrBrowserSFTPDisabled):
 			http.Error(w, "browser SFTP is not enabled for this account", http.StatusConflict)
 		case errors.Is(err, domain.ErrConflict):

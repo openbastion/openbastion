@@ -3,6 +3,14 @@ import { Checkbox, FormField, Input, Label, Select, Textarea, hintClass } from "
 import { useSignedIn } from "../../shared/session";
 import { FormCard } from "../../shared/ui/FormCard";
 import { useAppTranslation } from "../../shared/i18n";
+import { isDatabase, protocols } from "../../shared/protocols";
+
+// What each engine calls a database, and what it asks of its account.
+const databases: Record<string, { maxLength: number; pattern?: string; hint: "accounts.onboard.databaseHint" | "accounts.onboard.mysqlHint" | "accounts.onboard.redisHint" }> = {
+  postgresql: { maxLength: 63, hint: "accounts.onboard.databaseHint" },
+  mysql: { maxLength: 64, hint: "accounts.onboard.mysqlHint" },
+  redis: { maxLength: 9, pattern: "0|[1-9][0-9]*", hint: "accounts.onboard.redisHint" },
+};
 
 // Onboarding one privileged account: the target, how its secret rotates, the identity its target
 // must present, and the secret — typed once, sent once, never shown again (the API never returns
@@ -24,11 +32,13 @@ export function OnboardAccount({ onDone }: { onDone: (id: string, certificate: b
     hostKey: "",
     rotationIntervalDays: "30",
     sshAuthentication: "password",
+    databaseName: "",
   });
   const [approvalRequired, setApprovalRequired] = useState(false);
   const [error, setError] = useState<unknown>();
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const ssh = f.protocol === "ssh";
+  const database = isDatabase(f.protocol) ? databases[f.protocol] : undefined;
   const certificate = ssh && f.sshAuthentication === "certificate";
 
   async function submit(e: FormEvent) {
@@ -47,10 +57,10 @@ export function OnboardAccount({ onDone }: { onDone: (id: string, certificate: b
         return;
       }
       // Only a scheduled account takes an interval (ADR-0040): the Vault refuses one elsewhere.
-      const { rotationIntervalDays, sshAuthentication: _, ...rest } = f;
+      const { rotationIntervalDays, sshAuthentication: _, databaseName, ...rest } = f;
       const schedule = f.rotationPolicy === "scheduled" ? { rotationIntervalDays: Number(rotationIntervalDays) } : {};
       // A VNC or RDP account has no host key and no rotation; its TLS pin comes next, by its own route.
-      const shape = ssh ? { ...rest, ...schedule } : { ...rest, rotationPolicy: "manual", reconciliationAccountId: "", hostKey: "" };
+      const shape = ssh ? { ...rest, ...schedule } : { ...rest, rotationPolicy: "manual", reconciliationAccountId: "", hostKey: "", ...(database ? { databaseName } : {}) };
       await api.request("POST", "/vault/accounts", { ...shape, approvalRequired, initialSecret: btoa(bin) });
       setF({ ...f, id: "", name: "", initialSecret: "", hostKey: "" });
       onDone(f.id, false);
@@ -81,11 +91,17 @@ export function OnboardAccount({ onDone }: { onDone: (id: string, certificate: b
       </FormField>
       <FormField id="onboard-protocol" label={t("accounts.onboard.protocol")}>
         <Select value={f.protocol} onChange={set("protocol")}>
-          <option value="ssh">SSH</option>
-          <option value="vnc">VNC</option>
-          <option value="rdp">RDP</option>
+          {protocols.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
         </Select>
       </FormField>
+      {database ? (
+        <>
+          <FormField id="onboard-database" label={t("accounts.onboard.database")} required>
+            <Input value={f.databaseName} onChange={set("databaseName")} maxLength={database.maxLength} pattern={database.pattern} autoComplete="off" spellCheck={false} />
+          </FormField>
+          <p data-slot="hint" className={`${hintClass} wide`}>{t(database.hint)}</p>
+        </>
+      ) : null}
       {ssh ? (
         <FormField id="onboard-authentication" label={t("accounts.onboard.authentication")}>
           {/* A secret already typed goes away with its field: it would be kept, out of sight. */}

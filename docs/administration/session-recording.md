@@ -11,6 +11,19 @@ En mode `required`, `RECORDER_URL` (adresse du Command Recorder) est obligatoire
 
 **Lire un enregistrement SSH** : le proxy enregistre ce que l'opérateur tape, pas ce que le shell exécute. L'entrée `[keys the proxy cannot follow were used: the command run may differ]` signale une ligne passée par l'historique, la complétion ou un déplacement du curseur : le texte qui la précède, s'il y en a un, peut différer de la commande exécutée. Elle apparaît aussi pendant l'usage de `vi` ou `less`, sans rien d'anormal. Avant le 25 décembre 2026, une commande rappelée sans rien taper ne laissait aucune entrée.
 
+## Sessions de base de données (ADR-0237)
+
+Chaque requête est enregistrée **mot pour mot**, chiffrée, avant de partir vers la base ; son issue l'est avant que le résultat soit montré. Celles de l'explorateur aussi.
+
+- **L'issue** dit : terminée, refusée par la base, arrêtée, non envoyée ou inconnue ; la durée ; le nombre de lignes ; le code d'erreur SQL. Le message de la base n'y est jamais : il peut citer des données.
+- **Les données lues ne sont pas enregistrées.** On sait quelle requête a été faite et combien de lignes elle a rendues, pas lesquelles.
+- **Un secret écrit dans une requête est enregistré**, chiffré, comme dans une commande SSH.
+- **« Issue inconnue »** : la connexion s'est perdue après l'envoi. La requête a pu s'exécuter ; vérifiez sur la base.
+- Une session garde 10 000 requêtes et 32 Mio de texte au plus. Au-delà, il faut une autre session.
+- `RECORDING_POLICY` ne s'applique pas ici : l'enregistrement est toujours exigé.
+
+La relecture, ses droits et son audit sont ceux des sessions SSH, comme [la recherche](audit-and-compliance.md) (`GET /recordings/search`).
+
 ## Enregistrement graphique (ADR-0070)
 
 Le Video Recorder est un service séparé. Il stocke des segments d'images PNG chiffrés dans un stockage objet S3-compatible et leurs métadonnées dans PostgreSQL. La clé de données est enveloppée par Transit en déploiement ; une KEK locale explicite n'est admise que pour le développement. Authorization décide `recording:session:read` et l'Audit Service reçoit `recording.read` avant chaque segment servi.

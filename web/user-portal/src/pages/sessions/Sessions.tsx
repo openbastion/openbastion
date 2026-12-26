@@ -4,7 +4,7 @@ import { ApiError, type Api } from "../../shared/api";
 import { conditionsProblem } from "../../shared/conditions";
 import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
-import { holderOf, isScreenProtocol, loadPage, validPage, remainingMinutes, sessionStatuses, statusTone, validSession, validTicket, validShadowRequestNotice, type ShadowRequestNotice, type MySession, type SshTicket } from "./sessions";
+import { holderOf, isScreenProtocol, isWorkbenchProtocol, loadPage, validPage, remainingMinutes, sessionStatuses, statusTone, validSession, validTicket, validShadowRequestNotice, type ShadowRequestNotice, type MySession, type SshTicket } from "./sessions";
 import { TicketPanel } from "./TicketPanel";
 import { useScreenWorkspace } from "../../app/ScreenWorkspace";
 import { portalActionsClass, portalConfirmClass, portalLinkButtonClass, portalPageClass, portalSearchClass, portalSectionHeadClass, portalSessionsLayoutClass, portalSessionsMainClass, portalShadowActionsClass, portalShadowNoticeClass, portalTableActionsClass, portalTableCardClass, portalTableContainerClass } from "../../app/portal-classes";
@@ -43,7 +43,7 @@ function actionProblem(err: unknown, kind: "connect" | "terminate"): Notice {
   }
 }
 
-export function Sessions({ api, requester, accountNames, onSignOut, onOpenTerminal, terminalEnabled, onOpenSFTP, sftpEnabled, onOpenDetail }: {
+export function Sessions({ api, requester, accountNames, onSignOut, onOpenTerminal, terminalEnabled, onOpenSFTP, sftpEnabled, onOpenWorkbench, onOpenDetail }: {
   api: Api;
   requester: string;
   accountNames: ReadonlyMap<string, string>;
@@ -52,6 +52,7 @@ export function Sessions({ api, requester, accountNames, onSignOut, onOpenTermin
   terminalEnabled: boolean;
   onOpenSFTP: (sessionId: string) => void;
   sftpEnabled: boolean;
+  onOpenWorkbench: (sessionId: string) => void;
   onOpenDetail: (sessionId: string) => void;
 }) {
   const [status, setStatus] = useState("");
@@ -344,6 +345,7 @@ export function Sessions({ api, requester, accountNames, onSignOut, onOpenTermin
                     onOpenSFTP={() => onOpenSFTP(s.id)}
                     sftpEnabled={sftpEnabled}
                     onOpenScreen={() => void openScreen(s)}
+                    onOpenWorkbench={() => onOpenWorkbench(s.id)}
                     onAskTerminate={() => { setConfirming(s.id); setNotice(null); }}
                     onCancel={() => setConfirming(null)}
                     onTerminate={() => void terminate(s)}
@@ -370,7 +372,7 @@ export function Sessions({ api, requester, accountNames, onSignOut, onOpenTermin
   );
 }
 
-function SessionActions({ s, busy, confirming, onConnect, onOpenTerminal, terminalEnabled, onOpenSFTP, sftpEnabled, onOpenScreen, onAskTerminate, onCancel, onTerminate, label }: {
+function SessionActions({ s, busy, confirming, onConnect, onOpenTerminal, terminalEnabled, onOpenSFTP, sftpEnabled, onOpenScreen, onOpenWorkbench, onAskTerminate, onCancel, onTerminate, label }: {
   s: MySession;
   busy: string | null;
   confirming: boolean;
@@ -380,6 +382,7 @@ function SessionActions({ s, busy, confirming, onConnect, onOpenTerminal, termin
   onOpenSFTP: () => void;
   sftpEnabled: boolean;
   onOpenScreen: () => void;
+  onOpenWorkbench: () => void;
   onAskTerminate: () => void;
   onCancel: () => void;
   onTerminate: () => void;
@@ -410,6 +413,8 @@ function SessionActions({ s, busy, confirming, onConnect, onOpenTerminal, termin
         <Button type="button" variant="primary" disabled={working} aria-label={text.sessions.openScreenLabel(label)} onClick={onOpenScreen}>
           {busy === s.id ? text.sessions.openingScreen : text.sessions.openScreen}
         </Button>
+      ) : isWorkbenchProtocol(s.protocol) ? (
+        <Button type="button" variant="primary" disabled={working} aria-label={text.workbench.openLabel(label)} onClick={onOpenWorkbench}>{text.workbench.open}</Button>
       ) : null}
       <Button type="button" variant="ghost" disabled={working} aria-label={text.sessions.terminateLabel(label)} onClick={onAskTerminate}>{text.sessions.terminate}</Button>
     </div>

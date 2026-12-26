@@ -12,6 +12,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/openbastion/openbastion/pkg/mtls"
+	"github.com/openbastion/openbastion/pkg/workbench"
 )
 
 var ErrScreenAttachInvalid = errors.New("screen attach is unknown, expired, or already used")
@@ -40,20 +41,30 @@ type upgradeWindow struct {
 
 // ScreenAttachRegistry applies the two-step attachment of ADR-0201 to the RDP and VNC screens: a
 // cookie, stable for a user and a session, which never opens a stream by itself, then a one-use
-// ticket per connection. At most one screen is attached to a session. The state is this process's.
+// ticket per connection. A session has one place for a screen, several for a workbench (ADR-0237). The
+// state is this process's.
 type ScreenAttachRegistry struct {
+	places         int // connections of one session at once
 	mu             sync.Mutex
 	cookies        map[string]screenCookie // opaque cookie -> who holds it, for which session
 	connections    map[string]ScreenAttach // attach ID -> connection waiting for its ticket
 	tickets        map[string]ScreenAttach // attach ticket -> connection waiting for its WebSocket
-	activeSessions map[string]string
+	activeSessions map[string]int
 	upgrades       map[string]upgradeWindow
 }
 
-func NewScreenAttachRegistry() *ScreenAttachRegistry {
+func NewScreenAttachRegistry() *ScreenAttachRegistry { return newAttachRegistry(1) }
+
+// NewWorkbenchAttachRegistry gives a session the connections a database session may have.
+func NewWorkbenchAttachRegistry() *ScreenAttachRegistry {
+	return newAttachRegistry(workbench.MaxConnectionsPerSession)
+}
+
+func newAttachRegistry(places int) *ScreenAttachRegistry {
 	return &ScreenAttachRegistry{
+		places:  places,
 		cookies: make(map[string]screenCookie), connections: make(map[string]ScreenAttach), tickets: make(map[string]ScreenAttach),
-		activeSessions: make(map[string]string), upgrades: make(map[string]upgradeWindow),
+		activeSessions: make(map[string]int), upgrades: make(map[string]upgradeWindow),
 	}
 }
 
@@ -105,8 +116,8 @@ func (r *ScreenAttachRegistry) cookieLocked(cookie, sessionID string, now time.T
 	return c, ok && cookie != "" && c.SessionID == sessionID && now.Before(c.ExpiresAt)
 }
 
-// Register keeps a connection the Broker has just opened and returns its attach ID. It replaces the
-// session's connections nobody has attached yet.
+// Register keeps a connection the Broker has just opened and returns its attach ID. A screen replaces
+// the session's connections nobody has attached yet; a workbench keeps them, up to its places.
 func (r *ScreenAttachRegistry) Register(a ScreenAttach) (string, error) {
 	if a.SessionID == "" || a.UserID == "" || a.Protocol == "" || a.Endpoint == "" || a.Ticket == "" || a.ExpiresAt.IsZero() {
 		return "", ErrScreenAttachInvalid
@@ -119,10 +130,12 @@ func (r *ScreenAttachRegistry) Register(a ScreenAttach) (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.pruneLocked(time.Now())
-	if _, active := r.activeSessions[a.SessionID]; active {
+	if r.places == 1 {
+		r.dropPendingLocked(a.SessionID)
+	}
+	if r.activeSessions[a.SessionID]+r.pendingLocked(a.SessionID) >= r.places {
 		return "", ErrScreenAttachInvalid
 	}
-	r.dropPendingLocked(a.SessionID)
 	r.connections[id] = a
 	return id, nil
 }
@@ -149,7 +162,7 @@ func (r *ScreenAttachRegistry) IssueAttachTicket(cookie, sessionID, userID, atta
 	return ticket, a, nil
 }
 
-// Consume spends a ticket, once, and holds the session's only place. A ticket presented with
+// Consume spends a ticket, once, and holds one of the session's places. A ticket presented with
 // another cookie or on another session's path is not spent: whoever learnt one half could
 // otherwise void it.
 func (r *ScreenAttachRegistry) Consume(cookie, ticket, sessionID string, now time.Time) (ScreenAttach, error) {
@@ -167,10 +180,10 @@ func (r *ScreenAttachRegistry) Consume(cookie, ticket, sessionID string, now tim
 	if !now.Before(a.ExpiresAt) {
 		return ScreenAttach{}, ErrScreenAttachInvalid
 	}
-	if _, active := r.activeSessions[sessionID]; active {
+	if r.activeSessions[sessionID] >= r.places {
 		return ScreenAttach{}, ErrScreenAttachInvalid
 	}
-	r.activeSessions[sessionID] = a.UserID
+	r.activeSessions[sessionID]++
 	return a, nil
 }
 
@@ -185,6 +198,20 @@ func (r *ScreenAttachRegistry) RevokeSession(sessionID string) {
 		}
 	}
 	r.dropPendingLocked(sessionID)
+}
+
+func (r *ScreenAttachRegistry) pendingLocked(sessionID string) (n int) {
+	for _, a := range r.connections {
+		if a.SessionID == sessionID {
+			n++
+		}
+	}
+	for _, a := range r.tickets {
+		if a.SessionID == sessionID {
+			n++
+		}
+	}
+	return n
 }
 
 func (r *ScreenAttachRegistry) dropPendingLocked(sessionID string) {
@@ -221,10 +248,13 @@ func (r *ScreenAttachRegistry) AllowUpgrade(userID string, now time.Time) bool {
 	return true
 }
 
+// ReleaseSession gives back the place one Consume held.
 func (r *ScreenAttachRegistry) ReleaseSession(sessionID string) {
 	r.mu.Lock()
-	delete(r.activeSessions, sessionID)
-	r.mu.Unlock()
+	defer r.mu.Unlock()
+	if r.activeSessions[sessionID]--; r.activeSessions[sessionID] <= 0 {
+		delete(r.activeSessions, sessionID)
+	}
 }
 
 func (r *ScreenAttachRegistry) pruneLocked(now time.Time) {
@@ -267,6 +297,30 @@ func (d *ScreenWebSocketDialer) Dial(ctx context.Context, endpoint, ticket strin
 		return nil, fmt.Errorf("screen proxy attach failed")
 	}
 	conn.SetReadLimit((4 << 20) + 4096)
+	return conn, nil
+}
+
+// WorkbenchDialer opens the private channel of a Database Proxy (ADR-0237).
+type WorkbenchDialer struct{ Runtime *mtls.Runtime }
+
+func (d *WorkbenchDialer) Dial(ctx context.Context, endpoint, ticket string) (*websocket.Conn, error) {
+	if d == nil || d.Runtime == nil || ticket == "" {
+		return nil, ErrScreenAttachInvalid
+	}
+	proxy, err := d.Runtime.UpstreamAt(mtls.DatabaseProxy, endpoint)
+	if err != nil {
+		return nil, ErrScreenAttachInvalid
+	}
+	conn, _, err := websocket.Dial(ctx, proxy.BaseURL+"/internal/v1/workbench", &websocket.DialOptions{HTTPClient: proxy.Client,
+		HTTPHeader: http.Header{"Authorization": {"Bearer " + ticket}}, Subprotocols: []string{workbench.ProxySubprotocol}})
+	if err != nil {
+		return nil, fmt.Errorf("database proxy attach failed")
+	}
+	if conn.Subprotocol() != workbench.ProxySubprotocol {
+		_ = conn.CloseNow()
+		return nil, fmt.Errorf("database proxy attach failed")
+	}
+	conn.SetReadLimit(workbench.MaxResponseBytes)
 	return conn, nil
 }
 

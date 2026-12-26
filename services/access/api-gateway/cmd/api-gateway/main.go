@@ -167,6 +167,7 @@ func runService() {
 		origin(authorizationURL, mtls.Authorization), origin(commandRecorderURL, mtls.CommandRecorder)).
 		WithHTTPClient(upstreams).
 		WithScreenAttach(&infrastructure.ScreenWebSocketDialer{Runtime: rt}, screenCookieSecure).
+		WithWorkbench(&infrastructure.WorkbenchDialer{Runtime: rt}).
 		WithScreenOrigins(screenOrigins(os.Getenv("SCREEN_ALLOWED_ORIGINS"))).
 		WithSessionRequestLimiter(application.NewSessionRequestLimiter(sessionBurst, sessionRate)).
 		WithSessionActionLimiter(application.NewSessionActionLimiter(actionBurst, actionRate)).

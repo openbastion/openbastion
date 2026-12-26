@@ -14,7 +14,7 @@ import (
 // Gateway — acting for an auditor it has authenticated — can read them back.
 func CallerRules() []mtls.Rule {
 	return []mtls.Rule{
-		{Method: http.MethodPost, Path: "/recorder/v1/command-entries", Callers: []string{mtls.SSHProxy}},
+		{Method: http.MethodPost, Path: "/recorder/v1/command-entries", Callers: []string{mtls.SSHProxy, mtls.DatabaseProxy}},
 		{Method: http.MethodGet, Path: "/recorder/v1/sessions/", Prefix: true, Callers: []string{mtls.APIGateway}},
 		// The search (ADR-0080): the Gateway only, for a user it has authenticated.
 		{Method: http.MethodGet, Path: "/recorder/v1/search", Callers: []string{mtls.APIGateway}},

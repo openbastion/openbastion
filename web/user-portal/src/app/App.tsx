@@ -12,6 +12,7 @@ import { Resources } from "../pages/resources/Resources";
 import { ResourceDetail } from "../pages/resources/ResourceDetail";
 import { useCatalogue } from "../pages/resources/useCatalogue";
 import { Sessions } from "../pages/sessions/Sessions";
+import { workbenchPath } from "../pages/sessions/sessions";
 import { SessionDetail } from "../pages/sessions/SessionDetail";
 import { Requests } from "../pages/requests/Requests";
 import { RequestDetail } from "../pages/requests/RequestDetail";
@@ -29,6 +30,8 @@ import { OpenTerminals, TerminalWorkspaceProvider } from "./TerminalWorkspace";
 
 const TerminalView = lazy(() => import("../pages/sessions/TerminalView").then((module) => ({ default: module.TerminalView })));
 const SFTPExplorer = lazy(() => import("../pages/sessions/SFTPExplorer").then((module) => ({ default: module.SFTPExplorer })));
+
+const WorkbenchView = lazy(() => import("../pages/sessions/WorkbenchView").then((module) => ({ default: module.WorkbenchView })));
 
 const oidcCallbackPath = "/oidc/callback";
 const webTerminalEnabled = import.meta.env.VITE_OPENBASTION_WEB_TERMINAL === "true";
@@ -72,6 +75,12 @@ function SFTPRoute({ api }: { api: Api }) {
   const { sessionId } = useParams();
   const navigate = useNavigate();
   return sessionId ? <Suspense fallback={<p role="status">{text.sftp.connecting}</p>}><SFTPExplorer api={api} sessionId={sessionId} onClose={() => navigate("/sessions")} /></Suspense> : <Navigate to="/sessions" replace />;
+}
+
+function WorkbenchRoute({ api, requester, accountNames }: { api: Api; requester: string; accountNames: ReadonlyMap<string, string> }) {
+  const { sessionId } = useParams();
+  const navigate = useNavigate();
+  return sessionId ? <Suspense fallback={<p role="status">{text.workbench.loading}</p>}><WorkbenchView api={api} sessionId={sessionId} requester={requester} accountNames={accountNames} onClose={() => navigate("/sessions")} /></Suspense> : <Navigate to="/sessions" replace />;
 }
 
 export function AppRouter({ api, navigate: externalNavigate }: { api: Api; navigate?: (url: string) => void }) {
@@ -127,7 +136,7 @@ export function AppRouter({ api, navigate: externalNavigate }: { api: Api; navig
     notifications: who ? <Notifications api={api} requester={who.sub} accountNames={accountNames} onSignOut={signOut} /> : <Navigate to="/" replace />,
     security: who ? <Security api={api} me={who.sub} onSignOut={signOut} /> : <Navigate to="/" replace />,
     profile: who ? <Profile api={api} me={who.sub} onSignOut={signOut} /> : <Navigate to="/" replace />,
-    sessions: who ? <Sessions api={api} requester={who.sub} accountNames={accountNames} onSignOut={signOut} onOpenTerminal={openTerminal} terminalEnabled={webTerminalEnabled} onOpenSFTP={(id) => routerNavigate(`/sessions/${encodeURIComponent(id)}/sftp`)} sftpEnabled={webSFTPEnabled} onOpenDetail={(id) => routerNavigate(`/sessions/${encodeURIComponent(id)}`)} /> : <Navigate to="/" replace />,
+    sessions: who ? <Sessions api={api} requester={who.sub} accountNames={accountNames} onSignOut={signOut} onOpenTerminal={openTerminal} terminalEnabled={webTerminalEnabled} onOpenSFTP={(id) => routerNavigate(`/sessions/${encodeURIComponent(id)}/sftp`)} sftpEnabled={webSFTPEnabled} onOpenWorkbench={(id) => routerNavigate(workbenchPath(id))} onOpenDetail={(id) => routerNavigate(`/sessions/${encodeURIComponent(id)}`)} /> : <Navigate to="/" replace />,
   };
 
   return (
@@ -145,6 +154,7 @@ export function AppRouter({ api, navigate: externalNavigate }: { api: Api; navig
         <Route path="/security/devices" element={who ? frame("security", <SecurityDevices api={api} onSignOut={signOut} />) : <Navigate to="/" replace />} />
         {webTerminalEnabled ? <Route path="/sessions/:sessionId/terminal" element={who ? frame("sessions", <TerminalRoute api={api} requester={who.sub} accountNames={accountNames} />, true) : <Navigate to="/" replace />} /> : null}
         {webSFTPEnabled ? <Route path="/sessions/:sessionId/sftp" element={frame("sessions", <SFTPRoute api={api} />)} /> : null}
+        <Route path="/sessions/:sessionId/workbench" element={who ? frame("sessions", <WorkbenchRoute api={api} requester={who.sub} accountNames={accountNames} />) : <Navigate to="/" replace />} />
         <Route path="/sessions/:sessionId" element={who ? frame("sessions", <SessionDetail api={api} requester={who.sub} accountNames={accountNames} onSignOut={signOut} onBack={() => routerNavigate("/sessions")} onSessions={() => routerNavigate("/sessions")} />) : <Navigate to="/" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

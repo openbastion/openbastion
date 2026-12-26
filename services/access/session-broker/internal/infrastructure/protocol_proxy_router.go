@@ -68,6 +68,15 @@ func (r *ProtocolProxyRouter) EstablishScreenSession(ctx context.Context, sessio
 	return pool.EstablishScreenSession(ctx, sessionID, requesterID, accountID, protocol, targetHost, targetUser, scopeToken, ttl, clipboard, screen)
 }
 
+// EstablishDatabaseSession routes to the Database Proxy pool of the protocol, and to no other family.
+func (r *ProtocolProxyRouter) EstablishDatabaseSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration) (string, string, error) {
+	pool := r.pools[protocol]
+	if pool == nil || protocol == "ssh" || protocol == "rdp" || protocol == "vnc" {
+		return "", "", fmt.Errorf("no database proxy pool for protocol %q", protocol)
+	}
+	return pool.EstablishDatabaseSession(ctx, sessionID, holderID, protocol, scopeToken, ttl)
+}
+
 // SupportsBrowserSFTPPolicy checks the SSH pool's deterministic owner.
 func (r *ProtocolProxyRouter) SupportsBrowserSFTPPolicy(sessionID string) bool {
 	pool := r.pools["ssh"]

@@ -69,6 +69,11 @@ require github.com/openbastion/openbastion/pkg/cmdpolicy v0.0.0
 
 replace github.com/openbastion/openbastion/pkg/cmdpolicy => ../../../pkg/cmdpolicy
 
-require github.com/openbastion/openbastion/pkg/accesscontext v0.0.0
+require (
+	github.com/openbastion/openbastion/pkg/accesscontext v0.0.0
+	github.com/openbastion/openbastion/pkg/workbench v0.0.0
+)
 
 replace github.com/openbastion/openbastion/pkg/accesscontext => ../../../pkg/accesscontext
+
+replace github.com/openbastion/openbastion/pkg/workbench => ../../../pkg/workbench

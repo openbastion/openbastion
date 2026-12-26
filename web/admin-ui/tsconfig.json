@@ -21,6 +21,12 @@
       "tailwind-merge": [
         "./node_modules/tailwind-merge"
       ],
+      "@codemirror/*": [
+        "./node_modules/@codemirror/*"
+      ],
+      "@lezer/*": [
+        "./node_modules/@lezer/*"
+      ],
       "@openbastion/*": [
         "./node_modules/@openbastion/*"
       ]

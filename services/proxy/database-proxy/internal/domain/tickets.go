@@ -14,30 +14,32 @@ var (
 	ErrInvalidTicket         = errors.New("connection ticket unknown, expired, or already used")
 	ErrTicketCapacity        = errors.New("database proxy ticket capacity reached")
 	ErrInvalidTicketCapacity = errors.New("invalid database proxy ticket capacity")
-	ErrSessionTicketExists   = errors.New("session already has a pending connection ticket")
+	ErrTooManyTickets        = errors.New("the session has as many pending connection tickets as it may have connections")
 )
 
 const (
-	TicketBytes       = 32
-	MaxTicketLifetime = 7 * 24 * time.Hour
+	TicketBytes      = 32
+	MaxSessionLength = 7 * 24 * time.Hour
+	// MaxTicketLifetime is short: the Gateway spends the ticket at once, or never.
+	MaxTicketLifetime = time.Minute
 )
 
 // PendingSession contains only control metadata and a one-use Vault scope.
-// It never contains target credential material.
+// It never contains target credential material, nor who or where the target is: the
+// Vault says that (ADR-0237 §18). ExpiresAt is the end of the session.
 type PendingSession struct {
 	SessionID  string
 	ActorID    string
-	TargetHost string
-	TargetUser string
+	Protocol   string
 	ScopeToken []byte
 	ExpiresAt  time.Time
-	BreakGlass bool
+	ticketEnds time.Time
 }
 
 type TicketStore struct {
 	mu         sync.Mutex
 	pending    map[[sha256.Size]byte]PendingSession
-	bySession  map[string][sha256.Size]byte
+	bySession  map[string]map[[sha256.Size]byte]struct{}
 	revoked    map[string]time.Time
 	maxTickets int
 	now        func() time.Time
@@ -52,7 +54,7 @@ func NewTicketStore(maxTickets int, now func() time.Time) (*TicketStore, error) 
 	}
 	return &TicketStore{
 		pending:    make(map[[sha256.Size]byte]PendingSession),
-		bySession:  make(map[string][sha256.Size]byte),
+		bySession:  make(map[string]map[[sha256.Size]byte]struct{}),
 		revoked:    make(map[string]time.Time),
 		maxTickets: maxTickets,
 		now:        now,
@@ -62,7 +64,7 @@ func NewTicketStore(maxTickets int, now func() time.Time) (*TicketStore, error) 
 // Register issues a high-entropy opaque ticket and stores only its SHA-256 digest.
 func (s *TicketStore) Register(session PendingSession) (string, error) {
 	now := s.now().UTC()
-	if session.SessionID == "" || len(session.ScopeToken) == 0 || !session.ExpiresAt.After(now) || session.ExpiresAt.Sub(now) > MaxTicketLifetime {
+	if session.SessionID == "" || len(session.ScopeToken) == 0 || !session.ExpiresAt.After(now) || session.ExpiresAt.Sub(now) > MaxSessionLength {
 		return "", ErrInvalidTicket
 	}
 	raw := make([]byte, TicketBytes)
@@ -81,15 +83,22 @@ func (s *TicketStore) Register(session PendingSession) (string, error) {
 	if _, revoked := s.revoked[session.SessionID]; revoked {
 		return "", ErrInvalidTicket
 	}
-	if _, exists := s.bySession[session.SessionID]; exists {
-		return "", ErrSessionTicketExists
+	if len(s.bySession[session.SessionID]) >= DefaultMaxConnectionsPerSession {
+		return "", ErrTooManyTickets
 	}
 	if len(s.pending) >= s.maxTickets {
 		return "", ErrTicketCapacity
 	}
 	session.ScopeToken = append([]byte(nil), session.ScopeToken...)
+	session.ticketEnds = now.Add(MaxTicketLifetime)
+	if session.ExpiresAt.Before(session.ticketEnds) {
+		session.ticketEnds = session.ExpiresAt
+	}
 	s.pending[digest] = session
-	s.bySession[session.SessionID] = digest
+	if s.bySession[session.SessionID] == nil {
+		s.bySession[session.SessionID] = make(map[[sha256.Size]byte]struct{})
+	}
+	s.bySession[session.SessionID][digest] = struct{}{}
 	return ticket, nil
 }
 
@@ -110,11 +119,10 @@ func (s *TicketStore) Consume(ticket string) (PendingSession, error) {
 	defer s.mu.Unlock()
 	s.pruneLocked(now)
 	session, ok := s.pending[digest]
-	if !ok || !session.ExpiresAt.After(now) {
+	if !ok || !session.ticketEnds.After(now) {
 		return PendingSession{}, ErrInvalidTicket
 	}
-	delete(s.pending, digest)
-	delete(s.bySession, session.SessionID)
+	s.dropLocked(digest, session.SessionID)
 	if _, revoked := s.revoked[session.SessionID]; revoked {
 		zero(session.ScopeToken)
 		return PendingSession{}, ErrInvalidTicket
@@ -129,19 +137,26 @@ func (s *TicketStore) RevokeSession(sessionID string, expiresAt time.Time) int {
 	defer s.mu.Unlock()
 	s.pruneLocked(now)
 	if expiresAt.After(now) {
-		if max := now.Add(MaxTicketLifetime); expiresAt.After(max) {
+		if max := now.Add(MaxSessionLength); expiresAt.After(max) {
 			expiresAt = max
 		}
 		s.revoked[sessionID] = expiresAt.UTC()
 	}
-	if digest, ok := s.bySession[sessionID]; ok {
-		session := s.pending[digest]
-		zero(session.ScopeToken)
-		delete(s.pending, digest)
-		delete(s.bySession, sessionID)
-		return 1
+	dropped := 0
+	for digest := range s.bySession[sessionID] {
+		zero(s.pending[digest].ScopeToken)
+		s.dropLocked(digest, sessionID)
+		dropped++
 	}
-	return 0
+	return dropped
+}
+
+func (s *TicketStore) dropLocked(digest [sha256.Size]byte, sessionID string) {
+	delete(s.pending, digest)
+	delete(s.bySession[sessionID], digest)
+	if len(s.bySession[sessionID]) == 0 {
+		delete(s.bySession, sessionID)
+	}
 }
 
 func (s *TicketStore) IsRevoked(sessionID string) bool {
@@ -160,10 +175,9 @@ func (s *TicketStore) pruneLocked(now time.Time) {
 		}
 	}
 	for digest, session := range s.pending {
-		if !session.ExpiresAt.After(now) {
+		if !session.ticketEnds.After(now) {
 			zero(session.ScopeToken)
-			delete(s.pending, digest)
-			delete(s.bySession, session.SessionID)
+			s.dropLocked(digest, session.SessionID)
 		}
 	}
 }

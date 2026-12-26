@@ -14,7 +14,7 @@ import (
 func CallerRules() []mtls.Rule {
 	return []mtls.Rule{
 		{Method: http.MethodPost, Path: "/vault/v1/authorize-scope", Callers: []string{mtls.SessionBroker}},
-		{Method: http.MethodPost, Path: "/vault/v1/fetch-credential", Callers: []string{mtls.SSHProxy, mtls.RDPVNCProxy}},
+		{Method: http.MethodPost, Path: "/vault/v1/fetch-credential", Callers: []string{mtls.SSHProxy, mtls.RDPVNCProxy, mtls.DatabaseProxy}},
 
 		// Administration of accounts goes through the Gateway, on behalf of an
 		// authenticated user whose roles the Vault then checks with Authorization.

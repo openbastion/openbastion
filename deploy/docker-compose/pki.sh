@@ -25,7 +25,7 @@ chmod 700 /pki/seaweedfs
 # ADR-0235: the directory of each internal service's sockets, in the volume "sockets" where there is one
 # (Base44 keeps its ports). A service writes in its own; its callers mount it read-only.
 if [ -d /sockets ]; then
-  for svc in authentication authorization session-broker workflow-service ssh-proxy rdp-vnc-proxy password-vault audit-service command-recorder video-recorder; do
+  for svc in authentication authorization session-broker workflow-service ssh-proxy rdp-vnc-proxy database-proxy password-vault audit-service command-recorder video-recorder; do
     mkdir -p "/sockets/$svc"
     chown 65532:65532 "/sockets/$svc"
     chmod 750 "/sockets/$svc"

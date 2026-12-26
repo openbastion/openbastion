@@ -15,7 +15,7 @@ const (
 	DefaultMaxConnections            = 256
 	DefaultMaxConnectionsPerTarget   = 32
 	DefaultMaxConnectionsPerActor    = 8
-	DefaultMaxConnectionsPerSession  = 1
+	DefaultMaxConnectionsPerSession  = 4
 	MaxConnectionsHardLimit          = 1024
 	MaxConnectionsPerTargetHardLimit = 256
 	MaxConnectionsPerActorHardLimit  = 64
@@ -50,9 +50,9 @@ func NewConnectionLimiter(limits ConnectionLimits) (*ConnectionLimiter, error) {
 	if limits.MaxTotal < 1 || limits.MaxTotal > MaxConnectionsHardLimit ||
 		limits.MaxPerTarget < 1 || limits.MaxPerTarget > MaxConnectionsPerTargetHardLimit || limits.MaxPerTarget > limits.MaxTotal ||
 		limits.MaxPerActor < 1 || limits.MaxPerActor > MaxConnectionsPerActorHardLimit || limits.MaxPerActor > limits.MaxTotal ||
-		limits.MaxPerSession != DefaultMaxConnectionsPerSession {
-		return nil, fmt.Errorf("%w: total 1..%d, target 1..%d, actor 1..%d, session exactly 1", ErrInvalidConnectionLimits,
-			MaxConnectionsHardLimit, MaxConnectionsPerTargetHardLimit, MaxConnectionsPerActorHardLimit)
+		limits.MaxPerSession < 1 || limits.MaxPerSession > DefaultMaxConnectionsPerSession {
+		return nil, fmt.Errorf("%w: total 1..%d, target 1..%d, actor 1..%d, session 1..%d", ErrInvalidConnectionLimits,
+			MaxConnectionsHardLimit, MaxConnectionsPerTargetHardLimit, MaxConnectionsPerActorHardLimit, DefaultMaxConnectionsPerSession)
 	}
 	return &ConnectionLimiter{
 		limits:    limits,

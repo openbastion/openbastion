@@ -314,6 +314,14 @@ const fr = {
     invalidEntry: "Le serveur a renvoyé une entrée de fichier invalide.",
     sizeUnknown: "Taille inconnue",
   },
+  workbench: {
+    title: "Atelier de base de données",
+    open: "Ouvrir l'atelier",
+    openLabel: (account: string) => `Ouvrir l'atelier de base de données de la session sur ${account}`,
+    close: "Fermer l'atelier",
+    loading: "Ouverture de l'atelier…",
+    notActive: "Cette session n'est plus active : son atelier ne s'ouvre pas.",
+  },
   terminal: {
     title: "Terminal SSH",
     open: "Ouvrir le terminal",

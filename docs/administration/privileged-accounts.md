@@ -223,6 +223,76 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 
 **Mise à jour.** Mettez à jour le Vault et tous les SSH Proxy avant ou avec le Session Broker : un nouveau Broker refuse toute connexion SSH tant que le Vault ne lui donne pas le champ `commandPolicy`, et toute connexion à un compte qui porte une politique si le proxy choisi ne sait pas l'appliquer.
 
+## Compte de base de données (ADR-0237)
+
+La procédure ci-dessous est celle de PostgreSQL. Pour MySQL et MariaDB, elle est la même, avec [quelques différences](#mysql-et-mariadb) ; de même pour [Redis et Valkey](#redis-et-valkey).
+
+Les sessions de ce compte s'ouvrent dans l'atelier SQL de la console : l'opérateur n'a ni logiciel à installer, ni mot de passe à connaître.
+
+1. **Sur la base, créez un compte de lecture dédié**, avec un mot de passe `SCRAM-SHA-256` fait de caractères ASCII imprimables. Ne prenez ni un superutilisateur, ni un membre des rôles `pg_read_server_files`, `pg_write_server_files` ou `pg_execute_server_program` : en lecture seule, la connexion serait refusée.
+2. **Activez TLS sur la base.** Il n'y a pas de repli en clair. L'autorité du certificat doit être dans `TARGET_TLS_ROOTS_FILE` du Database Proxy.
+3. **Enregistrez le compte** : onglet **Comptes** de l'Admin UI, ou par l'API. La base est obligatoire, et la rotation est `manual` : OpenBastion ne change pas ce mot de passe lui-même.
+
+```sh
+curl -X POST https://bastion.example.com/api/v1/vault/accounts \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d "{
+    \"name\": \"prod-shop-lecture\", \"username\": \"shop_ro\",
+    \"targetHost\": \"10.0.4.20:5432\", \"protocol\": \"postgresql\", \"databaseName\": \"shop\",
+    \"rotationPolicy\": \"manual\", \"initialSecret\": \"$(printf %s "$MOT_DE_PASSE" | base64 -w0)\"
+  }"
+```
+
+4. **Épinglez le certificat**, comme pour RDP et VNC : son empreinte SHA-256, relevée sur le serveur, et le nom qu'il porte.
+
+```sh
+openssl x509 -in server.crt -outform der | sha256sum        # sur le serveur de base de données
+curl -X PUT https://bastion.example.com/api/v1/vault/accounts/{accountId}/tls-pin \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"tlsCertificateSha256": "<empreinte>", "targetDomain": "db.example.com"}'
+```
+
+**Lecture seule ou écriture.** Un compte est créé en `read_only`. Le bouton **Permettre l'écriture**, ou `PUT /vault/accounts/{accountId}/database-mode` avec `{"databaseMode": "read_write"}`, demande le droit `vault:account:database-mode` sur `vault:account-admin:{accountId}`. Le changement est inscrit à l'audit (`vault.database_mode_set`) avant d'avoir effet, et vaut pour les connexions suivantes : celles qui sont ouvertes gardent leur mode.
+
+- **En `read_only`**, chaque requête s'exécute dans une transaction en lecture seule, puis est annulée. Un réglage fait par `SET` ne dure donc pas d'une requête à l'autre.
+- **En `read_write`, OpenBastion ne filtre rien.** La limite est celle des droits du compte sur la base : donnez-lui seulement ce qu'il faut.
+
+### MySQL et MariaDB
+
+Les deux ont le même protocole, `mysql`. L'instance du proxy doit le servir : `DATABASE_ENGINES=postgresql,mysql`.
+
+```sql
+CREATE USER 'shop_ro'@'10.0.4.%' IDENTIFIED BY '…' REQUIRE SSL;
+GRANT SELECT, SHOW VIEW ON shop.* TO 'shop_ro'@'10.0.4.%';
+SHOW GRANTS FOR 'shop_ro'@'10.0.4.%';
+```
+
+- **En `read_only`, seuls ces droits sont acceptés** : `USAGE`, `SELECT`, `SHOW VIEW` et `SHOW DATABASES`. Un autre droit, un rôle ou `WITH GRANT OPTION` fait refuser la connexion. MySQL et MariaDB laissent un compte puissant agir hors de la transaction : c'est donc la liste de ses droits qui le retient.
+- **MariaDB donne parfois des droits à tout le monde sur la base `test`** (`TO PUBLIC`). Ils font refuser le compte : retirez-les avec `mariadb-secure-installation`.
+- **Ne donnez pas la lecture de la base `mysql`** : elle contient les empreintes des mots de passe.
+- **Authentification** : `caching_sha2_password` ou `mysql_native_password`. Les autres méthodes sont refusées.
+- **Chaque onglet ouvre deux connexions**, la seconde servant à arrêter une requête. Comptez-les dans `MAX_USER_CONNECTIONS`.
+- **Sur MariaDB en `read_only`**, seule une requête qui rend des lignes est exécutée : `SET` ou `USE` sont refusés. Écrivez `base.table` pour lire une autre base.
+
+### Redis et Valkey
+
+Les deux ont le même protocole, `redis`. L'instance du proxy doit le servir : `DATABASE_ENGINES=postgresql,mysql,redis`.
+
+```text
+ACL SETUSER shop_ro on >MOT_DE_PASSE ~shop:* resetchannels -@all +@read
+ACL GETUSER shop_ro
+```
+
+- **La base est un numéro**, `0` le plus souvent. Pour une autre, l'utilisateur doit aussi avoir `+select`.
+- **L'utilisateur est un utilisateur ACL** (Redis 6 ou plus, Valkey). Pour un serveur qui n'a que `requirepass`, écrivez `default`.
+- **TLS sans certificat client** : le proxy n'en présente pas. Mettez `tls-auth-clients no` ou `optional`.
+- **En `read_only`, le proxy n'envoie que des commandes de lecture**, choisies dans une liste fermée. `KEYS`, les scripts, `MULTI`, `SELECT` et les commandes de modules n'y sont pas. Le compte lui-même n'est pas contrôlé à l'ouverture : donnez-lui `-@all +@read`, pour que la cible refuse aussi.
+- **Dans les deux modes, certaines commandes sont refusées** : celles qui attendent (`BLPOP`, `WAIT`, `XREAD … BLOCK`), qui s'abonnent (`SUBSCRIBE`, `MONITOR`) ou qui changent la connexion (`AUTH`, `HELLO`, `RESET`, `QUIT`, `CLIENT REPLY`).
+- **Arrêter une commande ferme la connexion** : Redis n'a pas d'autre moyen. La cible termine ce qu'elle a commencé, et l'issue d'une écriture est « inconnue ». Elle n'est jamais renvoyée.
+- **La suite d'un flux (`XRANGE`) demande Redis 6.2 ou plus.** Seul un nœud d'un cluster est joint : une redirection est montrée, pas suivie.
+
+Une base est refusée au break-glass, comme un écran. Ce que ce mode ne couvre pas est dans les [limites connues](../security/known-limitations.md).
+
 ## rsync (ADR-0082)
 
 `rsync` passe par le proxy, dans les deux sens, avec le même ticket :

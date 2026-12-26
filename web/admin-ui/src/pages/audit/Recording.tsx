@@ -8,6 +8,7 @@ import { Pager } from "../../shared/ui/Pager";
 import { VideoReplay } from "./VideoReplay";
 import { useAppTranslation } from "../../shared/i18n";
 import { SecretInjectionReconciliation } from "./SecretInjectionReconciliation";
+import { RecordedEntry } from "./RecordedEntry";
 import { recordedCommandsCardClass, recordedCommandsListClass } from "./recording-classes";
 
 const pageSize = 100;
@@ -74,7 +75,7 @@ export function RecordingPanel({ requestedSessionId, onSessionLookupComplete }: 
           <ol className={recordedCommandsListClass} start={(page.page - 1) * page.pageSize + 1}>
             {page.entries.map((e, i) => (
               <li key={`${e.timestamp}-${i}`}>
-                <time dateTime={e.timestamp}>{e.timestamp}</time> <code>{e.command}</code>
+                <time dateTime={e.timestamp}>{e.timestamp}</time> <RecordedEntry entry={e} />
               </li>
             ))}
           </ol>

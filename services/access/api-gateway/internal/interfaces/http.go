@@ -77,6 +77,7 @@ type GatewayServer struct {
 	videoRecorder          VideoRecorderClient
 	httpClient             *http.Client
 	screenAttaches         *gatewayinfra.ScreenAttachRegistry
+	workbenchAttaches      *gatewayinfra.ScreenAttachRegistry
 	shadowAttaches         gatewayinfra.ShadowAttachStore
 	takeoverAttaches       gatewayinfra.ShadowAttachStore
 	sshTerminalSessions    gatewayinfra.SSHTerminalSessionStore
@@ -87,6 +88,9 @@ type GatewayServer struct {
 	sshSFTPEnabled         bool
 	snippets               SnippetStore
 	sshTerminalDialer      interface {
+		Dial(context.Context, string, string) (*websocket.Conn, error)
+	}
+	workbenchDialer interface {
 		Dial(context.Context, string, string) (*websocket.Conn, error)
 	}
 	screenDialer interface {
@@ -118,7 +122,7 @@ func NewGatewayServer(authClient application.TokenVerifier, requestLimiter, logi
 		authenticationURL:         authenticationURL, sessionBrokerURL: sessionBrokerURL,
 		vaultURL: vaultURL, authorizationURL: authorizationURL, commandRecorderURL: commandRecorderURL,
 		httpClient:     http.DefaultClient,
-		screenAttaches: gatewayinfra.NewScreenAttachRegistry(), sshTerminalSessions: gatewayinfra.NewSSHTerminalSessionRegistry(), sshTerminalRelays: gatewayinfra.NewSSHTerminalRelayRegistry(), sshTerminalOwner: "gateway-single-process", sshTerminalActiveLease: gatewayinfra.SSHTerminalRedisDefaultActiveLease, screenCookieSecure: true,
+		screenAttaches: gatewayinfra.NewScreenAttachRegistry(), workbenchAttaches: gatewayinfra.NewWorkbenchAttachRegistry(), sshTerminalSessions: gatewayinfra.NewSSHTerminalSessionRegistry(), sshTerminalRelays: gatewayinfra.NewSSHTerminalRelayRegistry(), sshTerminalOwner: "gateway-single-process", sshTerminalActiveLease: gatewayinfra.SSHTerminalRedisDefaultActiveLease, screenCookieSecure: true,
 	}
 }
 
@@ -301,6 +305,10 @@ func (g *GatewayServer) handleSessionRoute(w http.ResponseWriter, r *http.Reques
 	if sessionID, action, ok := splitSessionPath(r.URL.Path); ok {
 		if action == "screen" {
 			g.handleScreenAttach(w, r, sessionID)
+			return
+		}
+		if action == "workbench" {
+			g.handleWorkbenchAttach(w, r, sessionID)
 			return
 		}
 		if action == "shadow" {
@@ -1085,7 +1093,11 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 		// One route for every browser stream (ADR-0201): the cookie of the session says whether it
 		// is a screen; anything else is the SSH terminal's.
 		if cookie, err := r.Cookie("ob_session_attach"); err == nil && g.screenAttaches != nil && g.screenAttaches.HoldsCookie(cookie.Value, sessionID, time.Now()) {
-			g.handleScreenAttachTicket(w, r, id, sessionID, cookie.Value)
+			g.handleScreenAttachTicket(w, r, g.screenAttaches, "screen", id, sessionID, cookie.Value)
+			return
+		}
+		if cookie, err := r.Cookie("ob_session_attach"); err == nil && g.workbenchAttaches.HoldsCookie(cookie.Value, sessionID, time.Now()) {
+			g.handleScreenAttachTicket(w, r, g.workbenchAttaches, "workbench", id, sessionID, cookie.Value)
 			return
 		}
 		g.handleSSHTerminalAttachTicket(w, r, id, sessionID, "terminal")
@@ -1934,12 +1946,16 @@ func (g *GatewayServer) handleConnectAction(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "invalid connect request", http.StatusBadRequest)
 		return
 	}
-	if choice.Transport != "" && choice.Transport != "native" && choice.Transport != "web_terminal" && choice.Transport != "web_sftp" {
+	if choice.Transport != "" && choice.Transport != "native" && choice.Transport != "web_terminal" && choice.Transport != "web_sftp" && choice.Transport != "workbench" {
 		http.Error(w, "unsupported connect transport", http.StatusBadRequest)
 		return
 	}
 	if choice.Transport == "web_terminal" && (choice.Screen != nil || g.sshTerminalSessions == nil || g.sshTerminalDialer == nil) {
 		http.Error(w, "SSH web terminal unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if choice.Transport == "workbench" && (choice.Screen != nil || g.workbenchDialer == nil) {
+		http.Error(w, "database workbench unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	if choice.Transport == "web_sftp" {
@@ -2020,9 +2036,18 @@ func (g *GatewayServer) handleConnectAction(w http.ResponseWriter, r *http.Reque
 		_ = json.NewEncoder(w).Encode(terminalAttachResponse{Protocol: "ssh", Channel: channel, Attach: attachPath, AttachID: attachID, ExpiresAt: ticket.ExpiresAt, BrowserSFTPPolicy: ticket.BrowserSFTPPolicy})
 		return
 	}
+	if choice.Transport == "workbench" {
+		g.attachWorkbench(w, r, sessionID, callerID, ticket)
+		return
+	}
 	// The internal proxy-control endpoint is never returned to a native client. A native SSH
 	// client receives only its public TCP endpoint and one-use SSH ticket.
 	if ticket.Protocol != "vnc" && ticket.Protocol != "rdp" {
+		if ticket.Protocol != "" && ticket.Protocol != "ssh" {
+			// Only an SSH client is given the proxy's own ticket.
+			http.Error(w, "invalid connection response", http.StatusBadGateway)
+			return
+		}
 		// Preserve the Broker's public response contract while removing the one
 		// internal routing field that must never cross the Gateway boundary.
 		var publicResponse map[string]json.RawMessage
@@ -2558,6 +2583,35 @@ func (g *GatewayServer) handleVaultAccountItem(w http.ResponseWriter, r *http.Re
 		}
 		g.forwardJSON(w, r.Context(), http.MethodPut, g.vaultURL+"/vault/v1/accounts/"+neturl.PathEscape(accountID)+"/command-policy", map[string]any{
 			"commandPolicy": body.CommandPolicy, "actorRoles": id.Roles, "actorId": id.UserID,
+		})
+		return
+	}
+
+	// PUT /vault/accounts/{id}/database-mode says whether the sessions of a database account may write
+	// (ADR-0237). Only the mode is the client's; the Vault validates it, and audits before persisting.
+	if accountID, ok := strings.CutSuffix(rest, "/database-mode"); ok {
+		if r.Method != http.MethodPut {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if accountID == "" || strings.Contains(accountID, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		if !g.admitVaultAccountAction(w, id) {
+			return
+		}
+		var body struct {
+			DatabaseMode string `json:"databaseMode"`
+		}
+		dec := json.NewDecoder(io.LimitReader(r.Body, 16<<10))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&body); err != nil || body.DatabaseMode == "" {
+			http.Error(w, "the body requires databaseMode, read_only or read_write", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPut, g.vaultURL+"/vault/v1/accounts/"+neturl.PathEscape(accountID)+"/database-mode", map[string]any{
+			"databaseMode": body.DatabaseMode, "actorRoles": id.Roles, "actorId": id.UserID,
 		})
 		return
 	}

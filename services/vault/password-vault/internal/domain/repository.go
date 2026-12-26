@@ -94,6 +94,8 @@ type AccountRepository interface {
 	SetSSHTunnelPolicy(ctx context.Context, id string, policy sshtunnel.Policy) error
 	// SetCommandPolicy sets the command policy of an SSH account (ADR-0228).
 	SetCommandPolicy(ctx context.Context, id string, policy cmdpolicy.Policy) error
+	// SetDatabaseMode says whether the sessions of a database account may write (ADR-0237).
+	SetDatabaseMode(ctx context.Context, id, mode string) error
 	// GetShadowPolicy is the runtime-only read port used by Session Broker (ADR-0205).
 	GetShadowPolicy(ctx context.Context, id string) (ShadowPolicy, error)
 	// SetShadowPolicy persists the explicitly administered Shadow policy (ADR-0205).

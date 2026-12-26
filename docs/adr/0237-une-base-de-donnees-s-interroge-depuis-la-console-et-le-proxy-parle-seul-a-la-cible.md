@@ -1,6 +1,6 @@
 # ADR-0237 — Une base de données s'interroge depuis la console : le navigateur envoie une requête, et seul le Database Proxy parle à la cible
 
-**Statut** `Accepté` · proposé et accepté le 26 décembre 2026 par le propriétaire du projet (« Accepter ADR-0237 »), avec les cinq propositions de fin de document ; pas encore mis en œuvre. Demande d'origine : (« rédige l'ADR du Database Proxy avec : SQL workbench in the console, Redis Workbench in the console, Mongo workbench, etc. ») · catégorie : Proxy base de données
+**Statut** `Accepté` · proposé et accepté le 26 décembre 2026 par le propriétaire du projet (« Accepter ADR-0237 »), avec les cinq propositions de fin de document ; incréments (a), (b) et (c) mis en œuvre le même jour. Demande d'origine : (« rédige l'ADR du Database Proxy avec : SQL workbench in the console, Redis Workbench in the console, Mongo workbench, etc. ») · catégorie : Proxy base de données
 
 **Contexte** — GAP-002 : aucune session ne peut s'ouvrir vers une base de données. ADR-0139 (accepté) cadre un proxy pour les clients PostgreSQL natifs, ADR-0140 (jamais accepté) ses contrats. Relevé dans le code le 26 décembre 2026 :
 
@@ -177,3 +177,52 @@ Dans chaque incrément : certificat d'une autre autorité refusé avant tout sec
 | Mettre `read_only` par défaut, et refuser une base sans TLS ? | oui |
 | Accepter cinq dépendances : `pgx` (MIT), `go-sql-driver/mysql` (MPL-2.0), le pilote MongoDB (Apache-2.0), `go-mssqldb` (BSD-3-Clause) dans le proxy, CodeMirror 6 (MIT) dans la console ? `go-redis` est déjà utilisé. | oui ; la MPL-2.0 demande la revue de licence prévue par nos règles avant (b) |
 | Tester contre un vrai MongoDB et un vrai SQL Server en CI, dans des images que nous ne distribuons pas ? Leurs licences (SSPL, propriétaire) demandaient son accord. | oui |
+
+**Précisions apportées par la mise en œuvre de l'incrément (a)** (26 décembre 2026)
+
+- **PostgreSQL n'utilise pas `pgx`** (point 17) : le dépôt avait déjà les messages du protocole et SCRAM, et un client écrit ici (`internal/pgclient`) ne peut ni se replier en clair ni lire l'environnement. Une dépendance de moins. Le mot de passe doit être en ASCII imprimable.
+- **Le proxy reçoit aussi `actor_id`** du Broker (point 18) : il sert à la limite par personne, à rien d'autre.
+- **Une session est bornée** (point 19) : 10 000 requêtes et 32 Mio de texte.
+- **En `read_only`, chaque requête a sa transaction** (point 14) : un `SET` ne dure pas d'une requête à l'autre, et les boutons de transaction n'existent pas. Le contrôle du compte regarde aussi le droit d'exécuter les fonctions qui lisent ou écrivent un fichier du serveur.
+- **Les connexions suivent la page** (point 3) : la quitter les ferme. Rouvrir l'atelier ouvre une connexion neuve.
+- **Un arrêt demandé avant l'envoi** donne l'issue `refused`, montrée « Non envoyée ». La base n'a rien reçu.
+- **Les deux consoles partagent les mots de l'atelier**, dans `web/packages/workbench`, au lieu de deux jeux de traductions.
+
+**Précisions apportées par la mise en œuvre de l'incrément (b)** (26 décembre 2026)
+
+Mesuré sur MySQL 8.0.46 et MariaDB 10.11.14 :
+
+| Question | Constat |
+|---|---|
+| Dans une transaction en lecture seule, que refusent-ils ? | `DELETE`, `CREATE TABLE`, `TRUNCATE`, `SET PASSWORD` et `ALTER USER` (erreur 1792). Le relevé du début de ce document disait que `CREATE TABLE` passait sur MariaDB : nous ne l'avons pas retrouvé dans une transaction ouverte par `START TRANSACTION READ ONLY` |
+| Que laissent-ils passer, si le compte en a le droit ? | `SELECT … INTO OUTFILE`, `LOAD_FILE` et `SET GLOBAL` |
+| Un compte qui n'a que `SELECT` peut-il en sortir ? | **Oui sur MariaDB**, qui accepte un bloc d'instructions comme une seule : `BEGIN NOT ATOMIC COMMIT; … SET PASSWORD …; END` change le mot de passe du compte |
+
+- **Un seul protocole, `mysql`, pour les deux** : mêmes messages, même client. L'écran les nomme « MySQL / MariaDB ».
+- **Pas de `go-sql-driver/mysql`** (point 17). Sa licence conviendrait : la MPL-2.0 sans l'exclusion des licences secondaires se combine avec l'AGPL-3.0. Mais il assemble une ligne entière en mémoire avant de la rendre, sans borne, et ne dit pas si une transaction est ouverte. Le client est écrit ici (`internal/mysqlclient`). Aucune dépendance n'est ajoutée.
+- **Droits admis en `read_only`** (point 14) : `USAGE`, `SELECT`, `SHOW VIEW` et `SHOW DATABASES`, lus par `SHOW GRANTS`. Une ligne que le proxy ne comprend pas, un rôle, ou plus de 1 000 lignes font refuser le compte.
+- **Une cible qui accepte des blocs doit dire que la requête rend des lignes.** Le proxy lui demande de la préparer (`PREPARE`) ; si elle n'annonce aucune colonne, la requête n'est pas exécutée (`not_a_read`). La question « acceptes-tu un bloc ? » est posée à la cible à l'ouverture, pas déduite de son nom. MySQL, qui n'en accepte pas, n'est pas soumis à cette règle : il annonce zéro colonne pour `EXPLAIN` ou `SHOW GRANTS`.
+- **Authentification** : `caching_sha2_password` et `mysql_native_password`. Quand le serveur n'a pas l'empreinte en mémoire, la première envoie le mot de passe lui-même. Il ne part alors que dans le TLS déjà épinglé, une seule fois. Le point 17 (« jamais le mot de passe en clair ») s'entend ainsi : jamais hors de TLS, et jamais par la méthode `mysql_clear_password`.
+- **Deux connexions par onglet** (point 20) : MySQL n'arrête une requête que depuis une autre connexion authentifiée. Elle est ouverte en même temps que la première, vers la même adresse, pour ne pas garder le secret.
+- **Le jeu de caractères est refixé avant chaque requête.** Un `SET NAMES` de l'opérateur ferait sinon lire à la cible un autre texte que celui qui est enregistré.
+- **Les valeurs binaires sont montrées en `0x…`**, et l'écran les réécrit sous cette forme quand elles servent de clé.
+
+**Précisions apportées par la mise en œuvre de l'incrément (c)** (26 décembre 2026)
+
+Mesuré sur Redis 7.0.15 et Valkey 7.2.14, qui répondent de la même façon :
+
+| Question | Constat |
+|---|---|
+| Un utilisateur `-@all +@read` peut-il ouvrir une connexion ? | Oui : `AUTH` et `HELLO` lui sont permis ; `SELECT`, `INFO` et `PING` ne le sont pas |
+| `UNSUBSCRIBE a b` | deux réponses pour une commande : la suivante lirait la réponse d'une autre |
+| `MULTI` dans une transaction, `WATCH` dans une transaction | une erreur, et la transaction reste valable |
+
+- **Un seul protocole, `redis`, pour les deux.** Valkey 7.2 se présente lui-même comme `redis`. La base d'un compte est un numéro.
+- **Pas de `go-redis`** (point 17) : il réessaie une commande et change de connexion sans le dire. Le client est écrit ici (`internal/redisclient`) : une commande est envoyée une fois, et ce qui est gardé d'une réponse est borné. Aucune dépendance n'est ajoutée.
+- **Le proxy découpe la ligne comme `redis-cli`** et envoie les arguments, jamais la ligne : un saut de ligne ne fait pas une seconde commande. C'est la ligne tapée qui est enregistrée.
+- **Refusées en plus de la liste du point 12** : `SYNC`, `PSYNC`, `REPLCONF`, la famille `UNSUBSCRIBE`, `QUIT`, `WAIT` et `WAITAOF`, ainsi que `XREAD` et `XREADGROUP` avec `BLOCK`.
+- **Absentes de la liste de lecture**, bien qu'elles lisent : `PFCOUNT` et `TOUCH`, qui modifient la clé ou son ancienneté ; `KEYS` ; les scripts, même `*_RO` ; les commandes de modules.
+- **Une commande arrêtée** (point 20) ferme la connexion : `cancelled` pour une lecture, `unknown` pour le reste.
+- **Une valeur qui n'est pas du texte** est écrite comme l'argument d'une commande (`"\xff"`). L'écran peut ainsi nommer n'importe quelle clé, mais ne modifie ni une valeur binaire, ni une valeur coupée.
+- **L'explorateur ne lit rien pendant une transaction** : la cible prendrait ses lectures pour des commandes de la transaction. Le proxy refuse aussi de les écrire.
+- **Modifier depuis l'écran** écrit une commande, montrée avant de partir : `SET … KEEPTTL`, `HSET`, `HDEL`, `LSET`, `ZADD … XX`, `ZREM`, `SREM`, `XDEL`, `EXPIRE`, `PERSIST`, `UNLINK`.

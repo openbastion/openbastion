@@ -41,6 +41,7 @@ var capabilityCatalogue = []struct {
 	{"accounts.commandPolicy", []capabilityCheck{{"vault:account-admin:", "vault:account:command-policy", true}}},          // ADR-0228
 	{"accounts.kerberos", []capabilityCheck{{"vault:account-admin:", "vault:account:kerberos", true}}},                     // ADR-0100
 	{"accounts.sshAuthentication", []capabilityCheck{{"vault:account-admin:", "vault:account:ssh-authentication", true}}},  // ADR-0226
+	{"accounts.databaseMode", []capabilityCheck{{"vault:account-admin:", "vault:account:database-mode", true}}},            // ADR-0237
 	// Authorization (requirePolicyAdmin).
 	{"policies.create", []capabilityCheck{{"authz:policy-admin", "authz:policy:create", false}}},
 	{"policies.read", []capabilityCheck{{"authz:policy-admin", "authz:policy:read", false}}},                                                               // ADR-0225

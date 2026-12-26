@@ -7,7 +7,7 @@ import { localeCode } from "../../shared/i18n/language";
 import type { Catalogue } from "../resources/catalogue";
 import { CatalogueProblem } from "../resources/CatalogueProblem";
 import { useFavorites } from "../resources/favorites";
-import { loadPage, remainingMinutes, validTicket, type MySession, type SshTicket } from "../sessions/sessions";
+import { isWorkbenchProtocol, loadPage, remainingMinutes, validTicket, workbenchPath, type MySession, type SshTicket } from "../sessions/sessions";
 import { TicketPanel } from "../sessions/TicketPanel";
 import { useScreenWorkspace } from "../../app/ScreenWorkspace";
 import { portalCardClass, portalActionsClass, portalConfirmClass, portalHomeClass, portalHomeFavoritesClass, portalHomeLayoutClass, portalIdentityClass, portalPendingClass, portalResourcesClass, portalResumeCardBodyClass, portalResumeCardClass, portalResumeGridClass, portalSectionHeadClass } from "../../app/portal-classes";
@@ -143,7 +143,7 @@ export function Home({ api, who, catalogue, accountNames, onResources, onSignOut
               </div>
             ) : (
               <div className={portalActionsClass}>
-                <Button type="button" variant="primary" disabled={busy !== null || (s.protocol !== "ssh" && s.protocol !== "rdp" && s.protocol !== "vnc")} aria-label={s.protocol === "ssh" ? text.home.getTicketLabel(name) : text.sessions.openScreenLabel(name)} onClick={() => void connect(s)}>{busy === s.id ? text.sessions.connecting : s.protocol === "ssh" ? text.home.getTicket : text.sessions.openScreen}</Button>
+                {isWorkbenchProtocol(s.protocol) ? <Button type="button" variant="primary" disabled={busy !== null} aria-label={text.workbench.openLabel(name)} onClick={() => navigate(workbenchPath(s.id))}>{text.workbench.open}</Button> : <Button type="button" variant="primary" disabled={busy !== null || (s.protocol !== "ssh" && s.protocol !== "rdp" && s.protocol !== "vnc")} aria-label={s.protocol === "ssh" ? text.home.getTicketLabel(name) : text.sessions.openScreenLabel(name)} onClick={() => void connect(s)}>{busy === s.id ? text.sessions.connecting : s.protocol === "ssh" ? text.home.getTicket : text.sessions.openScreen}</Button>}
                 <Button type="button" variant="ghost" disabled={busy !== null} aria-label={text.sessions.terminateLabel(name)} onClick={() => { setProblem(null); setNotice(null); setConfirming(s.id); }}>{text.sessions.terminate}</Button>
               </div>
             )}

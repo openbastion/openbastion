@@ -60,7 +60,7 @@ func NormalizeTargetDomain(value string) (string, error) {
 	return name, nil
 }
 
-// SetTLSPin pins or re-pins a VNC/RDP target's certificate leaf and expected name.
+// SetTLSPin pins or re-pins a VNC/RDP or database target's certificate leaf and expected name.
 // Authorization and the successful audit event precede the database change.
 func (s *VaultService) SetTLSPin(ctx context.Context, actorID string, actorRoles []string, accountID, fingerprint, targetDomain string) (string, string, error) {
 	if err := s.requireAdminAccess(ctx, actorRoles, accountID, "vault:account:pin"); err != nil {
@@ -77,7 +77,7 @@ func (s *VaultService) SetTLSPin(ctx context.Context, actorID string, actorRoles
 	if a.DisabledAt != nil {
 		return "", "", domain.ErrNotFound
 	}
-	if a.Protocol != "vnc" && a.Protocol != "rdp" {
+	if a.Protocol != "vnc" && a.Protocol != "rdp" && !domain.IsDatabase(a.Protocol) {
 		return "", "", ErrUnsupportedProtocol
 	}
 	if a.Kerberos != nil && net.ParseIP(name) != nil {

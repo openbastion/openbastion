@@ -10,6 +10,7 @@ import { GatedButton } from "../../shared/ui/GatedButton";
 import { screenChoiceClass } from "./sessions-classes";
 import { useDirectoryDisplayNames } from "./useDirectoryDisplayNames";
 import { useSignedIn } from "../../shared/session";
+import { isDatabase } from "../../shared/protocols";
 
 // The attached screen of the session being looked at: each connection is another attach, and the
 // key restarts the viewer on the new one.
@@ -28,6 +29,7 @@ export interface AttachedScreen {
 export function SessionDetail({
   session,
   onOpenScreen,
+  onOpenWorkbench,
   onConnectSsh,
   connectingSsh = false,
   sshTicket,
@@ -38,6 +40,7 @@ export function SessionDetail({
 }: {
   session: Session;
   onOpenScreen: (sessionId: string, choice?: ScreenChoice) => void;
+  onOpenWorkbench: (sessionId: string) => void;
   onConnectSsh?: (sessionId: string) => void;
   connectingSsh?: boolean;
   sshTicket?: { sessionId: string; ticket: SshTicket };
@@ -146,6 +149,11 @@ export function SessionDetail({
                 >
                   {t("sessions.detail.openScreen")}
                 </Button>
+              </span>
+            ) : null}
+            {isDatabase(session.protocol) ? (
+              <span title={mayOpen ? undefined : t("workbench.requesterOnly")}>
+                <Button variant="primary" disabled={!mayOpen} onClick={() => onOpenWorkbench(session.id)}>{t("workbench.open")}</Button>
               </span>
             ) : null}
             <GatedButton capability="sessions.terminate" extraAllowed={isSessionParty(session, who?.sub)} variant="danger" onClick={() => onTerminate(session)}>

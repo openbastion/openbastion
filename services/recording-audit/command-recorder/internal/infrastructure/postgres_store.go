@@ -258,7 +258,11 @@ func (s *PostgresStore) appendBatch(ctx context.Context, entries []domain.Comman
 		for _, e := range grouped[sessionID] {
 			sequence++
 			ts := e.Timestamp.UTC().Truncate(time.Microsecond)
-			sealed, err := sealCommand(dek, sessionID, ts, e.Command)
+			text, err := entryText(e)
+			if err != nil {
+				return nil, err
+			}
+			sealed, err := sealCommand(dek, sessionID, ts, text)
 			if err != nil {
 				return nil, err
 			}
@@ -493,7 +497,11 @@ func (s *PostgresStore) verifiedSessionSnapshotFrom(ctx context.Context, q snaps
 		if err != nil {
 			return nil, checkpoint, fmt.Errorf("recording entry %d failed encryption authentication", row.id)
 		}
-		entries = append(entries, domain.CommandEntry{ID: row.id, SessionID: sessionID, Timestamp: row.ts, Command: command})
+		entry, err := entryFromText(domain.CommandEntry{ID: row.id, SessionID: sessionID, Timestamp: row.ts}, command)
+		if err != nil {
+			return nil, checkpoint, fmt.Errorf("recording entry %d is not one this version reads", row.id)
+		}
+		entries = append(entries, entry)
 		previous = row.integrityMAC
 	}
 	if checkpoint.LastSequence != int64(len(stored)) || !hmac.Equal(checkpoint.HeadMAC, previous) {

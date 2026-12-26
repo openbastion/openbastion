@@ -33,7 +33,12 @@ require github.com/openbastion/openbastion/pkg/migrate v0.0.0
 
 replace github.com/openbastion/openbastion/pkg/migrate => ../../pkg/migrate
 
-// Le client Transit, essayé contre un vrai OpenBao (ADR-0049).
-require github.com/openbastion/openbastion/pkg/transit v0.0.0
+require (
+	// Le client Transit, essayé contre un vrai OpenBao (ADR-0049).
+	github.com/openbastion/openbastion/pkg/transit v0.0.0
+	github.com/openbastion/openbastion/pkg/workbench v0.0.0
+)
 
 replace github.com/openbastion/openbastion/pkg/transit => ../../pkg/transit
+
+replace github.com/openbastion/openbastion/pkg/workbench => ../../pkg/workbench

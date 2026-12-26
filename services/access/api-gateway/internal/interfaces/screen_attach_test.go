@@ -86,7 +86,7 @@ func testScreenTicketHidden(t *testing.T, protocol string) {
 		r := httptest.NewRequest(http.MethodPost, "/sessions/session-1/attach-ticket", strings.NewReader(body))
 		r.AddCookie(cookie)
 		w := httptest.NewRecorder()
-		g.handleScreenAttachTicket(w, r, identity{UserID: user}, "session-1", cookie.Value)
+		g.handleScreenAttachTicket(w, r, g.screenAttaches, "screen", identity{UserID: user}, "session-1", cookie.Value)
 		return w
 	}
 	good := `{"attachId":"` + attachID + `"}`

@@ -130,12 +130,12 @@ describe("capabilities in the Admin UI", () => {
   it("lets the requester end and open their own session, and greys both for someone else without the right", () => {
     const active = { id: "sess_1", status: "active", protocol: "rdp", requestedBy: "user_alice", privilegedAccountId: "acc_1", justification: "patch", breakGlass: false, createdAt: "2026-11-15T08:00:00Z", expiresAt: "2030-01-01T00:00:00Z" };
     const { api } = fakeApi({});
-    const mine = within_({}, <SessionDetail session={active} onOpenScreen={vi.fn()} onTerminate={vi.fn()} />, api, "user_alice");
+    const mine = within_({}, <SessionDetail session={active} onOpenScreen={vi.fn()} onOpenWorkbench={vi.fn()} onTerminate={vi.fn()} />, api, "user_alice");
     expect((screen.getByRole("button", { name: "Mettre fin" }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("button", { name: "Ouvrir l'écran" }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("button", { name: "Saisir le secret Vault" }) as HTMLButtonElement).disabled).toBe(true);
     mine.unmount();
-    within_({}, <SessionDetail session={active} onOpenScreen={vi.fn()} onTerminate={vi.fn()} />, api, "user_bob");
+    within_({}, <SessionDetail session={active} onOpenScreen={vi.fn()} onOpenWorkbench={vi.fn()} onTerminate={vi.fn()} />, api, "user_bob");
     expect((screen.getByRole("button", { name: "Mettre fin" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Ouvrir l'écran" }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -146,11 +146,11 @@ describe("capabilities in the Admin UI", () => {
     const connect = vi.fn();
     const ticket = { host: "bastion.example", port: 2222, ticket: "one-time-secret", expiresAt: "2030-01-01T00:00:00Z" };
     const hide = vi.fn();
-    const mine = within_({}, <SessionDetail session={active} onOpenScreen={vi.fn()} onConnectSsh={connect} onTerminate={vi.fn()} />, api, "user_alice");
+    const mine = within_({}, <SessionDetail session={active} onOpenScreen={vi.fn()} onOpenWorkbench={vi.fn()} onConnectSsh={connect} onTerminate={vi.fn()} />, api, "user_alice");
     fireEvent.click(screen.getByRole("button", { name: "Se connecter en SSH" }));
     expect(connect).toHaveBeenCalledWith("sess_ssh");
     mine.unmount();
-    within_({}, <SessionDetail session={active} onOpenScreen={vi.fn()} onConnectSsh={connect} sshTicket={{ sessionId: "sess_ssh", ticket }} onHideSshTicket={hide} onTerminate={vi.fn()} />, api, "user_alice");
+    within_({}, <SessionDetail session={active} onOpenScreen={vi.fn()} onOpenWorkbench={vi.fn()} onConnectSsh={connect} sshTicket={{ sessionId: "sess_ssh", ticket }} onHideSshTicket={hide} onTerminate={vi.fn()} />, api, "user_alice");
     expect(screen.getByTestId("ssh-ticket").textContent).toBe("one-time-secret");
     fireEvent.click(screen.getByRole("button", { name: "Masquer le ticket" }));
     expect(hide).toHaveBeenCalledTimes(1);

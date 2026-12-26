@@ -71,6 +71,16 @@ export class Api {
     if (got?.channel !== "screen" || got.attachId !== attachId || typeof got.ticket !== "string" || !/^[A-Za-z0-9_-]{43,128}$/.test(got.ticket)) throw new Error("invalid screen attach ticket");
     return got.ticket;
   }
+
+  // A connection of a database workbench (ADR-0237): the same two calls and the same cookie, each
+  // answer held to its contract by the shared workbench.
+  async connectWorkbench(sessionId: string): Promise<{ attach: string; ticket: string }> {
+    const { readAttach, readAttachTicket } = await import("@openbastion/workbench");
+    const attach = readAttach(await this.request<unknown>("POST", `${sessionPath(sessionId)}/connect`, { transport: "workbench" }, "same-origin"), sessionId);
+    const ticket = attach && readAttachTicket(await this.request<unknown>("POST", `${sessionPath(sessionId)}/attach-ticket`, { attachId: attach.attachId }, "same-origin"), attach);
+    if (!attach || !ticket) throw new Error("invalid workbench attach");
+    return { attach: attach.attach, ticket };
+  }
 }
 
 // The path of one account or one session: the identifier is escaped once, as one path segment
@@ -167,6 +177,9 @@ export interface Account {
   // what its target must hold; absent when the Vault has no authority.
   sshAuthentication?: "password" | "certificate";
   sshAuthorityLine?: string;
+  // A database account (ADR-0237): the database it opens, and whether its sessions may write.
+  databaseName?: string;
+  databaseMode?: "read_only" | "read_write";
 }
 
 export interface BrowserSFTPPolicy {
@@ -396,9 +409,18 @@ export interface VideoInputRunPage {
   nextCursor?: string;
 }
 
+// A line of a shell has no kind; a database session records its statements and their outcomes (ADR-0237).
+export interface RecordedEntry {
+  timestamp: string;
+  command: string;
+  kind?: "statement" | "outcome";
+  statement?: number;
+  outcome?: { state: "ok" | "error" | "cancelled" | "refused" | "unknown"; durationMs: number; rows: number; code?: string };
+}
+
 export interface RecordingPage {
   sessionId: string;
-  entries: { timestamp: string; command: string }[];
+  entries: RecordedEntry[];
   page: number;
   pageSize: number;
   totalEntries: number;

@@ -6,3 +6,4 @@
 @import "@openbastion/design-tokens/tailwind.css";
 @source "../../../packages/auth-ui/src";
 @source "../../../packages/ui/src";
+@source "../../../packages/workbench/src";

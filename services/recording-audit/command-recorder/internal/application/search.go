@@ -52,7 +52,8 @@ type DetailedAuditEmitter interface {
 	EmitEventWithDetails(ctx context.Context, actorID, action, resourceType, resourceID string, details map[string]string, success bool) error
 }
 
-// SearchHit is one command found, and when it was typed.
+// SearchHit is one command found, and when it was typed; of a statement longer than MaxCommandBytes
+// (ADR-0237), its beginning.
 type SearchHit struct {
 	Timestamp time.Time
 	Command   string
@@ -158,7 +159,7 @@ func (s *RecorderService) Search(ctx context.Context, callerID string, actorRole
 		var hits []SearchHit
 		consume := func(e domain.CommandEntry) bool {
 			if strings.Contains(fold(e.Command), needle) {
-				hits = append(hits, SearchHit{Timestamp: e.Timestamp, Command: e.Command})
+				hits = append(hits, SearchHit{Timestamp: e.Timestamp, Command: cutText(e.Command)})
 				total++
 			}
 			if total >= SearchMaxHits {

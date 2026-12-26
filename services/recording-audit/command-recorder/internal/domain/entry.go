@@ -44,6 +44,11 @@ type CommandEntry struct {
 	SessionID string
 	Timestamp time.Time
 	Command   string
+	// Kind is KindCommand, or what an entry of a database session is (ADR-0237); Statement is then the
+	// number of the statement in its session, and Outcome how it ended, for a KindOutcome.
+	Kind      string
+	Statement int64
+	Outcome   *Outcome
 }
 
 // CommandRepository is append-only by design: a recording is evidence, and

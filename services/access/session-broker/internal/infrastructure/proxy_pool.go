@@ -265,6 +265,25 @@ func (p *ProxyPool) EstablishSessionWithBrowserSFTPPolicy(ctx context.Context, s
 	return endpoint, ticket, nil
 }
 
+type databaseInstance interface {
+	EstablishDatabaseSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration) (string, string, error)
+}
+
+// EstablishDatabaseSession asks the deterministic owner of the session, for each of its connections:
+// the bounds a session has are those of one instance (ADR-0237).
+func (p *ProxyPool) EstablishDatabaseSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration) (string, string, error) {
+	in := p.selected(sessionID)
+	client, ok := in.Client.(databaseInstance)
+	if !ok {
+		return "", "", fmt.Errorf("%s: opens no database", in.Name)
+	}
+	endpoint, ticket, err := client.EstablishDatabaseSession(ctx, sessionID, holderID, protocol, scopeToken, ttl)
+	if err != nil {
+		return "", "", fmt.Errorf("%s: %w", in.Name, err)
+	}
+	return endpoint, ticket, nil
+}
+
 // ControlEndpoint returns the HTTP listener of the deterministic owner of
 // sessionID: host:port, or the unix:///path of its socket (ADR-0235).
 // ProxyInstance.Name is the configured internal address, while EstablishSession's public endpoint is the native

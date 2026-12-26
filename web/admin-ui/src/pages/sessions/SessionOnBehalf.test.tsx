@@ -38,7 +38,7 @@ function as(sub: string, api: Api, children: React.ReactNode) {
   return render(<SignedInContext.Provider value={{ api, who, signOut: () => {} }}>{children}</SignedInContext.Provider>);
 }
 
-const detail = (s: Session) => <SessionDetail session={s} onOpenScreen={vi.fn()} onConnectSsh={vi.fn()} onTerminate={vi.fn()} />;
+const detail = (s: Session) => <SessionDetail session={s} onOpenScreen={vi.fn()} onOpenWorkbench={vi.fn()} onConnectSsh={vi.fn()} onTerminate={vi.fn()} />;
 
 describe("a session opened for somebody else", () => {
   it("names its holder and its parties", () => {
@@ -129,7 +129,7 @@ describe("a session opened for somebody else", () => {
     await waitFor(() => expect(said(history.container)).toContain("pour user_dylan"));
     history.unmount();
     const drawer = as("user_bob", fakeApi({ "GET /sessions/sess_7": { body: session() }, ...names }).api, (
-      <SessionInspectionDrawer sessionId="sess_7" onClose={vi.fn()} onOpenScreen={vi.fn()} onTerminate={vi.fn()} onConflict={vi.fn()} onOpenRecording={vi.fn()} onOpenAlerts={vi.fn()} onOpenReviews={vi.fn()} />
+      <SessionInspectionDrawer sessionId="sess_7" onClose={vi.fn()} onOpenScreen={vi.fn()} onOpenWorkbench={vi.fn()} onTerminate={vi.fn()} onConflict={vi.fn()} onOpenRecording={vi.fn()} onOpenAlerts={vi.fn()} onOpenReviews={vi.fn()} />
     ));
     await waitFor(() => expect(said(document.body)).toContain("pour Dylan"));
     drawer.unmount();
