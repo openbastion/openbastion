@@ -8455,6 +8455,14 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : une question par seconde, 5 min 10 s au plus ; 250 ms de silence après la décision ; ligne refusée sans demande si l'enregistrement ne la montre pas exactement ; annulation `answer_lost` ; mêmes touches retirées qu'avec `deny`.
 - **Limites** : pas d'écran de revue (c3), l'API seulement. Une construction tapée ligne à ligne peut demander deux approbations. L'approbateur lit la ligne, pas le script qu'elle appelle.
 
+## 26 décembre 2026 — La revue d'une commande SSH, les écrans, incrément (c3) (ADR-0228)
+
+- **Livré** : les commandes à approuver se lisent et se décident dans le User Portal (« Approbations ») et dans l'Admin UI (onglet « Commandes à approuver » des sessions, capacité `sessions.reviewCommands`). Un seul composant, `CommandReviews` de `@openbastion/ui`. ADR-0228 est mis en œuvre en entier.
+- **Règle tenue** : rien ne s'approuve sans avoir été lu ici, à la révision lue. Une ligne illisible ou qui contient un caractère invisible ne peut qu'être rejetée. Une décision dont la réponse se perd n'est jamais renvoyée.
+- **Prouvé** : `TestCommandReviewFlow_ARealBashWaitsForAnotherPerson/on_the_screens`, neuf services en mTLS, un vrai bash et un vrai Chromium. La ligne approuvée dans le portail s'exécute, celle rejetée dans l'Admin UI non, et la ligne n'est pas dans la page avant d'être demandée. À 390 px, elle tient dans la largeur. Admin UI : 758 tests. User Portal : 402 tests. 34 mutations du composant : 31 tuées d'emblée, une après un test resserré ; une retirait un code sans effet, supprimé depuis ; la dernière est sans effet possible.
+- **Choix renversables** : liste relue toutes les dix secondes, sauf page cachée ; confirmation pour approuver, pas pour rejeter ; la liste entière est refusée si une seule entrée sort du contrat.
+- **Limites** : le parcours dans un navigateur se saute sans Chrome ou sans `make ui-build`. Le badge dit qu'une ligne contient des caractères non ASCII, pas lesquels. L'approbateur voit l'identifiant du titulaire, pas son nom.
+
 ## 25 décembre 2026 — Politiques de commande SSH : cinq formes que le juge ne voyait pas (ADR-0228)
 
 - **Trouvé** en jouant sur ce juge les tests d'une seconde mise en œuvre d'ADR-0228 (PR 678, fermée au profit de la 677). Une commande interdite passait sans être vue, ou sans être dite illisible, dans : `trap 'reboot' EXIT`, `fc -s reb`, `xargs -I{} {}`, `find . -exec {} \;`, `coproc 2>&1 reboot`. Deux autres du même ordre : `bash -c + 'reboot'` et `su root -- -c reboot`.

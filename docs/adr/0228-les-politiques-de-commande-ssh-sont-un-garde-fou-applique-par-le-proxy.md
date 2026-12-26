@@ -162,3 +162,18 @@ flowchart TD
 - une politique qui porte `review` ôte du terminal les mêmes touches qu'un `deny`.
 
 **Prouvé** : voir `NOTES_SANDBOX.md`, 26 décembre 2026.
+
+## Incrément (c3) mis en œuvre (26 décembre 2026)
+
+**Livré** : les écrans de revue. User Portal, page « Approbations », avant les demandes de session ; Admin UI, onglet « Commandes à approuver » des sessions (`/ui/sessions/commands`). Un seul composant, `CommandReviews` de `@openbastion/ui`, tient les règles pour les deux. L'ADR est mis en œuvre en entier.
+
+**Précisé, renversable** :
+
+- la liste ne lit aucune ligne : la lecture est un geste, parce qu'elle est auditée ;
+- « Approuver » n'apparaît qu'après la lecture, porte la révision lue et demande une confirmation ; « Rejeter » est direct, et possible sans lire ;
+- une ligne illisible, ou qui contient un caractère sans forme visible (contrôle, sens d'écriture, espace autre que l'espace ordinaire), ne peut qu'être rejetée ;
+- une décision dont la réponse est perdue n'est pas renvoyée : l'écran le dit et relit la liste ;
+- la liste est relue toutes les dix secondes, sauf page cachée ;
+- l'onglet de l'Admin UI dépend de la capacité `sessions.reviewCommands`. Elle décide de l'affichage ; le Broker décide du droit.
+
+**Prouvé** : voir `NOTES_SANDBOX.md`, 26 décembre 2026.

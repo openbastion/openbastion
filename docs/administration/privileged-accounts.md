@@ -193,7 +193,7 @@ Un refus ne ferme pas la session : la ligne est effacée chez la cible et l'opé
 **Faire approuver une commande (`review`).** La ligne attend cinq minutes au plus qu'une autre personne l'approuve ; l'opérateur le lit dans son terminal, et Ctrl-C l'abandonne. Approuvée, elle s'exécute une fois. Rejetée, expirée, ou si un service manque, elle ne s'exécute pas et la session continue.
 
 - **Qui approuve** : toute personne active qui tient l'action `command:review` sur `command-review:account:{id}`, sauf celle qui tient la session et celle qui l'a ouverte pour elle. Ce droit donne à lire les lignes en attente : il est distinct de `session-approve`. Sans personne pour approuver, `review` vaut `deny`.
-- **Comment** : par l'API en attendant l'écran (incrément (c3)). Lisez la ligne avant de décider.
+- **Comment** : dans le User Portal, page « Approbations », ou dans l'Admin UI, **Sessions > Commandes à approuver** (onglet visible avec ce droit). « Lire la ligne », puis « Approuver » ou « Rejeter » : la lecture et la décision sont auditées. « Approuver » n'apparaît qu'après la lecture ; une ligne qui contient un caractère invisible ne peut qu'être rejetée. La liste est relue toutes les dix secondes. Ou par l'API :
 
 ```sh
 curl -H "Authorization: Bearer $TOKEN" https://bastion.example.com/api/v1/command-reviews

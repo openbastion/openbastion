@@ -413,6 +413,7 @@ La route des sessions (`GET /sessions`) ne liste pas les sessions actives. La re
 | `recordings` | Rejeu des commandes et de la vidéo | `recordings.read`, sinon vue absente |
 | `alerts` | Alertes de session et acquittement | Contrôlé par le serveur (`session-alerts`) |
 | `reviews` | Revue des Break-Glass | `sessions.reviewBreakGlass`, sinon vue absente |
+| `commands` | Commandes SSH à approuver (ADR-0228) | `sessions.reviewCommands`, sinon vue absente |
 
 Chargement, vide et erreurs suivent la table 4.3.
 

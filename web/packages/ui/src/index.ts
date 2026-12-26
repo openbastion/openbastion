@@ -90,3 +90,4 @@ export { AppMobileNavigation, navigationBackdropClass, AppUserMenu, AppCommandPa
 export { useAppDismissable, type AppDismissableOptions } from "./hooks/use-app-dismissable";
 export * from "./feedback";
 export { SessionTicketPanel, type SessionConnectionTicket, type SessionTicketLabels } from "./SessionTicketPanel";
+export { CommandReviews, commandReviewPollMs, reviewedLines, validCommandReviews, type CommandReview, type CommandReviewApi, type CommandReviewLabels } from "./CommandReviews";
