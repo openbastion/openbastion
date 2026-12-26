@@ -15,7 +15,7 @@ import (
 
 // TestCommandReviewFlow is the review of a command line (ADR-0228 (c1)) between real processes under
 // mutual TLS: the test holds the identities of the SSH proxy, which has the line, and of the Gateway,
-// which speaks for the people. Neither of the two has its part of the product yet (c2).
+// which speaks for the people. TestCommandReviewFlow_ARealBashWaitsForAnotherPerson has the real ones.
 func TestCommandReviewFlow(t *testing.T) {
 	root, pki := repoRoot(t), newTestPKI(t)
 	bin := func(pkg, name string) string { return buildBinary(t, root, pkg, "creview-"+name) }

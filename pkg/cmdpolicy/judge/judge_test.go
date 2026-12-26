@@ -39,7 +39,7 @@ func TestLineFindsTheCommandWhereverItStands(t *testing.T) {
 		"echo ${x:-$(reboot)}", "echo $((1+$(reboot)))", "cat <(reboot)", "x=$(reboot)", "a=($(reboot))", "export x=$(reboot)",
 		"if ls; then reboot; fi", "while reboot; do ls; done", "for i in 1 2; do reboot; done", "for i in $(reboot); do ls; done",
 		"case x in x) reboot;; esac", "f() { reboot; }", "function f { reboot; }", "[[ -n $(reboot) ]]", "time reboot", "time -p reboot",
-		"coproc reboot", "ls > $(reboot)", "cat <<< $(reboot)",
+		"coproc reboot", "coproc A=b reboot", "coproc reboot time ls", "coproc A=b sudo reboot", "coproc reboot ls | ls", "coproc sh -c reboot | ls", "coproc env A=b reboot | ls", "time -- reboot", "time -p -- sudo reboot", "ls > $(reboot)", "cat <<< $(reboot)",
 		// launchers
 		"sudo reboot", "sudo -n reboot", "sudo -u root reboot", "sudo -uroot reboot", "sudo -nu root reboot", "sudo --user root reboot",
 		"sudo --user=root reboot", "sudo A=b reboot", "sudo -- reboot", "sudo --unknown reboot", "sudo --unknown value reboot", "sudo -Z v reboot",
@@ -52,7 +52,7 @@ func TestLineFindsTheCommandWhereverItStands(t *testing.T) {
 		"flock /tmp/l --command 'ls; reboot'", "su -c reboot", "su - bob -c 'ls; reboot'", "su bob --command=reboot",
 		"find . -name x -exec reboot {} ';'", "find . -exec ls {} + -execdir reboot ';'",
 		"sh -c reboot", "bash -c 'ls; reboot'", `bash -c "reboot"`, "bash -lc reboot", "bash -eo pipefail -c reboot", "bash --norc -c reboot",
-		"bash --rcfile x -c reboot", "bash -c -- reboot", "eval reboot", "eval 'ls;' reboot", "sudo bash -c 'sudo reboot'",
+		"bash --rcfile x -c reboot", "bash -c -- reboot", "eval reboot", "eval 'ls;' reboot", "eval -- reboot", "command eval -- 'ls; reboot'", "sudo bash -c 'sudo reboot'",
 		`bash -c "bash -c 'bash -c reboot'"`, "bash -c + reboot", "bash -c - reboot",
 		"trap reboot EXIT", "trap 'ls; reboot' INT TERM", "trap -- reboot EXIT", "command trap reboot EXIT",
 		"ls | xargs -I{} sudo reboot {}", "ls | xargs -I % sh -c reboot %", "find . -exec sudo reboot {} +",
@@ -73,7 +73,7 @@ func TestLineLeavesTheRestAlone(t *testing.T) {
 		"systemctl", "systemctl status", "systemctl status stop", "systemctl restart stop", "sudo -u reboot ls", "ls; ls",
 		"[ a != b ]", "! ls", `echo "hi!"`, "echo $!", "awk '!seen[$0]++' f", "echo $X", "ls *.c", "ls $(ls)", "find . -name '*.go'",
 		"xargs", "ls | xargs", "bash", "bash script", "bash $X", "bash script reboot", "time ls", "export A=b", "a=(1 2)", "echo {1..3}", "echo '{a,b}'",
-		"trap", "trap - EXIT", "trap -p", "trap -l", "trap '' INT", "trap INT", "fc -l", "fc -ln -5", "coproc ls", "su root --",
+		"trap", "trap - EXIT", "trap -p", "trap -l", "trap '' INT", "trap INT", "fc -l", "fc -ln -5", "coproc ls", "coproc A=b ls reboot", "coproc reboot { ls; }", "coproc sh -c ls | ls", "coproc reboot { ls; } | ls", "time -- ls reboot", "eval -- ls", "eval --", "su root --",
 		"ls | xargs -I{} cp {} /tmp", "ls | xargs -I% ls {}", "find . -exec grep x {} +", "find . -exec grep x {} ';' -print",
 		"> file", "env", "sudo -i", "nice", "git commit -m 'reboot'", "~/bin/x", "su - bob",
 	} {
@@ -321,5 +321,38 @@ func TestTheWorkForALineIsBounded(t *testing.T) {
 	v := judge.New(policy(t, denyBoth)).Line(line)
 	if v.Unreadable != judge.UnreadableNesting || time.Since(start) > 2*time.Second {
 		t.Fatalf("%v after %v", v, time.Since(start))
+	}
+}
+
+// The parser waits for the end of these texts where bash does not: bash runs what is there. Found by
+// TestLine_BashRunsNothingTheJudgeDidNotSee.
+func TestWhatIsThereOfAnUnfinishedTextCanAlreadyBeRefused(t *testing.T) {
+	for _, tc := range []struct {
+		in   []string
+		want string
+	}{
+		{[]string{"if true; then reboot"}, "deny by rule 1"},
+		{[]string{"for i in 1; do sudo reboot"}, "deny by rule 1"},
+		{[]string{"reboot && >f {"}, "allow (" + judge.UnreadableSyntax + ")"},
+		{[]string{">log if ls"}, "allow (" + judge.UnreadableSyntax + ")"},
+		{[]string{">log while ls & sudo reboot"}, "allow (" + judge.UnreadableSyntax + ")"},
+		{[]string{"\"$X\" `ls ' `"}, "allow (" + judge.UnreadableName + ")"},
+		{[]string{"for i in reboot; do $i"}, "allow (" + judge.UnreadableName + ")"},
+		{[]string{"ls `f() \\", " # `"}, "allow (" + judge.UnreadableSyntax + ")"},
+		// What the end can still change is left to it.
+		{[]string{"for i in 1; do passwd"}, "allow"},
+		{[]string{"if systemctl"}, "allow"},
+		{[]string{"if bash -c 'if ls"}, "allow"},
+		{[]string{"if eval 'if ls;' \\"}, "allow"},
+		{[]string{"echo \"reboot"}, "allow"},
+		{[]string{"f()"}, "allow"},
+	} {
+		if _, got := lines(t, denyBoth, tc.in...); got[len(got)-1] != tc.want {
+			t.Errorf("%q: %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	// A list of what is permitted waits too: the next words may be the ones it names.
+	if _, got := lines(t, "allow systemctl status; otherwise deny", `if systemctl \`, "status; then"); got[0] != "allow" || got[1] != "allow" {
+		t.Errorf("list: %q", got)
 	}
 }

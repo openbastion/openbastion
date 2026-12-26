@@ -476,6 +476,7 @@ services:
       VAULT_URL: https://password-vault:8081
       AUDIT_URL: https://audit-service:8082
       RECORDER_URL: https://command-recorder:8087
+      SESSION_BROKER_URL: https://session-broker:8084 # asked for the review of a command line (ADR-0228)
       RECORDING_POLICY: required
       # The addresses a target may have (ADR-0222): exceptions to what is refused by default, and more to refuse.
       TARGET_ALLOWED_CIDRS: ${TARGET_ALLOWED_CIDRS:-}

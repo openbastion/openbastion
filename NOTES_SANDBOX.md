@@ -8445,6 +8445,17 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : l'événement `approved` du Broker suit la décision (celui du Workflow Service la précède) ; une minute de marge entre les horloges ; `409` pour une revue déjà finie ; 500 revues examinées au plus par liste.
 - **Limites** : le SSH Proxy, la Gateway, la notification (c2) et les écrans (c3) n'existent pas. Si la réponse à une création se perd, la session garde une demande en attente jusqu'à l'annulation ou l'échéance.
 
+## 26 décembre 2026 — La revue d'une commande SSH, le parcours, incrément (c2) (ADR-0228)
+
+- **Livré** : le Vault accepte `review`. Le SSH Proxy retient l'Entrée jusqu'à la décision d'une autre personne, et ne transmet la ligne que sur `granted`. La Gateway ouvre `/command-reviews` : liste, lecture avec les lignes, approbation, rejet. Webhook `command_review.requested`. L'essai rend `reviewed`, et l'éditeur de l'Admin UI connaît l'issue : sans cela, ouvrir une politique avec `review` l'aurait enregistrée sous une autre issue.
+- **Trouvé en testant** : une ligne abandonnée pouvait encore consommer une approbation arrivée au même instant. Elle ne partait pas, mais l'audit disait « accordée ». Corrigé.
+- **Prouvé** : `TestCommandReviewFlow_ARealBashWaitsForAnotherPerson`, neuf services en mTLS, la Gateway et un vrai bash : la ligne approuvée s'exécute ; celles qui sont rejetée, abandonnée par Ctrl-C, tapée pendant l'attente, ou d'une session terminée ne s'exécutent pas. Workflow Service puis Session Broker réellement arrêtés : la ligne en attente reste, une nouvelle est refusée, la session continue. Le titulaire, qui a pourtant le droit, reçoit `404`. La ligne n'est ni dans le webhook ni dans les journaux des services. 52 mutations, 52 tuées, dont onze après un test ajouté ou resserré. Tests du garde-fou répétés avec `-race`. Admin UI : 712 tests.
+- **Suite d'intégration complète** (26 min, PostgreSQL réel) : 186 réussis, 52 sautés, 9 échecs. Huit demandent Docker, absent ici. Le neuvième (`TestScreenFlow_VNCInAHeadlessBrowser`) venait d'un `web/user-portal/dist` local périmé : il passe après reconstruction. À faire avant cette suite : `make ui-build`.
+- **Non prouvé avec un vrai bash** : l'arrêt d'Authentication, d'Authorization et de l'Audit Service pendant une revue. Pour Authentication et l'Audit Service, `TestCommandReviewFlow` montre que le Broker répond `503`, et le proxy traite tout `503` de la même façon.
+- **Choix renversables** : une question par seconde, 5 min 10 s au plus ; 250 ms de silence après la décision ; ligne refusée sans demande si l'enregistrement ne la montre pas exactement ; annulation `answer_lost` ; mêmes touches retirées qu'avec `deny`.
+- **Après l'intégration de la PR 694** : une ligne avec une lettre hors ASCII est refusée avant toute demande de revue ; l'essai ne nomme pas une règle `review` comme cause du refus d'une ligne illisible ; une ligne qui attendait à la fin de la session est marquée « refusée, non exécutée » dans l'enregistrement, comme les autres.
+- **Limites** : pas d'écran de revue (c3), l'API seulement. Une construction tapée ligne à ligne peut demander deux approbations. L'approbateur lit la ligne, pas le script qu'elle appelle.
+
 ## 25 décembre 2026 — Politiques de commande SSH : cinq formes que le juge ne voyait pas (ADR-0228)
 
 - **Trouvé** en jouant sur ce juge les tests d'une seconde mise en œuvre d'ADR-0228 (PR 678, fermée au profit de la 677). Une commande interdite passait sans être vue, ou sans être dite illisible, dans : `trap 'reboot' EXIT`, `fc -s reb`, `xargs -I{} {}`, `find . -exec {} \;`, `coproc 2>&1 reboot`. Deux autres du même ordre : `bash -c + 'reboot'` et `su root -- -c reboot`.
@@ -8452,3 +8463,20 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Effet visible** : `find . -exec sh -c '… {}' \;` est refusé sous une politique qui refuse, car le nom du fichier devient du code du shell. `coproc` suivi d'une redirection l'est aussi, à cause de l'analyseur.
 - **Prouvé** : trente cas ajoutés à `judge_test.go`, tous rouges avant la correction ; formes vérifiées dans un vrai bash. 22 mutations, 21 tuées ; la dernière retire une copie défensive sans effet sur le verdict.
 - **Vu une fois, non reproduit** : après un refus dans une construction puis Ctrl-C, bash a perdu la première lettre d'une commande permise (`echo` lu `cho`) malgré l'espace ajouté devant. Aucune commande interdite n'est partie en 1 200 essais de la même suite.
+
+## 26 décembre 2026 — CI Windows : le téléchargement de gopher-rdp est relancé quand le réseau tombe
+
+- **Constat** : le 21 décembre 2026, le job 156715914684 a échoué parce que github.com n'a pas répondu pendant 134 s à l'unique `git fetch` de `gopher-rdp.sh`. Tous ses tests RDP avaient réussi. Seul cas trouvé dans les passages en échec depuis le 7 décembre.
+- **Corrigé** : cinq essais de 60 s au plus, séparés de pauses de 5, 10, 20 et 40 s, soit 6 min 15 s au pire. Le commit reste épinglé et vérifié. Si aucun essai n'aboutit, l'étape échoue toujours, et le journal dit chaque essai.
+- **Prouvé** : `.github/scripts/test-gopher-rdp-fetch.sh`, sans réseau, joué par le job « Changes » de la CI ; rouge sur l'ancien script ; 9 mutations, toutes tuées. Un vrai `git fetch` coupé par `timeout` devant un serveur muet ne laisse pas de verrou, et l'essai suivant aboutit.
+- **Limites** : toute erreur de `git fetch` est relancée, même une erreur définitive (commit disparu), qui échoue donc 75 s plus tard. Les modules Go du client ne sont pas couverts par cette relance.
+
+## 26 décembre 2026 — Politiques de commande SSH : ce que la PR 678 vérifiait et pas `main` (ADR-0228)
+
+- **Trouvé** en passant sur `main` les tests de la PR 678, fermée au profit de la 677. Son tirage au hasard fait exécuter à un vrai bash des lignes que le juge laisse passer : sur 40 tirages (166 080 lignes exécutées), 15 lignes interdites passaient sans être vues. Et dans une locale `C`, `POSIX` ou absente, taper `ü`, `¼` ou `Ƽ` puis Entrée sous une politique qui refuse exécutait la plus ancienne commande de l'historique, sans qu'elle soit jugée.
+- **Corrigé dans la lecture** : `eval --`, `time --`, `coproc A=b …`, le premier mot de `coproc x … | y`, un accent grave mal fermé, et les textes que l'analyseur croit inachevés alors que bash les exécute (`> log if ls`).
+- **Corrigé dans le terminal** : lettres hors ASCII non transmises et ligne refusée ; secret non injecté dans une construction ouverte ; refus écrit dans l'enregistrement ; refus audité même si la session est en train d'être coupée.
+- **Corrigé dans l'essai de l'écran (b)** : il connaît les lettres hors ASCII, et ne nomme plus une règle `allow` ou `alert` comme cause du refus d'une ligne illisible.
+- **Prouvé** : `TestLine_BashRunsNothingTheJudgeDidNotSee` reprend le tirage (10 000 textes en CI, `JUDGE_SEED` pour d'autres) ; 301 tirages de suite (1 031 697 lignes exécutées par bash), aucune ligne interdite passée. `TestGuard_ALetterIsNotAKeyOfARealShell` montre que la commande part sans garde-fou et pas avec. 30 mutations, toutes tuées, dont deux après un cas ajouté.
+- **Effet visible** : `if $X` ou `if true; then reboot` est refusé tout de suite, sans attendre la fin. Une ligne accentuée permise est refusée aussi, quelle que soit la locale de la cible.
+- **Non repris de la 678** : bloquer Ctrl-D dans une construction ouverte (on ne pourrait plus finir un `cat` après une apostrophe) ; tenir pour illisible toute option inconnue d'un lanceur (`main` la lit des deux façons).

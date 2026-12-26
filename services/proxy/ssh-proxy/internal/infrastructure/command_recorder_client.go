@@ -62,6 +62,17 @@ type CommandRecorderHTTPClient struct {
 }
 
 func (c *CommandRecorderHTTPClient) SendBatch(ctx context.Context, entries []proxycore.CommandEntry) error {
+	_, err := c.SendSequencedBatch(ctx, entries)
+	return err
+}
+
+type commandEntriesAck struct {
+	LastSequences map[string]int64 `json:"last_sequences"`
+}
+
+// SendSequencedBatch is SendBatch, and says the last rank written for each session. Ranks that cannot
+// be read are missing ranks, not a failure: the batch is recorded.
+func (c *CommandRecorderHTTPClient) SendSequencedBatch(ctx context.Context, entries []proxycore.CommandEntry) (map[string]int64, error) {
 	type wireEntry struct {
 		SessionID string    `json:"session_id"`
 		Timestamp time.Time `json:"ts"`
@@ -73,11 +84,11 @@ func (c *CommandRecorderHTTPClient) SendBatch(ctx context.Context, entries []pro
 	}
 	body, err := json.Marshal(map[string]any{"entries": wire})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/recorder/v1/command-entries", bytes.NewReader(body))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	client := c.Client
@@ -89,17 +100,21 @@ func (c *CommandRecorderHTTPClient) SendBatch(ctx context.Context, entries []pro
 		// A failed dial means the request never left; any other transport
 		// error may have happened after the recorder received it.
 		var op *net.OpError
-		return &SendError{Err: err, Retryable: errors.As(err, &op) && op.Op == "dial"}
+		return nil, &SendError{Err: err, Retryable: errors.As(err, &op) && op.Op == "dial"}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusAccepted {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return &SendError{
+		return nil, &SendError{
 			Err:       fmt.Errorf("command-recorder: status %d: %s", resp.StatusCode, bytes.TrimSpace(msg)),
 			Retryable: resp.StatusCode == http.StatusInternalServerError || resp.StatusCode == http.StatusServiceUnavailable,
 		}
 	}
-	return nil
+	var answer commandEntriesAck
+	if json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&answer) != nil {
+		return nil, nil
+	}
+	return answer.LastSequences, nil
 }
 
 // Ready asks the Command Recorder whether it could take a recording right now
@@ -145,6 +160,15 @@ type SyncRecorder struct {
 }
 
 func (r *SyncRecorder) RecordBatch(ctx context.Context, entries []proxycore.CommandEntry) error {
+	_, err := r.RecordSequencedBatch(ctx, entries)
+	return err
+}
+
+// RecordSequencedBatch implements proxycore.SequencedRecorder.
+func (r *SyncRecorder) RecordSequencedBatch(ctx context.Context, entries []proxycore.CommandEntry) (last map[string]int64, err error) {
+	sequenced, _ := r.Sender.(interface {
+		SendSequencedBatch(context.Context, []proxycore.CommandEntry) (map[string]int64, error)
+	})
 	attempts, backoff, timeout := r.Attempts, r.Backoff, r.Timeout
 	if attempts <= 0 {
 		attempts = 2
@@ -155,13 +179,16 @@ func (r *SyncRecorder) RecordBatch(ctx context.Context, entries []proxycore.Comm
 	if timeout <= 0 {
 		timeout = 3 * time.Second
 	}
-	var err error
 	for attempt := 1; attempt <= attempts; attempt++ {
 		attemptCtx, cancel := context.WithTimeout(ctx, timeout)
-		err = r.Sender.SendBatch(attemptCtx, entries)
+		if sequenced != nil {
+			last, err = sequenced.SendSequencedBatch(attemptCtx, entries)
+		} else {
+			err = r.Sender.SendBatch(attemptCtx, entries)
+		}
 		cancel()
 		if err == nil {
-			return nil
+			return last, nil
 		}
 		if !retryable(err) || attempt == attempts {
 			break
@@ -169,10 +196,10 @@ func (r *SyncRecorder) RecordBatch(ctx context.Context, entries []proxycore.Comm
 		select {
 		case <-time.After(backoff):
 		case <-ctx.Done():
-			return ctx.Err()
+			return nil, ctx.Err()
 		}
 	}
-	return err
+	return nil, err
 }
 
 // AsyncRecorder is the proxycore.Recorder the proxy hands to each session's

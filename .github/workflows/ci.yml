@@ -39,6 +39,8 @@ jobs:
         run: bash .github/scripts/test-check-windows-edge-update.sh
       - name: Test Windows base image unpack layout compatibility
         run: bash .github/scripts/test-windows-image-unpack.sh
+      - name: Test the fetch of the gopher-rdp reference client, retried when the network fails
+        run: bash .github/scripts/test-gopher-rdp-fetch.sh
       # The agents' tooling (ADR-0182): the scope hook's and the sbx worktrees' benches, an
       # exhaustive `make help`, and the sbx kits' versions equal to this CI's. Hermetic (no sbx,
       # no network), so it runs here, on every change.

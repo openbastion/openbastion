@@ -48,6 +48,12 @@ Un client SSH ne reçoit plus le texte de l'erreur réseau (« connection refuse
 - Une politique `deny` trop large coupe désormais les sessions en cours en une minute environ. Vérifiez sa portée avant de l'ajouter.
 - La migration `017_session_reevaluations.sql` ajoute une table et ne demande pas de fenêtre de maintenance.
 
+### Faire approuver une commande SSH (`review`, ADR-0228)
+
+- **Donnez `SESSION_BROKER_URL` au SSH Proxy**, et ouvrez-lui le réseau vers le port du Session Broker (8084 par défaut). Les fichiers Compose livrés le font. Sans cela, toute ligne sous `review` est refusée ; rien d'autre ne change.
+- **Mettez à jour le Vault en dernier**, après Workflow Service, Command Recorder, Session Broker, SSH Proxy et Gateway : lui seul permet d'enregistrer `review`, et un proxy plus ancien refuserait la connexion à ces comptes. Avant de revenir en arrière, retirez `review` des politiques.
+- Accordez `command:review` sur `command-review:account:{id}` avant de poser la première règle : sans approbateur, `review` vaut `deny`.
+
 ### Coupure en quelques secondes : les changements sont signalés
 
 - **Donnez `SESSION_BROKER_URL` à Authentication, Authorization et au Password Vault**, et ouvrez-leur le réseau vers le port du Session Broker (8084 par défaut). Les fichiers Compose livrés le font. Sans cela, rien ne tombe en panne : la coupure attend le balayage, et chaque service écrit une fois dans son journal qu'il ne peut pas prévenir le Broker.
@@ -96,6 +102,13 @@ Un client SSH ne reçoit plus le texte de l'erreur réseau (« connection refuse
 - **Créez la politique `authz:policy:withdraw`** pour vos administrateurs (commande dans [`access-policies.md`](../administration/access-policies.md#retirer-une-politique-adr-0231)). L'amorçage ne la donne pas.
 - La migration `006_withdrawn_policies.sql` d'Authorization ajoute une table ; la migration `023_policy_withdrawal_step_up.sql` d'Authentication remplace une contrainte d'une petite table de défis. Pas de fenêtre de maintenance.
 - Un réplica d'Authorization d'avant la mise à jour n'applique pas une politique retirée : elle a quitté la table qu'il lit.
+
+## ADR-0228 — les politiques de commande SSH
+
+- **Mettez à jour dans cet ordre : Vault, tous les SSH Proxy, Session Broker, Gateway, Admin UI.** Un nouveau Broker devant un ancien Vault refuse **toute** connexion SSH, même sans politique. Devant un ancien proxy, il refuse les comptes qui ont une politique.
+- **N'enregistrez pas de politique avant la fin de la mise à jour** : un ancien Broker l'ignore, et la session s'ouvre sans elle.
+- La migration `017_command_policy.sql` ajoute au Vault une colonne avec valeur par défaut (tout est permis). Rien ne change pour les comptes existants.
+- Avant de mettre un `deny` sur un compte, prévenez ses opérateurs : complétion, historique, éditeurs et lettres accentuées ne passent plus. Voir [Politique de commande SSH](../administration/privileged-accounts.md#politique-de-commande-ssh-adr-0228).
 
 ## ADR-0227 — le journal d'audit peut partir vers un SIEM
 

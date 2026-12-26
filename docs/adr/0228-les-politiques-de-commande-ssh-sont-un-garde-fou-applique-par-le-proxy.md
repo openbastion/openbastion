@@ -121,6 +121,13 @@ flowchart TD
 - les alertes sont de sévérité haute, les refus de sévérité moyenne ;
 - un Vault trop ancien pour donner le champ fait refuser toute connexion SSH, pas seulement celles des comptes à politique.
 
+**Précisé le 26 décembre 2026, renversable** :
+
+- sous une politique qui refuse, une lettre hors ASCII n'est pas transmise et la ligne est refusée à l'Entrée. Dans une locale d'un octet par caractère, bash prend ces octets pour des touches Meta : `ü` rappelle la plus ancienne commande de l'historique, et l'Entrée l'exécutait sans qu'elle soit jugée. Omettre la lettre et transmettre le reste a été écarté : `rm -rf /data/é` deviendrait `rm -rf /data/`. Une invite de mot de passe n'est pas concernée ;
+- une ligne inachevée est refusée dès qu'un morceau est interdit ou illisible : l'analyseur attend parfois une fin que bash n'attend pas. Une alerte et `otherwise` attendent toujours la fin ;
+- un refus s'écrit aussi dans l'enregistrement, après la ligne : sans cela, il disait qu'elle avait été exécutée ;
+- un secret ne s'injecte pas dans une construction ouverte, sauf à une invite de mot de passe.
+
 **Prouvé** : voir `NOTES_SANDBOX.md`, 25 décembre 2026.
 
 ## Incrément (b) mis en œuvre (25 décembre 2026)
@@ -147,3 +154,18 @@ flowchart TD
 **Livré** : la demande, la décision et la consommation unique dans le Workflow Service ; les rangs et la lecture des seules lignes en revue dans le Command Recorder ; les routes du Session Broker. Le Vault refuse toujours `review` : rien ne s'en sert avant (c2). Contrats : `docs/architecture/command-review-contracts.md`.
 
 **Prouvé** : voir `NOTES_SANDBOX.md`, 25 décembre 2026.
+
+## Incrément (c2) mis en œuvre (26 décembre 2026)
+
+**Livré** : le Vault accepte `review`. Le SSH Proxy retient l'Entrée, demande la revue au Session Broker et ne transmet la ligne que sur `granted`. La Gateway ouvre `/command-reviews` (liste, lecture avec les lignes, approbation, rejet). Le webhook d'ADR-0012 annonce `command_review.requested`. L'essai d'une politique rend `reviewed`, et l'éditeur de l'Admin UI connaît l'issue. Restent les écrans de revue (c3).
+
+**Précisé, renversable** :
+
+- le proxy demande où en est la revue chaque seconde, et cesse après 5 min 10 s ;
+- pendant l'attente, seul Ctrl-C est lu ; ce qui suit la décision est jeté jusqu'à 250 ms de silence ;
+- une ligne que l'enregistrement ne montrerait pas exactement est refusée sans demande (`review_not_shown`) : caractère non imprimable, ligne vide ou retrait dans une construction, plus de 64 lignes ;
+- une construction tapée ligne à ligne peut demander deux approbations, pour la ligne puis pour l'ensemble ;
+- une demande dont la réponse s'est perdue est annulée (`answer_lost`), et la ligne refusée ;
+- une politique qui porte `review` ôte du terminal les mêmes touches qu'un `deny`.
+
+**Prouvé** : voir `NOTES_SANDBOX.md`, 26 décembre 2026.

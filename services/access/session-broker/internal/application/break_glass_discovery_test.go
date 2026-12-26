@@ -571,7 +571,8 @@ func TestNotification_HasNoFieldForAJustificationOrAnythingAboutTheTarget(t *tes
 	sort.Strings(fields)
 	// Ticket (ADR-0067): a reference in the declared format, shown to the approver; the
 	// justification stays out. OnBehalfOf (ADR-0207): the approver decides on that person's access.
-	want := []string{"AccountID", "At", "DecidedBy", "DurationMinutes", "Event", "ExpiresAt", "OnBehalfOf", "RequestedBy", "SessionID", "Ticket"}
+	// Program (ADR-0228 § 8): what a rule of the policy names, never what was typed.
+	want := []string{"AccountID", "At", "DecidedBy", "DurationMinutes", "Event", "ExpiresAt", "OnBehalfOf", "Program", "RequestedBy", "SessionID", "Ticket"}
 	if !reflect.DeepEqual(fields, want) {
 		t.Fatalf("ApprovalNotification has the fields %v, want %v — a new field is a new thing told to a channel (ADR-0012, rule 7)", fields, want)
 	}
