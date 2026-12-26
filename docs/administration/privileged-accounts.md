@@ -225,7 +225,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 
 ## Compte de base de données (ADR-0237)
 
-La procédure ci-dessous est celle de PostgreSQL. Pour MySQL et MariaDB, elle est la même, avec [quelques différences](#mysql-et-mariadb) ; de même pour [Redis et Valkey](#redis-et-valkey).
+La procédure ci-dessous est celle de PostgreSQL. Pour MySQL et MariaDB, elle est la même, avec [quelques différences](#mysql-et-mariadb) ; de même pour [Redis et Valkey](#redis-et-valkey) et pour [MongoDB](#mongodb).
 
 Les sessions de ce compte s'ouvrent dans l'atelier SQL de la console : l'opérateur n'a ni logiciel à installer, ni mot de passe à connaître.
 
@@ -290,6 +290,27 @@ ACL GETUSER shop_ro
 - **Dans les deux modes, certaines commandes sont refusées** : celles qui attendent (`BLPOP`, `WAIT`, `XREAD … BLOCK`), qui s'abonnent (`SUBSCRIBE`, `MONITOR`) ou qui changent la connexion (`AUTH`, `HELLO`, `RESET`, `QUIT`, `CLIENT REPLY`).
 - **Arrêter une commande ferme la connexion** : Redis n'a pas d'autre moyen. La cible termine ce qu'elle a commencé, et l'issue d'une écriture est « inconnue ». Elle n'est jamais renvoyée.
 - **La suite d'un flux (`XRANGE`) demande Redis 6.2 ou plus.** Seul un nœud d'un cluster est joint : une redirection est montrée, pas suivie.
+
+### MongoDB
+
+Le protocole est `mongodb`, le port le plus souvent `27017`. L'instance du proxy doit le servir : `DATABASE_ENGINES=postgresql,mongodb`.
+
+```javascript
+use admin
+db.createUser({
+  user: "shop_ro", pwd: passwordPrompt(),
+  roles: [{ role: "read", db: "shop" }],
+  mechanisms: ["SCRAM-SHA-256"]
+})
+```
+
+- **Créez l'utilisateur dans la base `admin`** : le proxy ne s'authentifie que là. La base du compte est celle où ses commandes s'exécutent ; une commande qui en nomme une autre est refusée.
+- **`SCRAM-SHA-256` seulement**, avec un mot de passe en ASCII imprimable. X.509, LDAP et Kerberos ne sont pas acceptés.
+- **TLS sans certificat client** : mettez `net.tls.allowConnectionsWithoutCertificates: true`, avec `net.tls.mode: requireTLS`.
+- **Un seul membre est joint, celui de l'adresse.** Le proxy ne suit ni la liste des membres, ni une élection. Pour écrire, donnez l'adresse du primaire.
+- **En `read_only`, le proxy n'envoie que des commandes de lecture** : `find`, `aggregate`, `count`, `distinct`, `explain`, les listes et les statistiques. Les étapes qui écrivent (`$out`, `$merge`) et le JavaScript (`$where`, `$function`, `$accumulator`) sont refusés, même imbriqués. Le compte lui-même n'est pas contrôlé à l'ouverture : donnez-lui le rôle `read`, pour que la cible refuse aussi.
+- **Dans les deux modes, les transactions sur plusieurs documents sont refusées**, comme ce qui change la connexion (`saslStart`, `logout`, `hello`).
+- **Si vous n'utilisez pas de JavaScript**, fermez-le sur la cible : `security.javascriptEnabled: false`.
 
 Une base est refusée au break-glass, comme un écran. Ce que ce mode ne couvre pas est dans les [limites connues](../security/known-limitations.md).
 

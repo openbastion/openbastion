@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Alert, Badge, Button, Checkbox, Dialog, DialogContent, DialogDescription, DialogTitle, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow, Textarea, formActionsClass, mutedTextClass, visuallyHiddenClass, type BadgeTone } from "@openbastion/ui";
 import type { Result, State } from "./protocol";
 import { updateCell, type Dialect, type Relation, type Value } from "./sql";
@@ -23,7 +23,10 @@ export function lineAndColumn(statement: string, position: number): [number, num
   return [lines.length, [...lines[lines.length - 1]].length + 1];
 }
 
-export function ResultView({ statement, result, text, dialect, editable, onRun }: { statement: string; result: Result; text: WorkbenchText; dialect: Dialect | null; editable: Editable | null; onRun: (statement: string) => void }) {
+/** What a click on a value opens, where it is not a cell of a table. */
+export type Detail = (at: [number, number], onClose: () => void) => ReactNode;
+
+export function ResultView({ statement, result, text, dialect, editable, detail, onRun }: { statement: string; result: Result; text: WorkbenchText; dialect: Dialect | null; editable: Editable | null; detail?: Detail; onRun: (statement: string) => void }) {
   const { failure } = result;
   const place = failure?.position ? lineAndColumn(statement, failure.position) : null;
   return (
@@ -51,12 +54,12 @@ export function ResultView({ statement, result, text, dialect, editable, onRun }
       {result.notices.length > 0 ? <details open><summary>{text.notices}</summary><pre className={codeClass}>{result.notices.join("\n")}</pre></details> : null}
       {result.columns.length === 1 && result.columns[0].name === "QUERY PLAN"
         ? <pre className={codeClass} tabIndex={0} aria-label={text.explain}><code>{result.rows.map((r) => r[0] ?? "").join("\n")}</code></pre>
-        : result.columns.length > 0 ? <Grid key={result.id} result={result} text={text} dialect={dialect} editable={editable} onRun={onRun} /> : null}
+        : result.columns.length > 0 ? <Grid key={result.id} result={result} text={text} dialect={dialect} editable={editable} detail={detail} onRun={onRun} /> : null}
     </div>
   );
 }
 
-function Grid({ result, text, dialect, editable, onRun }: { result: Result; text: WorkbenchText; dialect: Dialect | null; editable: Editable | null; onRun: (statement: string) => void }) {
+function Grid({ result, text, dialect, editable, detail, onRun }: { result: Result; text: WorkbenchText; dialect: Dialect | null; editable: Editable | null; detail?: Detail; onRun: (statement: string) => void }) {
   const [from, setFrom] = useState(0);
   const [cell, setCell] = useState<[number, number] | null>(null);
   const { columns, rows } = result;
@@ -77,7 +80,7 @@ function Grid({ result, text, dialect, editable, onRun }: { result: Result; text
               <TableCell className={mutedTextClass}>{from + r + 1}</TableCell>
               {row.map((value, c) => (
                 <TableCell key={c}>
-                  <button type="button" className={cellClass} onClick={() => setCell([from + r, c])}>
+                  <button type="button" className={detail ? `${cellClass} lg:max-w-[42rem]` : cellClass} onClick={() => setCell([from + r, c])}>
                     <span className={visuallyHiddenClass}>{text.cell(columns[c].name, from + r + 1)} : </span>
                     {value === null ? <em className={mutedTextClass}>NULL</em> : <>{value.slice(0, CELL)}{value.length > CELL || result.cut.has(`${from + r},${c}`) ? "…" : ""}</>}
                   </button>
@@ -94,7 +97,7 @@ function Grid({ result, text, dialect, editable, onRun }: { result: Result; text
           <Button type="button" variant="secondary" disabled={from + PAGE >= rows.length} onClick={() => setFrom(from + PAGE)}>{text.next}</Button>
         </div>
       ) : null}
-      {cell ? <CellDialog result={result} at={cell} text={text} dialect={dialect} editable={editable} onRun={onRun} onClose={() => setCell(null)} /> : null}
+      {cell && detail ? detail(cell, () => setCell(null)) : cell ? <CellDialog result={result} at={cell} text={text} dialect={dialect} editable={editable} onRun={onRun} onClose={() => setCell(null)} /> : null}
     </>
   );
 }
