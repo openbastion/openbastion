@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/openbastion/openbastion/pkg/proxycore"
+	"github.com/openbastion/openbastion/pkg/workbench"
 )
 
 // The modes of an account, as the Vault names them.
@@ -48,6 +49,8 @@ type Cell struct {
 	Null bool
 	Cut  bool
 	Text string
+	// Quoted says that Text is what is not text, written as an argument of a command.
+	Quoted bool
 }
 
 // Failure is what the database said of a statement it refused. It may quote data: only the code is
@@ -70,7 +73,9 @@ type Answer struct {
 	Tag       string
 	Affected  int64
 	Notices   []string
-	Took      time.Duration
+	// Next is where a scan goes on, or "" when it is over.
+	Next string
+	Took time.Duration
 }
 
 // Connection runs one statement at a time.
@@ -78,8 +83,10 @@ type Connection interface {
 	// Execute always answers. When ctx ends, the statement is asked to stop.
 	Execute(ctx context.Context, statement string, limits Limits) Answer
 	Transaction() string
-	// Explore is the statement that reads what of the target's structure, or "" for what it is not.
-	Explore(what, schema, relation string) string
+	// Undo is the statement that undoes an open transaction.
+	Undo() string
+	// Explore is the statement that reads what the explorer asks, or "" for what the target does not have.
+	Explore(request workbench.Request) string
 	Version() string
 	// Lost says that nothing more can be run.
 	Lost() bool

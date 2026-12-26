@@ -63,7 +63,7 @@ type Settings struct {
 
 // DefaultSettings are the values of the decision.
 func DefaultSettings() Settings {
-	return Settings{Rows: 1000, CellBytes: 64 << 10, Timeout: time.Minute, MaxTimeout: workbench.MaxTimeoutSeconds * time.Second, IdleTransaction: 5 * time.Minute, MemoryWait: 10 * time.Second}
+	return Settings{Rows: 1000, CellBytes: workbench.MaxCellBytes, Timeout: time.Minute, MaxTimeout: workbench.MaxTimeoutSeconds * time.Second, IdleTransaction: 5 * time.Minute, MemoryWait: 10 * time.Second}
 }
 
 // Workbench serves the connections of every session.
@@ -155,7 +155,7 @@ func (w *Workbench) Serve(ctx context.Context, stream Stream, conn engine.Connec
 	}()
 
 	var current *running
-	transaction := conn.Transaction() // conn belongs to the statement that runs
+	transaction, undo := conn.Transaction(), conn.Undo() // conn belongs to the statement that runs
 	finished := make(chan done, 1)
 	idle := time.NewTimer(time.Hour)
 	idle.Stop()
@@ -213,7 +213,7 @@ func (w *Workbench) Serve(ctx context.Context, stream Stream, conn engine.Connec
 		case <-idle.C:
 			// A transaction nobody uses holds locks on the target: it is undone, and the record says so.
 			if current == nil {
-				start("", "ROLLBACK", w.Settings.Timeout)
+				start("", undo, w.Settings.Timeout)
 			}
 		case request := <-requests:
 			if request.Type == workbench.TypeCancel {
@@ -230,7 +230,7 @@ func (w *Workbench) Serve(ctx context.Context, stream Stream, conn engine.Connec
 			}
 			text, timeout := request.Text, w.Settings.Timeout
 			if request.Type == workbench.TypeExplore {
-				text = conn.Explore(request.What, request.Schema, request.Relation)
+				text = conn.Explore(request)
 			}
 			if request.TimeoutSeconds > 0 {
 				timeout = min(time.Duration(request.TimeoutSeconds)*time.Second, w.Settings.MaxTimeout)
@@ -306,7 +306,7 @@ func statementNumber() (int64, error) {
 
 func present(id string, a engine.Answer, transaction string) *workbench.Result {
 	r := &workbench.Result{Type: workbench.TypeResult, ID: id, State: a.State, Code: a.Code, DurationMS: a.Took.Milliseconds(), Transaction: transaction,
-		Columns: make([]workbench.Column, 0, len(a.Columns)), Rows: make([][]*string, 0, len(a.Rows)), Truncated: a.Truncated, RowCount: a.Affected, Tag: a.Tag, Notices: a.Notices}
+		Columns: make([]workbench.Column, 0, len(a.Columns)), Rows: make([][]*string, 0, len(a.Rows)), Truncated: a.Truncated, RowCount: a.Affected, Tag: a.Tag, Next: a.Next, Notices: a.Notices}
 	for _, column := range a.Columns {
 		r.Columns = append(r.Columns, workbench.Column(column))
 	}
@@ -318,6 +318,9 @@ func present(id string, a engine.Answer, transaction string) *workbench.Result {
 			}
 			if row[j].Cut {
 				r.Cut = append(r.Cut, [2]int{i, j})
+			}
+			if row[j].Quoted {
+				r.Quoted = append(r.Quoted, [2]int{i, j})
 			}
 		}
 		r.Rows = append(r.Rows, cells)

@@ -107,13 +107,14 @@ func runService() {
 	connectTimeout := time.Duration(boundedInt("DATABASE_CONNECT_TIMEOUT_SECONDS", 10, 1, 15)) * time.Second
 	postgresql := &engine.PostgreSQL{Dial: dial, Timeout: connectTimeout}
 	mysql := &engine.MySQL{Dial: dial, Timeout: connectTimeout}
-	engines, err := enginesFrom(os.Getenv("DATABASE_ENGINES"), map[string]engine.Engine{"postgresql": postgresql, "mysql": mysql})
+	redis := &engine.Redis{Dial: dial, Timeout: connectTimeout}
+	engines, err := enginesFrom(os.Getenv("DATABASE_ENGINES"), map[string]engine.Engine{"postgresql": postgresql, "mysql": mysql, "redis": redis})
 	if err != nil {
 		log.Fatalf("database-proxy: %v", err)
 	}
 	if len(engines) > 0 {
 		roots := targetRoots()
-		postgresql.Roots, mysql.Roots = roots, roots
+		postgresql.Roots, mysql.Roots, redis.Roots = roots, roots, roots
 	}
 
 	settings := application.DefaultSettings()

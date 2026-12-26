@@ -1,50 +1,40 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Alert, AppConfirmDialog, Badge, Button, Select, Tabs, TabsContent, TabsList, TabsTrigger, mutedTextClass } from "@openbastion/ui";
-import { tooLong, type WorkbenchConnection } from "./connection";
+import { useCallback, useRef, useState, type ReactNode } from "react";
+import { Alert, Button, Tabs, TabsContent, TabsList, TabsTrigger, mutedTextClass } from "@openbastion/ui";
+import type { WorkbenchConnection } from "./connection";
 import { Explorer, column } from "./Explorer";
+import { AskFirst, Ending, Head, RunControls, TransactionBar, useStatements } from "./parts";
 import type { Result } from "./protocol";
-import { ResultView, codeClass, type Editable } from "./ResultView";
+import { ResultView, type Editable } from "./ResultView";
 import { SqlEditor, type Known, type SqlEditorHandle } from "./SqlEditor";
 import { dialectOf, isDrastic, primaryKey, selectRows, type Relation } from "./sql";
-import { endText, type WorkbenchText } from "./text";
+import type { WorkbenchText } from "./text";
 
 type Shown = { statement: string; result: Result; editable: Editable | null };
 type Structure = { relation: Relation; parts: { columns: Result; indexes: Result; constraints: Result } | "loading" | "failed" };
 
-const TIMEOUTS = [0, 300, 900]; // seconds; 0: the installation's default
-
 /** One connection of the SQL workbench: the explorer, the editor, and what the database answered. */
 export function SqlWorkbench({ connection, text, describe, onReopen }: { connection: WorkbenchConnection; text: WorkbenchText; describe: (problem: unknown) => ReactNode; onReopen: () => void }) {
-  const state = useSyncExternalStore(connection.subscribe, connection.snapshot);
+  const statements = useStatements(connection, text, isDrastic);
+  const { state, idle, send, mustAsk } = statements;
   const dialect = dialectOf(state.protocol);
   const editor = useRef<SqlEditorHandle>(null);
   const [shown, setShown] = useState<Shown | null>(null);
   const [structure, setStructure] = useState<Structure | null>(null);
   const [view, setView] = useState("result");
   const [known, setKnown] = useState<Known>({});
-  const [timeout, setTimeoutSeconds] = useState(0);
-  const [asking, setAsking] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const { running, transaction } = state;
-  const ready = state.phase === "ready";
-  const idle = ready && running === null;
 
   const run = useCallback(async (statement: string, editable: Editable | null = null) => {
-    setNotice(null);
-    if (statement === "") return setNotice(text.nothing);
-    if (tooLong(statement)) return setNotice(text.tooLong);
-    try {
-      const result = await connection.query(statement, timeout || undefined);
-      setShown({ statement, result, editable: result.state === "ok" ? editable : null });
-      setView("result");
-    } catch { /* the connection ended, and says it */ }
-  }, [connection, timeout, text]);
+    const result = await send(statement);
+    if (!result) return;
+    setShown({ statement, result, editable: result.state === "ok" ? editable : null });
+    setView("result");
+  }, [send]);
 
   const runWritten = (write: (statement: string) => string = (s) => s) => {
     if (!idle) return;
     const statement = editor.current?.statement() ?? "";
-    if (statement !== "" && state.mode === "read_write" && isDrastic(statement)) return setAsking(write(statement));
-    void run(statement === "" ? "" : write(statement));
+    const whole = statement === "" ? "" : write(statement);
+    if (!mustAsk(statement, whole)) void run(whole);
   };
 
   const onRelations = useCallback((schema: string, names: string[]) => {
@@ -73,51 +63,24 @@ export function SqlWorkbench({ connection, text, describe, onReopen }: { connect
   };
 
   if (state.phase === "connecting") return <p role="status">{text.connecting}</p>;
-  const ended = state.phase === "ended" ? (
-    <Alert tone={state.end === "closed" || state.end === "expired" ? "warning" : "danger"}>
-      {state.problem !== null ? describe(state.problem) : endText(text, state.end)}{" "}
-      <Button type="button" variant="secondary" onClick={onReopen}>{text.reopen}</Button>
-    </Alert>
-  ) : null;
+  const ended = <Ending state={state} text={text} describe={describe} onReopen={onReopen} />;
   if (state.mode === null) return ended;
 
   return (
     <div className="grid gap-3 min-w-0">
-      <p className="flex flex-wrap items-center gap-2 m-0">
-        <Badge tone={state.mode === "read_write" ? "warning" : "info"}>{text.mode[state.mode]}</Badge>
-        <span>{text.modeHint[state.mode]}</span>
-        <span className={mutedTextClass}>{text.server(state.version)}</span>
-      </p>
+      <Head mode={state.mode} version={state.version} text={text} />
       {ended}
       <div className="grid gap-4 [align-items:start] min-w-0 lg:[grid-template-columns:minmax(14rem,18rem)_minmax(0,1fr)]">
         <Explorer connection={connection} home={dialect.home} chosen={structure?.relation ?? null} text={text} onRelations={onRelations} onChoose={(r) => void choose(r)} />
         <div className="grid gap-3 min-w-0">
           <SqlEditor ref={editor} dialect={dialect} known={known} label={text.editor} onRun={() => runWritten()} />
-          <div className="flex flex-wrap [align-items:end] gap-2">
-            {running ? (
-              <><Button type="button" variant="danger" disabled={running.cancelling} onClick={() => connection.cancel()}>{running.cancelling ? text.cancelling : text.cancel}</Button><Elapsed since={running.since} text={text} /></>
-            ) : (
-              <><Button type="button" variant="primary" disabled={!idle} onClick={() => runWritten()}>{text.run}</Button>
-                <Button type="button" variant="secondary" disabled={!idle} onClick={() => runWritten(dialect.explain)}>{text.explain}</Button></>
-            )}
-            <label className="grid gap-1">{text.timeout}
-              <Select value={String(timeout)} onChange={(e) => setTimeoutSeconds(Number(e.target.value))}>{TIMEOUTS.map((s) => <option key={s} value={s}>{s === 0 ? text.timeoutDefault : text.minutes(s / 60)}</option>)}</Select>
-            </label>
-          </div>
+          <RunControls connection={connection} state={state} text={text} idle={idle} timeout={statements.timeout} onTimeout={statements.setTimeoutSeconds} onRun={() => runWritten()}>
+            <Button type="button" variant="secondary" disabled={!idle} onClick={() => runWritten(dialect.explain)}>{text.explain}</Button>
+          </RunControls>
           <p className={`${mutedTextClass} m-0`}>{text.runHint}</p>
-          {state.mode === "read_write" ? (
-            <div className="flex flex-wrap items-center gap-2" role="group" aria-label={text.transaction[transaction]}>
-              <Badge tone={transaction === "idle" ? "neutral" : transaction === "open" ? "warning" : "danger"}>{text.transaction[transaction]}</Badge>
-              {transaction === "idle" ? <Button type="button" variant="secondary" disabled={!idle} onClick={() => void run(dialect.begin)}>{text.begin}</Button> : (
-                <>
-                  {transaction === "open" ? <Button type="button" variant="primary" disabled={!idle} onClick={() => void run(dialect.commit)}>{text.commit}</Button> : null}
-                  <Button type="button" variant="secondary" disabled={!idle} onClick={() => void run(dialect.rollback)}>{text.rollback}</Button>
-                </>
-              )}
-            </div>
-          ) : null}
+          <TransactionBar state={state} text={text} idle={idle} words={dialect} onRun={(s) => void run(s)} />
           {state.undone ? <Alert tone="warning">{text.undone}</Alert> : null}
-          {notice ? <Alert tone="warning">{notice}</Alert> : null}
+          {statements.notice ? <Alert tone="warning">{statements.notice}</Alert> : null}
           <Tabs value={view} onValueChange={setView}>
             <TabsList aria-label={text.result}><TabsTrigger value="result">{text.result}</TabsTrigger><TabsTrigger value="structure">{text.structure}</TabsTrigger></TabsList>
             <TabsContent value="result">
@@ -129,23 +92,9 @@ export function SqlWorkbench({ connection, text, describe, onReopen }: { connect
           </Tabs>
         </div>
       </div>
-      {asking !== null ? (
-        <AppConfirmDialog title={text.confirmTitle} description={text.confirmText} confirmLabel={text.confirm} cancelLabel={text.keep} workingLabel={text.confirm}
-          onConfirm={async () => { void run(asking); return true; }} onCancel={() => setAsking(null)}>
-          <pre className={codeClass}><code>{asking}</code></pre>
-        </AppConfirmDialog>
-      ) : null}
+      <AskFirst statement={statements.asking} text={text} onRun={(s) => void run(s)} onLeave={() => statements.setAsking(null)} />
     </div>
   );
-}
-
-function Elapsed({ since, text }: { since: number; text: WorkbenchText }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-  return <span className={mutedTextClass}>{text.running(Math.max(0, Math.floor((now - since) / 1000)))}</span>;
 }
 
 function StructureView({ structure, text, disabled, onRows }: { structure: Structure; text: WorkbenchText; disabled: boolean; onRows: () => void }) {

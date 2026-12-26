@@ -12,7 +12,7 @@ import (
 
 func read(t *testing.T, c Connection, what, schema, relation string) string {
 	t.Helper()
-	a := c.Execute(context.Background(), c.Explore(what, schema, relation), Limits{Rows: 1000, Bytes: 1 << 20, CellBytes: 1 << 16})
+	a := c.Execute(context.Background(), c.Explore(workbench.Request{What: what, Schema: schema, Relation: relation}), Limits{Rows: 1000, Bytes: 1 << 20, CellBytes: 1 << 16})
 	if a.State != StateOK {
 		t.Fatalf("%s %q %q: %+v %+v", what, schema, relation, a, a.Failure)
 	}
@@ -59,7 +59,7 @@ func TestExplore_ReadsTheStructure(t *testing.T) {
 	if got := read(t, c, workbench.ExploreConstraints, "public", "orders"); got != "orders_id_check|CHECK ((id > 0))\norders_pkey|PRIMARY KEY (id)" {
 		t.Errorf("constraints: %s", got)
 	}
-	if got := c.Explore("tables", "", ""); got != "" {
+	if got := c.Explore(workbench.Request{What: "tables"}); got != "" {
 		t.Errorf("an unknown read: %s", got)
 	}
 }

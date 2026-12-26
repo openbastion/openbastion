@@ -425,7 +425,7 @@ func TestMySQLExplore_ReadsTheStructure(t *testing.T) {
 		if got := read(t, w, workbench.ExploreConstraints, "db", "parent"); got != "PRIMARY|PRIMARY KEY (`b`, `i``d`)" {
 			t.Errorf("a primary key: %s", got)
 		}
-		if got := c.Explore("tables", "", ""); got != "" {
+		if got := c.Explore(workbench.Request{What: "tables"}); got != "" {
 			t.Errorf("an unknown read: %s", got)
 		}
 	})

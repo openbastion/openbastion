@@ -50,7 +50,7 @@ func (rig *workbenchRig) mysqlAccount(t *testing.T, target *mytest.Server, name,
 
 func TestDatabaseWorkbench_MySQLAndMariaDB_AcrossRealProcesses(t *testing.T) {
 	servers := startMySQLTargets(t)
-	rig := startWorkbenchRig(t, 20700, "", "", servers...)
+	rig := startWorkbenchRig(t, 20700, "", "", servers[0].Authority, servers[1].Authority)
 	for _, target := range servers {
 		t.Run(target.Flavour, func(t *testing.T) { mysqlJourney(t, rig, target) })
 	}

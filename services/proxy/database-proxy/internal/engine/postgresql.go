@@ -25,21 +25,23 @@ type PostgreSQL struct {
 
 // The codes of an opening that failed.
 const (
-	CodeConfiguration   = "pin_missing"
-	CodePinMismatch     = "pin_mismatch"
-	CodeTLSRequired     = "tls_required"
-	CodeAuthFailed      = "target_auth_failed"
-	CodeAuthMethod      = "target_auth_method"
-	CodeUnreachable     = "target_unreachable"
-	CodeAddressRefused  = "target_refused"
-	CodeAccountTooWide  = "account_too_powerful"
-	CodeTargetError     = "target_error"
-	codeConnectionLost  = "connection_lost"
-	codeCopyRefused     = "copy_refused"
-	codeStatementNotOK  = "invalid_statement"
-	codeNotSent         = "not_sent" // stopped before it left
-	codeNotARead        = "not_a_read"
-	housekeepingTimeout = 5 * time.Second
+	CodeConfiguration    = "pin_missing"
+	CodePinMismatch      = "pin_mismatch"
+	CodeTLSRequired      = "tls_required"
+	CodeAuthFailed       = "target_auth_failed"
+	CodeAuthMethod       = "target_auth_method"
+	CodeUnreachable      = "target_unreachable"
+	CodeAddressRefused   = "target_refused"
+	CodeAccountTooWide   = "account_too_powerful"
+	CodeTargetError      = "target_error"
+	codeConnectionLost   = "connection_lost"
+	codeCopyRefused      = "copy_refused"
+	codeStatementNotOK   = "invalid_statement"
+	codeNotSent          = "not_sent" // stopped before it left
+	codeNotARead         = "not_a_read"
+	codeCommandRefused   = "command_refused"   // what no account may ask through a workbench
+	codeConnectionClosed = "connection_closed" // a read that was stopped by leaving
+	housekeepingTimeout  = 5 * time.Second
 )
 
 // mayTooMuch says whether the account can act outside of the database from a read-only transaction:
@@ -180,7 +182,7 @@ func describe(ctx context.Context, r *pgclient.Result, err error) Answer {
 		for _, row := range r.Rows {
 			cells := make([]Cell, len(row))
 			for i, cell := range row {
-				cells[i] = Cell(cell)
+				cells[i] = Cell{Null: cell.Null, Cut: cell.Cut, Text: cell.Text}
 			}
 			answer.Rows = append(answer.Rows, cells)
 		}
@@ -211,6 +213,7 @@ func (c *postgreSQL) Transaction() string {
 	return TransactionIdle
 }
 
+func (c *postgreSQL) Undo() string    { return "ROLLBACK" }
 func (c *postgreSQL) Version() string { return c.conn.ServerVersion() }
 func (c *postgreSQL) Lost() bool      { return c.conn.Broken() }
 func (c *postgreSQL) Close()          { c.conn.Close() }

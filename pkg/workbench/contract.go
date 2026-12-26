@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"slices"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -23,6 +25,8 @@ const (
 	MaxRequestBytes = 6*MaxStatementBytes + 4<<10
 	// MaxResultBytes bounds the values of a result, as JSON writes them.
 	MaxResultBytes = 4 << 20
+	// MaxCellBytes bounds one value.
+	MaxCellBytes = 64 << 10
 	// MaxResponseBytes holds them with what goes around: columns, notices, an error.
 	MaxResponseBytes = MaxResultBytes + 1<<20
 
@@ -36,6 +40,7 @@ const (
 
 	maxIDBytes   = 64
 	maxNameBytes = 63 // of an identifier of PostgreSQL
+	maxKeyBytes  = 4 << 10
 )
 
 // ErrMalformed is a message that is not one of the contract's.
@@ -55,6 +60,12 @@ const (
 	ExploreColumns     = "columns"
 	ExploreIndexes     = "indexes"
 	ExploreConstraints = "constraints"
+
+	// Of a key-value target.
+	ExploreKeys      = "keys"
+	ExploreKeyType   = "key_type"
+	ExploreKeyExpiry = "key_expiry"
+	ExploreKeyValue  = "key_value"
 )
 
 // Request is one message of the browser. ID is the browser's own, given back with the answer.
@@ -68,7 +79,16 @@ type Request struct {
 	What     string `json:"what,omitempty"`
 	Schema   string `json:"schema,omitempty"`
 	Relation string `json:"relation,omitempty"`
+	// Of the explorer of keys. Key is written as an argument of a command, which can name any bytes;
+	// Cursor is where the last read stopped.
+	Prefix string `json:"prefix,omitempty"`
+	Key    string `json:"key,omitempty"`
+	Kind   string `json:"kind,omitempty"`
+	Cursor string `json:"cursor,omitempty"`
 }
+
+// The types of key the explorer reads.
+var keyKinds = []string{"string", "hash", "list", "set", "zset", "stream"}
 
 // DecodeRequest reads a request, whole or not at all: no unknown field, no field twice, nothing that
 // belongs to another type.
@@ -78,7 +98,8 @@ func DecodeRequest(data []byte) (Request, error) {
 		return Request{}, ErrMalformed
 	}
 	query := r.Text != "" || r.TimeoutSeconds != 0
-	explore := r.What != "" || r.Schema != "" || r.Relation != ""
+	relations, keys := r.Schema != "" || r.Relation != "", r.Prefix != "" || r.Key != "" || r.Kind != "" || r.Cursor != ""
+	explore := r.What != "" || relations || keys
 	ok := false
 	switch r.Type {
 	case TypeQuery:
@@ -86,8 +107,18 @@ func DecodeRequest(data []byte) (Request, error) {
 	case TypeCancel:
 		ok = !explore && !query
 	case TypeExplore:
-		if query || len(r.Schema) > maxNameBytes || len(r.Relation) > maxNameBytes {
+		if query || len(r.Schema) > maxNameBytes || len(r.Relation) > maxNameBytes || len(r.Prefix) > maxKeyBytes || len(r.Key) > maxKeyBytes || !validCursor(r.Cursor) {
 			break
+		}
+		switch r.What {
+		case ExploreKeys, ExploreKeyType, ExploreKeyExpiry, ExploreKeyValue:
+			if relations {
+				return Request{}, ErrMalformed
+			}
+		default:
+			if keys {
+				return Request{}, ErrMalformed
+			}
 		}
 		switch r.What {
 		case ExploreSchemas:
@@ -96,6 +127,12 @@ func DecodeRequest(data []byte) (Request, error) {
 			ok = r.Schema != "" && r.Relation == ""
 		case ExploreColumns, ExploreIndexes, ExploreConstraints:
 			ok = r.Schema != "" && r.Relation != ""
+		case ExploreKeys:
+			ok = r.Key == "" && r.Kind == ""
+		case ExploreKeyType, ExploreKeyExpiry:
+			ok = r.Key != "" && r.Prefix == "" && r.Kind == "" && r.Cursor == ""
+		case ExploreKeyValue:
+			ok = r.Key != "" && r.Prefix == "" && slices.Contains(keyKinds, r.Kind)
 		}
 	}
 	if !ok {
@@ -114,6 +151,13 @@ func validID(id string) bool {
 		}
 	}
 	return true
+}
+
+// validCursor: a number, or the identifier of an entry of a stream, which is two.
+func validCursor(cursor string) bool {
+	first, second, two := strings.Cut(cursor, "-")
+	digits := func(s string) bool { return s != "" && len(s) <= 20 && strings.Trim(s, "0123456789") == "" }
+	return cursor == "" || (digits(first) && (!two || digits(second)))
 }
 
 func strict(data []byte, target any) error {
@@ -181,7 +225,8 @@ type Failure struct {
 }
 
 // Result answers a request. Every value is text, as the database writes it, or null: no number is
-// rounded on the way. Cut names the values that are not whole, by row and column.
+// rounded on the way. Cut names the values that are not whole, by row and column; Quoted those that
+// are not text, written as an argument of a command. Next is where a scan goes on.
 type Result struct {
 	Type       string `json:"type"`
 	ID         string `json:"id"`
@@ -193,9 +238,11 @@ type Result struct {
 	Columns     []Column    `json:"columns"`
 	Rows        [][]*string `json:"rows"`
 	Cut         [][2]int    `json:"cut,omitempty"`
+	Quoted      [][2]int    `json:"quoted,omitempty"`
 	Truncated   bool        `json:"truncated"`
 	RowCount    int64       `json:"rowCount"`
 	Tag         string      `json:"tag,omitempty"`
+	Next        string      `json:"next,omitempty"`
 	Notices     []string    `json:"notices,omitempty"`
 	Failure     *Failure    `json:"failure,omitempty"`
 }

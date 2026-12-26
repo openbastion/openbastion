@@ -270,8 +270,8 @@ test: proto-gen ## Tests unitaires de tous les modules (hermétique ; PostgreSQL
 ## Fuzz every parser a target or a browser feeds (ADR-0071, increment 4): each Fuzz target of the
 ## protocol packages, FUZZTIME each. A failure leaves its input in the package's testdata/fuzz.
 FUZZTIME ?= 30s
-FUZZ_PACKAGES ?= ./pkg/rdp ./pkg/vnc ./pkg/screenstream ./pkg/cmdpolicy/judge ./pkg/workbench ./services/proxy/database-proxy/internal/pgclient ./services/proxy/database-proxy/internal/mysqlclient
-fuzz: ## Chaque fuzzer de pkg/rdp, pkg/vnc, pkg/screenstream, pkg/cmdpolicy, pkg/workbench et des clients PostgreSQL et MySQL, FUZZTIME (30s) chacun (ADR-0071, ADR-0228, ADR-0237)
+FUZZ_PACKAGES ?= ./pkg/rdp ./pkg/vnc ./pkg/screenstream ./pkg/cmdpolicy/judge ./pkg/workbench ./services/proxy/database-proxy/internal/pgclient ./services/proxy/database-proxy/internal/mysqlclient ./services/proxy/database-proxy/internal/redisclient
+fuzz: ## Chaque fuzzer de pkg/rdp, pkg/vnc, pkg/screenstream, pkg/cmdpolicy, pkg/workbench et des clients PostgreSQL, MySQL et Redis, FUZZTIME (30s) chacun (ADR-0071, ADR-0228, ADR-0237)
 	@set -e; for p in $(FUZZ_PACKAGES); do \
 		for t in $$($(GO) test -list '^Fuzz' $$p | grep '^Fuzz'); do \
 			echo "fuzz $$p $$t ($(FUZZTIME))"; \
@@ -460,8 +460,8 @@ run-rdp-vnc-proxy: ## Lance le proxy RDP/VNC en local (TARGET_TLS_ROOTS_FILE exp
 	$(call tls,rdp-vnc-proxy) TARGET_TLS_ROOTS_FILE=$(TARGET_TLS_ROOTS_FILE) \
 		$(GO) run ./services/proxy/rdp-vnc-proxy/cmd/rdp-vnc-proxy
 # DATABASE_ENGINES nomme les moteurs servis ; vide, le proxy n'en ouvre aucun (ADR-0237).
-run-database-proxy: ## Lance le Database Proxy en local (PostgreSQL, MySQL, MariaDB ; TARGET_TLS_ROOTS_FILE explicite, ADR-0237)
-	$(call tls,database-proxy) DATABASE_ENGINES=postgresql,mysql TARGET_TLS_ROOTS_FILE=$(TARGET_TLS_ROOTS_FILE) \
+run-database-proxy: ## Lance le Database Proxy en local (PostgreSQL, MySQL, MariaDB, Redis, Valkey ; TARGET_TLS_ROOTS_FILE explicite, ADR-0237)
+	$(call tls,database-proxy) DATABASE_ENGINES=postgresql,mysql,redis TARGET_TLS_ROOTS_FILE=$(TARGET_TLS_ROOTS_FILE) \
 		$(GO) run ./services/proxy/database-proxy/cmd/database-proxy
 run-recorder: ## Lance le Command Recorder en local
 	$(call tls,command-recorder) \

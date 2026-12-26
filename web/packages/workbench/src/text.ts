@@ -28,7 +28,7 @@ const fr = {
   rows: (n: number) => `${n.toLocaleString("fr-FR")} ligne${n > 1 ? "s" : ""}`, truncated: "Résultat tronqué : la base a rendu plus que ce qui est montré.",
   grid: "Lignes du résultat", rowNumber: "N°", page: (from: number, to: number, total: number) => `${from}–${to} sur ${total}`, previous: "Précédentes", next: "Suivantes",
   position: (line: number, column: number) => `Ligne ${line}, colonne ${column}`, detail: "Détail", hint: "Piste", notices: "Messages de la base",
-  cell: (column: string, row: number) => `${column}, ligne ${row}`, cellTitle: "Valeur", cellCut: "Cette valeur est plus longue : seul son début est montré.", close: "Fermer",
+  cell: (column: string, row: number) => `${column}, ligne ${row}`, cellTitle: "Valeur", cellCut: "Cette valeur est plus longue : seul son début est montré.", cellQuoted: "Cette valeur n'est pas du texte : elle est écrite comme l'argument d'une commande.", scanNext: (cursor: string) => `Le parcours continue au curseur ${cursor}.`, close: "Fermer",
   edit: "Modifier", value: "Nouvelle valeur", setNull: "Mettre à NULL", editConfirm: "Exécuter cette requête", editPreview: "Requête qui sera exécutée",
   refused: {
     busy: "Une autre requête est en cours sur cette connexion.", proxy_busy: "Trop de résultats sont en cours de lecture. Réessayez dans un instant.", statement_too_long: "Cette requête est trop longue pour être enregistrée.",
@@ -50,6 +50,36 @@ const fr = {
 };
 
 export type WorkbenchText = typeof fr;
+
+// What the workbench of Redis says its own way, and what it alone says.
+const redisFr = {
+  modeHint: { read_only: "Seules des commandes de lecture sont envoyées.", read_write: "Ce compte peut modifier la base, dans la limite de ses droits sur elle." },
+  recorded: fr.recorded,
+  editor: "Commande", runHint: "Entrée exécute la commande. Les flèches haut et bas rappellent les précédentes. Un texte avec des espaces s'écrit entre guillemets.",
+  undone: "La transaction laissée sans commande a été abandonnée. Rien de ce qu'elle contenait n'a été exécuté.",
+  nothing: "Écrivez une commande avant de l'exécuter.", confirmTitle: "Exécuter cette commande ?", confirmText: "Elle touche toute la base, ou le serveur lui-même.",
+  commit: "Exécuter la transaction", rollback: "Abandonner la transaction",
+  statement: "Commande exécutée", noResult: "Le résultat de la commande s'affichera ici.",
+  unknownHint: "La connexion s'est perdue après l'envoi : la commande a pu s'exécuter. Vérifiez avant de la refaire.",
+  refused: {
+    ...fr.refused,
+    busy: "Une autre commande est en cours sur cette connexion.", statement_too_long: "Cette commande est trop longue pour être enregistrée.",
+    invalid_statement: "Cette commande ne peut pas être lue : une seule par envoi, et chaque guillemet refermé.", session_statement_limit: "Cette session a atteint son nombre maximal de commandes. Demandez-en une autre.",
+    not_a_read: "Ce compte est en lecture seule : cette commande n'est pas de celles qui ne font que lire.",
+    command_refused: "Cette commande n'est pas permise ici : elle attend, s'abonne, ou change la connexion elle-même.", not_sent: "La commande n'est pas partie.",
+    connection_lost: "La connexion est fermée : la commande n'est pas partie.",
+  } as Record<string, string>,
+  keys: "Clés", prefix: "Préfixe", search: "Chercher", noKey: "Aucune clé.", moreKeys: "Continuer la recherche", keysShown: (n: number) => `${n.toLocaleString("fr-FR")} clé${n > 1 ? "s" : ""}`, keysUnfinished: "Toutes les clés n'ont pas été parcourues.",
+  paused: "Les clés ne se lisent pas pendant une transaction : terminez-la d'abord.",
+  key: "Clé", chooseKey: "Choisissez une clé dans la liste.", kind: "Type",
+  kinds: { string: "Chaîne", hash: "Table de hachage", list: "Liste", set: "Ensemble", zset: "Ensemble trié", stream: "Flux" } as Record<string, string>,
+  gone: "Cette clé n'existe plus.", unknownKind: (kind: string) => `L'explorateur ne montre pas ce type (${kind}). Utilisez la ligne de commande.`,
+  noExpiry: "Sans expiration", expiry: (s: number) => `Expire dans ${s.toLocaleString("fr-FR")} s`, entries: "Contenu de la clé", firstPage: "Depuis le début", nextPage: "Suite", emptyPage: "Rien dans cette partie : la suite peut en contenir.",
+  setExpiry: "Fixer une expiration", seconds: "Durée en secondes", persist: "Retirer l'expiration", removeKey: "Supprimer la clé", removeEntry: "Retirer cet élément",
+  willRun: "Commande qui sera exécutée", runThis: "Exécuter cette commande", notChanged: "Une valeur tronquée ou binaire ne se modifie pas ici.",
+};
+
+export type RedisText = WorkbenchText & typeof redisFr;
 
 const en: WorkbenchText = {
   tabs: "Database connections", tab: (n) => `Connection ${n}`, newTab: "New connection", closeTab: (n) => `Close connection ${n}`,
@@ -75,7 +105,7 @@ const en: WorkbenchText = {
   rows: (n) => `${n.toLocaleString("en-GB")} row${n === 1 ? "" : "s"}`, truncated: "Truncated: the database returned more than what is shown.",
   grid: "Rows of the result", rowNumber: "No.", page: (from, to, total) => `${from}–${to} of ${total}`, previous: "Previous", next: "Next",
   position: (line, column) => `Line ${line}, column ${column}`, detail: "Detail", hint: "Hint", notices: "Messages of the database",
-  cell: (column, row) => `${column}, row ${row}`, cellTitle: "Value", cellCut: "This value is longer: only its beginning is shown.", close: "Close",
+  cell: (column, row) => `${column}, row ${row}`, cellTitle: "Value", cellCut: "This value is longer: only its beginning is shown.", cellQuoted: "This value is not text: it is written as the argument of a command.", scanNext: (cursor) => `The scan goes on at cursor ${cursor}.`, close: "Close",
   edit: "Edit", value: "New value", setNull: "Set to NULL", editConfirm: "Run this statement", editPreview: "Statement that will run",
   refused: {
     busy: "Another statement is running on this connection.", proxy_busy: "Too many results are being read. Try again in a moment.", statement_too_long: "This statement is too long to be recorded.",
@@ -96,5 +126,33 @@ const en: WorkbenchText = {
   },
 };
 
+const redisEn: typeof redisFr = {
+  modeHint: { read_only: "Only commands that read are sent.", read_write: "This account can change the database, within its rights on it." },
+  recorded: en.recorded,
+  editor: "Command", runHint: "Enter runs the command. The up and down arrows bring back the previous ones. A text with spaces goes in quotes.",
+  undone: "The transaction left idle was discarded. Nothing of it was run.",
+  nothing: "Write a command before running it.", confirmTitle: "Run this command?", confirmText: "It touches the whole database, or the server itself.",
+  commit: "Run the transaction", rollback: "Discard the transaction",
+  statement: "Command run", noResult: "The result of the command will show here.",
+  unknownHint: "The connection was lost after sending: the command may have run. Check before running it again.",
+  refused: {
+    ...en.refused,
+    busy: "Another command is running on this connection.", statement_too_long: "This command is too long to be recorded.",
+    invalid_statement: "This command cannot be read: one at a time, and every quote closed.", session_statement_limit: "This session has reached its number of commands. Ask for another one.",
+    not_a_read: "This account is read only: this command is not one of those that only read.",
+    command_refused: "This command is not allowed here: it waits, subscribes, or changes the connection itself.", not_sent: "The command was not sent.",
+    connection_lost: "The connection is closed: the command was not sent.",
+  },
+  keys: "Keys", prefix: "Prefix", search: "Search", noKey: "No key.", moreKeys: "Go on searching", keysShown: (n) => `${n.toLocaleString("en-GB")} key${n === 1 ? "" : "s"}`, keysUnfinished: "Not every key was looked at.",
+  paused: "Keys are not read during a transaction: end it first.",
+  key: "Key", chooseKey: "Choose a key in the list.", kind: "Type",
+  kinds: { string: "String", hash: "Hash", list: "List", set: "Set", zset: "Sorted set", stream: "Stream" },
+  gone: "This key no longer exists.", unknownKind: (kind) => `The explorer does not show this type (${kind}). Use the command line.`,
+  noExpiry: "Never expires", expiry: (s) => `Expires in ${s.toLocaleString("en-GB")} s`, entries: "Content of the key", firstPage: "From the start", nextPage: "Next", emptyPage: "Nothing in this part: the next one may hold some.",
+  setExpiry: "Set an expiry", seconds: "Time in seconds", persist: "Remove the expiry", removeKey: "Delete the key", removeEntry: "Remove this entry",
+  willRun: "Command that will run", runThis: "Run this command", notChanged: "A value that is cut or binary is not changed here.",
+};
+
+export const redisText = (language: WorkbenchLanguage): RedisText => (language === "en" ? { ...en, ...redisEn } : { ...fr, ...redisFr });
 export const workbenchText = (language: WorkbenchLanguage): WorkbenchText => (language === "en" ? en : fr);
 export const endText = (text: WorkbenchText, code: string | null): string => text.end[code ?? ""] ?? text.end.closed;

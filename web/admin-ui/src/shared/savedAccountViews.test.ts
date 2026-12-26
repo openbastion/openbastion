@@ -11,7 +11,7 @@ describe("saved account views", () => {
     expect(parseSavedAccountViews([
       { name: "  SSH à vérifier  ", filters: { protocol: "ssh", approval: "required", identity: "missing", rotation: "due", query: "host-prod" } },
       { name: "ssh à vérifier", filters: { protocol: "all", approval: "all", identity: "all", rotation: "all" } },
-      { name: "Invalid", filters: { protocol: "redis", approval: "all", identity: "all", rotation: "all" } },
+      { name: "Invalid", filters: { protocol: "mongodb", approval: "all", identity: "all", rotation: "all" } },
       { name: "x", filters: { protocol: "all", approval: "all", identity: "all", rotation: "all" } },
     ])).toEqual([{
       name: "SSH à vérifier",

@@ -36,18 +36,18 @@ FROM pg_catalog.pg_constraint k JOIN pg_catalog.pg_class c ON c.oid` + eq + `k.c
 WHERE n.nspname` + eq + `$schema AND c.relname` + eq + `$relation ORDER BY k.conname`
 )
 
-func (c *postgreSQL) Explore(what, schema, relation string) string {
+func (c *postgreSQL) Explore(r workbench.Request) string {
 	statement := map[string]string{
 		workbench.ExploreSchemas:     exploreSchemas,
 		workbench.ExploreRelations:   exploreRelations,
 		workbench.ExploreColumns:     exploreColumns,
 		workbench.ExploreIndexes:     exploreIndexes,
 		workbench.ExploreConstraints: exploreConstraints,
-	}[what]
+	}[r.What]
 	if statement == "" {
 		return ""
 	}
-	return explorerTag + strings.NewReplacer("$schema", quoteLiteral(schema), "$relation", quoteLiteral(relation)).Replace(statement)
+	return explorerTag + strings.NewReplacer("$schema", quoteLiteral(r.Schema), "$relation", quoteLiteral(r.Relation)).Replace(statement)
 }
 
 // quoteLiteral writes s as a constant whose meaning no setting of the target changes: the E form

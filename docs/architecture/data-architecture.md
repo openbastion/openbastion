@@ -158,7 +158,7 @@ CREATE TABLE privileged_accounts (
              THEN jsonb_array_length(ssh_tunnel_policy->'destinations') <= 32 ELSE FALSE END
     ), -- ADR-0204 : SSH local uniquement ; destinations TCP exactes, vide = deny all
     command_policy   JSONB NOT NULL DEFAULT '{"rules": [], "otherwise": "allow"}', -- ADR-0228 : SSH ; 64 règles au plus (CHECK)
-    database_name    TEXT NOT NULL DEFAULT '',                     -- ADR-0237 : la base ouverte ; postgresql et mysql seulement, obligatoire pour eux
+    database_name    TEXT NOT NULL DEFAULT '',                     -- ADR-0237 : la base ouverte ; postgresql, mysql et redis (son numéro) seulement, obligatoire pour eux
     database_mode    TEXT NOT NULL DEFAULT 'read_only',            -- ADR-0237 : read_only | read_write
     tls_certificate_sha256 TEXT NOT NULL DEFAULT '',               -- ADR-0071 : pin SHA-256 du certificat feuille, vide pour SSH
     target_domain    TEXT NOT NULL DEFAULT '',                     -- ADR-0071 : nom DNS/IP vérifié, vide pour SSH
@@ -652,7 +652,7 @@ CREATE INDEX IF NOT EXISTS sessions_after_use_owed_idx ON sessions (id) WHERE af
 
 ### Comptes de base de données (ADR-0237)
 
-`services/vault/password-vault/migrations/018_database_accounts.sql` ajoute à `privileged_accounts` les colonnes `database_name` (63 octets au plus, obligatoire pour `postgresql`, vide sinon) et `database_mode` (`read_only` par défaut, ou `read_write`), et permet l'épinglage TLS à ce protocole. Les comptes existants ne changent pas. `019_mysql_accounts.sql` ajoute le protocole `mysql`, pour MySQL comme pour MariaDB : même épinglage, même mode, un nom de base de 64 caractères au plus.
+`services/vault/password-vault/migrations/018_database_accounts.sql` ajoute à `privileged_accounts` les colonnes `database_name` (63 octets au plus, obligatoire pour `postgresql`, vide sinon) et `database_mode` (`read_only` par défaut, ou `read_write`), et permet l'épinglage TLS à ce protocole. Les comptes existants ne changent pas. `019_mysql_accounts.sql` ajoute le protocole `mysql`, pour MySQL comme pour MariaDB : même épinglage, même mode, un nom de base de 64 caractères au plus. `020_redis_accounts.sql` ajoute le protocole `redis`, pour Redis comme pour Valkey : la base y est un numéro.
 
 Le Command Recorder n'a **pas de nouvelle table** : une requête et son issue sont deux entrées de `session_command_entries`, scellées et chaînées comme les autres. Leur type (`statement` ou `outcome`) est dans le contenu chiffré, donc couvert par la chaîne d'intégrité.
 

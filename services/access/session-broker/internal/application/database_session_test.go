@@ -36,7 +36,7 @@ func databaseBroker(t *testing.T, protocol string) (*application.SessionBrokerSe
 }
 
 func TestConnectWorkbench_TellsTheProxyNothingOfTheTarget(t *testing.T) {
-	for _, protocol := range []string{"postgresql", "mysql"} {
+	for _, protocol := range []string{"postgresql", "mysql", "redis"} {
 		t.Run(protocol, func(t *testing.T) { connectWorkbench(t, protocol) })
 	}
 }

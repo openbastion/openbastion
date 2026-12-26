@@ -37,7 +37,7 @@ function show(own: object, connect: { status?: number; body: unknown } = { body:
 
 describe("the portal's workbench page", () => {
   it("knows the same databases as the shared workbench", () => {
-    for (const p of ["postgresql", "ssh", "rdp", "vnc", "mysql", "redis", "toString"]) expect(isWorkbenchProtocol(p), p).toBe(known(p));
+    for (const p of ["postgresql", "ssh", "rdp", "vnc", "mysql", "redis", "mongodb", "toString"]) expect(isWorkbenchProtocol(p), p).toBe(known(p));
   });
 
   it("asks for a connection with the cookie, then says the ticket first and never in the address", async () => {

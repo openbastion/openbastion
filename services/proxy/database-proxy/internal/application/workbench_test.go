@@ -65,6 +65,7 @@ func (r *recorder) Record(ctx context.Context, e Entry) error {
 type target struct {
 	*journal
 	tx   string
+	undo string
 	lost bool
 	left time.Duration // that the last statement was given
 }
@@ -77,7 +78,7 @@ func (c *target) Execute(ctx context.Context, statement string, _ engine.Limits)
 	switch statement {
 	case "BEGIN":
 		c.tx = engine.TransactionOpen
-	case "ROLLBACK":
+	case c.Undo():
 		c.tx = engine.TransactionIdle
 	case "wait":
 		<-ctx.Done()
@@ -87,11 +88,17 @@ func (c *target) Execute(ctx context.Context, statement string, _ engine.Limits)
 		return engine.Answer{State: engine.StateUnknown, Code: "connection_lost"}
 	}
 	return engine.Answer{State: engine.StateOK, Columns: []engine.Column{{Name: "c", Type: "text"}},
-		Rows: [][]engine.Cell{{{Text: "canary-value"}, {Null: true}, {Text: "", Cut: true}}}, Affected: 1}
+		Rows: [][]engine.Cell{{{Text: "canary-value"}, {Null: true}, {Text: "", Cut: true}, {Text: `"\x00"`, Quoted: true}}}, Next: "17", Affected: 1}
 }
 func (c *target) Transaction() string { return c.tx }
-func (c *target) Explore(what, schema, relation string) string {
-	return "explore " + what + " " + schema + " " + relation
+func (c *target) Undo() string {
+	if c.undo != "" {
+		return c.undo
+	}
+	return "ROLLBACK"
+}
+func (c *target) Explore(r workbench.Request) string {
+	return "explore " + r.What + " " + r.Schema + " " + r.Relation
 }
 func (c *target) Version() string { return "1" }
 func (c *target) Lost() bool      { return c.lost }
@@ -203,7 +210,7 @@ func TestServe_RecordsRunsRecordsThenShows(t *testing.T) {
 	if got, want := b.String(), "statement:SELECT 1 | run:SELECT 1 | outcome:ok | shown:ok"; got != want {
 		t.Fatalf("%s\nwant %s", got, want)
 	}
-	if r.ID != "q1" || r.RowCount != 1 || len(r.Rows) != 1 || *r.Rows[0][0] != "canary-value" || r.Rows[0][1] != nil || *r.Rows[0][2] != "" || len(r.Cut) != 1 || r.Cut[0] != [2]int{0, 2} {
+	if r.ID != "q1" || r.RowCount != 1 || len(r.Rows) != 1 || *r.Rows[0][0] != "canary-value" || r.Rows[0][1] != nil || *r.Rows[0][2] != "" || len(r.Cut) != 1 || r.Cut[0] != [2]int{0, 2} || len(r.Quoted) != 1 || r.Quoted[0] != [2]int{0, 3} || r.Next != "17" {
 		t.Fatalf("%+v", r)
 	}
 	e := b.recorder.entries
@@ -308,6 +315,16 @@ func TestServe_AnIdleTransactionIsUndoneAndRecorded(t *testing.T) {
 	time.Sleep(60 * time.Millisecond)
 	if n := strings.Count(b.String(), "run:ROLLBACK"); n != 1 {
 		t.Fatalf("%d rollbacks", n)
+	}
+}
+
+// Each target has its own word for it.
+func TestServe_AnIdleTransactionIsUndoneInTheWordsOfTheTarget(t *testing.T) {
+	b := open(t, func(b *bench) { b.work.Settings.IdleTransaction, b.target.undo = 30*time.Millisecond, "DISCARD" })
+	b.query("q1", "BEGIN")
+	b.result(t)
+	if r := b.result(t); r.ID != "" || !strings.Contains(b.String(), "statement:DISCARD | run:DISCARD | outcome:ok") {
+		t.Fatal(b)
 	}
 }
 

@@ -42,7 +42,8 @@ func TestDatabaseWorkbench_InAHeadlessBrowser_AcrossRealProcesses(t *testing.T) 
 		}
 	}
 	servers := startMySQLTargets(t)
-	rig := startWorkbenchRig(t, 20680, admin, portal, servers...)
+	keys := startRedisTargets(t)
+	rig := startWorkbenchRig(t, 20680, admin, portal, servers[0].Authority, servers[1].Authority, keys[0].Authority, keys[1].Authority)
 	const hostile = `<img src=x onerror="window.hacked=1">`
 	rig.target.Psql(t, `CREATE TABLE public.notes (id int PRIMARY KEY, body text); INSERT INTO public.notes VALUES (7, '`+hostile+`'); GRANT ALL ON public.notes TO app;`)
 	connections := func() string {
@@ -188,6 +189,47 @@ func TestDatabaseWorkbench_InAHeadlessBrowser_AcrossRealProcesses(t *testing.T) 
 			waitUntil(t, 10*time.Second, "the change", func() bool {
 				return target.Admin(t, "SELECT HEX(body) FROM shop.notes") == strings.ToUpper(hex.EncodeToString([]byte(`l'atelier \ é`)))
 			})
+		})
+	}
+
+	for _, target := range keys {
+		t.Run("a value changed on "+target.Flavour, func(t *testing.T) {
+			target.Admin(t, "ACL", "SETUSER", "app", "+@all")
+			target.Admin(t, "HSET", "the key", "body", hostile)
+			account, session := rig.redisAccount(t, target, target.Flavour, target.Fingerprint)
+			rig.gateway.must(rig.admin, http.MethodPut, "/vault/accounts/"+account+"/database-mode", map[string]any{"databaseMode": "read_write"}, http.StatusOK)
+			page.call("Page.navigate", map[string]any{"url": rig.gateway.url + "/ui/"})
+			page.signIn("alice"+rig.run, "a-long-password")
+			page.showSession(session)
+			page.waitTrue("the session", `[...document.querySelectorAll("button")].some((b) => b.innerText.trim() === "Ouvrir l'atelier" && !b.disabled)`, 15*time.Second)
+			page.clickButton("Ouvrir l'atelier")
+			page.waitTrue("the keys", `[...document.querySelectorAll('nav[aria-label="Explorateur"] button')].some((b) => b.innerText === "the key")`, 30*time.Second)
+			page.eval(`[...document.querySelectorAll('nav[aria-label="Explorateur"] button')].find((b) => b.innerText === "the key").click(), true`)
+			page.waitTrue("what the key holds", shows(hostile), 15*time.Second)
+			if got := string(page.eval(`window.hacked === undefined && !document.querySelector('[role="tabpanel"] img')`)); got != "true" {
+				t.Error("a value of the target became part of the page")
+			}
+			page.screenshot(page.dump, "workbench-"+target.Flavour+".png")
+			page.eval(`[...document.querySelectorAll('[role="tabpanel"] table button')].find((b) => b.innerText.includes("<img")).click(), true`)
+			page.waitTrue("the value", `!!document.querySelector('[role="dialog"]')`, 5*time.Second)
+			page.clickButton("Modifier")
+			page.waitTrue("the new value's field", `!!document.querySelector('[role="dialog"] textarea')`, 5*time.Second)
+			page.fill(`[role="dialog"] textarea`, `l'atelier \ é`)
+			page.waitTrue("the command that will run", `document.querySelector('[role="dialog"]').innerText.includes("HSET \"the key\" body ")`, 5*time.Second)
+			if got := target.Admin(t, "HGET", "the key", "body"); got != hostile {
+				t.Fatalf("the value changed before the confirmation: %s", got)
+			}
+			page.clickButton("Exécuter cette commande")
+			waitUntil(t, 10*time.Second, "the change", func() bool { return target.Admin(t, "HGET", "the key", "body") == `l'atelier \ é` })
+
+			page.waitTrue("the key read again", shows(`l'atelier \ é`), 15*time.Second)
+			page.waitTrue("the command line", `!!document.querySelector('form input[autocapitalize="none"]')`, 5*time.Second)
+			page.fill(`form input[autocapitalize="none"]`, "HLEN \"the key\"")
+			page.eval(`document.querySelector('form input[autocapitalize="none"]').focus(), true`)
+			page.call("Input.dispatchKeyEvent", map[string]any{"type": "keyDown", "code": "Enter", "key": "Enter", "text": "\r", "windowsVirtualKeyCode": 13})
+			page.call("Input.dispatchKeyEvent", map[string]any{"type": "keyUp", "code": "Enter", "key": "Enter", "windowsVirtualKeyCode": 13})
+			page.waitTrue("the command run with the keyboard", `[...document.querySelectorAll("pre")].some((p) => p.textContent.includes('HLEN "the key"'))`, 15*time.Second)
+			page.screenshot(page.dump, "workbench-"+target.Flavour+"-command.png")
 		})
 	}
 

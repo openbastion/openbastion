@@ -33,18 +33,18 @@ const (
 		"FROM information_schema.key_column_usage WHERE " + mysqlOfRelation + " AND referenced_table_name IS NOT NULL GROUP BY constraint_name) AS `all_keys` ORDER BY `name` = 'PRIMARY' DESC, `name`"
 )
 
-func (c *mySQL) Explore(what, schema, relation string) string {
+func (c *mySQL) Explore(r workbench.Request) string {
 	statement := map[string]string{
 		workbench.ExploreSchemas:     mysqlSchemas,
 		workbench.ExploreRelations:   mysqlRelations,
 		workbench.ExploreColumns:     mysqlColumns,
 		workbench.ExploreIndexes:     mysqlIndexes,
 		workbench.ExploreConstraints: mysqlConstraints,
-	}[what]
+	}[r.What]
 	if statement == "" {
 		return ""
 	}
-	return explorerTag + strings.NewReplacer("$schema", mysqlLiteral(schema), "$relation", mysqlLiteral(relation)).Replace(statement)
+	return explorerTag + strings.NewReplacer("$schema", mysqlLiteral(r.Schema), "$relation", mysqlLiteral(r.Relation)).Replace(statement)
 }
 
 // mysqlLiteral writes s as a constant whose meaning no setting of the target changes: a backslash is
