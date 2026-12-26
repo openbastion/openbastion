@@ -2562,6 +2562,35 @@ func (g *GatewayServer) handleVaultAccountItem(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	// PUT /vault/accounts/{id}/database-mode says whether the sessions of a database account may write
+	// (ADR-0237). Only the mode is the client's; the Vault validates it, and audits before persisting.
+	if accountID, ok := strings.CutSuffix(rest, "/database-mode"); ok {
+		if r.Method != http.MethodPut {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if accountID == "" || strings.Contains(accountID, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		if !g.admitVaultAccountAction(w, id) {
+			return
+		}
+		var body struct {
+			DatabaseMode string `json:"databaseMode"`
+		}
+		dec := json.NewDecoder(io.LimitReader(r.Body, 16<<10))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&body); err != nil || body.DatabaseMode == "" {
+			http.Error(w, "the body requires databaseMode, read_only or read_write", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPut, g.vaultURL+"/vault/v1/accounts/"+neturl.PathEscape(accountID)+"/database-mode", map[string]any{
+			"databaseMode": body.DatabaseMode, "actorRoles": id.Roles, "actorId": id.UserID,
+		})
+		return
+	}
+
 	// PUT /vault/accounts/{id}/kerberos sets the realm and KDCs of an RDP account, whose sessions
 	// then authenticate with Kerberos alone (ADR-0100). Only the realm and KDCs are the client's;
 	// who sets them, and with which roles, are the verified token's — the Vault checks, normalizes

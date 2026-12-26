@@ -33,6 +33,7 @@ service VaultAccountAdmin {
   rpc GetAccount(GetAccountRequest) returns (PrivilegedAccount);
   rpc RotateSecret(RotateSecretRequest) returns (RotateSecretResponse);
   rpc SetHostKey(SetHostKeyRequest) returns (SetHostKeyResponse);   // épingle ou ré-épingle la clé SSH (ADR-0039), audité avant
+  rpc SetDatabaseMode(SetDatabaseModeRequest) returns (SetDatabaseModeResponse); // ce que les sessions d'un compte de base peuvent faire (ADR-0237), audité avant
   rpc SetTLSPin(SetTLSPinRequest) returns (SetTLSPinResponse);       // épingle ou ré-épingle le certificat TLS et le nom de cible (ADR-0071), audité avant
   rpc GetShadowPolicy(GetShadowPolicyRequest) returns (ShadowPolicy); // lecture de la politique pour l'Admin UI/API Gateway
   rpc SetShadowPolicy(SetShadowPolicyRequest) returns (ShadowPolicy); // politique Shadow du compte, audité avant persistance (ADR-0205)
@@ -73,6 +74,8 @@ message FetchCredentialResponse {
   string kerberos_realm = 9;       // royaume du compte RDP (ADR-0100) : posé, Kerberos seul, sans repli NTLM ; vide : NTLMv2
   repeated string kerberos_kdcs = 10; // ses KDC, hôte:port, un à quatre ; le ticket nomme TERMSRV/<target_domain>
   string windows_logon_domain = 11; // domaine NetBIOS Windows de TS_INFO_PACKET.Domain, distinct du realm DNS
+  string database_name = 12;       // la base qu'un compte postgresql ouvre (ADR-0237) ; vide pour tout autre
+  string database_mode = 13;       // "read_only" ou "read_write" : ce que la session peut y faire
 }
 
 message OnboardAccountRequest {
@@ -81,13 +84,14 @@ message OnboardAccountRequest {
   string name = 3;
   string username = 4;
   string target_host = 5;
-  string protocol = 6;             // "ssh" | "vnc" | "rdp" (ADR-0071)
+  string protocol = 6;             // "ssh" | "vnc" | "rdp" (ADR-0071) | "postgresql" (ADR-0237)
   string rotation_policy = 7;      // "manual" | "post_use" | "scheduled"
   bytes initial_secret = 8;        // vide = généré automatiquement (même règle que RotateSecretRequest.new_secret)
   string host_key = 9;             // obligatoire pour SSH ; vide pour VNC/RDP, où SetTLSPin est requis (ADR-0071)
   string reconciliation_account_id = 10; // ADR-0037 ; obligatoire pour "scheduled"
   int32 rotation_interval_days = 11;     // 1..365 pour "scheduled", 0 sinon (ADR-0040)
   string ssh_authentication = 12;  // "password" (défaut) | "certificate" : aucun secret stocké, SSH et "manual" seulement (ADR-0226)
+  string database_name = 13;       // obligatoire pour "postgresql", refusé pour les autres (ADR-0237)
 }
 
 message GetAccountRequest {
@@ -116,6 +120,8 @@ message PrivilegedAccount {
   string target_domain = 15;          // nom DNS/IP attendu dans le certificat TLS (vide avant pinning)
   string ssh_authentication = 16;     // "password" | "certificate" (ADR-0226)
   string ssh_authority_line = 17;     // compte "certificate" : la ligne à installer sur la cible
+  string database_name = 18;          // compte "postgresql" (ADR-0237)
+  string database_mode = 19;          // "read_only" | "read_write"
 }
 
 message SetHostKeyRequest {
@@ -133,6 +139,16 @@ message SetTLSPinRequest {
   string account_id = 2;
   string tls_certificate_sha256 = 3; // exactement 64 chiffres hexadécimaux
   string target_domain = 4;          // nom DNS ou IP vérifié par TLS
+}
+
+message SetDatabaseModeRequest {
+  openbastion.common.v1.RequestContext context = 1;
+  string account_id = 2;
+  string database_mode = 3;          // "read_only" | "read_write"
+}
+
+message SetDatabaseModeResponse {
+  string database_mode = 1;
 }
 
 message SetTLSPinResponse {

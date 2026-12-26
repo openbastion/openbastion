@@ -4268,7 +4268,7 @@ paths:
         "400":
           description: >
             hostKey SSH absente/illisible, protocole non pris en charge, rotation incompatible avec
-            VNC/RDP, ou sshAuthentication `certificate` avec un secret initial, une rotation, un compte
+            VNC/RDP ou postgresql, databaseName absent d'un compte postgresql ou donné à un autre, ou sshAuthentication `certificate` avec un secret initial, une rotation, un compte
             de réconciliation, un autre protocole que SSH ou un identifiant hors de `[A-Za-z0-9_-]{1,64}`
             (ADR-0226).
         "403":
@@ -4697,6 +4697,46 @@ paths:
         "404": { description: Compte inconnu ou désactivé. }
         "429": { description: Le budget de modification du compte est épuisé. }
         "503": { description: Audit ou Vault indisponible ; la politique n'est pas modifiée. }
+
+  /vault/accounts/{accountId}/database-mode:
+    parameters:
+      - name: accountId
+        in: path
+        required: true
+        schema: { type: string }
+    put:
+      tags: [vault]
+      summary: Dit si les sessions d'un compte de base de données peuvent écrire (ADR-0237)
+      description: >
+        `read_only`, le défaut, ou `read_write`. Les sessions connectées gardent leur mode ; le
+        nouveau vaut pour les prochaines connexions. Réservé à l'administrateur du compte
+        (`vault:account:database-mode`), audité avant persistance (`vault.database_mode_set`) ;
+        l'identité et les rôles viennent du jeton vérifié.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [databaseMode]
+              properties:
+                databaseMode: { type: string, enum: [read_only, read_write] }
+      responses:
+        "200":
+          description: Mode enregistré
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [databaseMode]
+                properties:
+                  databaseMode: { type: string, enum: [read_only, read_write] }
+        "400": { description: "Mode inconnu, ou compte qui n'ouvre pas de base de données." }
+        "403": { description: "L'appelant n'administre pas ce compte." }
+        "404": { description: "Compte inconnu ou désactivé." }
+        "429": { description: "Le budget de modification du compte est épuisé." }
+        "503": { description: "Audit ou Vault indisponible ; le mode n'est pas modifié." }
 
   /vault/accounts/{accountId}/command-policy/trial:
     parameters:
@@ -5841,6 +5881,7 @@ components:
             accounts.browserSFTPPolicy: false
             accounts.kerberos: false
             accounts.sshAuthentication: false
+            accounts.databaseMode: false
             policies.create: false
             policies.read: false
             policies.withdraw: false
@@ -6172,7 +6213,18 @@ components:
             type: object
             properties:
               timestamp: { type: string, format: date-time }
-              command: { type: string }
+              command: { type: string, description: "La ligne d'un shell, ou le texte exact d'une requête (kind statement)" }
+              kind: { type: string, enum: [statement, outcome], description: "Session de base de données (ADR-0237) : la requête, puis son issue ; absent pour un shell" }
+              statement: { type: integer, minimum: 1, description: "Numéro de la requête dans la session ; l'issue porte le même" }
+              outcome:
+                type: object
+                description: Issue d'une requête ; jamais le message du moteur, qui peut citer des données
+                required: [state, durationMs, rows]
+                properties:
+                  state: { type: string, enum: [ok, error, cancelled, refused, unknown], description: "refused : le proxy ne l'a pas envoyée ; unknown : connexion perdue après l'envoi, elle a pu s'exécuter" }
+                  durationMs: { type: integer }
+                  rows: { type: integer }
+                  code: { type: string, description: "Code d'erreur du moteur, par exemple un SQLSTATE" }
 
     RecordingSearchResult:
       type: object
@@ -6254,12 +6306,13 @@ components:
         name: { type: string }
         username: { type: string, description: "Compte sur la cible — distinct de name, qui identifie l'enregistrement (docs/architecture/data-architecture.md §3)." }
         targetHost: { type: string }
-        protocol: { type: string, enum: [ssh, vnc, rdp] }
-        rotationPolicy: { type: string, enum: [manual, post_use, scheduled], default: post_use, description: "Rotation automatique disponible uniquement pour SSH : post_use après une session (ADR-0037) ou scheduled tous les rotationIntervalDays jours (ADR-0040). VNC/RDP exigent manual." }
+        protocol: { type: string, enum: [ssh, vnc, rdp, postgresql], description: "postgresql : la base d'un serveur PostgreSQL, atteinte par le Database Proxy (ADR-0237)" }
+        databaseName: { type: string, maxLength: 63, description: "Obligatoire pour postgresql, refusé pour les autres : la base que le compte ouvre, 63 octets au plus (ADR-0237)" }
+        rotationPolicy: { type: string, enum: [manual, post_use, scheduled], default: post_use, description: "Rotation automatique disponible uniquement pour SSH : post_use après une session (ADR-0037) ou scheduled tous les rotationIntervalDays jours (ADR-0040). VNC, RDP et postgresql exigent manual." }
         reconciliationAccountId: { type: string, description: "Compte du Vault, de la même cible, qui peut changer ce mot de passe (root ou sudo chpasswd) — ADR-0037 ; vide : pas de rotation ; obligatoire pour scheduled (409 sinon)" }
         rotationIntervalDays: { type: integer, minimum: 1, maximum: 365, description: "Obligatoire pour rotationPolicy scheduled, refusé pour les autres (400) — ADR-0040. Le Vault fait tourner le compte cet intervalle après sa dernière rotation (ou sa création)." }
         sshAuthentication: { type: string, enum: [password, certificate], default: password, description: "Compte SSH : comment le proxy ouvre la cible. `certificate` : un certificat signé pour chaque session, aucun secret stocké ; exige rotationPolicy manual, sans initialSecret ni compte de réconciliation (ADR-0226)." }
-        hostKey: { type: string, example: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA…", description: "Obligatoire pour SSH ; vide pour VNC/RDP, qui exigent ensuite PUT /vault/accounts/{accountId}/tls-pin (ADR-0071). Pour SSH : clé d'hôte publique relevée sur la cible ou ligne known_hosts (ADR-0039), ou autorité @cert-authority (ADR-0048), avec lignes @revoked possibles (ADR-0054)." }
+        hostKey: { type: string, example: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA…", description: "Obligatoire pour SSH ; vide pour VNC, RDP et postgresql, qui exigent ensuite PUT /vault/accounts/{accountId}/tls-pin (ADR-0071). Pour SSH : clé d'hôte publique relevée sur la cible ou ligne known_hosts (ADR-0039), ou autorité @cert-authority (ADR-0048), avec lignes @revoked possibles (ADR-0054)." }
 
     ConnectRequest:
       type: object
@@ -6338,6 +6391,7 @@ components:
             commandPolicy:
               $ref: "#/components/schemas/CommandPolicy"
               description: Compte SSH seulement (ADR-0228) ; sans règle et `allow` par défaut.
+            databaseMode: { type: string, enum: [read_only, read_write], description: "Compte de base de données seulement (ADR-0237) : ce que ses sessions peuvent faire ; read_only à la création" }
             kerberos:
               $ref: "#/components/schemas/KerberosSettings"
               description: Compte RDP seulement (ADR-0100) ; absent, NTLMv2. Posé, Kerberos seul, sans repli vers NTLM.

@@ -228,6 +228,8 @@ func (s *VaultService) AuthorizeScope(ctx context.Context, sessionID, accountID,
 		expectedProxy = "ssh-proxy"
 	case "vnc", "rdp":
 		expectedProxy = "rdp-vnc-proxy"
+	case domain.ProtocolPostgreSQL:
+		expectedProxy = "database-proxy"
 	}
 	if expectedProxy == "" {
 		return "", time.Time{}, ErrUnsupportedProtocol
@@ -235,13 +237,13 @@ func (s *VaultService) AuthorizeScope(ctx context.Context, sessionID, accountID,
 	if proxyServiceID != expectedProxy {
 		return "", time.Time{}, ErrProxyProtocolMismatch
 	}
-	// The target identity must also be pinned: SSH host key, or VNC/RDP TLS leaf and name.
+	// The target identity must also be pinned: SSH host key, or the TLS leaf and name.
 	switch account.Protocol {
 	case "ssh":
 		if account.HostKey == "" {
 			return "", time.Time{}, ErrNoHostKey
 		}
-	case "vnc", "rdp":
+	case "vnc", "rdp", domain.ProtocolPostgreSQL:
 		if account.TLSCertificateSHA256 == "" || account.TargetDomain == "" {
 			return "", time.Time{}, ErrNoTLSPin
 		}
@@ -277,7 +279,7 @@ func (s *VaultService) FetchCredential(ctx context.Context, scopeToken, callingP
 		if account.HostKey == "" {
 			return Delivered{}, ErrNoHostKey
 		}
-	case "vnc", "rdp":
+	case "vnc", "rdp", domain.ProtocolPostgreSQL:
 		if account.TLSCertificateSHA256 == "" || account.TargetDomain == "" {
 			return Delivered{}, ErrNoTLSPin
 		}
@@ -304,7 +306,7 @@ func (s *VaultService) FetchCredential(ctx context.Context, scopeToken, callingP
 	if err != nil {
 		return Delivered{}, err
 	}
-	return Delivered{Type: "password", Material: plaintext, TargetHost: account.TargetHost, HostKey: account.HostKey, TargetUser: account.Username, TLSCertificateSHA256: account.TLSCertificateSHA256, TargetDomain: account.TargetDomain, Kerberos: account.Kerberos}, nil
+	return Delivered{Type: "password", Material: plaintext, TargetHost: account.TargetHost, HostKey: account.HostKey, TargetUser: account.Username, TLSCertificateSHA256: account.TLSCertificateSHA256, TargetDomain: account.TargetDomain, DatabaseName: account.DatabaseName, DatabaseMode: account.DatabaseMode, Kerberos: account.Kerberos}, nil
 }
 
 func randomID(prefix string) string {

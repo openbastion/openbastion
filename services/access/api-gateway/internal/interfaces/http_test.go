@@ -1069,6 +1069,50 @@ func TestHandleVaultAccountItem_SetCommandPolicyTakesOnlyThePolicy(t *testing.T)
 	}
 }
 
+// ADR-0237: the mode is the client's, who asks is the token's.
+func TestHandleVaultAccountItem_TheDatabaseMode(t *testing.T) {
+	const validToken = "tok-admin"
+	authSrv := newFakeTokenVerifierServer(t, validToken, "user_admin", "admin1", []string{"operator"})
+	defer authSrv.Close()
+	broker := newCapturingSessionBroker(t)
+	defer broker.srv.Close()
+	vault := newCapturingVault(t)
+	defer vault.srv.Close()
+	gw := newTestGateway(t, authSrv.URL, broker.srv.URL, vault.srv.URL, "").
+		WithVaultAccountActionLimiter(application.NewVaultAccountActionLimiter(3, 1))
+	call := func(method, path, token, body string) int {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		gw.Routes().ServeHTTP(rec, req)
+		return rec.Code
+	}
+	const path, body = "/vault/accounts/acc1/database-mode", `{"databaseMode":"read_write"}`
+	for _, tc := range []struct {
+		name, method, path, token, body string
+		want                            int
+	}{
+		{"another method", "POST", path, validToken, body, 405},
+		{"nested path", "PUT", "/vault/accounts/a/b/database-mode", validToken, body, 404},
+		{"unknown token", "PUT", path, "other", body, 401},
+		{"no mode", "PUT", path, validToken, `{}`, 400},
+		{"an identity", "PUT", path, validToken, `{"databaseMode":"read_write","actorId":"root"}`, 400},
+	} {
+		if got := call(tc.method, tc.path, tc.token, tc.body); got != tc.want || vault.lastPinPath != "" {
+			t.Errorf("%s: %d, forwarded to %q", tc.name, got, vault.lastPinPath)
+		}
+	}
+	if got := call("PUT", path, validToken, body); got != 200 || vault.lastPinPath != "/vault/v1/accounts/acc1/database-mode" {
+		t.Fatalf("%d, forwarded to %q", got, vault.lastPinPath)
+	}
+	if sent, _ := json.Marshal(vault.lastPin); string(sent) != `{"actorId":"user_admin","actorRoles":["operator"],"databaseMode":"read_write"}` {
+		t.Fatalf("forwarded %s", sent)
+	}
+	if got := call("PUT", path, validToken, body); got != 429 {
+		t.Errorf("beyond the budget of the changes: %d", got)
+	}
+}
+
 // ADR-0228: a trial takes the policy and the lines from the client, the roles from the token, and
 // spends nothing of the budget of the account changes.
 func TestHandleVaultAccountItem_ATrialOfACommandPolicy(t *testing.T) {

@@ -55,6 +55,9 @@ func copyAccount(a *domain.PrivilegedAccount) *domain.PrivilegedAccount {
 	if cp.CommandPolicy.Otherwise == "" {
 		cp.CommandPolicy.Otherwise = cmdpolicy.Allow // the default of the column
 	}
+	if cp.DatabaseMode == "" {
+		cp.DatabaseMode = domain.DatabaseReadOnly // the default of the column
+	}
 	return &cp
 }
 
@@ -194,6 +197,18 @@ func (s *InMemoryStore) SetCommandPolicy(ctx context.Context, id string, policy 
 		return domain.ErrNotFound
 	}
 	a.CommandPolicy = policy.Clone()
+	return nil
+}
+
+// SetDatabaseMode is domain.AccountRepository.SetDatabaseMode.
+func (s *InMemoryStore) SetDatabaseMode(ctx context.Context, id, mode string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, ok := s.accounts[id]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	a.DatabaseMode = mode
 	return nil
 }
 

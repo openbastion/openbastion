@@ -1035,3 +1035,65 @@ func TestPostgresStore_CommandPolicyRoundTripsAndCanBeCleared(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// ADR-0237: a database account keeps its database and its mode; the schema refuses the mixtures.
+func TestPostgresStore_DatabaseAccount_RoundTripsAndIsConstrained(t *testing.T) {
+	db := testDB(t)
+	store, ctx := infrastructure.NewPostgresStore(db), context.Background()
+	account := func(change func(*domain.PrivilegedAccount)) *domain.PrivilegedAccount {
+		id := uniqueID("acc")
+		a := &domain.PrivilegedAccount{ID: id, Name: id, Username: "reader", TargetHost: id + ":5432", Protocol: domain.ProtocolPostgreSQL, RotationPolicy: domain.RotationManual, DatabaseName: "Sales 2026"}
+		change(a)
+		return a
+	}
+	a := account(func(*domain.PrivilegedAccount) {})
+	if err := store.Create(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	check := func(mode string) {
+		t.Helper()
+		got, err := store.Get(ctx, a.ID)
+		if err != nil || got.DatabaseName != "Sales 2026" || got.DatabaseMode != mode {
+			t.Fatalf("Get: %+v, %v", got, err)
+		}
+		for page := 1; ; page++ {
+			items, _, err := store.List(ctx, page, 100)
+			if err != nil || len(items) == 0 {
+				t.Fatalf("not listed: %v", err)
+			}
+			for _, i := range items {
+				if i.ID == a.ID {
+					if i.DatabaseName != "Sales 2026" || i.DatabaseMode != mode {
+						t.Fatalf("List: %+v", i)
+					}
+					return
+				}
+			}
+		}
+	}
+	check(domain.DatabaseReadOnly)
+	if err := store.SetDatabaseMode(ctx, a.ID, domain.DatabaseReadWrite); err != nil {
+		t.Fatal(err)
+	}
+	check(domain.DatabaseReadWrite)
+	if err := store.SetTLSPin(ctx, a.ID, strings.Repeat("a", 64), "db.internal"); err != nil {
+		t.Fatalf("a database server cannot be pinned: %v", err)
+	}
+	if err := store.SetDatabaseMode(ctx, a.ID, "admin"); err == nil {
+		t.Error("an unknown mode was stored")
+	}
+	if err := store.SetDatabaseMode(ctx, uniqueID("none"), domain.DatabaseReadOnly); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("an unknown account: %v", err)
+	}
+	for name, change := range map[string]func(*domain.PrivilegedAccount){
+		"no database":            func(a *domain.PrivilegedAccount) { a.DatabaseName = "" },
+		"a database on a screen": func(a *domain.PrivilegedAccount) { a.Protocol = "vnc" },
+		"writing on a screen": func(a *domain.PrivilegedAccount) {
+			a.Protocol, a.DatabaseName, a.DatabaseMode = "vnc", "", domain.DatabaseReadWrite
+		},
+	} {
+		if err := store.Create(ctx, account(change)); err == nil {
+			t.Errorf("%s was stored", name)
+		}
+	}
+}

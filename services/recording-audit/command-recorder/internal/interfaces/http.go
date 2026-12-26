@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/services/recording-audit/command-recorder/internal/application"
 	"github.com/openbastion/openbastion/services/recording-audit/command-recorder/internal/domain"
 )
@@ -84,6 +85,35 @@ type commandEntryRequest struct {
 	SessionID string    `json:"session_id"`
 	Timestamp time.Time `json:"ts"`
 	Command   string    `json:"command"`
+	// An entry of a database session (ADR-0237): what it is, the number of its statement and, for an
+	// outcome, how it ended.
+	Kind      string        `json:"kind,omitempty"`
+	Statement int64         `json:"statement,omitempty"`
+	Outcome   *entryOutcome `json:"outcome,omitempty"`
+}
+
+type entryOutcome struct {
+	State      string `json:"state"`
+	DurationMS int64  `json:"duration_ms"`
+	Rows       int64  `json:"rows"`
+	Code       string `json:"code,omitempty"`
+}
+
+// maxDurationMS keeps a duration within what time.Duration holds; no statement lasts a day.
+const maxDurationMS = int64(24 * time.Hour / time.Millisecond)
+
+func (e commandEntryRequest) entry() domain.CommandEntry {
+	out := domain.CommandEntry{SessionID: e.SessionID, Timestamp: e.Timestamp, Command: e.Command, Kind: e.Kind, Statement: e.Statement}
+	if e.Outcome != nil {
+		out.Outcome = &domain.Outcome{State: e.Outcome.State, Duration: time.Duration(min(e.Outcome.DurationMS, maxDurationMS)) * time.Millisecond, Rows: e.Outcome.Rows, Code: e.Outcome.Code}
+	}
+	return out
+}
+
+// mayRecord says whether caller, the name of its certificate, records entries of this kind: a proxy
+// writes what its own sessions are made of, never what another's are (ADR-0237).
+func mayRecord(caller, kind string) bool {
+	return (caller == mtls.DatabaseProxy) == (kind != domain.KindCommand)
 }
 
 type recordRequest struct {
@@ -107,8 +137,13 @@ func (s *HTTPServer) handleRecord(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	entries := make([]domain.CommandEntry, 0, len(req.Entries))
+	caller, identified := mtls.CallerFrom(r.Context())
 	for _, e := range req.Entries {
-		entries = append(entries, domain.CommandEntry{SessionID: e.SessionID, Timestamp: e.Timestamp, Command: e.Command})
+		if identified && !mayRecord(caller, e.Kind) {
+			http.Error(w, "this proxy does not record such an entry", http.StatusForbidden)
+			return
+		}
+		entries = append(entries, e.entry())
 	}
 	n, sequences, err := s.svc.Record(r.Context(), entries)
 	if err != nil {
@@ -125,6 +160,25 @@ func (s *HTTPServer) handleRecord(w http.ResponseWriter, r *http.Request) {
 type recordedCommand struct {
 	Timestamp time.Time `json:"timestamp"`
 	Command   string    `json:"command"`
+	// An entry of a database session (ADR-0237); absent: a line of a shell.
+	Kind      string           `json:"kind,omitempty"`
+	Statement int64            `json:"statement,omitempty"`
+	Outcome   *recordedOutcome `json:"outcome,omitempty"`
+}
+
+type recordedOutcome struct {
+	State      string `json:"state"`
+	DurationMS int64  `json:"durationMs"`
+	Rows       int64  `json:"rows"`
+	Code       string `json:"code,omitempty"`
+}
+
+func toRecordedCommand(e domain.CommandEntry) recordedCommand {
+	out := recordedCommand{Timestamp: e.Timestamp, Command: e.Command, Kind: e.Kind, Statement: e.Statement}
+	if e.Outcome != nil {
+		out.Outcome = &recordedOutcome{State: e.Outcome.State, DurationMS: e.Outcome.Duration.Milliseconds(), Rows: e.Outcome.Rows, Code: e.Outcome.Code}
+	}
+	return out
 }
 
 type recordingResponse struct {
@@ -178,7 +232,7 @@ func (s *HTTPServer) handleSession(w http.ResponseWriter, r *http.Request) {
 	page, pageSize = application.ClampPage(page, pageSize)
 	out := recordingResponse{SessionID: sessionID, Entries: make([]recordedCommand, 0, len(entries)), Page: page, PageSize: pageSize, TotalEntries: total}
 	for _, e := range entries {
-		out.Entries = append(out.Entries, recordedCommand{Timestamp: e.Timestamp, Command: e.Command})
+		out.Entries = append(out.Entries, toRecordedCommand(e))
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)

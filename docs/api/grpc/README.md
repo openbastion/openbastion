@@ -364,6 +364,7 @@ service VaultAccountAdmin {
   rpc GetAccount(GetAccountRequest) returns (PrivilegedAccount);
   rpc RotateSecret(RotateSecretRequest) returns (RotateSecretResponse);
   rpc SetHostKey(SetHostKeyRequest) returns (SetHostKeyResponse);   // clé SSH épinglée (ADR-0039), audité avant
+  rpc SetDatabaseMode(SetDatabaseModeRequest) returns (SetDatabaseModeResponse); // lecture seule ou écriture d'un compte de base (ADR-0237), audité avant
   rpc SetTLSPin(SetTLSPinRequest) returns (SetTLSPinResponse);       // certificat TLS + nom de cible (ADR-0071), audité avant
 }
 
@@ -402,6 +403,9 @@ message FetchCredentialResponse {
   string target_domain = 8;        // nom DNS/IP vérifié dans le certificat TLS
   string kerberos_realm = 9;       // royaume du compte RDP (ADR-0100) : posé, Kerberos seul, sans repli NTLM ; vide : NTLMv2
   repeated string kerberos_kdcs = 10; // ses KDC, hôte:port, un à quatre ; le ticket nomme TERMSRV/<target_domain>
+  string windows_logon_domain = 11; // domaine NetBIOS Windows, distinct du realm DNS
+  string database_name = 12;       // la base qu'un compte postgresql ouvre (ADR-0237)
+  string database_mode = 13;       // "read_only" ou "read_write"
 }
 
 message OnboardAccountRequest {
@@ -499,7 +503,18 @@ service SessionRecording {
 message CommandEntry {
   string session_id = 1;
   google.protobuf.Timestamp ts = 2;
-  string command = 3;
+  string command = 3;              // une ligne de shell, ou le texte exact d'une requête ; vide pour une issue
+  string kind = 4;                 // vide : un shell ; "statement" ou "outcome" : une session de base (ADR-0237), Database Proxy seulement
+  int64 statement = 5;             // numéro de la requête dans la session, à partir de 1
+  StatementOutcome outcome = 6;    // kind "outcome" seulement
+}
+
+// Issue d'une requête. Jamais le message du moteur : il peut citer des données.
+message StatementOutcome {
+  string state = 1;                // "ok" | "error" | "cancelled" | "refused" | "unknown"
+  int64 duration_ms = 2;
+  int64 rows = 3;
+  string code = 4;                 // code d'erreur du moteur
 }
 
 message VideoFrame {

@@ -853,3 +853,33 @@ func TestPostgresStore_LegacyUnanchoredSessionsAreNeverBackfilled(t *testing.T) 
 		t.Fatalf("legacy status=%q err=%v", status, err)
 	}
 }
+
+// ADR-0237: the kind of an entry is sealed with it. What is written in the database cannot change it.
+func TestPostgresStore_TypedEntries_RoundTripAndAreSealed(t *testing.T) {
+	db := testDB(t)
+	store := testPostgresStore(t, db, strings.Repeat("ab", 32))
+	ctx, id, at := context.Background(), uniqueID("sess"), time.Now().UTC().Truncate(time.Microsecond)
+	const text = " SELECT 'CANARY-237' \n"
+	must(t, store.AppendBatch(ctx, []domain.CommandEntry{
+		{SessionID: id, Timestamp: at, Kind: domain.KindStatement, Statement: 1, Command: text},
+		{SessionID: id, Timestamp: at.Add(time.Millisecond), Kind: domain.KindOutcome, Statement: 1, Outcome: &domain.Outcome{State: domain.OutcomeOK, Duration: 5 * time.Millisecond, Rows: 1}},
+	}))
+	got, total, err := store.ListBySession(ctx, id, 1, 10)
+	if err != nil || total != 2 || got[0].Command != text || got[0].Kind != domain.KindStatement || got[1].Outcome == nil || got[1].Outcome.Rows != 1 || got[1].Outcome.State != domain.OutcomeOK {
+		t.Fatalf("%+v %v", got, err)
+	}
+	var row string
+	must(t, db.QueryRow(`SELECT string_agg(encode(command_sealed, 'escape') || e::text, ' ') FROM session_command_entries e WHERE session_id = $1`, id).Scan(&row))
+	for _, clear := range []string{"CANARY-237", "statement\"", "outcome"} {
+		if strings.Contains(row, clear) {
+			t.Errorf("%q is in the clear", clear)
+		}
+	}
+	// The outcome of a statement put in the place of the statement.
+	_, err = db.Exec(`UPDATE session_command_entries a SET command_sealed = b.command_sealed FROM session_command_entries b
+		WHERE a.session_id = $1 AND b.session_id = $1 AND a.sequence_no = 1 AND b.sequence_no = 2`, id)
+	must(t, err)
+	if _, _, err := store.ListBySession(ctx, id, 1, 10); err == nil {
+		t.Error("an altered recording was read")
+	}
+}

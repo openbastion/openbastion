@@ -81,8 +81,10 @@ var contractPairs = []contractPair{
 	{"services/proxy/ssh-proxy/internal/interfaces/http.go", "revokeSessionResponse", "proto/proxy/v1/proxy_control.proto", "TerminateSessionResponse",
 		map[string]string{"tickets_revoked": "what was cut, for the Broker's log", "connections_cut": "what was cut, for the Broker's log"},
 		map[string]string{"terminated": "the status says it: 200 only once nothing of the session is open (ADR-0018)"}},
-	{"services/proxy/ssh-proxy/internal/infrastructure/command_recorder_client.go", "wireEntry", "proto/recording/v1/recording.proto", "CommandEntry", nil, nil},
+	{"services/proxy/ssh-proxy/internal/infrastructure/command_recorder_client.go", "wireEntry", "proto/recording/v1/recording.proto", "CommandEntry",
+		nil, map[string]string{"kind": whyDatabase, "statement": whyDatabase, "outcome": whyDatabase}},
 	{"services/recording-audit/command-recorder/internal/interfaces/http.go", "commandEntryRequest", "proto/recording/v1/recording.proto", "CommandEntry", nil, nil},
+	{"services/recording-audit/command-recorder/internal/interfaces/http.go", "entryOutcome", "proto/recording/v1/recording.proto", "StatementOutcome", nil, nil},
 	{"services/recording-audit/command-recorder/internal/interfaces/http.go", "recordResponse", "proto/recording/v1/recording.proto", "StreamAck", nil, nil},
 	// The clients' side of the same routes (they built their bodies as maps before).
 	{"services/access/session-broker/internal/infrastructure/proxy_client.go", "establishSessionRequestBody", "proto/proxy/v1/proxy_control.proto", "EstablishSessionRequest",
@@ -93,11 +95,11 @@ var contractPairs = []contractPair{
 	{"services/proxy/ssh-proxy/internal/infrastructure/vault_client.go", "fetchCredentialRequestBody", "proto/vault/v1/vault.proto", "FetchCredentialRequest", nil, nil},
 	{"services/proxy/ssh-proxy/internal/infrastructure/vault_client.go", "fetchCredentialResponseBody", "proto/vault/v1/vault.proto", "FetchCredentialResponse",
 		nil, map[string]string{"valid_until": "the material is good for one connection; the scope's end was checked when it was redeemed",
-			"kerberos_realm": whyKerberosRDP, "kerberos_kdcs": whyKerberosRDP, "windows_logon_domain": whyKerberosRDP}},
+			"kerberos_realm": whyKerberosRDP, "kerberos_kdcs": whyKerberosRDP, "windows_logon_domain": whyKerberosRDP, "database_name": whyDatabase, "database_mode": whyDatabase}},
 	{"services/proxy/rdp-vnc-proxy/internal/infrastructure/vault_client.go", "fetchCredentialRequestBody", "proto/vault/v1/vault.proto", "FetchCredentialRequest",
 		nil, map[string]string{"ssh_public_key": "a screen target takes no SSH certificate (ADR-0226)"}},
 	{"services/proxy/rdp-vnc-proxy/internal/infrastructure/vault_client.go", "fetchCredentialResponseBody", "proto/vault/v1/vault.proto", "FetchCredentialResponse",
-		nil, map[string]string{"valid_until": "the material is good for one connection; the scope's end was checked when it was redeemed"}},
+		nil, map[string]string{"database_name": whyDatabase, "database_mode": whyDatabase, "valid_until": "the material is good for one connection; the scope's end was checked when it was redeemed"}},
 	{"services/proxy/ssh-proxy/internal/infrastructure/audit_client.go", "emitEventRequestBody", "proto/audit/v1/audit.proto", "EmitEventRequest",
 		map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature}},
 	{"services/vault/password-vault/internal/infrastructure/audit_client.go", "emitEventRequestBody", "proto/audit/v1/audit.proto", "EmitEventRequest",
@@ -199,6 +201,7 @@ var contractPairs = []contractPair{
 
 // notMirrored are internal JSON structs with no message in proto/, each with its reason.
 var notMirrored = map[string]string{
+	"command-recorder/typedEntry":                "what is sealed in the store for a statement or its outcome (ADR-0237); never on the wire",
 	"session-broker/takeoverControlRequestBody":  "ADR-0206 private mTLS Broker-to-Proxy control request; its HTTP/JSON shape is documented with the takeover control contract, no Protobuf RPC added",
 	"session-broker/prepareTakeoverRequestBody":  "ADR-0206 private mTLS Broker-to-Proxy preparation request; the proxy ticket remains server-side and no Protobuf RPC is added",
 	"session-broker/revokeTakeoverResponseBody":  "ADR-0206 private mTLS Proxy revocation acknowledgement consumed only by the Session Broker",
@@ -399,6 +402,7 @@ func goJSONFields(t *testing.T, root, file string) map[string][]string {
 // whyKerberosRDP: Kerberos settings are set on RDP accounts only (ADR-0100); the Vault never hands
 // them for an SSH account, and the SSH proxy has nothing to do with them.
 const whyKerberosRDP = "Kerberos is for RDP accounts only (ADR-0100): the Vault never sets it on an SSH account"
+const whyDatabase = "only the Database Proxy opens a database (ADR-0237)"
 const whyBrowserSFTP = "Browser SFTP is SSH-only (ADR-0202): RDP/VNC proxies do not accept browser SFTP grants"
 
 func TestContract_EveryInternalRouteCarriesTheFieldsOfItsProtoMessage_OrSaysWhyNot(t *testing.T) {

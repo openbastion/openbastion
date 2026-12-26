@@ -9,6 +9,9 @@ import (
 func TestCallerRules(t *testing.T) {
 	mtlstest.Check(t, CallerRules(), []mtlstest.Case{
 		mtlstest.Allow("ssh-proxy", "POST", "/recorder/v1/command-entries"),
+		mtlstest.Allow("database-proxy", "POST", "/recorder/v1/command-entries"),
+		mtlstest.Deny("database-proxy", "GET", "/recorder/v1/sessions/s1/commands"),
+		mtlstest.Deny("rdp-vnc-proxy", "POST", "/recorder/v1/command-entries"),
 		// a forged entry in a replay: nobody but the proxy that ran the session
 		mtlstest.Deny("session-broker", "POST", "/recorder/v1/command-entries"),
 		mtlstest.Deny("api-gateway", "POST", "/recorder/v1/command-entries"),

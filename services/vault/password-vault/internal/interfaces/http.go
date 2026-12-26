@@ -103,6 +103,8 @@ type onboardAccountRequest struct {
 	ApprovalRequired bool `json:"approvalRequired"`
 	// SSHAuthentication: "password" (default) or "certificate", which stores no secret (ADR-0226).
 	SSHAuthentication string `json:"sshAuthentication"`
+	// DatabaseName: the database a postgresql account opens (ADR-0237); refused for any other.
+	DatabaseName string `json:"databaseName"`
 }
 
 func (s *HTTPServer) handleOnboardAccount(w http.ResponseWriter, r *http.Request) {
@@ -114,7 +116,7 @@ func (s *HTTPServer) handleOnboardAccount(w http.ResponseWriter, r *http.Request
 	err := s.svc.OnboardPinned(r.Context(), req.ActorRoles, application.OnboardInput{ID: req.ID, Name: req.Name, Username: req.Username,
 		TargetHost: req.TargetHost, Protocol: req.Protocol, Policy: domain.RotationPolicy(req.RotationPolicy), InitialSecret: req.InitialSecret,
 		ReconciliationAccountID: req.ReconciliationAccountID, HostKey: req.HostKey, RotationIntervalDays: req.RotationIntervalDays,
-		ApprovalRequired: req.ApprovalRequired, SSHAuthentication: req.SSHAuthentication})
+		ApprovalRequired: req.ApprovalRequired, SSHAuthentication: req.SSHAuthentication, DatabaseName: req.DatabaseName})
 	if err != nil {
 		writeAdminError(w, "onboarding account "+req.ID, err)
 		return
@@ -207,7 +209,8 @@ func writeAdminError(w http.ResponseWriter, what string, err error) {
 		// What the target answered: an administrator configured it, and needs it to act.
 		errors.Is(err, application.ErrRotationRefused), errors.Is(err, application.ErrRotationUnverified),
 		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, domain.ErrInvalidShadowPolicy), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH),
-		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, application.ErrKerberosNeedsName), errors.Is(err, sshtunnel.ErrInvalidPolicy), errors.Is(err, cmdpolicy.ErrInvalidPolicy), errors.Is(err, judge.ErrInvalidTrial):
+		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, application.ErrKerberosNeedsName), errors.Is(err, sshtunnel.ErrInvalidPolicy), errors.Is(err, cmdpolicy.ErrInvalidPolicy), errors.Is(err, judge.ErrInvalidTrial),
+		errors.Is(err, domain.ErrInvalidDatabaseName), errors.Is(err, domain.ErrInvalidDatabaseMode), errors.Is(err, application.ErrNotDatabase):
 		msg = err.Error()
 	default:
 		status, msg = http.StatusServiceUnavailable, "a dependency of the Vault is unavailable: nothing was changed, try again shortly"
@@ -242,7 +245,8 @@ func adminErrorStatus(err error) int {
 		return http.StatusConflict
 	case errors.Is(err, application.ErrBadSSHAuthentication), errors.Is(err, application.ErrErasureNotConfirmed), errors.Is(err, sshcert.ErrAccountID), errors.Is(err, application.ErrBadHostKey), errors.Is(err, application.ErrBadTLSPin), errors.Is(err, application.ErrBadTargetDomain), errors.Is(err, application.ErrUnsupportedProtocol), errors.Is(err, application.ErrBadRotationInterval),
 		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, domain.ErrInvalidShadowPolicy), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH),
-		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, sshtunnel.ErrInvalidPolicy), errors.Is(err, cmdpolicy.ErrInvalidPolicy), errors.Is(err, judge.ErrInvalidTrial):
+		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, sshtunnel.ErrInvalidPolicy), errors.Is(err, cmdpolicy.ErrInvalidPolicy), errors.Is(err, judge.ErrInvalidTrial),
+		errors.Is(err, domain.ErrInvalidDatabaseName), errors.Is(err, domain.ErrInvalidDatabaseMode), errors.Is(err, application.ErrNotDatabase):
 		return http.StatusBadRequest
 	case errors.Is(err, application.ErrAccessDenied):
 		return http.StatusForbidden
@@ -317,6 +321,9 @@ type fetchCredentialResponse struct {
 	KerberosRealm      string   `json:"kerberos_realm,omitempty"`
 	WindowsLogonDomain string   `json:"windows_logon_domain,omitempty"`
 	KerberosKDCs       []string `json:"kerberos_kdcs,omitempty"`
+	// The database of the account, and whether a session may write to it (ADR-0237).
+	DatabaseName string `json:"database_name,omitempty"`
+	DatabaseMode string `json:"database_mode,omitempty"`
 }
 
 func (s *HTTPServer) handleFetchCredential(w http.ResponseWriter, r *http.Request) {
@@ -367,6 +374,9 @@ func (s *HTTPServer) handleFetchCredential(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	response := fetchCredentialResponse{CredentialType: d.Type, CredentialMaterial: d.Material, TargetHost: d.TargetHost, HostKey: d.HostKey, TargetUser: d.TargetUser, TLSCertificateSHA256: d.TLSCertificateSHA256, TargetDomain: d.TargetDomain}
+	if d.DatabaseName != "" {
+		response.DatabaseName, response.DatabaseMode = d.DatabaseName, d.DatabaseMode
+	}
 	if d.Kerberos != nil {
 		response.KerberosRealm, response.WindowsLogonDomain, response.KerberosKDCs = d.Kerberos.Realm, d.Kerberos.WindowsLogonDomain, d.Kerberos.KDCs
 	}
@@ -424,6 +434,9 @@ type accountResponse struct {
 	// with a certificate (ADR-0226).
 	SSHAuthentication string `json:"sshAuthentication,omitempty"`
 	SSHAuthorityLine  string `json:"sshAuthorityLine,omitempty"`
+	// DatabaseName and DatabaseMode of an account that opens a database (ADR-0237); absent: it opens none.
+	DatabaseName string `json:"databaseName,omitempty"`
+	DatabaseMode string `json:"databaseMode,omitempty"`
 }
 
 // toAccountResponse is the single place that maps domain.PrivilegedAccount
@@ -445,6 +458,9 @@ func (s *HTTPServer) toAccountResponse(a *domain.PrivilegedAccount) accountRespo
 	}
 	if a.Protocol == "ssh" {
 		out.SSHAuthentication, out.SSHAuthorityLine = a.SSHAuthentication, s.svc.SSHAuthorityLine(a)
+	}
+	if domain.IsDatabase(a.Protocol) {
+		out.DatabaseName, out.DatabaseMode = a.DatabaseName, a.DatabaseMode
 	}
 	return out
 }
@@ -481,6 +497,10 @@ func (s *HTTPServer) handleAccountItem(w http.ResponseWriter, r *http.Request) {
 	}
 	if accountID, ok := strings.CutSuffix(id, "/command-policy"); ok {
 		s.handleSetCommandPolicy(w, r, accountID)
+		return
+	}
+	if accountID, ok := strings.CutSuffix(id, "/database-mode"); ok {
+		s.handleSetDatabaseMode(w, r, accountID)
 		return
 	}
 	if accountID, ok := strings.CutSuffix(id, "/shadow-policy"); ok {
@@ -775,6 +795,33 @@ func (s *HTTPServer) handleSetSSHTunnelPolicy(w http.ResponseWriter, r *http.Req
 		return
 	}
 	writeJSON(w, map[string]sshtunnel.Policy{"sshTunnelPolicy": policy})
+}
+
+// -- PUT /vault/v1/accounts/{id}/database-mode (ADR-0237) ---------------------------
+
+type setDatabaseModeRequest struct {
+	DatabaseMode string   `json:"databaseMode"`
+	ActorRoles   []string `json:"actorRoles"`
+	ActorID      string   `json:"actorId"`
+}
+
+func (s *HTTPServer) handleSetDatabaseMode(w http.ResponseWriter, r *http.Request, accountID string) {
+	if r.Method != http.MethodPut {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req setDatabaseModeRequest
+	dec := json.NewDecoder(io.LimitReader(r.Body, 16<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil || req.DatabaseMode == "" {
+		http.Error(w, "the body requires databaseMode, read_only or read_write", http.StatusBadRequest)
+		return
+	}
+	if err := s.svc.SetDatabaseMode(r.Context(), req.ActorID, req.ActorRoles, accountID, req.DatabaseMode); err != nil {
+		writeAdminError(w, "setting the database mode of account "+accountID, err)
+		return
+	}
+	writeJSON(w, map[string]string{"databaseMode": req.DatabaseMode})
 }
 
 // -- PUT /vault/v1/accounts/{id}/command-policy (ADR-0228) --------------------------

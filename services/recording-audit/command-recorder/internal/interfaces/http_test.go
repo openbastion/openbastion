@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/services/recording-audit/command-recorder/internal/application"
 	"github.com/openbastion/openbastion/services/recording-audit/command-recorder/internal/domain"
 	"github.com/openbastion/openbastion/services/recording-audit/command-recorder/internal/infrastructure"
@@ -160,5 +161,40 @@ func TestHTTP_AnIDThatCannotBeASessionIsA400(t *testing.T) {
 	}
 	if len(audit.actors) != 0 {
 		t.Fatalf("events for ids that cannot be sessions: %q", audit.actors)
+	}
+}
+
+// ADR-0237: each proxy records what its own sessions are made of.
+func TestHTTP_AProxyRecordsItsOwnKindOfEntries(t *testing.T) {
+	h := interfaces.NewHTTPServer(application.NewRecorderService(infrastructure.NewInMemoryStore(), allowAll{}, &spyAudit{})).Routes()
+	post := func(caller, entry string) int {
+		req := httptest.NewRequest(http.MethodPost, "/recorder/v1/command-entries", strings.NewReader(`{"entries":[`+entry+`]}`))
+		if caller != "" {
+			req = req.WithContext(mtls.WithCaller(req.Context(), caller))
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	const head = `{"session_id":"s1","ts":"2026-12-26T10:00:00Z",`
+	line, statement, outcome := head+`"command":"ls"}`, head+`"kind":"statement","statement":1,"command":"SELECT 1"}`,
+		head+`"kind":"outcome","statement":1,"outcome":{"state":"ok","duration_ms":7,"rows":2}}`
+	for _, c := range []struct {
+		caller, entry string
+		want          int
+	}{
+		{"ssh-proxy", line, 202}, {"ssh-proxy", statement, 403}, {"ssh-proxy", outcome, 403}, {"ssh-proxy", line + "," + statement, 403},
+		{"database-proxy", line, 403}, {"database-proxy", statement, 202}, {"database-proxy", outcome, 202}, {"", statement, 202},
+		{"database-proxy", head + `"kind":"outcome","statement":1,"outcome":{"state":"ok","duration_ms":9223372036854775807,"rows":2}}`, 202},
+	} {
+		if got := post(c.caller, c.entry); got != c.want {
+			t.Errorf("%s writes %s: %d, want %d", c.caller, c.entry, got, c.want)
+		}
+	}
+	body := get(t, h, "/recorder/v1/sessions/s1/commands?callerId=ann&actorRoles=auditor").Body.String()
+	for _, want := range []string{`"command":"ls"}`, `"command":"SELECT 1","kind":"statement","statement":1}`, `"kind":"outcome","statement":1,"outcome":{"state":"ok","durationMs":7,"rows":2}}`, `"durationMs":86400000`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("no %s in %s", want, body)
+		}
 	}
 }
