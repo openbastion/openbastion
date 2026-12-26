@@ -148,8 +148,9 @@ describe("User Portal — UP-03, access requests", () => {
     [429, { "Retry-After": "12" }, /réessayez dans 12 s/],
     [429, {}, /nombre maximal de demandes en attente/],
     [503, {}, /n'a pas été acceptée/],
-  ])("says a refusal %i in its own words, keeps the form, and does not try again", async (status, headers, why) => {
-    const { calls } = await openRequests({ "POST /sessions": { status, headers, body: "breakglass disabled at 10.1.2.3" } });
+    [403, {}, /Accès refusé pour l'instant : il n'est pas ouvert à cette heure ; il n'est pas ouvert depuis ce réseau\./, { code: "access_conditions_not_met", message: "10.1.2.3", unmet: ["time", "network"] }],
+  ])("says a refusal %i in its own words, keeps the form, and does not try again", async (status, headers, why, body: unknown = "breakglass disabled at 10.1.2.3") => {
+    const { calls } = await openRequests({ "POST /sessions": { status, headers, body } });
     await waitFor(() => expect(screen.getAllByRole("option").length).toBeGreaterThan(1));
     fill("acc_web", "assez long pour passer");
     send();

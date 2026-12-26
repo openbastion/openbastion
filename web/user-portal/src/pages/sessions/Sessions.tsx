@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Badge, Button, Select, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow, mutedTextClass } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
+import { conditionsProblem } from "../../shared/conditions";
 import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
 import { holderOf, isScreenProtocol, loadPage, validPage, remainingMinutes, sessionStatuses, statusTone, validSession, validTicket, validShadowRequestNotice, type ShadowRequestNotice, type MySession, type SshTicket } from "./sessions";
@@ -29,6 +30,8 @@ const when = () => new Intl.DateTimeFormat(localeCode(), { dateStyle: "short", t
 function actionProblem(err: unknown, kind: "connect" | "terminate"): Notice {
   const t = text.sessions.errors;
   if (!(err instanceof ApiError)) return { tone: "danger", message: t.unexpected };
+  const closed = conditionsProblem(err);
+  if (closed) return { tone: "warning", message: closed };
   switch (err.status) {
     case 401: return { tone: "warning", message: text.catalogue.expired };
     case 403: return { tone: "danger", message: t.forbidden };

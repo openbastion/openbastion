@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/openbastion/openbastion/pkg/accesscontext"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/domain"
 )
 
@@ -33,9 +34,18 @@ var (
 	ErrAuthorizationUnavailable = errors.New("the Authorization Service could not decide")
 )
 
+// UsableAccount is an account of the catalogue. Unmet is the kinds of conditions that close it for now
+// (ADR-0236 §14); empty, it is open.
+type UsableAccount struct {
+	domain.AccountSummary
+	Unmet []string
+}
+
 // UsableAccounts returns the active accounts on which actorRoles may create a session, in id
-// order, at most MaxUsableAccounts of them; truncated says some were left out.
-func (s *VaultService) UsableAccounts(ctx context.Context, actorRoles []string) (accounts []domain.AccountSummary, truncated bool, err error) {
+// order, at most MaxUsableAccounts of them; truncated says some were left out. An account that only the
+// conditions of access close is returned with them, judged on known; without known, a Gateway of before
+// ADR-0236 asks, that would refuse the list: it is left out.
+func (s *VaultService) UsableAccounts(ctx context.Context, known *accesscontext.Facts, actorRoles []string) (accounts []UsableAccount, truncated bool, err error) {
 	active, err := s.accounts.ActiveSummaries(ctx, MaxUsableScan+1)
 	if err != nil {
 		return nil, false, fmt.Errorf("reading the accounts: %w", err)
@@ -43,28 +53,32 @@ func (s *VaultService) UsableAccounts(ctx context.Context, actorRoles []string) 
 	if len(active) > MaxUsableScan {
 		return nil, false, ErrTooManyAccounts
 	}
-	accounts = []domain.AccountSummary{}
+	accounts = []UsableAccount{}
 	for start := 0; start < len(active); start += UsableBatch {
 		batch := active[start:min(start+UsableBatch, len(active))]
 		resources := make([]string, len(batch))
 		for i, a := range batch {
 			resources[i] = SessionResourcePrefix + a.ID
 		}
-		allowed, err := s.authz.AllowedExact(ctx, actorRoles, SessionCreateAction, resources)
+		allowed, unmet, err := s.authz.AllowedExact(ctx, known, actorRoles, SessionCreateAction, resources)
 		if err != nil {
 			return nil, false, fmt.Errorf("%w: %v", ErrAuthorizationUnavailable, err)
 		}
-		if len(allowed) != len(batch) {
+		if len(allowed) != len(batch) || unmet != nil && len(unmet) != len(batch) {
 			return nil, false, fmt.Errorf("%w: %d decisions for %d accounts", ErrAuthorizationUnavailable, len(allowed), len(batch))
 		}
 		for i, ok := range allowed {
+			a := UsableAccount{AccountSummary: batch[i]}
 			if !ok {
-				continue
+				if known == nil || unmet == nil || len(unmet[i]) == 0 {
+					continue
+				}
+				a.Unmet = unmet[i]
 			}
 			if len(accounts) == MaxUsableAccounts {
 				return accounts, true, nil
 			}
-			accounts = append(accounts, batch[i])
+			accounts = append(accounts, a)
 		}
 	}
 	return accounts, false, nil

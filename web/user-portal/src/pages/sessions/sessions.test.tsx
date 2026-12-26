@@ -273,10 +273,12 @@ describe("User Portal — UP-04, sessions", () => {
     [503, {}, /Rien n'a été ouvert/],
     [403, {}, /Le serveur refuse cette action/],
     [500, {}, /Réponse inattendue du serveur/],
-  ])("says a refused connection (%i) in its own words, and does not try again", async (status, headers, why) => {
+    [403, {}, /un appareil de confiance ne suffit pas/, { code: "access_conditions_not_met", message: "10.0.0.4", unmet: ["second_factor"] }],
+    [403, {}, /Le serveur refuse cette action/, { code: "access_conditions_not_met", message: "10.0.0.4", unmet: ["country"] }],
+  ])("says a refused connection (%i) in its own words, and does not try again", async (status, headers, why, body: unknown = "recording unavailable at 10.0.0.4") => {
     const { calls } = await openSessions({
       "GET /me/sessions": { body: { sessions: [session("s1")], next: "" } },
-      "POST /sessions/s1/connect": { status, headers, body: "recording unavailable at 10.0.0.4" },
+      "POST /sessions/s1/connect": { status, headers, body },
     });
     await waitFor(() => expect(rows()).toHaveLength(1));
     fireEvent.click(within(rows()[0]).getByRole("button", { name: /Se connecter/ }));

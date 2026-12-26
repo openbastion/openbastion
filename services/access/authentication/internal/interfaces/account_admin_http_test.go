@@ -99,6 +99,13 @@ func TestAccountsHTTP(t *testing.T) {
 	for _, missing := range []string{"n", "r", "x", "y", "allow"} {
 		step(proof, `{"actor_user_id":"u_adm","creates":`+strings.Replace(policy, `:"`+missing+`"`, `:""`, 1)+`}`, 400, "required")
 	}
+	// ADR-0236 §16: conditions have their own field, and neither field passes for the other.
+	under := strings.TrimSuffix(policy, "}") + `,"conditions":"{}"}`
+	step(proof, `{"actor_user_id":"u_adm","creates_conditional":`+under+`}`, 403, "second_factor_unavailable")
+	step(proof, `{"actor_user_id":"u_adm","creates":`+under+`}`, 400, "creates_conditional")
+	step(proof, `{"actor_user_id":"u_adm","creates_conditional":`+policy+`}`, 400, "creates_conditional")
+	step(proof, `{"actor_user_id":"u_adm","creates":`+policy+`,"creates_conditional":`+under+`}`, 400, "creates_conditional")
+	step(proof, `{"actor_user_id":"u_adm","creates":`+under+`,"creates_conditional":`+under+`}`, 400, "creates_conditional")
 
 	audit.down = true
 	step("/auth/v1/users/activation-code", `{"username":"dba","reason":"lost the password"}`, 503, "nothing was done")

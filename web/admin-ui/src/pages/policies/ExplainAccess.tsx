@@ -6,9 +6,10 @@ import { useSignedIn } from "../../shared/session";
 import { FormCard } from "../../shared/ui/FormCard";
 import { validUserPage } from "../accounts/userAccounts";
 import { OutcomeBadge, PolicyTable } from "./PolicyTable";
-import { readRoleNames, validExplanation, type Explanation } from "./policyData";
+import { SupposedFields } from "./PolicyConditions";
+import { nothingSupposed, readRoleNames, supposed, validExplanation, type Explanation, type SupposedDraft } from "./policyData";
 
-interface Question { about: "roles" | "user"; roles: string; username: string; resource: string; action: string }
+interface Question { about: "roles" | "user"; roles: string; username: string; resource: string; action: string; context: SupposedDraft }
 
 // "Why this access?" (POST /policies/explain, ADR-0225): for roles, or for an account with the roles
 // it has now. The answer is that of the policies; the screen says what it leaves out.
@@ -16,7 +17,7 @@ export function ExplainAccess() {
   const { api } = useSignedIn();
   const { t } = useAppTranslation();
   const { can } = useCapabilities();
-  const [q, setQ] = useState<Question>({ about: "roles", roles: "", username: "", resource: "", action: "session:create" });
+  const [q, setQ] = useState<Question>({ about: "roles", roles: "", username: "", resource: "", action: "session:create", context: nothingSupposed });
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<unknown>();
   const [answer, setAnswer] = useState<Explanation>();
@@ -50,7 +51,7 @@ export function ExplainAccess() {
       const ofUser = q.about === "user";
       const subject = ofUser ? { userId: await userId(q.username.trim()) } : { roles: readRoleNames(q.roles) };
       if (request !== latest.current) return;
-      const response = await api.request<unknown>("POST", "/policies/explain", { ...subject, resource: q.resource.trim(), action: q.action.trim() });
+      const response = await api.request<unknown>("POST", "/policies/explain", { ...subject, resource: q.resource.trim(), action: q.action.trim(), ...supposed(q.context) });
       if (request !== latest.current) return;
       if (!validExplanation(response, ofUser)) throw new Error(t("policies.unreadable"));
       setAnswer(response);
@@ -96,15 +97,18 @@ export function ExplainAccess() {
       <FormField id="explain-action" label={t("policies.explain.action")} required>
         <Input maxLength={256} value={q.action} onChange={(event) => set({ action: event.target.value })} />
       </FormField>
+      <SupposedFields id="explain" value={q.context} onChange={(change) => set({ context: { ...q.context, ...change } })} />
     </FormCard>
   );
 }
 
 function Answer({ answer }: { answer: Explanation }) {
-  const { t } = useAppTranslation();
+  const { t, i18n } = useAppTranslation();
   return (
     <div className="grid gap-3 min-w-0">
       <p role="status"><OutcomeBadge outcome={answer.outcome} /> {t(`policies.explain.because.${answer.outcome}`)}</p>
+      {answer.unmet ? <p>{t("policies.explain.unmet", { kinds: answer.unmet.map((kind) => t(`conditions.kinds.${kind}`)).join(", ") })}</p> : null}
+      {answer.allowedUntil ? <p>{t("policies.explain.until", { when: new Date(answer.allowedUntil).toLocaleString(i18n.language) })}</p> : null}
       <p data-slot="hint" className={hintClass}>{answer.roles.length > 0 ? t("policies.explain.withRoles", { roles: answer.roles.join(", ") }) : t("policies.explain.noRole")}</p>
       {answer.userActive === false ? <Alert tone="warning">{t("policies.explain.inactive")}</Alert> : null}
       {answer.policies.length > 0 ? <PolicyTable caption={t("policies.explain.policies")} rows={answer.policies} /> : null}

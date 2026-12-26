@@ -408,8 +408,12 @@ func (s *AuthenticationService) ProvePolicyWithdrawal(ctx context.Context, actor
 	return s.proveAccountAction(ctx, actor, domain.ActionPolicyWithdraw, policyID, proof, reason)
 }
 
-// CreatedPolicy is a policy that does not exist yet: what its author proves is the whole of it.
-type CreatedPolicy struct{ Name, Role, ResourcePattern, ActionPattern, Effect string }
+// CreatedPolicy is a policy that does not exist yet: what its author proves is the whole of it, with its
+// Conditions (ADR-0236), in the canonical form of the Authorization Service.
+type CreatedPolicy struct {
+	Name, Role, ResourcePattern, ActionPattern, Effect string
+	Conditions                                         string `json:",omitempty"`
+}
 
 // policiesTarget stands for the policies themselves: one that is not created has no identifier.
 const policiesTarget = "authz:policy-admin"

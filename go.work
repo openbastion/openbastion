@@ -3,6 +3,7 @@ go 1.26.0
 use (
 	./cli/openbastion-cli
 	./pkg/accesschange
+	./pkg/accesscontext
 	./pkg/buildinfo
 	./pkg/cmdpolicy
 	./pkg/command

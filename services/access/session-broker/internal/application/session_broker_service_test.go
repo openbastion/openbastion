@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/accesscontext"
 	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/application"
@@ -856,4 +857,14 @@ func TestConnect_TheCommandPolicyGoesWithTheTicketOrNothingOpens(t *testing.T) {
 			t.Errorf("%s: %v, %d calls", name, err, proxy.calls-calls)
 		}
 	}
+}
+
+func (a *fakeAuthz) CheckAccessUnder(ctx context.Context, _ accesscontext.Facts, roles []string, resource, action string) (application.AccessDecision, error) {
+	allowed, reason, err := a.CheckAccess(ctx, roles, resource, action)
+	return application.AccessDecision{Allowed: allowed, Reason: reason}, err
+}
+
+func (a *tunnelSelectiveAuthz) CheckAccessUnder(ctx context.Context, _ accesscontext.Facts, roles []string, resource, action string) (application.AccessDecision, error) {
+	allowed, reason, err := a.CheckAccess(ctx, roles, resource, action)
+	return application.AccessDecision{Allowed: allowed, Reason: reason}, err
 }

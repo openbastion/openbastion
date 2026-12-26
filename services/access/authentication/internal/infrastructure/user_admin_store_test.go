@@ -320,23 +320,23 @@ func TestPostgres_AnAccountDisabledByHand_ItsTokensStayRefusedOnceEnabled(t *tes
 	key, _ := infrastructure.GenerateSigningKey()
 	tokens := infrastructure.NewTokenIssuer(key)
 	svc := application.NewAuthenticationService(s, infrastructure.Argon2Hasher{}, tokens, time.Hour).WithUserAdministration(s)
-	token, err := tokens.Issue(id, id, []string{"dba"}, 0, time.Now().Add(time.Hour))
+	token, err := tokens.Issue(id, id, []string{"dba"}, 0, false, time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := svc.VerifyToken(ctx, token); err != nil {
+	if _, _, _, _, err := svc.VerifyToken(ctx, token); err != nil {
 		t.Fatalf("before: %v", err)
 	}
 	if _, err := db.Exec(`UPDATE users SET disabled_at = now() WHERE id = $1`, id); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := svc.VerifyToken(ctx, token); !errors.Is(err, application.ErrTokenRevoked) {
+	if _, _, _, _, err := svc.VerifyToken(ctx, token); !errors.Is(err, application.ErrTokenRevoked) {
 		t.Fatalf("disabled by hand: %v", err)
 	}
 	if done, err := svc.EnableUser(ctx, "admin-cli", id, "came back to the team"); err != nil || !done {
 		t.Fatalf("enable: %v %v", done, err)
 	}
-	if _, _, _, err := svc.VerifyToken(ctx, token); !errors.Is(err, application.ErrTokenRevoked) {
+	if _, _, _, _, err := svc.VerifyToken(ctx, token); !errors.Is(err, application.ErrTokenRevoked) {
 		t.Fatalf("then enabled: %v", err)
 	}
 }

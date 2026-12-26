@@ -50,7 +50,7 @@ func TestConnectWebTerminalKeepsBrokerTicketAndIssuesSharedHttpOnlyCookie(t *tes
 	defer broker.Close()
 	g := NewGatewayServer(nil, nil, nil, "", "", "", "", "").WithSSHTerminalAttach(unusedSSHTerminalDialer{}, false)
 	w := httptest.NewRecorder()
-	g.handleConnectAction(w, httptest.NewRequest(http.MethodPost, "/sessions/s/connect", strings.NewReader(`{"transport":"web_terminal"}`)), broker.URL, "s", "operator")
+	g.handleConnectAction(w, httptest.NewRequest(http.MethodPost, "/sessions/s/connect", strings.NewReader(`{"transport":"web_terminal"}`)), broker.URL, "s", identity{UserID: "operator"})
 	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "proxy-secret") || strings.Contains(w.Body.String(), "ssh-proxy") {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}
@@ -78,7 +78,7 @@ func TestConnectWebTerminalKeepsBrokerTicketAndIssuesSharedHttpOnlyCookie(t *tes
 		t.Fatalf("attach=%#v", attach)
 	}
 	w2 := httptest.NewRecorder()
-	g.handleConnectAction(w2, httptest.NewRequest(http.MethodPost, "/sessions/s/connect", strings.NewReader(`{"transport":"web_terminal"}`)), broker.URL, "s", "operator")
+	g.handleConnectAction(w2, httptest.NewRequest(http.MethodPost, "/sessions/s/connect", strings.NewReader(`{"transport":"web_terminal"}`)), broker.URL, "s", identity{UserID: "operator"})
 	if w2.Code != http.StatusOK {
 		t.Fatalf("second connect status=%d body=%s", w2.Code, w2.Body.String())
 	}
@@ -129,7 +129,7 @@ func TestConnectWebSFTPUsesChannelBoundTicketAndPrivateProxyRoute(t *testing.T) 
 	dialer := &unusedSSHChannelDialer{}
 	g := NewGatewayServer(nil, nil, nil, "", "", "", "", "").WithSSHTerminalAttach(dialer, false).WithSSHSFTPEnabled(true)
 	w := httptest.NewRecorder()
-	g.handleConnectAction(w, httptest.NewRequest(http.MethodPost, "/sessions/s/connect", strings.NewReader(`{"transport":"web_sftp"}`)), broker.URL, "s", "operator")
+	g.handleConnectAction(w, httptest.NewRequest(http.MethodPost, "/sessions/s/connect", strings.NewReader(`{"transport":"web_sftp"}`)), broker.URL, "s", identity{UserID: "operator"})
 	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "private-sftp-proxy-ticket") || strings.Contains(w.Body.String(), "ssh-proxy") {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}
@@ -173,7 +173,7 @@ func TestConnectWebSFTPIsDisabledByDefault(t *testing.T) {
 	defer broker.Close()
 	g := NewGatewayServer(nil, nil, nil, "", "", "", "", "").WithSSHTerminalAttach(&unusedSSHChannelDialer{}, false)
 	w := httptest.NewRecorder()
-	g.handleConnectAction(w, httptest.NewRequest(http.MethodPost, "/sessions/s/connect", strings.NewReader(`{"transport":"web_sftp"}`)), broker.URL, "s", "u")
+	g.handleConnectAction(w, httptest.NewRequest(http.MethodPost, "/sessions/s/connect", strings.NewReader(`{"transport":"web_sftp"}`)), broker.URL, "s", identity{UserID: "u"})
 	if w.Code != http.StatusServiceUnavailable || called {
 		t.Fatalf("status=%d brokerCalled=%v", w.Code, called)
 	}
@@ -185,7 +185,7 @@ func TestConnectWebTerminalDisabledFailsBeforeBroker(t *testing.T) {
 	defer broker.Close()
 	g := NewGatewayServer(nil, nil, nil, "", "", "", "", "")
 	w := httptest.NewRecorder()
-	g.handleConnectAction(w, httptest.NewRequest(http.MethodPost, "/sessions/s/connect", strings.NewReader(`{"transport":"web_terminal"}`)), broker.URL, "s", "u")
+	g.handleConnectAction(w, httptest.NewRequest(http.MethodPost, "/sessions/s/connect", strings.NewReader(`{"transport":"web_terminal"}`)), broker.URL, "s", identity{UserID: "u"})
 	if w.Code != http.StatusServiceUnavailable || called {
 		t.Fatalf("status=%d brokerCalled=%v", w.Code, called)
 	}
@@ -216,7 +216,7 @@ func TestConnectWebTerminalRefusesNativeEndpointWithoutPrivateControlEndpoint(t 
 	defer broker.Close()
 	g := NewGatewayServer(nil, nil, nil, "", "", "", "", "").WithSSHTerminalAttach(unusedSSHTerminalDialer{}, false)
 	w := httptest.NewRecorder()
-	g.handleConnectAction(w, httptest.NewRequest(http.MethodPost, "/sessions/s/connect", strings.NewReader(`{"transport":"web_terminal"}`)), broker.URL, "s", "operator")
+	g.handleConnectAction(w, httptest.NewRequest(http.MethodPost, "/sessions/s/connect", strings.NewReader(`{"transport":"web_terminal"}`)), broker.URL, "s", identity{UserID: "operator"})
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { Alert, Badge, Button, Input, Select, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow, mutedTextClass } from "@openbastion/ui";
+import { whyClosed } from "../../shared/conditions";
 import { text } from "../../shared/text";
 import { matches, type Catalogue } from "./catalogue";
 import { CatalogueProblem } from "./CatalogueProblem";
@@ -102,6 +103,8 @@ export function Resources({ api, requester, catalogue, onReload, onSignOut }: { 
     return <Button type="button" variant="secondary" onClick={() => navigate(action.path)}>{action.label}</Button>;
   };
 
+  const closedNow = (account: UsableAccount) => account.unmet ? <>{" "}<Badge tone="warning">{text.conditions.closed}</Badge> <span className={mutedTextClass}>{whyClosed(account.unmet)}</span></> : null;
+
   return (
     <section className={portalPageClass} aria-labelledby="portal-resources-title" aria-busy={loading}>
       <div className={portalSectionHeadClass}>
@@ -150,7 +153,7 @@ export function Resources({ api, requester, catalogue, onReload, onSignOut }: { 
                       </div>
                       <code>{account.id}</code>
                       <div className={portalResourceCardFootClass} data-slot="resource-card-foot">
-                        <p><Badge tone="neutral">{account.protocol.toUpperCase()}</Badge>{account.approvalRequired ? <>{" "}<Badge tone="warning">{text.resources.approvalRequired}</Badge></> : null}</p>
+                        <p><Badge tone="neutral">{account.protocol.toUpperCase()}</Badge>{account.approvalRequired ? <>{" "}<Badge tone="warning">{text.resources.approvalRequired}</Badge></> : null}{closedNow(account)}</p>
                         {renderAction(account)}
                       </div>
                     </article>;
@@ -166,7 +169,7 @@ export function Resources({ api, requester, catalogue, onReload, onSignOut }: { 
                       const favorite = favorites.ids.has(a.id);
                       return <TableRow key={a.id}>
                         <TableCell>{a.name ? <button type="button" className={portalCardTitleButtonClass} onClick={() => navigate(`/resources/${encodeURIComponent(a.id)}`)}>{a.name}</button> : "—"}</TableCell><TableCell><code>{a.id}</code></TableCell><TableCell>{a.protocol}</TableCell>
-                        <TableCell>{a.approvalRequired ? <Badge tone="warning">{text.resources.approvalRequired}</Badge> : <Badge tone="neutral">{text.resources.approvalNone}</Badge>}</TableCell>
+                        <TableCell>{a.approvalRequired ? <Badge tone="warning">{text.resources.approvalRequired}</Badge> : <Badge tone="neutral">{text.resources.approvalNone}</Badge>}{closedNow(a)}</TableCell>
                         <TableCell><Button type="button" variant="ghost" className={portalStarButtonClass} aria-pressed={favorite} aria-label={favorite ? text.resources.unfavorite : text.resources.favorite} onClick={() => favorites.toggle(a.id)}>{favorite ? "★" : "☆"}</Button></TableCell>
                         <TableCell className={portalTableActionsClass}>{renderAction(a)}</TableCell>
                       </TableRow>;

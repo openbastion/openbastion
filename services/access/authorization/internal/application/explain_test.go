@@ -53,11 +53,11 @@ func TestReadings_AskForTheRightAndAreAuditedFirst(t *testing.T) {
 			return ids(page.Items), err
 		},
 		"authz.decision_explained": func(s *application.AuthorizationService, a application.Actor) (string, error) {
-			e, err := s.Explain(ctx, a, "usr_bob", question("vault:x", "open", "ops"))
+			e, err := s.Explain(ctx, a, "usr_bob", question("vault:x", "open", "ops"), application.Assumed{})
 			return string(e.Outcome), err
 		},
 		"authz.policy_simulated": func(s *application.AuthorizationService, a application.Actor) (string, error) {
-			sim, err := s.Simulate(ctx, a, *stored("", "ops", "vault:*", "open", grants), []application.Question{question("vault:x", "open", "ops")})
+			sim, err := s.Simulate(ctx, a, *stored("", "ops", "vault:*", "open", grants), []application.Question{question("vault:x", "open", "ops")}, application.Assumed{})
 			return fmt.Sprint(len(sim.Trials)), err
 		},
 	} {
@@ -131,7 +131,7 @@ func TestListPolicies_PagesInOneOrder(t *testing.T) {
 func TestExplain_NamesEveryPolicyThatCounts(t *testing.T) {
 	svc, _ := readable(t, stored("a1", "ops", "*", "*", grants), stored("d2", "ops", "breakglass:*", "*", denies), stored("d1", "dba", "breakglass:account:x", "open", denies),
 		stored("a2", "ops", "breakglass:*", "open", grants), stored("z", "ops", "vault:*", "open", grants), stored("other", "hr", "*", "*", denies))
-	e, err := svc.Explain(context.Background(), reader, "", question("breakglass:account:x", "open", "ops", "dba", "ops"))
+	e, err := svc.Explain(context.Background(), reader, "", question("breakglass:account:x", "open", "ops", "dba", "ops"), application.Assumed{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestExplain_NamesEveryPolicyThatCounts(t *testing.T) {
 		many = append(many, stored(fmt.Sprintf("p%03d", i), "ops", "vault:*", fmt.Sprintf("%s*", strings.Repeat("o", i+1)), grants))
 	}
 	svc, _ = readable(t, append(many, stored("last", "zz", "vault:x", strings.Repeat("o", 200), denies))...)
-	e, err = svc.Explain(context.Background(), reader, "", question("vault:x", strings.Repeat("o", 200), "ops", "zz"))
+	e, err = svc.Explain(context.Background(), reader, "", question("vault:x", strings.Repeat("o", 200), "ops", "zz"), application.Assumed{})
 	if err != nil || e.Total != 121 || len(e.Applied) != 100 || e.Applied[0].Policy.ID != "last" {
 		t.Fatalf("%d of %d, %v: the one that decides must be shown", len(e.Applied), e.Total, err)
 	}
@@ -180,7 +180,7 @@ func TestExplain_BoundsTheQuestion(t *testing.T) {
 		{"", question(strings.Repeat("r", 257), "a", "x"), false},
 		{"", question("r", "a", ""), false},
 	} {
-		_, err := svc.Explain(context.Background(), reader, tc.user, tc.q)
+		_, err := svc.Explain(context.Background(), reader, tc.user, tc.q, application.Assumed{})
 		if (err == nil) != tc.ok || !tc.ok && !errors.Is(err, application.ErrInvalidReading) {
 			t.Errorf("user %q, %d roles, %q %q: %v", tc.user, len(tc.q.Roles), tc.q.Resource, tc.q.Action, err)
 		}
@@ -189,17 +189,17 @@ func TestExplain_BoundsTheQuestion(t *testing.T) {
 	if len(last["roles"]) > 256 || !strings.HasSuffix(last["roles"], ",role-0024") || last["role_count"] != "1024" {
 		t.Errorf("audited %v", last)
 	}
-	if _, err := svc.Simulate(context.Background(), reader, *stored("", "x", "r", "a", grants), []application.Question{question("r*", "a", "x")}); !errors.Is(err, application.ErrInvalidReading) {
+	if _, err := svc.Simulate(context.Background(), reader, *stored("", "x", "r", "a", grants), []application.Question{question("r*", "a", "x")}, application.Assumed{}); !errors.Is(err, application.ErrInvalidReading) {
 		t.Errorf("simulate with a wildcard: %v", err)
 	}
 	var hundred []application.Question
 	for range 100 {
 		hundred = append(hundred, question("r", "a", "x"))
 	}
-	if _, err := svc.Simulate(context.Background(), reader, *stored("", "x", "r", "a", grants), hundred); err != nil {
+	if _, err := svc.Simulate(context.Background(), reader, *stored("", "x", "r", "a", grants), hundred, application.Assumed{}); err != nil {
 		t.Errorf("100 questions: %v", err)
 	}
-	if _, err := svc.Simulate(context.Background(), reader, *stored("", "x", "r", "a", grants), append(hundred, hundred[0])); !errors.Is(err, application.ErrInvalidReading) {
+	if _, err := svc.Simulate(context.Background(), reader, *stored("", "x", "r", "a", grants), append(hundred, hundred[0]), application.Assumed{}); !errors.Is(err, application.ErrInvalidReading) {
 		t.Errorf("101 questions: %v", err)
 	}
 }
@@ -213,7 +213,7 @@ func TestSimulate_SaysWhatCreationWouldDo_AndWritesNothing(t *testing.T) {
 	svc, _ := readable(t, base...)
 	ask := []application.Question{question("vault:prod-1", "open", "hr"), question("vault:prod-1", "open", "hr", "ops"), question("vault:dev", "open", "ops")}
 
-	sim, err := svc.Simulate(ctx, admin, *stored("", "ops", "vault:dev", "open", denies), ask)
+	sim, err := svc.Simulate(ctx, admin, *stored("", "ops", "vault:dev", "open", denies), ask, application.Assumed{})
 	if err != nil || sim.Refusal != "" || sim.Redundant != nil || ids(sim.SameRole.Policies) != "star wide" || sim.SameRole.Total != 2 || sim.OtherRoles.Total != 0 {
 		t.Fatalf("%+v %v", sim, err)
 	}
@@ -221,12 +221,12 @@ func TestSimulate_SaysWhatCreationWouldDo_AndWritesNothing(t *testing.T) {
 	if !slices.Equal(sim.Trials, want) {
 		t.Fatalf("trials %+v", sim.Trials)
 	}
-	sim, _ = svc.Simulate(ctx, admin, *stored("", "ops", "vault:prod-1", "open", denies), nil)
+	sim, _ = svc.Simulate(ctx, admin, *stored("", "ops", "vault:prod-1", "open", denies), nil, application.Assumed{})
 	if sim.Redundant == nil || sim.Redundant.ID != "block" || ids(sim.OtherRoles.Policies) != "hr" {
 		t.Fatalf("%+v", sim)
 	}
 	// "*" does not grant break-glass: this allow adds something to it.
-	if sim, _ = svc.Simulate(ctx, admin, *stored("", "ops", "breakglass:*", "open", grants), nil); sim.Redundant != nil {
+	if sim, _ = svc.Simulate(ctx, admin, *stored("", "ops", "breakglass:*", "open", grants), nil, application.Assumed{}); sim.Redundant != nil {
 		t.Fatalf("redundant with %+v", sim.Redundant)
 	}
 
@@ -245,7 +245,7 @@ func TestSimulate_SaysWhatCreationWouldDo_AndWritesNothing(t *testing.T) {
 		{stored("", "ops", "vault:*", "open", denies), admin, ""}, // the other effect is another policy
 		{stored("", "ops", "x", "y", grants), admin, ""},
 	} {
-		sim, err := svc.Simulate(ctx, tc.actor, *tc.candidate, ask)
+		sim, err := svc.Simulate(ctx, tc.actor, *tc.candidate, ask, application.Assumed{})
 		if err != nil || sim.Refusal != tc.want {
 			t.Errorf("%+v: %q %v, want %q", tc.candidate, sim.Refusal, err, tc.want)
 		}
@@ -261,14 +261,14 @@ func TestSimulate_SaysWhatCreationWouldDo_AndWritesNothing(t *testing.T) {
 	}
 	// Refused to this actor, a policy that somebody else could create is weighed all the same.
 	svc, _ = readable(t, base...)
-	sim, _ = svc.Simulate(ctx, reader, *stored("", "ops", "vault:dev", "open", denies), ask)
+	sim, _ = svc.Simulate(ctx, reader, *stored("", "ops", "vault:dev", "open", denies), ask, application.Assumed{})
 	if sim.Refusal != application.RefusedNoRight || sim.SameRole.Total != 2 || sim.Trials[2].After != domain.OutcomeDenied {
 		t.Errorf("for a reader: %+v", sim)
 	}
-	if sim, _ = svc.Simulate(ctx, admin, *stored("", "ops", "vault:*", "open", grants), nil); sim.Refusal != application.RefusedDuplicate || sim.Redundant == nil || sim.Redundant.ID != "star" {
+	if sim, _ = svc.Simulate(ctx, admin, *stored("", "ops", "vault:*", "open", grants), nil, application.Assumed{}); sim.Refusal != application.RefusedDuplicate || sim.Redundant == nil || sim.Redundant.ID != "star" {
 		t.Errorf("a duplicate: %+v", sim)
 	}
-	if _, err := svc.Simulate(ctx, admin, *stored("", "zz", "x", "y", denies), nil); err != nil {
+	if _, err := svc.Simulate(ctx, admin, *stored("", "zz", "x", "y", denies), nil, application.Assumed{}); err != nil {
 		t.Fatal(err)
 	}
 	if page, _ := svc.ListPolicies(ctx, admin, domain.PolicyFilter{}, 1, 100); page.Total != len(base)+2 {
@@ -284,13 +284,13 @@ func TestSimulate_BoundsWhatItWritesAndShows(t *testing.T) {
 		many = append(many, stored(fmt.Sprintf("p%03d", i), "ops", fmt.Sprintf("vault:%03d", i), "open", grants))
 	}
 	svc, a := readable(t, many...)
-	if _, err := svc.Simulate(context.Background(), reader, *stored("", "ops\n", strings.Repeat("x", 257), "open", "no"), nil); err != nil {
+	if _, err := svc.Simulate(context.Background(), reader, *stored("", "ops\n", strings.Repeat("x", 257), "open", "no"), nil, application.Assumed{}); err != nil {
 		t.Fatal(err)
 	}
 	if got := fmt.Sprint(a.got[0].Details); got != "map[action_pattern:open effect:no overlap_count:0 question_count:0]" {
 		t.Errorf("audited %s", got)
 	}
-	sim, err := svc.Simulate(context.Background(), reader, *stored("", "ops", "vault:*", "*", denies), nil)
+	sim, err := svc.Simulate(context.Background(), reader, *stored("", "ops", "vault:*", "*", denies), nil, application.Assumed{})
 	if err != nil || sim.SameRole.Total != 101 || len(sim.SameRole.Policies) != 100 {
 		t.Errorf("%d of %d shown, %v", len(sim.SameRole.Policies), sim.SameRole.Total, err)
 	}
@@ -298,7 +298,7 @@ func TestSimulate_BoundsWhatItWritesAndShows(t *testing.T) {
 
 func TestReadings_FailClosedWithTheStore(t *testing.T) {
 	svc := application.NewAuthorizationService(erroringPolicyRepository{}, &fakeAudit{}).WithProofs(noFactor{})
-	if _, err := svc.Explain(context.Background(), reader, "", question("r", "a", "x")); err == nil || errors.Is(err, application.ErrAccessDenied) {
+	if _, err := svc.Explain(context.Background(), reader, "", question("r", "a", "x"), application.Assumed{}); err == nil || errors.Is(err, application.ErrAccessDenied) {
 		t.Errorf("%v", err)
 	}
 }

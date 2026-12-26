@@ -91,7 +91,7 @@ Neuf domaines fonctionnels structurent le système : **Périmètre & Accès**, *
 |---|---|
 | **API Gateway** | Point d'entrée unique HTTP/gRPC, routage, rate-limiting, validation de schéma, injection de contexte d'identité. |
 | **Authentication Service** | Authentifie l'opérateur (mot de passe + MFA, ou fédération externe), émet des jetons JWT courte durée. |
-| **Authorization Service** | Point de décision RBAC/ABAC ; évalue chaque requête d'accès contre les politiques (rôle, attribut, contexte, risque). |
+| **Authorization Service** | Point de décision RBAC ; évalue chaque requête d'accès contre les politiques (rôle, ressource, action). Un `allow` d'ouverture de session peut porter des conditions : horaire, réseau, second facteur (ADR-0236). |
 | **Session Broker** | Orchestrateur central : reçoit une demande d'accès autorisée, déclenche le workflow si requis, sélectionne le proxy protocolaire, demande un credential éphémère au Vault, câble le client au proxy. |
 
 ### Couche proxy — six familles de systèmes cibles

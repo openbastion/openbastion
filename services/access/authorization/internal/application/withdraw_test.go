@@ -244,7 +244,7 @@ func TestSimulateWithdrawal(t *testing.T) {
 	q := []application.Question{question("vault:x", "open", "ops"), question("vault:y", "open", "ops")}
 	try := func(actor application.Actor, id string) application.Simulation {
 		t.Helper()
-		sim, err := svc.SimulateWithdrawal(ctx, actor, id, q)
+		sim, err := svc.SimulateWithdrawal(ctx, actor, id, q, application.Assumed{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -271,11 +271,11 @@ func TestSimulateWithdrawal(t *testing.T) {
 		}
 	}
 	for _, id := range []string{"", "a\nb", strings.Repeat("x", 257)} {
-		if _, err := svc.SimulateWithdrawal(ctx, admin, id, nil); !errors.Is(err, application.ErrInvalidReading) {
+		if _, err := svc.SimulateWithdrawal(ctx, admin, id, nil, application.Assumed{}); !errors.Is(err, application.ErrInvalidReading) {
 			t.Errorf("%.9q: %v", id, err)
 		}
 	}
-	if _, err := svc.SimulateWithdrawal(ctx, application.Actor{Roles: []string{"ops"}}, "a", nil); !errors.Is(err, application.ErrAccessDenied) {
+	if _, err := svc.SimulateWithdrawal(ctx, application.Actor{Roles: []string{"ops"}}, "a", nil, application.Assumed{}); !errors.Is(err, application.ErrAccessDenied) {
 		t.Errorf("without the right to read: %v", err)
 	}
 	if !allowed(t, svc, "ops", "vault:y", "open") {

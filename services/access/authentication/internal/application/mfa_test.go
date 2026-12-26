@@ -157,10 +157,11 @@ func TestMFA_EnrollmentNeedsTheAdministratorsCode_ForThisAccount_Valid_Once(t *t
 	if err != nil {
 		t.Fatalf("confirm: %v", err)
 	}
-	_, username, roles, _, _, err := w.tokens.Verify(token)
+	_, username, roles, _, _, _, err := w.tokens.Verify(token)
 	if err != nil || username != "root" || fmt.Sprint(roles) != "[platform-admin]" {
 		t.Fatalf("token after enrollment: %s %v %v", username, roles, err)
 	}
+	saysSecondFactor(t, w.tokens, token, true)
 	// The account now asks for a code. Burned: even after a reset, the same code does not enroll.
 	w.challenge(t, "root", "root-pass", domain.MFAVerify)
 	if err := w.svc.ResetMFA(ctx, "admin-cli", "root"); err != nil {
@@ -302,7 +303,7 @@ func TestMFA_ADirectoryAccountEnrollsWithTheCodeOfItsLoginName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, username, roles, _, _, _ := w.tokens.Verify(token)
+	_, username, roles, _, _, _, _ := w.tokens.Verify(token)
 	if username != "ldap:"+w.dir.id.ID || fmt.Sprint(roles) != "[platform-admin]" {
 		t.Fatalf("token %s %v", username, roles)
 	}

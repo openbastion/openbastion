@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/accesscontext"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 )
 
@@ -44,6 +45,8 @@ type answer struct {
 	user domain.UserAuthorization
 	yes  bool
 	err  error
+
+	decision AccessDecision // of access
 }
 
 func (s *SessionBrokerService) newQuestions() *questions {
@@ -94,29 +97,39 @@ func (q *questions) account(ctx context.Context, id string) *answer {
 	})
 }
 
-func (q *questions) access(ctx context.Context, roles []string, resource, action string) *answer {
-	key := action + "\x00" + resource + "\x00" + strings.Join(roles, "\x00")
+func (q *questions) access(ctx context.Context, known accesscontext.Facts, roles []string, resource, action string) *answer {
+	key := action + "\x00" + resource + "\x00" + fmt.Sprint(known) + "\x00" + strings.Join(roles, "\x00")
 	return q.ask(ctx, "authorization", key, func(ctx context.Context, a *answer) (err error) {
-		a.yes, _, err = q.s.authz.CheckAccess(ctx, roles, resource, action)
+		a.decision, err = q.s.authz.CheckAccessUnder(ctx, known, roles, resource, action)
+		a.yes = a.decision.Allowed
 		return err
 	})
 }
 
+// ruling is what the questions about a session come to.
+type ruling struct {
+	cause          string   // the right that is gone; empty, none is known to be
+	waived         []string // the conditions of the ordinary access an emergency does without
+	AccessDecision          // of the action the session rests on, when nothing is gone
+}
+
 // revocation asks again, now, what was asked when sess was opened (ADR-0223 §1): its holder, its
-// account, the right to the session, and each capability it was granted. cause names the right that
-// is gone; empty, none is known to be. err is a question that had no answer. A right that is gone is
-// said whatever else had no answer: a refusal is not hidden by an outage.
-func (q *questions) revocation(ctx context.Context, sess *domain.Session) (cause string, err error) {
+// account, the right to the session, and each capability it was granted. known is what the conditions of
+// access are judged on (ADR-0236). err is a question that had no answer. A right that is gone is said
+// whatever else had no answer: a refusal is not hidden by an outage.
+func (q *questions) revocation(ctx context.Context, sess *domain.Session, known domain.AccessContext) (r ruling, err error) {
 	account := q.account(ctx, sess.PrivilegedAccountID)
 	if account.err == nil && !account.yes {
-		return domain.CauseAccountDisabled, nil
+		r.cause = domain.CauseAccountDisabled
+		return r, nil
 	}
 	user := q.user(ctx, sess.Holder())
 	if user.err != nil {
-		return "", user.err // without the roles there is nothing to ask Authorization
+		return r, user.err // without the roles there is nothing to ask Authorization
 	}
 	if !user.user.Exists || !user.user.Active {
-		return domain.CauseUserInactive, nil
+		r.cause = domain.CauseUserInactive
+		return r, nil
 	}
 	roles := slices.Clone(user.user.Roles)
 	slices.Sort(roles)
@@ -136,42 +149,92 @@ func (q *questions) revocation(ctx context.Context, sess *domain.Session) (cause
 		if !right.held {
 			continue
 		}
-		a := q.access(ctx, roles, right.resource, right.action)
+		ordinary := right.action == "session:create"
+		facts := accesscontext.Facts{}
+		if ordinary || right.action == "session:breakglass" {
+			facts = known.Facts()
+		}
+		a := q.access(ctx, facts, roles, right.resource, right.action)
+		unmet := a.decision.Unmet
 		switch {
 		case a.err != nil:
 			err = a.err
-		case !a.yes:
-			return right.cause, nil
+		case a.yes && right.cause == domain.CausePolicy:
+			r.AccessDecision = a.decision // for an emergency, session:breakglass: it is asked last
+		case a.yes:
+		case len(unmet) > 0 && sess.OnBehalfOf != "" && !known.Taken:
+			// Their holder has not come yet: connect judges them (ADR-0236 §11).
+		case len(unmet) > 0 && ordinary && sess.BreakGlass:
+			r.waived = unmet
+		case len(unmet) > 0:
+			r.cause, r.AccessDecision = domain.CauseConditions, a.decision
+			return r, nil
+		default:
+			r.cause = right.cause
+			return r, nil
 		}
 	}
-	return "", err
+	return r, err
 }
 
 // requireRight refuses when the holder of sess no longer holds what opened it, or when nobody can
 // say (ADR-0223 §2): nothing is open yet, so there is no grace. A right that is gone is audited as a
 // refusal of action, under actorID.
-func (s *SessionBrokerService) requireRight(ctx context.Context, sess *domain.Session, actorID, action string) error {
+func (s *SessionBrokerService) requireRight(ctx context.Context, sess *domain.Session, known domain.AccessContext, actorID, action string) (*ruling, error) {
 	q := s.newQuestions()
-	cause, err := q.revocation(ctx, sess)
-	if cause == "" && sess.OnBehalfOf != "" && sess.Status == domain.StatusPendingApproval {
+	r, err := q.revocation(ctx, sess, known)
+	if r.cause == "" && sess.OnBehalfOf != "" && sess.Status == domain.StatusPendingApproval {
 		var initiatorErr error
-		if cause, initiatorErr = q.initiatorRevocation(ctx, sess); err == nil {
+		if r.cause, initiatorErr = q.initiatorRevocation(ctx, sess); err == nil {
 			err = initiatorErr
 		}
 	}
-	if cause != "" {
-		details := protocolDetail(sess.Protocol)
-		details["reason"], details["cause"] = domain.EndAccessRevoked, cause
+	if r.cause != "" {
+		details := r.explain(&domain.Session{Access: known}, protocolDetail(sess.Protocol))
+		details["reason"], details["cause"] = domain.EndAccessRevoked, r.cause
 		if sess.Ticket != "" {
 			details["ticket"] = sess.Ticket
 		}
 		if err := s.emitAudit(ctx, actorID, action, "session", sess.ID, details, false); err != nil {
-			return fmt.Errorf("%w (auditing a refused right: %v)", domain.ErrUnavailable, err)
+			return nil, fmt.Errorf("%w (auditing a refused right: %v)", domain.ErrUnavailable, err)
 		}
-		return fmt.Errorf("%w: %w", domain.ErrForbidden, domain.ErrAccessRevoked)
+		if r.cause == domain.CauseConditions {
+			return nil, r.unmetError()
+		}
+		return nil, fmt.Errorf("%w: %w", domain.ErrForbidden, domain.ErrAccessRevoked)
 	}
 	if err != nil {
-		return fmt.Errorf("%w (asking again for the right to the session: %v)", domain.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w (asking again for the right to the session: %v)", domain.ErrUnavailable, err)
 	}
-	return nil
+	return &r, nil
+}
+
+// requireRightToConnect is requireRight for the holder, who is there: the conditions of access are
+// judged on this request (ADR-0236 §7), which sess keeps for the sweep, and the session ends no later
+// than they allow. Both are written before anything is opened.
+func (s *SessionBrokerService) requireRightToConnect(ctx context.Context, sess *domain.Session) (*ruling, error) {
+	known := domain.TakeAccessContext(accesscontext.Of(ctx))
+	r, err := s.requireRight(ctx, sess, known, sess.Holder(), "session.connect")
+	if err != nil {
+		return nil, err
+	}
+	next := *sess
+	next.ExpiresAt = r.bound(sess.ExpiresAt)
+	// Not kept when no condition counts: it is personal data, and an earlier version of the Broker cannot
+	// verify a row that has it. Once kept, or for a holder who had not come yet, it follows each connect.
+	if r.Conditional || len(r.waived) > 0 || sess.OnBehalfOf != "" || sess.Access.Taken {
+		next.Access = known
+	}
+	if next.Access == sess.Access && next.ExpiresAt.Equal(sess.ExpiresAt) {
+		return r, nil
+	}
+	swapped, err := s.sessions.SaveIfStatus(ctx, &next, domain.StatusActive)
+	if err != nil {
+		return nil, fmt.Errorf("%w (keeping what the session is judged on: %v)", domain.ErrUnavailable, err)
+	}
+	if !swapped {
+		return nil, fmt.Errorf("%w: the session has just ended", domain.ErrConflict)
+	}
+	*sess = next
+	return r, nil
 }

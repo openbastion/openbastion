@@ -205,16 +205,25 @@ func CanonicalMetadata(s *Session) []byte {
 		b = append(b, onBehalfTail)
 		str(s.OnBehalfOf)
 	}
+	// What the conditions of access are judged on (ADR-0236): changing it would keep open, or open, what
+	// they close. Clearing it drops the tail.
+	if s.Access != (AccessContext{}) {
+		b = append(b, accessContextTail)
+		flag(s.Access.Taken)
+		str(s.Access.SourceAddress)
+		flag(s.Access.SecondFactor)
+	}
 	return b
 }
 
 // Optional tails extend the canonical metadata without changing signatures of older rows.
 const (
-	reviewTail   = 0x01
-	tunnelTail   = 0x02
-	shadowTail   = 0x03
-	takeoverTail = 0x04
-	onBehalfTail = 0x05
+	reviewTail        = 0x01
+	tunnelTail        = 0x02
+	shadowTail        = 0x03
+	takeoverTail      = 0x04
+	onBehalfTail      = 0x05
+	accessContextTail = 0x06
 )
 
 // MetadataDigest is the SHA-256 of the canonical form: what the Audit Service will hold as the head

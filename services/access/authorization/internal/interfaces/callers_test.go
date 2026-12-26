@@ -15,6 +15,10 @@ func TestCallerRules(t *testing.T) {
 		mtlstest.Deny("command-recorder", "POST", "/authz/v1/policies"),
 		mtlstest.Deny("admin-cli", "POST", "/authz/v1/policies"),
 
+		mtlstest.Allow("api-gateway", "POST", "/authz/v1/policies/conditional"), // ADR-0236
+		mtlstest.Deny("session-broker", "POST", "/authz/v1/policies/conditional"),
+		mtlstest.Deny("admin-cli", "POST", "/authz/v1/policies/conditional"),
+
 		// ADR-0225: the detail of the rights is for the Gateway's caller, not for a service.
 		mtlstest.Allow("api-gateway", "POST", "/authz/v1/policies/list"),
 		mtlstest.Allow("api-gateway", "POST", "/authz/v1/policies/explain"),

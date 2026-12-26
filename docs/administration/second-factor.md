@@ -64,6 +64,8 @@ C'est un moyen de plus de passer le second facteur, **qui ne résiste pas à l'h
 - **Jamais pour un rôle strict** (`MFA_PHISHING_RESISTANT_ROLES`) : WebAuthn reste obligatoire. À sa prochaine connexion, un compte devenu strict perd ses appareils de confiance.
 - Le titulaire voit les appareils et leur expiration dans `Profil` et peut retirer chacun. `openbastion-cli mfa reset` efface aussi les appareils de confiance. La création, la révocation et la suppression liée à un rôle strict sont auditées avant mutation ; si l'audit échoue, l'action échoue.
 
+- **Un appareil de confiance ne remplit pas la condition `secondFactor` d'une politique** (ADR-0236) : elle demande que le second facteur ait été donné à cette connexion.
+
 **Risque accepté :** un malware qui vole à la fois le mot de passe et le cookie du profil peut contourner le second facteur pendant la période restante. N'activez cette option que si ce compromis est acceptable ; elle reste désactivée par défaut et n'est jamais offerte aux rôles stricts.
 
 ## Approbation de connexion depuis une session ouverte (ADR-0179)

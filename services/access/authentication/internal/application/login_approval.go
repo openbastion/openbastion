@@ -115,7 +115,7 @@ func (s *AuthenticationService) PollLoginApproval(ctx context.Context, challenge
 	if err != nil || s.strict(c.Roles) {
 		return LoginApprovalPoll{}, ErrMFARejected
 	}
-	token, ttl, err := s.finishWith(ctx, c, ActionLogin, map[string]string{"second_factor": "push", "approved_by": approved.ApprovedBy})
+	token, ttl, err := s.finishWith(ctx, c, ActionLogin, true, map[string]string{"second_factor": "push", "approved_by": approved.ApprovedBy})
 	if err != nil {
 		return LoginApprovalPoll{}, err
 	}

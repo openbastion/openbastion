@@ -453,7 +453,7 @@ func TestActivation_EndsWhatThePasswordOfBeforeOpened_AndLeavesTheSecondFactor(t
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, _, err := w.svc.VerifyToken(ctx, token); name == "dba" && err != nil {
+		if _, _, _, _, err := w.svc.VerifyToken(ctx, token); name == "dba" && err != nil {
 			t.Fatalf("a code not used yet ended a token: %v", err)
 		}
 		w.audit.down = true
@@ -465,7 +465,7 @@ func TestActivation_EndsWhatThePasswordOfBeforeOpened_AndLeavesTheSecondFactor(t
 			t.Fatal(err)
 		}
 	}
-	if _, _, _, err := w.svc.VerifyToken(ctx, token); !errors.Is(err, application.ErrTokenRevoked) {
+	if _, _, _, _, err := w.svc.VerifyToken(ctx, token); !errors.Is(err, application.ErrTokenRevoked) {
 		t.Fatalf("a token of before: %v", err)
 	}
 	*w.now = w.now.Add(30 * time.Second)
@@ -862,6 +862,7 @@ func TestProvePolicyCreation_IsForOnePolicy_Once(t *testing.T) {
 		{Name: "n", Role: "r", ResourcePattern: "*", ActionPattern: "y", Effect: "allow"},
 		{Name: "n", Role: "r", ResourcePattern: "x", ActionPattern: "*", Effect: "allow"},
 		{Name: "n", Role: "r", ResourcePattern: "x", ActionPattern: "y", Effect: "deny"},
+		{Name: "n", Role: "r", ResourcePattern: "x", ActionPattern: "y", Effect: "allow", Conditions: `{"secondFactor":"required"}`},
 	} {
 		if err := prove(w.root, other, p); !errors.Is(err, application.ErrMFAActionRejected) {
 			t.Fatalf("%+v: %v", other, err)
@@ -881,5 +882,18 @@ func TestProvePolicyCreation_IsForOnePolicy_Once(t *testing.T) {
 	}
 	if err := prove(w.root, policy, p); !errors.Is(err, application.ErrMFAActionRejected) {
 		t.Fatalf("played again: %v", err)
+	}
+	// ADR-0236 §16: a proof given for conditions creates neither others nor none.
+	policy.Conditions = `{"networks":["10.0.0.0/8"]}`
+	p = w.answer(t, prove(w.root, policy, nil))
+	for _, conditions := range []string{"", `{"networks":["0.0.0.0/1"]}`} {
+		other := policy
+		other.Conditions = conditions
+		if err := prove(w.root, other, p); !errors.Is(err, application.ErrMFAActionRejected) {
+			t.Fatalf("under %q: %v", conditions, err)
+		}
+	}
+	if err := prove(w.root, policy, p); err != nil {
+		t.Fatal(err)
 	}
 }

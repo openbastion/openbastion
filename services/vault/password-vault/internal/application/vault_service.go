@@ -12,6 +12,7 @@ import (
 	"net"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/accesscontext"
 	"github.com/openbastion/openbastion/pkg/hostkey/sshcert"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/domain"
 )
@@ -42,8 +43,9 @@ type AuthorizationClient interface {
 	CheckAccess(ctx context.Context, actorRoles []string, resource, action string) (allowed bool, reason string, err error)
 	// AllowedExact asks CheckAccess's own question — action on each resource, exactly — for many
 	// resources at once (ADR-0161): one decision per resource, in order. An answer of another
-	// length is an error, never a partial answer.
-	AllowedExact(ctx context.Context, actorRoles []string, action string, resources []string) ([]bool, error)
+	// length is an error, never a partial answer. unmet, when it is not nil, is parallel: the kinds of
+	// conditions whose lack alone refuses each (ADR-0236), judged on known, or on nothing if it is nil.
+	AllowedExact(ctx context.Context, known *accesscontext.Facts, actorRoles []string, action string, resources []string) (allowed []bool, unmet [][]string, err error)
 }
 
 type VaultService struct {

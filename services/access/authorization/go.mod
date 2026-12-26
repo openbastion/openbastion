@@ -42,3 +42,7 @@ replace github.com/openbastion/openbastion/pkg/dbpool => ../../../pkg/dbpool
 require github.com/openbastion/openbastion/pkg/accesschange v0.0.0
 
 replace github.com/openbastion/openbastion/pkg/accesschange => ../../../pkg/accesschange
+
+require github.com/openbastion/openbastion/pkg/accesscontext v0.0.0
+
+replace github.com/openbastion/openbastion/pkg/accesscontext => ../../../pkg/accesscontext

@@ -301,6 +301,7 @@ const sessionColumns = `id, status, protocol, requested_by, privileged_account_i
 		       duration_minutes, decided_by, decided_at, after_use_owed, approval_required, ticket, clipboard_to_target, clipboard_from_target, ssh_tunnel_allowed,
 		       breakglass_review_owed, reviewed_by, reviewed_at, review_outcome,
 		       shadow_request_id, shadow_state_digest, takeover_request_id, takeover_state_digest, on_behalf_of,
+		       access_context_taken, source_address, second_factor,
 		       metadata_revision, metadata_key_id, metadata_mac, legacy_unverified`
 
 // holderExpression is domain.Session.Holder in SQL; migration 020 indexes it as it is written here.
@@ -330,6 +331,7 @@ func scanRow(sc scanner, extra ...any) (*storedRow, error) {
 		&r.sess.ReviewOwed, &r.sess.ReviewedBy, &reviewedAt, &r.sess.ReviewOutcome,
 		&r.sess.ShadowRequestID, &shadowStateDigest,
 		&r.sess.TakeoverRequestID, &takeoverStateDigest, &r.sess.OnBehalfOf,
+		&r.sess.Access.Taken, &r.sess.Access.SourceAddress, &r.sess.Access.SecondFactor,
 		&revision, &r.keyID, &r.mac, &r.legacy}
 	if err := sc.Scan(append(dest, extra...)...); err != nil {
 		return nil, err
@@ -419,12 +421,14 @@ func (s *PostgresStore) update(ctx context.Context, q querier, next *domain.Sess
 		next.AfterUseOwed, int64(revision), key.ID, mac,
 		next.ReviewOwed, next.ReviewedBy, next.ReviewedAt, next.ReviewOutcome,
 		next.ShadowRequestID, nullableDigest(next.ShadowStateDigest),
-		next.TakeoverRequestID, nullableDigest(next.TakeoverStateDigest)}
+		next.TakeoverRequestID, nullableDigest(next.TakeoverStateDigest),
+		next.Access.Taken, next.Access.SourceAddress, next.Access.SecondFactor}
 	set := `status = $3, expires_at = $4, terminated_at = $5, decided_by = $6, decided_at = $7, after_use_owed = $8,
 			metadata_revision = $9, metadata_key_id = $10, metadata_mac = $11,
 			breakglass_review_owed = $12, reviewed_by = $13, reviewed_at = $14, review_outcome = $15,
 			shadow_request_id = $16, shadow_state_digest = $17,
-			takeover_request_id = $18, takeover_state_digest = $19`
+			takeover_request_id = $18, takeover_state_digest = $19,
+			access_context_taken = $20, source_address = $21, second_factor = $22`
 	if extraSet != "" {
 		for i := range extra {
 			extraSet = strings.ReplaceAll(extraSet, fmt.Sprintf("?%d", i+1), fmt.Sprintf("$%d", len(args)+i+1))
@@ -456,15 +460,17 @@ func (s *PostgresStore) insert(ctx context.Context, q querier, sess *domain.Sess
 			breakglass_review_owed, reviewed_by, reviewed_at, review_outcome,
 			shadow_request_id, shadow_state_digest,
 			takeover_request_id, takeover_state_digest, on_behalf_of,
+			access_context_taken, source_address, second_factor,
 			metadata_revision, metadata_key_id, metadata_mac, legacy_unverified)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, 1, $29, $30, false)`,
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, 1, $32, $33, false)`,
 		sess.ID, string(sess.Status), sess.Protocol, sess.RequesterID, sess.PrivilegedAccountID,
 		sess.Justification, sess.CreatedAt, sess.ExpiresAt, sess.TerminatedAt, sess.BreakGlass,
 		sess.DurationMinutes, sess.DecidedBy, sess.DecidedAt, sess.ApprovalRequired, sess.Ticket,
 		sess.ClipboardToTarget, sess.ClipboardFromTarget, sess.SSHTunnelAllowed, sess.AfterUseOwed,
 		sess.ReviewOwed, sess.ReviewedBy, sess.ReviewedAt, sess.ReviewOutcome,
 		sess.ShadowRequestID, nullableDigest(sess.ShadowStateDigest),
-		sess.TakeoverRequestID, nullableDigest(sess.TakeoverStateDigest), sess.OnBehalfOf, key.ID, mac)
+		sess.TakeoverRequestID, nullableDigest(sess.TakeoverStateDigest), sess.OnBehalfOf,
+		sess.Access.Taken, sess.Access.SourceAddress, sess.Access.SecondFactor, key.ID, mac)
 	if err != nil {
 		return err
 	}
@@ -710,6 +716,10 @@ func (s *PostgresStore) SaveIfStatus(ctx context.Context, sess *domain.Session, 
 	next := *stored
 	next.Status, next.ExpiresAt, next.TerminatedAt = sess.Status, sess.ExpiresAt, sess.TerminatedAt
 	next.DecidedBy, next.DecidedAt, next.AfterUseOwed = sess.DecidedBy, sess.DecidedAt, sess.AfterUseOwed
+	next.Access = sess.Access
+	if expected == domain.StatusActive && stored.ExpiresAt.Before(next.ExpiresAt) {
+		next.ExpiresAt = stored.ExpiresAt // an open session is never made longer (ADR-0236 §9)
+	}
 	// The debt of a review is set, never cleared, and the review itself is SaveReviewIfDue's (ADR-0193).
 	next.ReviewOwed = stored.ReviewOwed || sess.ReviewOwed
 	if err := s.update(ctx, tx, &next, ""); err != nil {
