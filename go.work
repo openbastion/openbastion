@@ -27,6 +27,7 @@ use (
 	./pkg/transit
 	./pkg/vnc
 	./pkg/webhook
+	./pkg/workbench
 	./proto
 	./services/access/api-gateway
 	./services/access/authentication

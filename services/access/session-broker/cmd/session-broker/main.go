@@ -72,6 +72,7 @@ func runService() {
 	workflowURL := mustEnv("WORKFLOW_SERVICE_URL", rt.DefaultURL("127.0.0.1:8091"))
 	sshProxyURLs := proxyURLsFor(rt, mtls.SSHProxy, "SSH_PROXY_URLS", "SSH_PROXY_URL", rt.DefaultURL("127.0.0.1:8085"))
 	vncProxyURLs := proxyURLsFor(rt, mtls.RDPVNCProxy, "RDP_VNC_PROXY_URLS", "RDP_VNC_PROXY_URL", rt.DefaultURL("127.0.0.1:8090"))
+	databaseProxyURLs := proxyURLsFor(rt, mtls.DatabaseProxy, "DATABASE_PROXY_URLS", "DATABASE_PROXY_URL", rt.DefaultURL("127.0.0.1:8092"))
 
 	var poolDB *sql.DB
 	var poolConfig dbpool.Config
@@ -144,13 +145,17 @@ func runService() {
 	if err != nil {
 		log.Fatalf("session-broker: RDP_VNC_PROXY_URLS: %v", err)
 	}
+	databasePool, err := infrastructure.NewProxyPool(proxyInstances(databaseProxyURLs, mtls.DatabaseProxy, upstream))
+	if err != nil {
+		log.Fatalf("session-broker: DATABASE_PROXY_URLS: %v", err)
+	}
 	// RDP and VNC share the same RDP/VNC Proxy fleet. The protocol key remains
 	// explicit so policy, audit and session metadata retain the negotiated protocol.
-	proxy, err := infrastructure.NewProtocolProxyRouter(map[string]*infrastructure.ProxyPool{"ssh": sshPool, "rdp": vncPool, "vnc": vncPool})
+	proxy, err := infrastructure.NewProtocolProxyRouter(map[string]*infrastructure.ProxyPool{"ssh": sshPool, "rdp": vncPool, "vnc": vncPool, "postgresql": databasePool})
 	if err != nil {
 		log.Fatalf("session-broker: proxy router: %v", err)
 	}
-	log.Printf("session-broker: proxy pools configured: SSH=%d, RDP=%d, VNC=%d", sshPool.Size(), vncPool.Size(), vncPool.Size())
+	log.Printf("session-broker: proxy pools configured: SSH=%d, RDP=%d, VNC=%d, databases=%d", sshPool.Size(), vncPool.Size(), vncPool.Size(), databasePool.Size())
 
 	svc := application.NewSessionBrokerService(store, authz, vault, audit, accounts, proxy, users).
 		// A granted session ended: the Vault rotates the account if it is post_use (ADR-0037).

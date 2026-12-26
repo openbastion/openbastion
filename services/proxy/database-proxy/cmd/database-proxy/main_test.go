@@ -1,0 +1,21 @@
+package main
+
+import (
+	"testing"
+
+	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/engine"
+)
+
+func TestEnginesFrom_NothingUnlessNamed(t *testing.T) {
+	known := map[string]engine.Engine{"postgresql": &engine.PostgreSQL{}}
+	for value, want := range map[string]int{"": 0, "  ": 0, "postgresql": 1, " postgresql ": 1} {
+		if got, err := enginesFrom(value, known); err != nil || len(got) != want {
+			t.Errorf("%q: %d engines, %v", value, len(got), err)
+		}
+	}
+	for _, value := range []string{"mysql", "postgresql,", "postgresql;x", "all", "PostgreSQL"} {
+		if _, err := enginesFrom(value, known); err == nil {
+			t.Errorf("%q was taken", value)
+		}
+	}
+}

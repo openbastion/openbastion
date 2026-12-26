@@ -23,13 +23,14 @@ const (
 
 // SessionAdmitter is the recording gate. The zero value is deliberately not
 // permissive: without an admission decision, the proxy cannot issue a ticket.
-type SessionAdmitter func(ctx context.Context, sessionID string, breakGlass bool) error
+type SessionAdmitter func(ctx context.Context, sessionID string) error
 
 type HTTPServer struct {
 	pending       *domain.TicketStore
 	live          *proxycore.LiveSessions
 	proxyEndpoint string
 	admit         SessionAdmitter
+	databases     *Databases
 	RevokeWait    time.Duration
 }
 
@@ -37,10 +38,17 @@ func NewHTTPServer(pending *domain.TicketStore, live *proxycore.LiveSessions, pr
 	return &HTTPServer{pending: pending, live: live, proxyEndpoint: proxyEndpoint, admit: admit}
 }
 
+// WithDatabases gives the server what it serves. Without it, no session is established.
+func (s *HTTPServer) WithDatabases(d *Databases) *HTTPServer {
+	s.databases = d
+	return s
+}
+
 func (s *HTTPServer) Routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/internal/v1/establish-session", s.handleEstablishSession)
 	mux.HandleFunc("/internal/v1/revoke-session", s.handleRevokeSession)
+	mux.HandleFunc("/internal/v1/workbench", s.handleWorkbench)
 	mux.HandleFunc("/healthz", s.handleHealthz)
 	return mux
 }
@@ -49,6 +57,7 @@ func CallerRules() []mtls.Rule {
 	return []mtls.Rule{
 		{Method: http.MethodPost, Path: "/internal/v1/establish-session", Callers: []string{mtls.SessionBroker}},
 		{Method: http.MethodPost, Path: "/internal/v1/revoke-session", Callers: []string{mtls.SessionBroker}},
+		{Method: http.MethodGet, Path: "/internal/v1/workbench", Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodGet, Path: "/healthz", Callers: []string{mtls.Any}},
 	}
 }
@@ -61,15 +70,18 @@ func (s *HTTPServer) handleHealthz(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
+// establishSessionRequest says nothing of the target: the Vault does (ADR-0237 §18). ActorID bounds
+// how many connections one person holds.
 type establishSessionRequest struct {
 	SessionID       string `json:"session_id"`
 	ActorID         string `json:"actor_id"`
-	TargetHost      string `json:"target_host"`
-	TargetUser      string `json:"target_user"`
+	Protocol        string `json:"protocol"`
 	VaultScopeToken string `json:"vault_scope_token"`
 	TTLSeconds      int    `json:"ttl_seconds"`
-	BreakGlass      bool   `json:"break_glass"`
 }
+
+// EngineDisabled is what the Broker is told of an engine DATABASE_ENGINES does not name.
+const EngineDisabled = "database engine disabled"
 
 type establishSessionResponse struct {
 	ProxyEndpoint    string `json:"proxy_endpoint"`
@@ -87,19 +99,23 @@ func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "invalid establish-session request", http.StatusBadRequest)
 		return
 	}
-	if req.SessionID == "" || req.ActorID == "" || req.TargetHost == "" || req.TargetUser == "" || req.VaultScopeToken == "" || req.TTLSeconds < 1 || time.Duration(req.TTLSeconds)*time.Second > MaxSessionTTL {
+	if req.SessionID == "" || req.ActorID == "" || req.Protocol == "" || req.VaultScopeToken == "" || req.TTLSeconds < 1 || time.Duration(req.TTLSeconds)*time.Second > MaxSessionTTL {
 		http.Error(w, "invalid establish-session request", http.StatusBadRequest)
 		return
 	}
-	if s.pending == nil || s.live == nil || s.proxyEndpoint == "" || s.admit == nil {
+	if s.pending == nil || s.live == nil || s.proxyEndpoint == "" || s.admit == nil || s.databases == nil {
 		http.Error(w, "session establishment unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if _, ok := s.databases.Engines[req.Protocol]; !ok {
+		http.Error(w, EngineDisabled, http.StatusConflict)
 		return
 	}
 	if s.live.Revoked(req.SessionID) {
 		http.Error(w, "session revoked", http.StatusConflict)
 		return
 	}
-	if err := s.admit(r.Context(), req.SessionID, req.BreakGlass); err != nil {
+	if err := s.admit(r.Context(), req.SessionID); err != nil {
 		if errors.Is(err, proxycore.ErrRecordingUnavailable) {
 			log.Printf("database-proxy: session %s refused at establish-session: %v", req.SessionID, err)
 		}
@@ -110,11 +126,9 @@ func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Reque
 	ticket, err := s.pending.Register(domain.PendingSession{
 		SessionID:  req.SessionID,
 		ActorID:    req.ActorID,
-		TargetHost: req.TargetHost,
-		TargetUser: req.TargetUser,
+		Protocol:   req.Protocol,
 		ScopeToken: []byte(req.VaultScopeToken),
 		ExpiresAt:  expiresAt,
-		BreakGlass: req.BreakGlass,
 	})
 	if err != nil {
 		if errors.Is(err, domain.ErrTicketCapacity) {

@@ -26,6 +26,17 @@ var (
 	ErrSecondFactorRequired = fmt.Errorf("%w: an eligible second factor is required", ErrForbidden)
 	ErrUnsupportedProtocol  = errors.New("unsupported session protocol")
 	ErrProtocolMismatch     = errors.New("session protocol does not match the privileged account")
+	// ErrBreakGlassNotForDatabases: a database session is recorded or is not opened, without
+	// exception (ADR-0237 §21). A request that says otherwise could never start.
+	ErrBreakGlassNotForDatabases = errors.New("break-glass is not available for database sessions: their recording cannot be waived")
+
+	// ErrDatabaseEngineDisabled: no Database Proxy serves the engine of the account.
+	ErrDatabaseEngineDisabled = errors.New("this database engine is not served by the platform")
+
+	// ErrConnectTransport: a database opens in the workbench only, and the workbench only opens
+	// databases (ADR-0237 §1).
+	ErrConnectTransport = errors.New("this session does not open with this transport")
+
 	// ErrBreakGlassNotForScreens: a graphical session's recording cannot be waived (ADR-0069
 	// rule 5, ADR-0071 §8), so an RDP or VNC account has no break-glass.
 	ErrBreakGlassNotForScreens = errors.New("break-glass is not available for RDP and VNC sessions: their recording cannot be waived")

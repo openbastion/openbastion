@@ -12,6 +12,7 @@ func TestCallerRules(t *testing.T) {
 		mtlstest.Allow("workflow-service", "POST", "/audit/v1/emit-event"),
 		mtlstest.Allow("ssh-proxy", "POST", "/audit/v1/emit-event"),
 		mtlstest.Allow("rdp-vnc-proxy", "POST", "/audit/v1/emit-event"),
+		mtlstest.Allow("database-proxy", "POST", "/audit/v1/emit-event"),
 		// a compromised service that is not an emitter cannot write the trail
 		// The Vault writes its rotations since ADR-0037, Authorization the policies it creates since ADR-0225.
 		mtlstest.Allow("password-vault", "POST", "/audit/v1/emit-event"),

@@ -1,0 +1,368 @@
+package application
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/openbastion/openbastion/pkg/proxycore"
+	"github.com/openbastion/openbastion/pkg/workbench"
+	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/domain"
+	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/engine"
+)
+
+// journal is the order in which things happened, over the recorder, the target and the browser.
+type journal struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+func (j *journal) add(line string) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.lines = append(j.lines, line)
+}
+
+func (j *journal) String() string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return strings.Join(j.lines, " | ")
+}
+
+type recorder struct {
+	*journal
+	mu      sync.Mutex
+	entries []Entry
+	fail    func(Entry) error
+}
+
+func (r *recorder) Record(_ context.Context, e Entry) error {
+	if r.fail != nil {
+		if err := r.fail(e); err != nil {
+			return err
+		}
+	}
+	r.mu.Lock()
+	r.entries = append(r.entries, e)
+	r.mu.Unlock()
+	if e.Outcome != nil {
+		r.add("outcome:" + e.Outcome.State)
+	} else {
+		r.add("statement:" + e.Statement)
+	}
+	return nil
+}
+
+// target runs "wait" until it is stopped, and knows BEGIN and ROLLBACK.
+type target struct {
+	*journal
+	tx   string
+	lost bool
+}
+
+func (c *target) Execute(ctx context.Context, statement string, _ engine.Limits) engine.Answer {
+	c.add("run:" + statement)
+	switch statement {
+	case "BEGIN":
+		c.tx = engine.TransactionOpen
+	case "ROLLBACK":
+		c.tx = engine.TransactionIdle
+	case "wait":
+		<-ctx.Done()
+		return engine.Answer{State: engine.StateCancelled, Code: "57014"}
+	case "die":
+		c.lost = true
+		return engine.Answer{State: engine.StateUnknown, Code: "connection_lost"}
+	}
+	return engine.Answer{State: engine.StateOK, Columns: []engine.Column{{Name: "c", Type: "text"}},
+		Rows: [][]engine.Cell{{{Text: "canary-value"}, {Null: true}, {Text: "", Cut: true}}}, Affected: 1}
+}
+func (c *target) Transaction() string { return c.tx }
+func (c *target) Explore(what, schema, relation string) string {
+	return "explore " + what + " " + schema + " " + relation
+}
+func (c *target) Version() string { return "1" }
+func (c *target) Lost() bool      { return c.lost }
+func (c *target) Close()          {}
+
+type browser struct {
+	*journal
+	in  chan string
+	out chan workbench.Result
+}
+
+func (b *browser) Read(ctx context.Context) ([]byte, error) {
+	select {
+	case m, ok := <-b.in:
+		if !ok {
+			return nil, io.EOF
+		}
+		return []byte(m), nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (b *browser) Write(_ context.Context, data []byte) error {
+	var r workbench.Result
+	if err := json.Unmarshal(data, &r); err != nil {
+		return err
+	}
+	b.add("shown:" + r.State)
+	b.out <- r
+	return nil
+}
+
+type bench struct {
+	*journal
+	recorder *recorder
+	target   *target
+	browser  *browser
+	work     *Workbench
+	cancel   context.CancelCauseFunc
+	ended    chan error
+}
+
+func open(t *testing.T, change func(*bench)) *bench {
+	t.Helper()
+	j := &journal{}
+	b := &bench{journal: j, recorder: &recorder{journal: j}, target: &target{journal: j, tx: engine.TransactionIdle},
+		browser: &browser{journal: j, in: make(chan string), out: make(chan workbench.Result, 16)}, ended: make(chan error, 1)}
+	b.work = &Workbench{Settings: DefaultSettings(), Recorder: b.recorder, Memory: domain.NewMemory(resultMemory), Budgets: domain.NewBudgets(nil)}
+	b.work.Budgets.Open("s1", time.Now().Add(time.Hour))
+	if change != nil {
+		change(b)
+	}
+	ctx, cancel := context.WithCancelCause(context.Background())
+	b.cancel = cancel
+	t.Cleanup(func() { cancel(nil) })
+	go func() { b.ended <- b.work.Serve(ctx, b.browser, b.target, "s1") }()
+	return b
+}
+
+func (b *bench) query(id, text string) {
+	m, _ := json.Marshal(workbench.Request{Type: workbench.TypeQuery, ID: id, Text: text})
+	b.browser.in <- string(m)
+}
+
+func (b *bench) result(t *testing.T) workbench.Result {
+	t.Helper()
+	select {
+	case r := <-b.browser.out:
+		return r
+	case err := <-b.ended:
+		t.Fatalf("ended with %v; %s", err, b)
+	case <-time.After(5 * time.Second):
+		t.Fatalf("no answer; %s", b)
+	}
+	return workbench.Result{}
+}
+
+func (b *bench) end(t *testing.T) error {
+	t.Helper()
+	select {
+	case err := <-b.ended:
+		return err
+	case <-time.After(5 * time.Second):
+		t.Fatalf("still serving; %s", b)
+		return nil
+	}
+}
+
+func (b *bench) waitFor(t *testing.T, line string) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(b.String(), line); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("no %q in %s", line, b)
+		}
+	}
+}
+
+func TestServe_RecordsRunsRecordsThenShows(t *testing.T) {
+	b := open(t, nil)
+	b.query("q1", "SELECT 1")
+	r := b.result(t)
+	if got, want := b.String(), "statement:SELECT 1 | run:SELECT 1 | outcome:ok | shown:ok"; got != want {
+		t.Fatalf("%s\nwant %s", got, want)
+	}
+	if r.ID != "q1" || r.RowCount != 1 || len(r.Rows) != 1 || *r.Rows[0][0] != "canary-value" || r.Rows[0][1] != nil || *r.Rows[0][2] != "" || len(r.Cut) != 1 || r.Cut[0] != [2]int{0, 2} {
+		t.Fatalf("%+v", r)
+	}
+	e := b.recorder.entries
+	if len(e) != 2 || e[0].Number < 1 || e[0].Number != e[1].Number || e[0].SessionID != "s1" || e[1].Statement != "" || e[1].Outcome.Rows != 1 {
+		t.Fatalf("%+v", e)
+	}
+	b.query("q2", "SELECT 2")
+	b.result(t)
+	if b.recorder.entries[2].Number == e[0].Number {
+		t.Fatal("two statements share a number")
+	}
+	close(b.browser.in)
+	if err := b.end(t); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The attack ADR-0237 §8 is written against: the recorder is cut, and the operator goes on.
+func TestServe_AStatementThatIsNotRecordedNeverReachesTheTarget(t *testing.T) {
+	b := open(t, func(b *bench) { b.recorder.fail = func(Entry) error { return errors.New("down") } })
+	b.query("q1", "SELECT 1")
+	err := b.end(t)
+	if !errors.Is(err, proxycore.ErrRecordingUnavailable) || EndCode(err) != EndRecordingLost || b.String() != "" {
+		t.Fatalf("%v; %s", err, b)
+	}
+}
+
+func TestServe_AResultWhoseOutcomeIsNotRecordedIsNotShown(t *testing.T) {
+	b := open(t, func(b *bench) {
+		b.recorder.fail = func(e Entry) error {
+			if e.Outcome != nil {
+				return errors.New("down")
+			}
+			return nil
+		}
+	})
+	b.query("q1", "SELECT 1")
+	if err := b.end(t); !errors.Is(err, proxycore.ErrRecordingUnavailable) || strings.Contains(b.String(), "shown") {
+		t.Fatalf("%v; %s", err, b)
+	}
+}
+
+func TestServe_CancelStopsTheStatementItNamesAndNoOther(t *testing.T) {
+	b := open(t, nil)
+	b.query("q1", "wait")
+	b.waitFor(t, "run:wait")
+	b.query("q2", "SELECT 2")
+	if r := b.result(t); r.ID != "q2" || r.State != engine.StateRefused || r.Code != codeBusy {
+		t.Fatalf("%+v", r)
+	}
+	b.browser.in <- `{"type":"cancel","id":"q2"}`
+	select {
+	case r := <-b.browser.out:
+		t.Fatalf("the wrong name stopped it: %+v", r)
+	case <-time.After(50 * time.Millisecond):
+	}
+	b.browser.in <- `{"type":"cancel","id":"q1"}`
+	if r := b.result(t); r.ID != "q1" || r.State != engine.StateCancelled {
+		t.Fatalf("%+v", r)
+	}
+	if strings.Contains(b.String(), "SELECT 2") {
+		t.Fatalf("a refused statement was run or recorded: %s", b)
+	}
+}
+
+// Whatever ends the session, what ran is stopped and its outcome is on the record before Serve returns.
+func TestServe_TheEndOfTheSessionStopsAndRecords(t *testing.T) {
+	for name, tt := range map[string]struct {
+		end  func(*bench)
+		code string
+	}{
+		"revoked": {func(b *bench) { b.cancel(proxycore.ErrSessionRevoked) }, EndRevoked},
+		"expired": {func(b *bench) { b.cancel(proxycore.ErrSessionExpired) }, EndExpired},
+		"gone":    {func(b *bench) { close(b.browser.in) }, EndClosed},
+		"forged":  {func(b *bench) { b.browser.in <- `{"type":"query","id":"q","text":"x","mode":"read_write"}` }, EndMalformed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := open(t, nil)
+			b.query("q1", "wait")
+			b.waitFor(t, "run:wait")
+			tt.end(b)
+			err := b.end(t)
+			if EndCode(err) != tt.code || !strings.HasSuffix(b.String(), "outcome:cancelled") {
+				t.Fatalf("%v (%s); %s", err, EndCode(err), b)
+			}
+		})
+	}
+}
+
+func TestServe_AnIdleTransactionIsUndoneAndRecorded(t *testing.T) {
+	b := open(t, func(b *bench) { b.work.Settings.IdleTransaction = 20 * time.Millisecond })
+	b.query("q1", "BEGIN")
+	if r := b.result(t); r.Transaction != engine.TransactionOpen {
+		t.Fatalf("%+v", r)
+	}
+	if r := b.result(t); r.ID != "" || r.Transaction != engine.TransactionIdle {
+		t.Fatalf("%+v", r)
+	}
+	if !strings.Contains(b.String(), "statement:ROLLBACK | run:ROLLBACK | outcome:ok") {
+		t.Fatal(b)
+	}
+	time.Sleep(60 * time.Millisecond)
+	if n := strings.Count(b.String(), "run:ROLLBACK"); n != 1 {
+		t.Fatalf("%d rollbacks", n)
+	}
+}
+
+func TestServe_ALostTargetIsShownThenEnds(t *testing.T) {
+	b := open(t, nil)
+	b.query("q1", "die")
+	if r := b.result(t); r.State != engine.StateUnknown {
+		t.Fatalf("%+v", r)
+	}
+	if err := b.end(t); EndCode(err) != EndTargetLost {
+		t.Fatal(err)
+	}
+}
+
+func TestServe_WhatIsRefusedIsNeitherRunNorRecorded(t *testing.T) {
+	for name, tt := range map[string]struct {
+		text, code string
+		change     func(*bench)
+	}{
+		"too long": {strings.Repeat("x", workbench.MaxStatementBytes+1), codeTooLong, nil},
+		"blank":    {" \n\t", codeNotText, nil},
+		"nul":      {"SELECT '\x00'", codeNotText, nil},
+		"budget":   {"SELECT 1", codeSessionBudget, func(b *bench) { b.work.Budgets = domain.NewBudgets(nil) }},
+		"memory":   {"SELECT 1", codeNoMemory, func(b *bench) { b.work.Memory, b.work.Settings.MemoryWait = domain.NewMemory(1), time.Millisecond }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := open(t, tt.change)
+			b.query("q1", tt.text)
+			if r := b.result(t); r.State != engine.StateRefused || r.Code != tt.code || b.String() != "shown:refused" {
+				t.Fatalf("%+v; %s", r, b)
+			}
+		})
+	}
+}
+
+// The memory of a result is given back, whatever became of it.
+func TestServe_TheMemoryOfAResultIsGivenBack(t *testing.T) {
+	b := open(t, func(b *bench) { b.work.Settings.MemoryWait = 50 * time.Millisecond })
+	for _, text := range []string{"SELECT 1", "SELECT 2", "SELECT 3"} {
+		b.query("q", text)
+		if r := b.result(t); r.State != engine.StateOK {
+			t.Fatalf("%+v", r)
+		}
+	}
+	b.query("q", "wait")
+	b.waitFor(t, "run:wait")
+	b.cancel(proxycore.ErrSessionRevoked)
+	_ = b.end(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if _, err := b.work.Memory.Acquire(ctx, resultMemory); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestServe_TheExplorerIsRecordedLikeAStatement(t *testing.T) {
+	b := open(t, nil)
+	b.browser.in <- `{"type":"explore","id":"e1","what":"columns","schema":"public","relation":"t"}`
+	b.result(t)
+	if !strings.HasPrefix(b.String(), "statement:explore columns public t | run:") {
+		t.Fatal(b)
+	}
+}
+
+func TestServe_ATimeoutStops(t *testing.T) {
+	b := open(t, func(b *bench) { b.work.Settings.Timeout = 20 * time.Millisecond })
+	b.query("q1", "wait")
+	if r := b.result(t); r.State != engine.StateCancelled {
+		t.Fatalf("%+v", r)
+	}
+}

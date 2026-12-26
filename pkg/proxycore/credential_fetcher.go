@@ -27,6 +27,7 @@ type Credential struct {
 	HostKey              string
 	TargetUser           string
 	TargetDatabase       string
+	DatabaseMode         string
 	TLSCertificateSHA256 string
 	TargetDomain         string
 	// KerberosRealm and KerberosKDCs, set by the Vault on an RDP account, make the session
@@ -44,6 +45,7 @@ type Fetched struct {
 	HostKey              string
 	TargetUser           string
 	TargetDatabase       string
+	DatabaseMode         string
 	TLSCertificateSHA256 string
 	TargetDomain         string
 	KerberosRealm        string
@@ -87,7 +89,7 @@ func (c *Credential) Purge() {
 	securemem.Zero(c.privateKey)
 	c.privateKey = nil
 	c.TargetHost, c.HostKey = "", ""
-	c.TargetUser, c.TargetDatabase = "", ""
+	c.TargetUser, c.TargetDatabase, c.DatabaseMode = "", "", ""
 	c.TLSCertificateSHA256 = ""
 	c.TargetDomain = ""
 	c.KerberosRealm, c.WindowsLogonDomain, c.KerberosKDCs = "", "", nil
@@ -134,7 +136,7 @@ func (f *CredentialFetcher) Fetch(ctx context.Context, scopeToken string) (*Cred
 	c := newCredential(got.Type, got.Material)
 	c.privateKey = got.PrivateKey
 	c.TargetHost, c.HostKey = got.TargetHost, got.HostKey
-	c.TargetUser, c.TargetDatabase = got.TargetUser, got.TargetDatabase
+	c.TargetUser, c.TargetDatabase, c.DatabaseMode = got.TargetUser, got.TargetDatabase, got.DatabaseMode
 	c.TLSCertificateSHA256, c.TargetDomain = got.TLSCertificateSHA256, got.TargetDomain
 	c.KerberosRealm, c.WindowsLogonDomain, c.KerberosKDCs = got.KerberosRealm, got.WindowsLogonDomain, append([]string(nil), got.KerberosKDCs...)
 	return c, nil

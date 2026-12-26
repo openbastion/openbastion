@@ -13,21 +13,23 @@ import (
 	"github.com/openbastion/openbastion/pkg/mtls/mtlstest"
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/domain"
+	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/engine"
 )
 
-func testControlServer(t *testing.T, admit func(context.Context, string, bool) error) (*HTTPServer, *domain.TicketStore, *proxycore.LiveSessions) {
+func testControlServer(t *testing.T, admit func(context.Context, string) error) (*HTTPServer, *domain.TicketStore, *proxycore.LiveSessions) {
 	t.Helper()
 	pending, err := domain.NewTicketStore(8, time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	live := proxycore.NewLiveSessions()
-	return NewHTTPServer(pending, live, "db-proxy.example:15432", admit), pending, live
+	s := NewHTTPServer(pending, live, "db-proxy.example:15432", admit)
+	return s.WithDatabases(&Databases{Engines: map[string]engine.Engine{"postgresql": nil}}), pending, live
 }
 
 func TestEstablishSessionReturnsOpaqueTicketWithoutScope(t *testing.T) {
-	s, _, _ := testControlServer(t, func(context.Context, string, bool) error { return nil })
-	body := `{"session_id":"s1","actor_id":"alice","target_host":"db.internal:5432","target_user":"app","vault_scope_token":"vault-scope-secret","ttl_seconds":300}`
+	s, _, _ := testControlServer(t, func(context.Context, string) error { return nil })
+	body := `{"session_id":"s1","actor_id":"alice","protocol":"postgresql","vault_scope_token":"vault-scope-secret","ttl_seconds":300}`
 	rec := httptest.NewRecorder()
 	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(body)))
 	if rec.Code != http.StatusOK {
@@ -46,8 +48,8 @@ func TestEstablishSessionReturnsOpaqueTicketWithoutScope(t *testing.T) {
 }
 
 func TestEstablishSessionFailsClosedWhenRecordingAdmissionUnavailable(t *testing.T) {
-	s, _, _ := testControlServer(t, func(context.Context, string, bool) error { return proxycore.ErrRecordingUnavailable })
-	body := `{"session_id":"s1","actor_id":"alice","target_host":"db.internal:5432","target_user":"app","vault_scope_token":"scope","ttl_seconds":300}`
+	s, _, _ := testControlServer(t, func(context.Context, string) error { return proxycore.ErrRecordingUnavailable })
+	body := `{"session_id":"s1","actor_id":"alice","protocol":"postgresql","vault_scope_token":"scope","ttl_seconds":300}`
 	rec := httptest.NewRecorder()
 	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(body)))
 	if rec.Code != http.StatusServiceUnavailable {
@@ -56,9 +58,9 @@ func TestEstablishSessionFailsClosedWhenRecordingAdmissionUnavailable(t *testing
 }
 
 func TestEstablishSessionRefusesTicketForRevokedSession(t *testing.T) {
-	s, pending, live := testControlServer(t, func(context.Context, string, bool) error { return nil })
+	s, pending, live := testControlServer(t, func(context.Context, string) error { return nil })
 	live.Revoke("s1", time.Now().Add(time.Hour))
-	body := `{"session_id":"s1","actor_id":"alice","target_host":"db.internal:5432","target_user":"app","vault_scope_token":"scope","ttl_seconds":300}`
+	body := `{"session_id":"s1","actor_id":"alice","protocol":"postgresql","vault_scope_token":"scope","ttl_seconds":300}`
 	rec := httptest.NewRecorder()
 	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(body)))
 	if rec.Code != http.StatusConflict || pending.PendingCount() != 0 {
@@ -67,8 +69,8 @@ func TestEstablishSessionRefusesTicketForRevokedSession(t *testing.T) {
 }
 
 func TestRevokeSessionRemovesPendingTicketAndCutsLiveConnection(t *testing.T) {
-	s, pending, live := testControlServer(t, func(context.Context, string, bool) error { return nil })
-	body := `{"session_id":"s1","actor_id":"alice","target_host":"db.internal:5432","target_user":"app","vault_scope_token":"scope","ttl_seconds":300}`
+	s, pending, live := testControlServer(t, func(context.Context, string) error { return nil })
+	body := `{"session_id":"s1","actor_id":"alice","protocol":"postgresql","vault_scope_token":"scope","ttl_seconds":300}`
 	establish := httptest.NewRecorder()
 	s.Routes().ServeHTTP(establish, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(body)))
 	if establish.Code != http.StatusOK {
@@ -95,8 +97,8 @@ func TestRevokeSessionRemovesPendingTicketAndCutsLiveConnection(t *testing.T) {
 }
 
 func TestEstablishSessionRejectsUnknownFieldsAndWrongMethod(t *testing.T) {
-	s, _, _ := testControlServer(t, func(context.Context, string, bool) error { return nil })
-	body := `{"session_id":"s1","actor_id":"alice","target_host":"db.internal:5432","target_user":"app","vault_scope_token":"scope","ttl_seconds":300,"target_password":"never"}`
+	s, _, _ := testControlServer(t, func(context.Context, string) error { return nil })
+	body := `{"session_id":"s1","actor_id":"alice","protocol":"postgresql","vault_scope_token":"scope","ttl_seconds":300,"target_password":"never"}`
 	rec := httptest.NewRecorder()
 	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(body)))
 	if rec.Code != http.StatusBadRequest {
@@ -109,10 +111,27 @@ func TestEstablishSessionRejectsUnknownFieldsAndWrongMethod(t *testing.T) {
 	}
 }
 
+// What the target is comes from the Vault: a Broker that says it is refused, and so is an engine that
+// is not served.
+func TestEstablishSessionTakesNoTargetAndNoOtherEngine(t *testing.T) {
+	s, pending, _ := testControlServer(t, func(context.Context, string) error { return nil })
+	for body, want := range map[string]int{
+		`{"session_id":"s1","actor_id":"alice","protocol":"postgresql","target_host":"db:5432","vault_scope_token":"scope","ttl_seconds":300}`: http.StatusBadRequest,
+		`{"session_id":"s1","actor_id":"alice","protocol":"postgresql","break_glass":true,"vault_scope_token":"scope","ttl_seconds":300}`:      http.StatusBadRequest,
+		`{"session_id":"s1","actor_id":"alice","protocol":"mysql","vault_scope_token":"scope","ttl_seconds":300}`:                              http.StatusConflict,
+	} {
+		rec := httptest.NewRecorder()
+		s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(body)))
+		if rec.Code != want || pending.PendingCount() != 0 {
+			t.Errorf("%s: %d, want %d", body, rec.Code, want)
+		}
+	}
+}
+
 func TestEstablishSessionRefusesInvalidTTL(t *testing.T) {
-	s, _, _ := testControlServer(t, func(context.Context, string, bool) error { return nil })
+	s, _, _ := testControlServer(t, func(context.Context, string) error { return nil })
 	for _, ttl := range []string{"0", "-1", "999999"} {
-		body := `{"session_id":"s1","actor_id":"alice","target_host":"db.internal:5432","target_user":"app","vault_scope_token":"scope","ttl_seconds":` + ttl + `}`
+		body := `{"session_id":"s1","actor_id":"alice","protocol":"postgresql","vault_scope_token":"scope","ttl_seconds":` + ttl + `}`
 		rec := httptest.NewRecorder()
 		s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(body)))
 		if rec.Code != http.StatusBadRequest {
@@ -122,7 +141,7 @@ func TestEstablishSessionRefusesInvalidTTL(t *testing.T) {
 }
 
 func TestRevokeSessionFailsClosedWhenConnectionsDoNotClose(t *testing.T) {
-	s, _, live := testControlServer(t, func(context.Context, string, bool) error { return nil })
+	s, _, live := testControlServer(t, func(context.Context, string) error { return nil })
 	_, cancel := context.WithCancelCause(context.Background())
 	conn, err := live.Begin("s1", cancel)
 	if err != nil {
@@ -139,10 +158,10 @@ func TestRevokeSessionFailsClosedWhenConnectionsDoNotClose(t *testing.T) {
 }
 
 func TestEstablishSessionDoesNotReturnInternalErrorDetails(t *testing.T) {
-	s, _, _ := testControlServer(t, func(context.Context, string, bool) error {
+	s, _, _ := testControlServer(t, func(context.Context, string) error {
 		return errors.New("recorder at 10.0.0.1:8087 refused secret material")
 	})
-	body := `{"session_id":"s1","actor_id":"alice","target_host":"db.internal:5432","target_user":"app","vault_scope_token":"scope","ttl_seconds":300}`
+	body := `{"session_id":"s1","actor_id":"alice","protocol":"postgresql","vault_scope_token":"scope","ttl_seconds":300}`
 	rec := httptest.NewRecorder()
 	s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(body)))
 	if rec.Code != http.StatusServiceUnavailable || strings.Contains(rec.Body.String(), "10.0.0.1") || strings.Contains(rec.Body.String(), "secret material") {
@@ -162,6 +181,9 @@ func TestCallerRulesOnlyAllowSessionBrokerToControlSessions(t *testing.T) {
 		mtlstest.Deny("password-vault", "POST", "/internal/v1/revoke-session"),
 		mtlstest.Deny("database-proxy", "POST", "/internal/v1/revoke-session"),
 		mtlstest.Deny("session-broker", "DELETE", "/internal/v1/revoke-session"),
+		mtlstest.Allow("api-gateway", "GET", "/internal/v1/workbench"),
+		mtlstest.Deny("session-broker", "GET", "/internal/v1/workbench"),
+		mtlstest.Deny("ssh-proxy", "GET", "/internal/v1/workbench"),
 		mtlstest.Allow("api-gateway", "GET", "/healthz"),
 	})
 }
@@ -170,6 +192,7 @@ func TestEveryControlRouteHasAnExplicitCallerRule(t *testing.T) {
 	mtlstest.CheckRoutes(t, NewHTTPServer(nil, nil, "", nil).Routes(), CallerRules(), []mtlstest.Route{
 		{Method: http.MethodPost, Path: "/internal/v1/establish-session"},
 		{Method: http.MethodPost, Path: "/internal/v1/revoke-session"},
+		{Method: http.MethodGet, Path: "/internal/v1/workbench"},
 		{Method: http.MethodGet, Path: "/healthz"},
 	})
 }

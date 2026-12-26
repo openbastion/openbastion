@@ -73,6 +73,46 @@ func TestTicketStoreBoundsPendingTickets(t *testing.T) {
 	}
 }
 
+// A session opens four tabs, not five; a ticket nobody spent frees its place after a minute, long
+// before the session ends.
+func TestTicketStoreHoldsATicketPerConnectionAndForAMinute(t *testing.T) {
+	now := time.Now().UTC()
+	store, err := NewTicketStore(16, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := PendingSession{SessionID: "s1", ScopeToken: []byte("scope"), ExpiresAt: now.Add(time.Hour)}
+	var tickets []string
+	for range 4 {
+		ticket, err := store.Register(session)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tickets = append(tickets, ticket)
+	}
+	if _, err := store.Register(session); !errors.Is(err, ErrTooManyTickets) {
+		t.Fatalf("a fifth ticket: %v", err)
+	}
+	if _, err := store.Consume(tickets[0]); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(MaxTicketLifetime)
+	if _, err := store.Consume(tickets[1]); !errors.Is(err, ErrInvalidTicket) {
+		t.Fatalf("an old ticket: %v", err)
+	}
+	if store.PendingCount() != 0 {
+		t.Fatalf("%d tickets are kept", store.PendingCount())
+	}
+	for range 4 {
+		if _, err := store.Register(session); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := store.RevokeSession("s1", now.Add(time.Hour)); n != 4 || store.PendingCount() != 0 {
+		t.Fatalf("%d revoked, %d left", n, store.PendingCount())
+	}
+}
+
 func TestTicketStoreConcurrentConsumeHasOneWinner(t *testing.T) {
 	now := time.Now().UTC()
 	store, err := NewTicketStore(8, func() time.Time { return now })
