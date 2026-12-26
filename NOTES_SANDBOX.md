@@ -8452,3 +8452,11 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Effet visible** : `find . -exec sh -c '… {}' \;` est refusé sous une politique qui refuse, car le nom du fichier devient du code du shell. `coproc` suivi d'une redirection l'est aussi, à cause de l'analyseur.
 - **Prouvé** : trente cas ajoutés à `judge_test.go`, tous rouges avant la correction ; formes vérifiées dans un vrai bash. 22 mutations, 21 tuées ; la dernière retire une copie défensive sans effet sur le verdict.
 - **Vu une fois, non reproduit** : après un refus dans une construction puis Ctrl-C, bash a perdu la première lettre d'une commande permise (`echo` lu `cho`) malgré l'espace ajouté devant. Aucune commande interdite n'est partie en 1 200 essais de la même suite.
+
+## 26 décembre 2026 — Les services peuvent se parler par sockets Unix, première PR (ADR-0235)
+
+- **Décision du propriétaire** : fermer les ports internes d'une même machine au profit de sockets, mTLS obligatoire, socket par défaut.
+- **Livré** : `INTERNAL_LISTEN` et les adresses `unix://` et `tcp://` dans `pkg/mtls`, tous les services, la sonde et `openbastion-cli`. **Le défaut n'a pas encore changé** : sans réglage, chaque service garde son port.
+- **Prouvé** : `TestSockets_ASessionAcrossRealProcessesWithoutTheirPorts`, neuf processus réels : création de comptes par la CLI, connexion, politique, session SSH, enregistrement relu, chaîne d'audit vérifiée. Sept services n'ont aucun port TCP ouvert selon le noyau. L'Audit Service tué reprend sa socket ; un second exemplaire est refusé. 40 mutations sur `pkg/mtls`, toutes tuées, dont trois après un test ajouté.
+- **Choix renversables** : `INTERNAL_LISTEN` n'accepte pas `https://` ; `/tmp`, même avec son bit collant, est refusé comme répertoire ; la perte d'un seul écouteur arrête le service ; la sonde sans `--port` exige une réponse de chaque adresse.
+- **Limites** : les adresses des proxys et le gRPC du Video Recorder restent en TCP jusqu'à la deuxième PR. Le mode `0660` est posé juste après la création de la socket : pendant cet instant, seuls le répertoire et le mTLS la protègent.
