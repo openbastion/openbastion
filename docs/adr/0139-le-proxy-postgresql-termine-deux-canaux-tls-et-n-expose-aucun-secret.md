@@ -134,3 +134,10 @@ Les choix ci-dessous ferment le périmètre initial sans prétendre couvrir tout
 5. **Événement Command Recorder.** Le contrat distingue `started` et `completed`, identifiés par un `operation_id` et une séquence monotone par session. `started` est acquitté durablement avant de transmettre l'opération à la cible ; `completed` est acquitté avant de transmettre au client la fin et les résultats de l'opération. L'événement ne contient que le tag de commande, une empreinte HMAC par session, la durée, le nombre de lignes, l'état transactionnel et le SQLSTATE. SQL brut, Bind, COPY et résultats ne sont jamais persistés. COPY est refusé dans le premier incrément.
 
 Ces choix constituent le profil de compatibilité initial. Toute extension (autre mécanisme amont, capture COPY ou nouveau mode d'authentification client) exige des tests d'interopérabilité et, si elle modifie les garanties, un ADR complémentaire.
+
+---
+
+**Complément du 26 décembre 2026 — [ADR-0237](0237-une-base-de-donnees-s-interroge-depuis-la-console-et-le-proxy-parle-seul-a-la-cible.md), accepté**
+
+- Les ateliers de la console sont livrés avant les clients natifs, que cet ADR continue de cadrer.
+- Le texte des requêtes est enregistré, chiffré ; les résultats ne le sont pas. Cela remplace le point 5.3 et le point 5 du profil d'interopérabilité, pour l'interdiction du texte SQL seulement.
