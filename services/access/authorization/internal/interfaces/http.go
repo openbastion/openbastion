@@ -139,14 +139,23 @@ type checkAccessRequest struct {
 	Resource   string   `json:"resource"`
 	Action     string   `json:"action"`
 	// Context is what the Gateway knows of the request (ADR-0236 §13); absent, nothing is.
-	Context accesscontext.JSON `json:"context"`
+	Context *accesscontext.JSON `json:"context"`
+}
+
+// known is the facts of a question, none if it has no context.
+func known(context *accesscontext.JSON) accesscontext.Facts {
+	if context == nil {
+		return accesscontext.Facts{}
+	}
+	return context.Facts()
 }
 
 type checkAccessResponse struct {
 	Allowed          bool   `json:"allowed"`
 	RequiresApproval bool   `json:"requires_approval"`
 	DecisionReason   string `json:"decision_reason"`
-	// ADR-0236. A caller that only reads allowed is right all the same.
+	// ADR-0236, for a question asked with a context, even empty: another caller may be of a version, or of
+	// a mind, that refuses a field it does not know. Its answer is the one of before.
 	Outcome      string         `json:"outcome,omitempty"`
 	Unmet        []domain.Unmet `json:"unmet,omitempty"`
 	Conditional  bool           `json:"conditional,omitempty"`
@@ -167,17 +176,18 @@ func (s *HTTPServer) handleCheckAccess(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	decision, err := s.svc.CheckAccessIn(r.Context(), req.ActorRoles, req.Resource, req.Action, req.Context.Facts())
+	decision, err := s.svc.CheckAccessIn(r.Context(), req.ActorRoles, req.Resource, req.Action, known(req.Context))
 	if err != nil {
 		log.Printf("authorization: check-access failed: %v", err)
 		http.Error(w, "the access decision could not be made", http.StatusServiceUnavailable)
 		return
 	}
+	out := checkAccessResponse{Allowed: decision.Allowed, RequiresApproval: decision.RequiresApproval, DecisionReason: decision.Reason}
+	if req.Context != nil {
+		out.Outcome, out.Unmet, out.Conditional, out.AllowedUntil = string(decision.Outcome), decision.Unmet, decision.Conditional, untilText(decision.Until)
+	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(checkAccessResponse{
-		Allowed: decision.Allowed, RequiresApproval: decision.RequiresApproval, DecisionReason: decision.Reason,
-		Outcome: string(decision.Outcome), Unmet: decision.Unmet, Conditional: decision.Conditional, AllowedUntil: untilText(decision.Until),
-	})
+	_ = json.NewEncoder(w).Encode(out)
 }
 
 // -- capabilities (ADR-0131) -----------------------------------------------------------------
@@ -195,12 +205,13 @@ type capabilityQueryJSON struct {
 type capabilitiesRequest struct {
 	ActorRoles []string              `json:"actor_roles"`
 	Queries    []capabilityQueryJSON `json:"queries"`
-	Context    accesscontext.JSON    `json:"context"` // ADR-0236
+	Context    *accesscontext.JSON   `json:"context"` // ADR-0236
 }
 
 type capabilitiesResponse struct {
 	Allowed []bool `json:"allowed"`
-	// Unmet, for each question, is what is missing when nothing else is; absent if no question has any.
+	// Unmet, for each question, is what is missing when nothing else is; absent if no question has any,
+	// or if they were asked without a context.
 	Unmet [][]domain.Unmet `json:"unmet,omitempty"`
 }
 
@@ -223,7 +234,7 @@ func (s *HTTPServer) handleCapabilities(w http.ResponseWriter, r *http.Request) 
 	for i, q := range req.Queries {
 		queries[i] = application.CapabilityQuery{Resource: q.Resource, Action: q.Action, Prefix: q.Prefix}
 	}
-	answers, err := s.svc.Capabilities(r.Context(), req.ActorRoles, queries, req.Context.Facts())
+	answers, err := s.svc.Capabilities(r.Context(), req.ActorRoles, queries, known(req.Context))
 	if errors.Is(err, application.ErrInvalidCapabilityQuery) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -236,7 +247,7 @@ func (s *HTTPServer) handleCapabilities(w http.ResponseWriter, r *http.Request) 
 	out := capabilitiesResponse{Allowed: make([]bool, len(answers))}
 	for i, a := range answers {
 		out.Allowed[i] = a.Allowed
-		if len(a.Unmet) > 0 {
+		if req.Context != nil && len(a.Unmet) > 0 {
 			if out.Unmet == nil {
 				out.Unmet = make([][]domain.Unmet, len(answers))
 			}

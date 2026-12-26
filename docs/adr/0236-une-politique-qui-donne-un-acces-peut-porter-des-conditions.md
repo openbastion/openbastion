@@ -152,3 +152,4 @@ sequenceDiagram
 - **Un code de récupération ne remplit pas `secondFactor`** (point 6) : il remplace un facteur perdu.
 - **`capabilities` d'une version d'avant refuse le champ `context`** : Authorization se met à jour avant le Vault, sinon le catalogue des comptes répond `503`.
 - **`unmet` réunit ce qui manque à toutes les politiques qui ouvriraient**, et non à la plus proche. `unknown` désigne une condition écrite par une version plus récente.
+- **Les nouveaux champs de réponse ne vont qu'à qui envoie un `context`** (point 13) : la Gateway et le Workflow Service refusent un champ inconnu dans la réponse de `check-access`. Les rendre à tous arrêtait l'approbation et la hiérarchie (`503`).

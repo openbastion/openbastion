@@ -653,7 +653,7 @@ Depuis ADR-0225, trois routes de plus, HTTP/JSON sous mTLS, pour le certificat `
 
 Depuis ADR-0231, `POST /authz/v1/policies/{policy_id}/withdraw`, `api-gateway` **seul** aussi : `{actorId, actorRoles, reason, proof}`. `200` avec la politique retirée ; `428` avec `{challenge, expiresIn, factors, webauthn}` pour un `deny` ; refus en un mot, que la Gateway relaie. `simulate` prend `policy` **ou** `withdraw`. **Authorization appelle alors Authentication** (`AUTHENTICATION_URL`, certificat `authorization`) : `POST /auth/v1/internal/policy-proof`, § 27. **Depuis ADR-0232**, la création d'un `allow` (`POST /authz/v1/policies`, champ `proof`) fait de même et répond `428`, `403` et `429` dans les mêmes termes ; un `403 second_factor_unavailable`, que seule Authentication peut dire, la laisse passer et s'écrit à l'audit (`second_factor` : `none`).
 
-**Depuis ADR-0236**, ces routes HTTP/JSON prennent les faits de la requête et rendent ce qui manque ; tout champ est facultatif :
+**Depuis ADR-0236**, ces routes HTTP/JSON prennent les faits de la requête et rendent ce qui manque. **Sans `context` dans la question, la réponse est celle d'avant** : la Gateway et le Workflow Service refusent un champ qu'ils ne connaissent pas. Un `context` vide suffit pour recevoir les nouveaux champs :
 
 | Route | Question | Réponse, en plus |
 |---|---|---|
@@ -661,7 +661,7 @@ Depuis ADR-0231, `POST /authz/v1/policies/{policy_id}/withdraw`, `api-gateway` *
 | `capabilities` | le même `context` | `unmet`, une liste par question, absent si aucune n'en a |
 | `policies/explain`, `policies/simulate` | `context: {at, sourceAddress, secondFactor}`, supposé | voir `docs/api/rest/openapi.yaml` |
 
-- **L'heure est celle d'Authorization**, jamais celle de l'appelant. Un fait absent ou illisible ne remplit aucune condition. Un appelant qui ne lit que `allowed` reste juste.
+- **L'heure est celle d'Authorization**, jamais celle de l'appelant. Un fait absent ou illisible ne remplit aucune condition, et `allowed` suffit à un appelant qui n'envoie rien.
 - **`POST /authz/v1/policies/conditional`**, `api-gateway` seul : le corps de `POST /authz/v1/policies` avec `conditions`. Une route à part, parce qu'une Authorization d'avant ignorerait le champ et créerait la politique sans ses conditions ; là, elle répond `404`.
 - **`capabilities` refuse un champ inconnu** : une Authorization d'avant répond `400` à un Vault à jour. L'ordre de mise à jour est dans `docs/deployment/upgrades.md`.
 - **L'en-tête `X-Openbastion-Access-Context`** porte ces faits, en JSON (`{"source_address":"…","second_factor":true}`, 256 octets au plus), de la Gateway au Session Broker (création et `connect` ; l'approbation et le balayage relisent les faits gardés avec la session) et au Vault (`usable-accounts`). La Gateway l'écrit elle-même et remplace celui d'un client ; Broker et Vault ne reçoivent que des appels mTLS de services nommés. `source_address` n'y est que si `TRUSTED_PROXY_CIDRS` est réglée.
