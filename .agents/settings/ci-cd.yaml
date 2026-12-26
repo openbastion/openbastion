@@ -29,7 +29,7 @@ ci:
     go: [make proto-tools proto-lint build vet, "gofmt -l sur tout le dépôt → vide", make test]
     race: ["make proto-tools test GOFLAGS=-race"]
     integration: ["make proto-tools proto-lint build", "go test ./test/integration/... -timeout=900s"]
-    postgres: ["make proto-tools build", "make test (avec TEST_DATABASE_URL)", make test-postgres, "intégration avec base, purgée avant"]
+    postgres: ["make proto-tools build", "make test (avec TEST_DATABASE_URL)", make test-postgres, "intégration avec base, en deux jobs : -run puis -skip de INTEGRATION_FIRST_PART"]
     ui: [make ui-test ui-build]
     vulnerabilities: [make proto-tools vuln]  # govulncheck v1.9.0 sur chaque module + npm audit ; aussi chaque lundi (cron), ADR-0052
     images: ["make scan-images TRIVY=…"]  # ADR-0060 : image runtime + postgres:16 épinglée ; HIGH/CRITICAL corrigée = échec

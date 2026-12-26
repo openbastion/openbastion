@@ -30,13 +30,15 @@ Le test vérifie aussi le snapshot immuable de l'approbateur après changement d
 
 ## CI PostgreSQL : suites parallèles et isolation
 
-Le workflow `.github/workflows/postgres.yml` répartit les validations PostgreSQL sur trois runners indépendants :
+Le workflow `.github/workflows/postgres.yml` répartit les validations PostgreSQL sur cinq runners indépendants :
 
-- **Cœur sans TigerVNC** : `make test`, `make test-postgres`, puis la suite complète `test/integration/...` avec PostgreSQL, Chromium et les deux frontends construits. Les parcours VNC utilisent la cible RFB factice. Le parcours navigateur du terminal SSH (`TestSSHWebTerminal_TabsAndPanes…`) exige en plus `make ui-build-terminal` et `OPENBASTION_TERMINAL_UI_DIR`.
+- **Cœur sans TigerVNC** : `make test`, `make test-postgres`, puis la première partie de `test/integration/...` (`-run '^Test[A-R]'`) avec PostgreSQL, Chromium et les deux frontends construits. Les parcours VNC utilisent la cible RFB factice. Le parcours navigateur du terminal SSH (`TestSSHWebTerminal_TabsAndPanes…`) exige en plus `make ui-build-terminal` et `OPENBASTION_TERMINAL_UI_DIR`.
+- **Intégration, seconde partie** : tout ce que la première laisse (`-skip` du même motif, `INTEGRATION_FIRST_PART`), sur une base vide et avec les mêmes navigateurs et frontends. Un test nouveau est donc toujours dans l'une des deux ; un test ne doit rien attendre d'un autre.
 - **VNC réel** : uniquement les parcours qui exigent TigerVNC (`TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses`, `TestScreenFlow_VNCInAHeadlessBrowser` et la prise en main `TestTakeoverFlow_VNC…`, dont le parcours navigateur exige `make ui-build-takeover` et `OPENBASTION_TAKEOVER_UI_DIR`), avec le vrai serveur et l'oracle X11.
 - **Enregistrement RDP** : `make test-rdp-recording`, avec son serveur FreeRDP en Docker et PostgreSQL, sans installer TigerVNC.
+- **WORM et restauration** : le Video Recorder contre un vrai SeaweedFS, puis `make test-video-restore`.
 
-Chaque runner démarre sa propre instance PostgreSQL 16 durcie : les tests dédiés et les tests d'intégration purgent des tables et ne doivent donc pas partager une base mutable entre jobs. Le bootstrap commun est l'action composite `.github/actions/setup-postgres-test`. Les jobs réutilisent les caches déjà centralisés : modules et build cache Go via `setup-go`, outils Protobuf via `setup-proto-tools`, et paquets npm via `setup-node`. La porte `PostgreSQL 16 — unit, dedicated, integration` conserve son nom de check et échoue si l'une des trois suites parallèles échoue, est annulée ou est ignorée.
+Chaque runner démarre sa propre instance PostgreSQL 16 durcie : les tests dédiés et les tests d'intégration purgent des tables et ne doivent donc pas partager une base mutable entre jobs. Le bootstrap commun est l'action composite `.github/actions/setup-postgres-test`. Les jobs réutilisent les caches déjà centralisés : modules et build cache Go via `setup-go`, outils Protobuf via `setup-proto-tools`, et paquets npm via `setup-node`. La porte `PostgreSQL 16 — unit, dedicated, integration` conserve son nom de check et échoue si l'une des cinq suites parallèles échoue, est annulée ou est ignorée.
 
 ## Cible VNC réelle (ADR-0071)
 
