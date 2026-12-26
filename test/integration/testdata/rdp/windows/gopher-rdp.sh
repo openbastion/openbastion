@@ -18,7 +18,17 @@ commit=bfc357b3a95b9bf770c38b10fd8041e0251a0955 # 2026-06-15
 mkdir -p "$work/src"
 cd "$work/src"
 git init -q
-git fetch -q --depth 1 https://github.com/bouncyball-git/gopher-rdp.git "$commit"
+# GitHub can be out of reach for minutes: on 2026-12-21 a single fetch gave up after 134 s and failed
+# a job whose RDP tests had all passed. Five attempts of at most 60 s, 75 s of pauses between them.
+attempts=5
+for (( attempt = 1; ; attempt++ )); do
+  status=0
+  timeout 60 git fetch -q --depth 1 https://github.com/bouncyball-git/gopher-rdp.git "$commit" || status=$?
+  (( status == 0 )) && break
+  echo "gopher-rdp: fetch attempt $attempt of $attempts failed (exit $status; 124: no answer in 60 s)" >&2
+  (( attempt < attempts )) || exit "$status"
+  sleep $(( 5 * 2 ** (attempt - 1) ))
+done
 git checkout -q FETCH_HEAD
 test "$(git rev-parse HEAD)" = "$commit"
 CGO_ENABLED=0 GOFLAGS=-mod=readonly go build -trimpath -o "$work/gopher-rdp" ./client
