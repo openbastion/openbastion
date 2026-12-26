@@ -15,7 +15,8 @@ const account = { id: "acc_db", name: "sales", username: "app", targetHost: "db.
 const field = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 describe("ADR-0237 a database account", () => {
-  it.each([["postgresql", "63", /SCRAM-SHA-256/], ["mysql", "64", /SHOW VIEW/]])("is onboarded as %s with its database, and no host key nor rotation", async (protocol, longest, hint) => {
+  it.each([["postgresql", "63", /SCRAM-SHA-256/], ["mysql", "64", /SHOW VIEW/], ["redis", "9", /utilisateur ACL/]])("is onboarded as %s with its database, and no host key nor rotation", async (protocol, longest, hint) => {
+    const databaseName = protocol === "redis" ? "0" : "sales";
     const { api, calls } = fakeApi({ "GET /vault/accounts": page([]), "POST /vault/accounts": { status: 201 } });
     signedIn(api, <Accounts />);
     fireEvent.mouseDown(screen.getByRole("tab", { name: /Comptes/ }), { button: 0 });
@@ -25,10 +26,10 @@ describe("ADR-0237 a database account", () => {
     expect(screen.getByLabelText("Base de données").getAttribute("maxlength")).toBe(longest);
     expect(screen.getByText(hint)).toBeTruthy();
     field("Identifiant", "acc_db"); field("Nom", "sales"); field("Utilisateur sur la cible", "app"); field("Cible (hôte:port)", "db.example:5432");
-    field("Base de données", "sales"); field("Secret initial", "s");
+    field("Base de données", databaseName); field("Secret initial", "s");
     fireEvent.submit(screen.getByLabelText("Base de données").closest("form")!);
     await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
-    expect(calls.find((c) => c.method === "POST")!.body).toMatchObject({ protocol, databaseName: "sales", rotationPolicy: "manual", hostKey: "" });
+    expect(calls.find((c) => c.method === "POST")!.body).toMatchObject({ protocol, databaseName, rotationPolicy: "manual", hostKey: "" });
   });
 
   it("becomes writable only after a confirmation that says where the real limit is", async () => {
@@ -43,7 +44,7 @@ describe("ADR-0237 a database account", () => {
     await waitFor(() => expect(calls.find((c) => c.method === "PUT")).toMatchObject({ path: "/vault/accounts/acc_db/database-mode", body: { databaseMode: "read_write" } }));
   });
 
-  it.each(["postgresql", "mysql"])("of %s is reported while no certificate is pinned", (protocol) => {
+  it.each(["postgresql", "mysql", "redis"])("of %s is reported while no certificate is pinned", (protocol) => {
     const mine = { ...account, protocol };
     const t = ((key: string) => key) as never;
     expect(findingsFor([mine], 0, t)[0].reasons.map((r) => r.text)).toEqual(["security.reasons.tls"]);
@@ -54,7 +55,7 @@ describe("ADR-0237 a database account", () => {
 describe("ADR-0237 a database session", () => {
   const session: Session = { id: "sess_1", status: "active", protocol: "postgresql", requestedBy: "alice", privilegedAccountId: "acc_db", justification: "j", breakGlass: false, createdAt: "2026-12-26T10:00:00Z", expiresAt: "2030-01-01T00:00:00Z" };
 
-  it.each(["postgresql", "mysql"])("of %s opens its workbench for its holder alone", (protocol) => {
+  it.each(["postgresql", "mysql", "redis"])("of %s opens its workbench for its holder alone", (protocol) => {
     const open = vi.fn();
     const detail = (open: () => void) => <SessionDetail session={{ ...session, protocol }} onOpenScreen={vi.fn()} onOpenWorkbench={open} onTerminate={vi.fn()} />;
     const button = () => screen.getByRole("button", { name: "Ouvrir l'atelier" }) as HTMLButtonElement;

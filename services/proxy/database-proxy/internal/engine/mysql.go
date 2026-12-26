@@ -209,7 +209,7 @@ func describeMySQL(ctx context.Context, r *mysqlclient.Result, err error) Answer
 		for _, row := range r.Rows {
 			cells := make([]Cell, len(row))
 			for i, cell := range row {
-				cells[i] = Cell(cell)
+				cells[i] = Cell{Null: cell.Null, Cut: cell.Cut, Text: cell.Text}
 			}
 			answer.Rows = append(answer.Rows, cells)
 		}
@@ -237,6 +237,7 @@ func (c *mySQL) Transaction() string {
 	return TransactionIdle
 }
 
+func (c *mySQL) Undo() string    { return "ROLLBACK" }
 func (c *mySQL) Version() string { return c.conn.ServerVersion() }
 func (c *mySQL) Lost() bool      { return c.conn.Broken() }
 func (c *mySQL) Close()          { c.conn.Close() }

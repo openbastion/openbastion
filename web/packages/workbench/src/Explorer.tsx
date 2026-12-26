@@ -15,8 +15,8 @@ export const column = (r: Result, name: string): (string | null)[] => {
   return at < 0 ? [] : r.rows.map((row) => row[at]);
 };
 
-const itemClass = "w-full text-left cursor-pointer bg-transparent border-0 rounded-sm py-1 px-2 text-fg [overflow-wrap:anywhere] hover:bg-surface-subtle aria-[current=true]:bg-accent-subtle focus-visible:[outline:2px_solid_var(--ob-color-focus)]";
-const listClass = "grid gap-0 m-0 p-0 list-none";
+export const itemClass = "w-full text-left cursor-pointer bg-transparent border-0 rounded-sm py-1 px-2 text-fg [overflow-wrap:anywhere] hover:bg-surface-subtle aria-[current=true]:bg-accent-subtle focus-visible:[outline:2px_solid_var(--ob-color-focus)]";
+export const listClass = "grid gap-0 m-0 p-0 list-none";
 
 /** The schemas and what they hold (ADR-0237 §6): every read is a recorded statement of the proxy. */
 export function Explorer({ connection, home, chosen, text, onRelations, onChoose }: {

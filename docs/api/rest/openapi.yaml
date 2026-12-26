@@ -2015,7 +2015,7 @@ paths:
         RDP est ouvert par défaut (depuis le 13 novembre 2026) ; une installation qui met `RDP_ENABLED=false` au Broker ou au proxy écran le ferme
         (ADR-0088) : sinon `409`, avant qu'aucun scope Vault ne soit émis.
 
-        **Base de données (ADR-0237).** Une session `postgresql` ou `mysql` (MySQL et MariaDB) ne se connecte qu'avec
+        **Base de données (ADR-0237).** Une session `postgresql`, `mysql` (MySQL et MariaDB) ou `redis` (Redis et Valkey) ne se connecte qu'avec
         `transport: workbench` : la réponse est un chemin d'attachement et un `attachId`, comme pour un
         écran, jamais l'adresse du proxy ni son ticket. Chaque onglet fait son propre POST /connect ;
         quatre au plus par session. Sans ce transport, avec ce transport pour un autre protocole, ou si
@@ -2353,7 +2353,7 @@ paths:
         l'utilisateur authentifié et le cookie ob_session_attach posé par POST /sessions/{sessionId}/connect.
         La Gateway vérifie que l'appelant Bearer correspond au propriétaire lié au cookie et que
         l'attachId désigne une connexion précédemment ouverte par ce même utilisateur et cette session.
-        La réponse nomme le protocole (`ssh`, `rdp`, `vnc`, `postgresql`, `mysql`) et le canal (`terminal`, `screen`, `workbench`).
+        La réponse nomme le protocole (`ssh`, `rdp`, `vnc`, `postgresql`, `mysql`, `redis`) et le canal (`terminal`, `screen`, `workbench`).
         Le ticket proxy sous-jacent reste soumis aux contrôles de révocation et d'admission du proxy au
         moment du dial. Le ticket de rattachement est lié à l'utilisateur, la session, le protocole, le canal et à l'attachId ; il
         expire au plus tard 30 secondes après émission et sa consommation est atomique. Un ticket ne peut
@@ -5967,7 +5967,7 @@ components:
         protocol:
           type: string
           enum: [ssh, vnc, rdp, postgresql]
-          description: Must match the stored account protocol. A postgresql or mysql session opens in the database workbench only and never as break-glass, which answers 409 (ADR-0237). An RDP session is connectable unless the installation set RDP_ENABLED=false at the Broker or at the screen proxy (ADR-0088; on by default since 13 November 2026); then connect answers 409.
+          description: Must match the stored account protocol. A postgresql, mysql or redis session opens in the database workbench only and never as break-glass, which answers 409 (ADR-0237). An RDP session is connectable unless the installation set RDP_ENABLED=false at the Broker or at the screen proxy (ADR-0088; on by default since 13 November 2026); then connect answers 409.
         justification: { type: string, minLength: 10 }
         durationMinutes:
           type: integer
@@ -6090,7 +6090,7 @@ components:
       additionalProperties: false
       required: [protocol, channel, attach, attachId, expiresAt]
       properties:
-        protocol: { type: string, enum: [postgresql, mysql] }
+        protocol: { type: string, enum: [postgresql, mysql, redis] }
         channel: { type: string, const: workbench }
         attach: { type: string, example: "/sessions/session-id/workbench" }
         attachId: { type: string, minLength: 32, maxLength: 64, description: "Identifiant opaque de cette connexion, généré par la Gateway." }
@@ -6102,7 +6102,7 @@ components:
       required: [type, protocol, mode, version]
       properties:
         type: { type: string, const: ready }
-        protocol: { type: string, enum: [postgresql, mysql] }
+        protocol: { type: string, enum: [postgresql, mysql, redis] }
         mode: { type: string, enum: [read_only, read_write], description: "Vaut pour toute la connexion." }
         version: { type: string, description: "Version que le serveur annonce." }
 
@@ -6305,7 +6305,7 @@ components:
       properties:
         ticket: { type: string, minLength: 43, maxLength: 128, description: "Ticket opaque, à usage unique, non journalisé et non réutilisable." }
         attachId: { type: string, minLength: 32, maxLength: 64 }
-        protocol: { type: string, enum: [ssh, vnc, rdp, postgresql, mysql] }
+        protocol: { type: string, enum: [ssh, vnc, rdp, postgresql, mysql, redis] }
         channel: { type: string, enum: [screen, terminal, sftp, workbench] }
         expiresAt: { type: string, format: date-time, description: "Au plus 30 secondes après l'émission." }
 
@@ -6444,8 +6444,8 @@ components:
         name: { type: string }
         username: { type: string, description: "Compte sur la cible — distinct de name, qui identifie l'enregistrement (docs/architecture/data-architecture.md §3)." }
         targetHost: { type: string }
-        protocol: { type: string, enum: [ssh, vnc, rdp, postgresql, mysql], description: "postgresql, et mysql pour MySQL comme pour MariaDB : une base, atteinte par le Database Proxy (ADR-0237)" }
-        databaseName: { type: string, maxLength: 64, description: "Obligatoire pour postgresql et mysql, refusé pour les autres : la base que le compte ouvre ; 63 octets au plus pour postgresql, 64 caractères pour mysql (ADR-0237)" }
+        protocol: { type: string, enum: [ssh, vnc, rdp, postgresql, mysql, redis], description: "postgresql, mysql pour MySQL comme pour MariaDB, redis pour Redis comme pour Valkey : une base, atteinte par le Database Proxy (ADR-0237)" }
+        databaseName: { type: string, maxLength: 64, description: "Obligatoire pour postgresql, mysql et redis, refusé pour les autres : la base que le compte ouvre ; 63 octets au plus pour postgresql, 64 caractères pour mysql ; pour redis, le numéro de la base, 0 le plus souvent (ADR-0237)" }
         rotationPolicy: { type: string, enum: [manual, post_use, scheduled], default: post_use, description: "Rotation automatique disponible uniquement pour SSH : post_use après une session (ADR-0037) ou scheduled tous les rotationIntervalDays jours (ADR-0040). VNC, RDP et postgresql exigent manual." }
         reconciliationAccountId: { type: string, description: "Compte du Vault, de la même cible, qui peut changer ce mot de passe (root ou sudo chpasswd) — ADR-0037 ; vide : pas de rotation ; obligatoire pour scheduled (409 sinon)" }
         rotationIntervalDays: { type: integer, minimum: 1, maximum: 365, description: "Obligatoire pour rotationPolicy scheduled, refusé pour les autres (400) — ADR-0040. Le Vault fait tourner le compte cet intervalle après sa dernière rotation (ou sa création)." }

@@ -212,7 +212,7 @@ message EstablishSessionRequest {
   // comme d'habitude. La dérogation est auditée (session.breakglass) avant que
   // le credential ne soit récupéré.
   bool break_glass = 7;
-  // Famille du protocole cible (ssh, vnc, rdp, postgresql, mysql). Les proxies refusent les moteurs non implémentés.
+  // Famille du protocole cible (ssh, vnc, rdp, postgresql, mysql, redis). Les proxies refusent les moteurs non implémentés.
   string protocol = 8;
   // Sens du presse-papiers accordés par le Broker à la création (ADR-0096 §1), chacun son
   // droit ; faux = refusé. RDP seulement : rdp-vnc-proxy refuse un droit pour un autre protocole.
@@ -412,7 +412,7 @@ message FetchCredentialResponse {
   string kerberos_realm = 9;       // royaume du compte RDP (ADR-0100) : posé, Kerberos seul, sans repli NTLM ; vide : NTLMv2
   repeated string kerberos_kdcs = 10; // ses KDC, hôte:port, un à quatre ; le ticket nomme TERMSRV/<target_domain>
   string windows_logon_domain = 11; // domaine NetBIOS Windows, distinct du realm DNS
-  string database_name = 12;       // la base qu'un compte postgresql ou mysql ouvre (ADR-0237)
+  string database_name = 12;       // la base qu'un compte postgresql ou mysql ouvre, ou son numéro pour redis (ADR-0237)
   string database_mode = 13;       // "read_only" ou "read_write"
 }
 

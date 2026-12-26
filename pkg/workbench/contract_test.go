@@ -14,6 +14,11 @@ func TestDecodeRequest_TakesTheContractAndNothingElse(t *testing.T) {
 		`{"type":"explore","id":"a","what":"schemas"}`,
 		`{"type":"explore","id":"a","what":"relations","schema":"public"}`,
 		`{"type":"explore","id":"a","what":"columns","schema":"public","relation":"a'b"}`,
+		`{"type":"explore","id":"a","what":"keys"}`,
+		`{"type":"explore","id":"a","what":"keys","prefix":"user:*","cursor":"18446744073709551615"}`,
+		`{"type":"explore","id":"a","what":"key_type","key":"\"\\x00\""}`,
+		`{"type":"explore","id":"a","what":"key_expiry","key":"k"}`,
+		`{"type":"explore","id":"a","what":"key_value","key":"k","kind":"stream","cursor":"1700000000000-3"}`,
 	} {
 		if _, err := DecodeRequest([]byte(good)); err != nil {
 			t.Errorf("%s: %v", good, err)
@@ -41,6 +46,23 @@ func TestDecodeRequest_TakesTheContractAndNothingElse(t *testing.T) {
 		"no schema for the relations": `{"type":"explore","id":"a","what":"relations"}`,
 		"no relation for the columns": `{"type":"explore","id":"a","what":"columns","schema":"public"}`,
 		"a long name":                 `{"type":"explore","id":"a","what":"relations","schema":"` + strings.Repeat("a", 64) + `"}`,
+		"keys of a schema":            `{"type":"explore","id":"a","what":"keys","schema":"public"}`,
+		"a key for the keys":          `{"type":"explore","id":"a","what":"keys","key":"k"}`,
+		"a prefix for the schemas":    `{"type":"explore","id":"a","what":"schemas","prefix":"k"}`,
+		"a cursor for the columns":    `{"type":"explore","id":"a","what":"columns","schema":"public","relation":"r","cursor":"1"}`,
+		"no key for its type":         `{"type":"explore","id":"a","what":"key_type"}`,
+		"a cursor for a type":         `{"type":"explore","id":"a","what":"key_type","key":"k","cursor":"1"}`,
+		"no type for a value":         `{"type":"explore","id":"a","what":"key_value","key":"k"}`,
+		"an unknown type of key":      `{"type":"explore","id":"a","what":"key_value","key":"k","kind":"module"}`,
+		"a prefix for a value":        `{"type":"explore","id":"a","what":"key_value","key":"k","kind":"set","prefix":"a"}`,
+		"a cursor with a command":     `{"type":"explore","id":"a","what":"keys","cursor":"0 MATCH x"}`,
+		"a cursor of three":           `{"type":"explore","id":"a","what":"keys","cursor":"1-2-3"}`,
+		"half a cursor":               `{"type":"explore","id":"a","what":"keys","cursor":"1-"}`,
+		"a long cursor":               `{"type":"explore","id":"a","what":"keys","cursor":"` + strings.Repeat("1", 21) + `"}`,
+		"a long key":                  `{"type":"explore","id":"a","what":"key_type","key":"` + strings.Repeat("a", 4097) + `"}`,
+		"a long prefix":               `{"type":"explore","id":"a","what":"keys","prefix":"` + strings.Repeat("a", 4097) + `"}`,
+		"a query with a key":          `{"type":"query","id":"a","text":"GET k","key":"k"}`,
+		"a cancel with a cursor":      `{"type":"cancel","id":"a","cursor":"1"}`,
 		"not UTF-8":                   "{\"type\":\"query\",\"id\":\"a\",\"text\":\"\xff\"}",
 	} {
 		if _, err := DecodeRequest([]byte(bad)); err == nil {

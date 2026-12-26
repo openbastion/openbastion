@@ -4,6 +4,7 @@ export { Workbench } from "./Workbench";
 export { WorkbenchConnection, Ended, tooLong, type Connect, type ConnectionState, type OpenSocket, type WorkbenchSocket } from "./connection";
 export * from "./protocol";
 export { dialectOf, isDrastic, isWorkbenchProtocol, primaryKey, selectRows, updateCell, type Dialect, type Relation } from "./sql";
+export { REDIS, isDrasticCommand, quoteArgument } from "./redis";
 export { statementAt } from "./SqlEditor";
 export { lineAndColumn } from "./ResultView";
 export { endText, workbenchText, type WorkbenchLanguage, type WorkbenchText } from "./text";

@@ -1094,7 +1094,21 @@ func TestPostgresStore_DatabaseAccount_RoundTripsAndIsConstrained(t *testing.T) 
 	if err := store.SetTLSPin(ctx, mysql.ID, strings.Repeat("a", 64), "db.internal"); err != nil {
 		t.Fatalf("a MySQL server cannot be pinned: %v", err)
 	}
+	redis := account(func(a *domain.PrivilegedAccount) { a.Protocol, a.DatabaseName = domain.ProtocolRedis, "15" })
+	if err := store.Create(ctx, redis); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetTLSPin(ctx, redis.ID, strings.Repeat("a", 64), "db.internal"); err != nil {
+		t.Fatalf("a Redis server cannot be pinned: %v", err)
+	}
+	if err := store.SetDatabaseMode(ctx, redis.ID, domain.DatabaseReadWrite); err != nil {
+		t.Fatal(err)
+	}
 	for name, change := range map[string]func(*domain.PrivilegedAccount){
+		"a name on Redis":        func(a *domain.PrivilegedAccount) { a.Protocol, a.DatabaseName = domain.ProtocolRedis, "sales" },
+		"01 on Redis":            func(a *domain.PrivilegedAccount) { a.Protocol, a.DatabaseName = domain.ProtocolRedis, "01" },
+		"two lines on Redis":     func(a *domain.PrivilegedAccount) { a.Protocol, a.DatabaseName = domain.ProtocolRedis, "1\n" },
+		"no database on Redis":   func(a *domain.PrivilegedAccount) { a.Protocol, a.DatabaseName = domain.ProtocolRedis, "" },
 		"64 bytes on PostgreSQL": func(a *domain.PrivilegedAccount) { a.DatabaseName = strings.Repeat("é", 32) },
 		"65 characters on MySQL": func(a *domain.PrivilegedAccount) {
 			a.Protocol, a.DatabaseName = domain.ProtocolMySQL, strings.Repeat("é", 65)

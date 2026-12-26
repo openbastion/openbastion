@@ -15,6 +15,7 @@ on:
       - pkg/workbench/**
       - services/proxy/database-proxy/internal/pgclient/**
       - services/proxy/database-proxy/internal/mysqlclient/**
+      - services/proxy/database-proxy/internal/redisclient/**
       - .github/workflows/fuzz.yml
 permissions:
   contents: read
@@ -32,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [./pkg/rdp, ./pkg/vnc, ./pkg/screenstream, ./pkg/cmdpolicy/judge, ./pkg/workbench, ./services/proxy/database-proxy/internal/pgclient, ./services/proxy/database-proxy/internal/mysqlclient]
+        package: [./pkg/rdp, ./pkg/vnc, ./pkg/screenstream, ./pkg/cmdpolicy/judge, ./pkg/workbench, ./services/proxy/database-proxy/internal/pgclient, ./services/proxy/database-proxy/internal/mysqlclient, ./services/proxy/database-proxy/internal/redisclient]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

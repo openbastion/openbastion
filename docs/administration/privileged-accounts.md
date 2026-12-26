@@ -225,7 +225,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 
 ## Compte de base de données (ADR-0237)
 
-La procédure ci-dessous est celle de PostgreSQL. Pour MySQL et MariaDB, elle est la même, avec [quelques différences](#mysql-et-mariadb).
+La procédure ci-dessous est celle de PostgreSQL. Pour MySQL et MariaDB, elle est la même, avec [quelques différences](#mysql-et-mariadb) ; de même pour [Redis et Valkey](#redis-et-valkey).
 
 Les sessions de ce compte s'ouvrent dans l'atelier SQL de la console : l'opérateur n'a ni logiciel à installer, ni mot de passe à connaître.
 
@@ -273,6 +273,23 @@ SHOW GRANTS FOR 'shop_ro'@'10.0.4.%';
 - **Authentification** : `caching_sha2_password` ou `mysql_native_password`. Les autres méthodes sont refusées.
 - **Chaque onglet ouvre deux connexions**, la seconde servant à arrêter une requête. Comptez-les dans `MAX_USER_CONNECTIONS`.
 - **Sur MariaDB en `read_only`**, seule une requête qui rend des lignes est exécutée : `SET` ou `USE` sont refusés. Écrivez `base.table` pour lire une autre base.
+
+### Redis et Valkey
+
+Les deux ont le même protocole, `redis`. L'instance du proxy doit le servir : `DATABASE_ENGINES=postgresql,mysql,redis`.
+
+```text
+ACL SETUSER shop_ro on >MOT_DE_PASSE ~shop:* resetchannels -@all +@read
+ACL GETUSER shop_ro
+```
+
+- **La base est un numéro**, `0` le plus souvent. Pour une autre, l'utilisateur doit aussi avoir `+select`.
+- **L'utilisateur est un utilisateur ACL** (Redis 6 ou plus, Valkey). Pour un serveur qui n'a que `requirepass`, écrivez `default`.
+- **TLS sans certificat client** : le proxy n'en présente pas. Mettez `tls-auth-clients no` ou `optional`.
+- **En `read_only`, le proxy n'envoie que des commandes de lecture**, choisies dans une liste fermée. `KEYS`, les scripts, `MULTI`, `SELECT` et les commandes de modules n'y sont pas. Le compte lui-même n'est pas contrôlé à l'ouverture : donnez-lui `-@all +@read`, pour que la cible refuse aussi.
+- **Dans les deux modes, certaines commandes sont refusées** : celles qui attendent (`BLPOP`, `WAIT`, `XREAD … BLOCK`), qui s'abonnent (`SUBSCRIBE`, `MONITOR`) ou qui changent la connexion (`AUTH`, `HELLO`, `RESET`, `QUIT`, `CLIENT REPLY`).
+- **Arrêter une commande ferme la connexion** : Redis n'a pas d'autre moyen. La cible termine ce qu'elle a commencé, et l'issue d'une écriture est « inconnue ». Elle n'est jamais renvoyée.
+- **La suite d'un flux (`XRANGE`) demande Redis 6.2 ou plus.** Seul un nœud d'un cluster est joint : une redirection est montrée, pas suivie.
 
 Une base est refusée au break-glass, comme un écran. Ce que ce mode ne couvre pas est dans les [limites connues](../security/known-limitations.md).
 

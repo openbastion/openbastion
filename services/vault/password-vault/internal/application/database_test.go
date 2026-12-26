@@ -52,6 +52,20 @@ func TestOnboardDatabase_NamesOneDatabase_AndStartsReadOnly(t *testing.T) {
 		t.Fatalf("stored: %q %q", a.DatabaseName, a.DatabaseMode)
 	}
 
+	// Redis numbers its databases.
+	for _, name := range []string{"", "sales", "-1", "+1", "01", "00", " 1", "1\n", "1000000000", "٣"} {
+		refused("the Redis database "+name, domain.ErrInvalidDatabaseName, func(in *application.OnboardInput) {
+			in.Protocol, in.DatabaseName = domain.ProtocolRedis, name
+		})
+	}
+	for _, name := range []string{"0", "15", "999999999"} {
+		redis := databaseInput()
+		redis.ID, redis.Name, redis.Protocol, redis.DatabaseName = "r"+name, "r"+name, domain.ProtocolRedis, name
+		if err := svc.OnboardPinned(ctx, adminRoles, redis); err != nil {
+			t.Fatalf("the Redis database %s: %v", name, err)
+		}
+	}
+
 	in := databaseInput()
 	in.DatabaseName = strings.Repeat("é", 31) + "x"
 	if err := svc.OnboardPinned(ctx, adminRoles, in); err != nil {
@@ -64,7 +78,7 @@ func TestOnboardDatabase_NamesOneDatabase_AndStartsReadOnly(t *testing.T) {
 
 // The secret of a database goes to the Database Proxy alone, and only for a pinned server.
 func TestDatabaseScope_OnlyForItsProxy_AndAPinnedServer(t *testing.T) {
-	for _, protocol := range []string{domain.ProtocolPostgreSQL, domain.ProtocolMySQL} {
+	for _, protocol := range []string{domain.ProtocolPostgreSQL, domain.ProtocolMySQL, domain.ProtocolRedis} {
 		t.Run(protocol, func(t *testing.T) { databaseScope(t, protocol) })
 	}
 }
@@ -74,6 +88,9 @@ func databaseScope(t *testing.T, protocol string) {
 	ctx := context.Background()
 	in := databaseInput()
 	in.Protocol = protocol
+	if protocol == domain.ProtocolRedis {
+		in.DatabaseName = "2"
+	}
 	if err := svc.OnboardPinned(ctx, adminRoles, in); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +114,7 @@ func databaseScope(t *testing.T, protocol string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(got.Material) != "pw" || got.DatabaseName != "Sales 2026" || got.DatabaseMode != domain.DatabaseReadOnly ||
+	if string(got.Material) != "pw" || got.DatabaseName != in.DatabaseName || got.DatabaseMode != domain.DatabaseReadOnly ||
 		got.TargetHost != "10.0.0.7:5432" || got.TargetUser != "reader" || got.TLSCertificateSHA256 != pin || got.TargetDomain != "db.internal" {
 		t.Fatalf("delivered: %+v", got)
 	}

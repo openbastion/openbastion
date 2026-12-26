@@ -20,7 +20,6 @@ import (
 	"github.com/coder/websocket"
 	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/pkg/workbench"
-	"github.com/openbastion/openbastion/pkg/workbench/mytest"
 	"github.com/openbastion/openbastion/pkg/workbench/pgtest"
 )
 
@@ -145,7 +144,7 @@ type workbenchRig struct {
 	startRecorder                                        func() *mtlsProc
 }
 
-func startWorkbenchRig(t *testing.T, base int, adminUI, portal string, others ...*mytest.Server) *workbenchRig {
+func startWorkbenchRig(t *testing.T, base int, adminUI, portal string, others ...[]byte) *workbenchRig {
 	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
@@ -176,7 +175,7 @@ func startWorkbenchRig(t *testing.T, base int, adminUI, portal string, others ..
 		INSERT INTO public.customers VALUES (1, 'canary-of-the-data'); GRANT SELECT, INSERT ON public.customers TO app;`)
 	authority, authorities := filepath.Join(t.TempDir(), "targets.pem"), target.Authority
 	for _, other := range others {
-		authorities = append(authorities, other.Authority...)
+		authorities = append(authorities, other...)
 	}
 	if err := os.WriteFile(authority, authorities, 0o600); err != nil {
 		t.Fatal(err)
@@ -200,14 +199,14 @@ func startWorkbenchRig(t *testing.T, base int, adminUI, portal string, others ..
 	}
 	recorder := startRecorder()
 	proxy := host.start(t, bin("./services/proxy/database-proxy/cmd/database-proxy", "database-proxy"), mtls.DatabaseProxy,
-		"VAULT_URL="+at(4), "AUDIT_URL="+at(1), "COMMAND_RECORDER_URL="+at(5), "DATABASE_ENGINES=postgresql,mysql",
+		"VAULT_URL="+at(4), "AUDIT_URL="+at(1), "COMMAND_RECORDER_URL="+at(5), "DATABASE_ENGINES=postgresql,mysql,redis",
 		"TARGET_TLS_ROOTS_FILE="+authority, "TARGET_ALLOWED_CIDRS=127.0.0.0/8")
 	broker := startMTLSService(t, root, bin("./services/access/session-broker/cmd/session-broker", "session-broker"), port(8), p, mtls.SessionBroker,
 		"AUTHORIZATION_URL="+at(2), "AUTHENTICATION_URL="+at(3), "VAULT_URL="+at(4), "AUDIT_URL="+at(1),
 		"INTERNAL_SOCKET_DIR="+host.dir, "BREAKGLASS_MAX_MINUTES=30", "BREAKGLASS_APPROVAL=disabled")
 	gateway := workbenchAPI{t, startService(t, root, bin("./services/access/api-gateway/cmd/api-gateway", "api-gateway"), port(9), p.env(mtls.APIGateway, "INTERNAL_SOCKET_DIR="+host.dir,
 		"AUTHENTICATION_URL="+at(3), "AUTHORIZATION_URL="+at(2), "SESSION_BROKER_URL="+at(8), "VAULT_URL="+at(4),
-		"COMMAND_RECORDER_URL="+at(5), "AUDIT_URL="+at(1), "CLIENT_LOGIN_BURST=100", "SESSION_ACTION_BURST=100", "SESSION_REQUEST_BURST=100", "VAULT_ACCOUNT_ACTION_BURST=50", "ADMIN_UI_DIR="+adminUI, "USER_PORTAL_DIR="+portal)...).baseURL}
+		"COMMAND_RECORDER_URL="+at(5), "AUDIT_URL="+at(1), "CLIENT_LOGIN_BURST=100", "CLIENT_REQUEST_BURST=600", "SESSION_ACTION_BURST=100", "SESSION_REQUEST_BURST=100", "VAULT_ACCOUNT_ACTION_BURST=50", "ADMIN_UI_DIR="+adminUI, "USER_PORTAL_DIR="+portal)...).baseURL}
 
 	asCLI := p.clientAs(t, mtls.AdminCLI)
 	login := func(name, role string) string {

@@ -1,6 +1,6 @@
 # ADR-0237 — Une base de données s'interroge depuis la console : le navigateur envoie une requête, et seul le Database Proxy parle à la cible
 
-**Statut** `Accepté` · proposé et accepté le 26 décembre 2026 par le propriétaire du projet (« Accepter ADR-0237 »), avec les cinq propositions de fin de document ; incréments (a) et (b) mis en œuvre le même jour. Demande d'origine : (« rédige l'ADR du Database Proxy avec : SQL workbench in the console, Redis Workbench in the console, Mongo workbench, etc. ») · catégorie : Proxy base de données
+**Statut** `Accepté` · proposé et accepté le 26 décembre 2026 par le propriétaire du projet (« Accepter ADR-0237 »), avec les cinq propositions de fin de document ; incréments (a), (b) et (c) mis en œuvre le même jour. Demande d'origine : (« rédige l'ADR du Database Proxy avec : SQL workbench in the console, Redis Workbench in the console, Mongo workbench, etc. ») · catégorie : Proxy base de données
 
 **Contexte** — GAP-002 : aucune session ne peut s'ouvrir vers une base de données. ADR-0139 (accepté) cadre un proxy pour les clients PostgreSQL natifs, ADR-0140 (jamais accepté) ses contrats. Relevé dans le code le 26 décembre 2026 :
 
@@ -206,3 +206,23 @@ Mesuré sur MySQL 8.0.46 et MariaDB 10.11.14 :
 - **Deux connexions par onglet** (point 20) : MySQL n'arrête une requête que depuis une autre connexion authentifiée. Elle est ouverte en même temps que la première, vers la même adresse, pour ne pas garder le secret.
 - **Le jeu de caractères est refixé avant chaque requête.** Un `SET NAMES` de l'opérateur ferait sinon lire à la cible un autre texte que celui qui est enregistré.
 - **Les valeurs binaires sont montrées en `0x…`**, et l'écran les réécrit sous cette forme quand elles servent de clé.
+
+**Précisions apportées par la mise en œuvre de l'incrément (c)** (26 décembre 2026)
+
+Mesuré sur Redis 7.0.15 et Valkey 7.2.14, qui répondent de la même façon :
+
+| Question | Constat |
+|---|---|
+| Un utilisateur `-@all +@read` peut-il ouvrir une connexion ? | Oui : `AUTH` et `HELLO` lui sont permis ; `SELECT`, `INFO` et `PING` ne le sont pas |
+| `UNSUBSCRIBE a b` | deux réponses pour une commande : la suivante lirait la réponse d'une autre |
+| `MULTI` dans une transaction, `WATCH` dans une transaction | une erreur, et la transaction reste valable |
+
+- **Un seul protocole, `redis`, pour les deux.** Valkey 7.2 se présente lui-même comme `redis`. La base d'un compte est un numéro.
+- **Pas de `go-redis`** (point 17) : il réessaie une commande et change de connexion sans le dire. Le client est écrit ici (`internal/redisclient`) : une commande est envoyée une fois, et ce qui est gardé d'une réponse est borné. Aucune dépendance n'est ajoutée.
+- **Le proxy découpe la ligne comme `redis-cli`** et envoie les arguments, jamais la ligne : un saut de ligne ne fait pas une seconde commande. C'est la ligne tapée qui est enregistrée.
+- **Refusées en plus de la liste du point 12** : `SYNC`, `PSYNC`, `REPLCONF`, la famille `UNSUBSCRIBE`, `QUIT`, `WAIT` et `WAITAOF`, ainsi que `XREAD` et `XREADGROUP` avec `BLOCK`.
+- **Absentes de la liste de lecture**, bien qu'elles lisent : `PFCOUNT` et `TOUCH`, qui modifient la clé ou son ancienneté ; `KEYS` ; les scripts, même `*_RO` ; les commandes de modules.
+- **Une commande arrêtée** (point 20) ferme la connexion : `cancelled` pour une lecture, `unknown` pour le reste.
+- **Une valeur qui n'est pas du texte** est écrite comme l'argument d'une commande (`"\xff"`). L'écran peut ainsi nommer n'importe quelle clé, mais ne modifie ni une valeur binaire, ni une valeur coupée.
+- **L'explorateur ne lit rien pendant une transaction** : la cible prendrait ses lectures pour des commandes de la transaction. Le proxy refuse aussi de les écrire.
+- **Modifier depuis l'écran** écrit une commande, montrée avant de partir : `SET … KEEPTTL`, `HSET`, `HDEL`, `LSET`, `ZADD … XX`, `ZREM`, `SREM`, `XDEL`, `EXPIRE`, `PERSIST`, `UNLINK`.

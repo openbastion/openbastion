@@ -101,11 +101,12 @@ func (c *connection) Execute(ctx context.Context, statement string, _ engine.Lim
 	}
 	return engine.Answer{State: engine.StateOK}
 }
-func (c *connection) Transaction() string              { return engine.TransactionIdle }
-func (c *connection) Explore(what, _, _ string) string { return what }
-func (c *connection) Version() string                  { return "16.4" }
-func (c *connection) Lost() bool                       { return false }
-func (c *connection) Close()                           { c.p.mu.Lock(); c.p.closed++; c.p.mu.Unlock() }
+func (c *connection) Transaction() string                { return engine.TransactionIdle }
+func (c *connection) Undo() string                       { return "ROLLBACK" }
+func (c *connection) Explore(r workbench.Request) string { return r.What }
+func (c *connection) Version() string                    { return "16.4" }
+func (c *connection) Lost() bool                         { return false }
+func (c *connection) Close()                             { c.p.mu.Lock(); c.p.closed++; c.p.mu.Unlock() }
 
 type rig struct {
 	t      *testing.T

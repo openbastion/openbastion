@@ -5,6 +5,13 @@ import { FormCard } from "../../shared/ui/FormCard";
 import { useAppTranslation } from "../../shared/i18n";
 import { isDatabase, protocols } from "../../shared/protocols";
 
+// What each engine calls a database, and what it asks of its account.
+const databases: Record<string, { maxLength: number; pattern?: string; hint: "accounts.onboard.databaseHint" | "accounts.onboard.mysqlHint" | "accounts.onboard.redisHint" }> = {
+  postgresql: { maxLength: 63, hint: "accounts.onboard.databaseHint" },
+  mysql: { maxLength: 64, hint: "accounts.onboard.mysqlHint" },
+  redis: { maxLength: 9, pattern: "0|[1-9][0-9]*", hint: "accounts.onboard.redisHint" },
+};
+
 // Onboarding one privileged account: the target, how its secret rotates, the identity its target
 // must present, and the secret — typed once, sent once, never shown again (the API never returns
 // it). A VNC or RDP account has no host key and no rotation; its TLS pin comes next, by its own
@@ -31,7 +38,7 @@ export function OnboardAccount({ onDone }: { onDone: (id: string, certificate: b
   const [error, setError] = useState<unknown>();
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const ssh = f.protocol === "ssh";
-  const database = isDatabase(f.protocol);
+  const database = isDatabase(f.protocol) ? databases[f.protocol] : undefined;
   const certificate = ssh && f.sshAuthentication === "certificate";
 
   async function submit(e: FormEvent) {
@@ -90,9 +97,9 @@ export function OnboardAccount({ onDone }: { onDone: (id: string, certificate: b
       {database ? (
         <>
           <FormField id="onboard-database" label={t("accounts.onboard.database")} required>
-            <Input value={f.databaseName} onChange={set("databaseName")} maxLength={f.protocol === "mysql" ? 64 : 63} autoComplete="off" spellCheck={false} />
+            <Input value={f.databaseName} onChange={set("databaseName")} maxLength={database.maxLength} pattern={database.pattern} autoComplete="off" spellCheck={false} />
           </FormField>
-          <p data-slot="hint" className={`${hintClass} wide`}>{t(f.protocol === "mysql" ? "accounts.onboard.mysqlHint" : "accounts.onboard.databaseHint")}</p>
+          <p data-slot="hint" className={`${hintClass} wide`}>{t(database.hint)}</p>
         </>
       ) : null}
       {ssh ? (

@@ -151,7 +151,7 @@ func runService() {
 	}
 	// RDP and VNC share the same RDP/VNC Proxy fleet. The protocol key remains
 	// explicit so policy, audit and session metadata retain the negotiated protocol.
-	proxy, err := infrastructure.NewProtocolProxyRouter(map[string]*infrastructure.ProxyPool{"ssh": sshPool, "rdp": vncPool, "vnc": vncPool, "postgresql": databasePool, "mysql": databasePool})
+	proxy, err := infrastructure.NewProtocolProxyRouter(map[string]*infrastructure.ProxyPool{"ssh": sshPool, "rdp": vncPool, "vnc": vncPool, "postgresql": databasePool, "mysql": databasePool, "redis": databasePool})
 	if err != nil {
 		log.Fatalf("session-broker: proxy router: %v", err)
 	}

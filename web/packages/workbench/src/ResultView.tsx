@@ -8,7 +8,8 @@ export const codeClass = "m-0 p-2 max-h-[30vh] overflow-auto whitespace-pre-wrap
 
 // What one page of the grid shows, and how much of a value: the whole is a click away.
 const PAGE = 100;
-const CELL = 200;
+export const CELL = 200;
+export const cellClass = "max-w-[24rem] overflow-hidden text-ellipsis whitespace-nowrap text-left cursor-pointer bg-transparent border-0 p-0 text-fg [font:inherit]";
 
 const tone: Record<State, BadgeTone> = { ok: "success", error: "danger", cancelled: "neutral", refused: "warning", unknown: "danger" };
 
@@ -22,7 +23,7 @@ export function lineAndColumn(statement: string, position: number): [number, num
   return [lines.length, [...lines[lines.length - 1]].length + 1];
 }
 
-export function ResultView({ statement, result, text, dialect, editable, onRun }: { statement: string; result: Result; text: WorkbenchText; dialect: Dialect; editable: Editable | null; onRun: (statement: string) => void }) {
+export function ResultView({ statement, result, text, dialect, editable, onRun }: { statement: string; result: Result; text: WorkbenchText; dialect: Dialect | null; editable: Editable | null; onRun: (statement: string) => void }) {
   const { failure } = result;
   const place = failure?.position ? lineAndColumn(statement, failure.position) : null;
   return (
@@ -46,6 +47,7 @@ export function ResultView({ statement, result, text, dialect, editable, onRun }
         </Alert>
       ) : null}
       {result.truncated ? <Alert tone="warning">{text.truncated}</Alert> : null}
+      {result.next ? <p className={`${mutedTextClass} m-0`}>{text.scanNext(result.next)}</p> : null}
       {result.notices.length > 0 ? <details open><summary>{text.notices}</summary><pre className={codeClass}>{result.notices.join("\n")}</pre></details> : null}
       {result.columns.length === 1 && result.columns[0].name === "QUERY PLAN"
         ? <pre className={codeClass} tabIndex={0} aria-label={text.explain}><code>{result.rows.map((r) => r[0] ?? "").join("\n")}</code></pre>
@@ -54,7 +56,7 @@ export function ResultView({ statement, result, text, dialect, editable, onRun }
   );
 }
 
-function Grid({ result, text, dialect, editable, onRun }: { result: Result; text: WorkbenchText; dialect: Dialect; editable: Editable | null; onRun: (statement: string) => void }) {
+function Grid({ result, text, dialect, editable, onRun }: { result: Result; text: WorkbenchText; dialect: Dialect | null; editable: Editable | null; onRun: (statement: string) => void }) {
   const [from, setFrom] = useState(0);
   const [cell, setCell] = useState<[number, number] | null>(null);
   const { columns, rows } = result;
@@ -75,7 +77,7 @@ function Grid({ result, text, dialect, editable, onRun }: { result: Result; text
               <TableCell className={mutedTextClass}>{from + r + 1}</TableCell>
               {row.map((value, c) => (
                 <TableCell key={c}>
-                  <button type="button" className="max-w-[24rem] overflow-hidden text-ellipsis whitespace-nowrap text-left cursor-pointer bg-transparent border-0 p-0 text-fg [font:inherit]" onClick={() => setCell([from + r, c])}>
+                  <button type="button" className={cellClass} onClick={() => setCell([from + r, c])}>
                     <span className={visuallyHiddenClass}>{text.cell(columns[c].name, from + r + 1)} : </span>
                     {value === null ? <em className={mutedTextClass}>NULL</em> : <>{value.slice(0, CELL)}{value.length > CELL || result.cut.has(`${from + r},${c}`) ? "…" : ""}</>}
                   </button>
@@ -111,12 +113,12 @@ function keyOf(result: Result, row: number, key: readonly string[]): Value[] | n
 }
 
 // A change of a cell is a statement: written, shown, and run only once confirmed (ADR-0237 §6).
-function CellDialog({ result, at: [row, col], text, dialect, editable, onRun, onClose }: { result: Result; at: [number, number]; text: WorkbenchText; dialect: Dialect; editable: Editable | null; onRun: (statement: string) => void; onClose: () => void }) {
+function CellDialog({ result, at: [row, col], text, dialect, editable, onRun, onClose }: { result: Result; at: [number, number]; text: WorkbenchText; dialect: Dialect | null; editable: Editable | null; onRun: (statement: string) => void; onClose: () => void }) {
   const value = result.rows[row][col];
   const cut = result.cut.has(`${row},${col}`);
   const key = editable && !cut ? keyOf(result, row, editable.key) : null;
   const [draft, setDraft] = useState<{ value: string; isNull: boolean } | null>(null);
-  const statement = draft && editable && key ? updateCell(dialect, editable.relation, { ...result.columns[col], value: draft.isNull ? null : draft.value }, key) : null;
+  const statement = draft && dialect && editable && key ? updateCell(dialect, editable.relation, { ...result.columns[col], value: draft.isNull ? null : draft.value }, key) : null;
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent>
@@ -133,6 +135,7 @@ function CellDialog({ result, at: [row, col], text, dialect, editable, onRun, on
           </>
         )}
         {cut ? <p className={mutedTextClass}>{text.cellCut}</p> : null}
+        {result.quoted.has(`${row},${col}`) ? <p className={mutedTextClass}>{text.cellQuoted}</p> : null}
         <div className={formActionsClass}>
           {statement ? <Button type="button" variant="danger" onClick={() => { onRun(statement); onClose(); }}>{text.editConfirm}</Button> : null}
           {key && draft === null ? <Button type="button" variant="secondary" onClick={() => setDraft({ value: value ?? "", isNull: value === null })}>{text.edit}</Button> : null}

@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger, mutedTextClass } from "@openbastion/ui";
 import { WorkbenchConnection, type Connect, type OpenSocket } from "./connection";
 import { MAX_CONNECTIONS } from "./protocol";
+import { REDIS } from "./redis";
+import { RedisWorkbench } from "./RedisWorkbench";
 import { SqlWorkbench } from "./SqlWorkbench";
-import { workbenchText, type WorkbenchLanguage } from "./text";
+import { redisText, workbenchText, type WorkbenchLanguage } from "./text";
 
 interface Tab { id: number; connection: WorkbenchConnection }
 
@@ -59,9 +61,18 @@ export function Workbench({ connect, language, describe, openSocket }: {
           {tabs.filter((t) => String(t.id) === current).map((t) => <Button key={t.id} type="button" variant="ghost" onClick={() => close(t)}>{text.closeTab(t.id)}</Button>)}
         </div>
         {/* Every tab stays in the page: what is written in one is there on the way back. */}
-        {tabs.map((t) => <TabsContent key={t.id} value={String(t.id)} forceMount className="data-[state=inactive]:hidden"><SqlWorkbench connection={t.connection} text={text} describe={describe} onReopen={() => add(t)} /></TabsContent>)}
+        {tabs.map((t) => <TabsContent key={t.id} value={String(t.id)} forceMount className="data-[state=inactive]:hidden"><OneConnection connection={t.connection} language={language} describe={describe} onReopen={() => add(t)} /></TabsContent>)}
       </Tabs>
       {tabs.length === 0 ? <p>{text.noTab}</p> : null}
     </div>
   );
+}
+
+/** The workbench its target calls for, which the proxy says once it is open. */
+function OneConnection({ connection, language, describe, onReopen }: { connection: WorkbenchConnection; language: WorkbenchLanguage; describe: (problem: unknown) => ReactNode; onReopen: () => void }) {
+  const { protocol } = useSyncExternalStore(connection.subscribe, connection.snapshot);
+  const texts = useMemo(() => ({ sql: workbenchText(language), redis: redisText(language) }), [language]);
+  return protocol === REDIS
+    ? <RedisWorkbench connection={connection} text={texts.redis} describe={describe} onReopen={onReopen} />
+    : <SqlWorkbench connection={connection} text={texts.sql} describe={describe} onReopen={onReopen} />;
 }
