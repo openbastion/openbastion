@@ -69,13 +69,43 @@ func (rt *Runtime) DefaultURL(hostPort string) string {
 	return "http://" + hostPort
 }
 
-// Client returns the HTTP client for reaching the given peers. When mutual TLS is
-// disabled it is http.DefaultClient, as before.
+// Client returns the HTTP client for reaching the given peers, whose URLs begin with their Origin.
+// When mutual TLS is disabled it is http.DefaultClient, as before.
 func (rt *Runtime) Client(peers ...Peer) (*http.Client, error) {
 	if !rt.Enabled() {
+		for _, p := range peers {
+			if _, err := targetOf(p, rt.mode); err != nil {
+				return nil, err
+			}
+		}
 		return http.DefaultClient, nil
 	}
 	return rt.creds.Client(peers...)
+}
+
+// Origin is the base of the URLs a Client uses for p: https://<service> when p is on a Unix socket,
+// its own https://host:port otherwise (http:// when mutual TLS is disabled).
+func (rt *Runtime) Origin(p Peer) (string, error) {
+	t, err := targetOf(p, rt.mode)
+	return t.origin, err
+}
+
+// Upstream is one peer, ready to be called.
+type Upstream struct {
+	Address string // as configured: what to say in a log
+	BaseURL string // what the URLs of its requests begin with
+	Client  *http.Client
+}
+
+// Upstream reaches one service at the address it was configured with.
+func (rt *Runtime) Upstream(service, address string) (Upstream, error) {
+	p := Peer{URL: address, Service: service}
+	origin, err := rt.Origin(p)
+	if err != nil {
+		return Upstream{}, err
+	}
+	client, err := rt.Client(p)
+	return Upstream{Address: address, BaseURL: origin, Client: client}, err
 }
 
 // GRPCServerTLS returns the TLS configuration for an internal gRPC listener.
@@ -131,15 +161,6 @@ func (rt *Runtime) ServePublic(addr string, h http.Handler) error {
 		Handler:           h,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
-	}
-	return srv.ListenAndServe()
-}
-
-// ListenAndServe serves h on addr until it fails.
-func (rt *Runtime) ListenAndServe(addr string, h http.Handler, rules []Rule) error {
-	srv := rt.Server(addr, h, rules)
-	if rt.Enabled() {
-		return srv.ListenAndServeTLS("", "")
 	}
 	return srv.ListenAndServe()
 }

@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"log"
 	"net"
-	"net/http"
 	"os"
 	"os/signal"
 	"strconv"
@@ -56,7 +55,10 @@ func runService() {
 	// else, so with several instances each says its own. Read first: a wrong one stops the proxy
 	// before anything else is done.
 	endpoint := publicEndpoint(sshPort)
-	httpPort := mustEnv("PORT", "8085")
+	listen, err := rt.ListenFromEnv("8085")
+	if err != nil {
+		log.Fatalf("%v", err)
+	}
 	vaultURL := mustEnv("VAULT_URL", rt.DefaultURL("127.0.0.1:8081"))
 	auditURL := mustEnv("AUDIT_URL", rt.DefaultURL("127.0.0.1:8082"))
 	proxyID := mustEnv("PROXY_SERVICE_ID", mtls.SSHProxy)
@@ -105,18 +107,19 @@ func runService() {
 
 	// Each client is pinned to the identity of the one service it calls: the
 	// proxy only ever sends a scope token to the Vault, and commands to the recorder.
-	peer := func(url, service string) *http.Client {
-		c, err := rt.Client(mtls.Peer{URL: url, Service: service})
+	upstream := func(address, service string) mtls.Upstream {
+		u, err := rt.Upstream(service, address)
 		if err != nil {
 			log.Fatalf("ssh-proxy: %v", err)
 		}
-		return c
+		return u
 	}
-	vaultClient := &infrastructure.VaultCredentialHTTPClient{BaseURL: vaultURL, Client: peer(vaultURL, mtls.PasswordVault), SSHCertificates: true}
-	auditClient := &infrastructure.AuditHTTPClient{BaseURL: auditURL, Client: peer(auditURL, mtls.AuditService)}
-	var recorderHTTP *http.Client
+	vault, audit := upstream(vaultURL, mtls.PasswordVault), upstream(auditURL, mtls.AuditService)
+	vaultClient := &infrastructure.VaultCredentialHTTPClient{BaseURL: vault.BaseURL, Client: vault.Client, SSHCertificates: true}
+	auditClient := &infrastructure.AuditHTTPClient{BaseURL: audit.BaseURL, Client: audit.Client}
+	var commandRecorder mtls.Upstream
 	if recorderURL != "" {
-		recorderHTTP = peer(recorderURL, mtls.CommandRecorder)
+		commandRecorder = upstream(recorderURL, mtls.CommandRecorder)
 	}
 	fetcher := proxycore.NewCredentialFetcher(vaultClient, proxyID)
 	terminator := proxycore.NewTerminator(auditClient)
@@ -189,7 +192,7 @@ func runService() {
 		// Each command line is acknowledged by the Command Recorder BEFORE it
 		// is passed on to the target; a session is refused when the recorder
 		// is not ready. See proxycore.RecordingConfig and ADR-0008.
-		recorder := &infrastructure.CommandRecorderHTTPClient{BaseURL: recorderURL, Client: recorderHTTP}
+		recorder := &infrastructure.CommandRecorderHTTPClient{BaseURL: commandRecorder.BaseURL, Client: commandRecorder.Client}
 		listener.Recording = proxycore.RecordingConfig{
 			Policy: proxycore.RecordingRequired,
 			Strict: &infrastructure.SyncRecorder{Sender: recorder},
@@ -201,7 +204,7 @@ func runService() {
 			// What a waived session's commands go to: sent without being waited
 			// for, so an emergency session is never stalled by the recorder
 			// that is, by definition, in trouble.
-			asyncRecorder = infrastructure.NewAsyncRecorder(&infrastructure.CommandRecorderHTTPClient{BaseURL: recorderURL, Client: recorderHTTP}, 1024, 100)
+			asyncRecorder = infrastructure.NewAsyncRecorder(&infrastructure.CommandRecorderHTTPClient{BaseURL: commandRecorder.BaseURL, Client: commandRecorder.Client}, 1024, 100)
 			listener.Recording.Sink = asyncRecorder
 			listener.Recording.BreakGlass = true
 			log.Printf("ssh-proxy: BREAK-GLASS ENABLED — a session the Session Broker authorised for break-glass runs even when the " +
@@ -214,7 +217,7 @@ func runService() {
 		log.Printf("ssh-proxy: recording policy BEST-EFFORT — a session whose commands cannot be recorded CONTINUES, and those commands are lost. Not for production")
 		listener.Recording = proxycore.RecordingConfig{Policy: proxycore.RecordingBestEffort, Sink: infrastructure.StdoutRecorder{}}
 		if recorderURL != "" {
-			asyncRecorder = infrastructure.NewAsyncRecorder(&infrastructure.CommandRecorderHTTPClient{BaseURL: recorderURL, Client: recorderHTTP}, 1024, 100)
+			asyncRecorder = infrastructure.NewAsyncRecorder(&infrastructure.CommandRecorderHTTPClient{BaseURL: commandRecorder.BaseURL, Client: commandRecorder.Client}, 1024, 100)
 			listener.Recording.Sink = asyncRecorder
 		} else {
 			log.Printf("ssh-proxy: RECORDER_URL not set — captured commands are only logged, NOT recorded for replay")
@@ -237,13 +240,13 @@ func runService() {
 	httpServer.SSH = server
 	httpServer.SecretInputs = secretInputs
 	// A secret typed into a session is a stored one: this client asks for no certificate (ADR-0226).
-	httpServer.Fetcher = proxycore.NewCredentialFetcher(&infrastructure.VaultCredentialHTTPClient{BaseURL: vaultURL, Client: vaultClient.Client}, proxyID)
+	httpServer.Fetcher = proxycore.NewCredentialFetcher(&infrastructure.VaultCredentialHTTPClient{BaseURL: vault.BaseURL, Client: vault.Client}, proxyID)
 	httpServer.SecretAuditor = auditClient
 	httpServer.Admit = listener.Probe // refuse before issuing a ticket, not after
 	// The same registry as the listener's: the route that revokes a session and the
 	// pipeline that serves it must talk about the same connections (ADR-0018).
 	httpServer.Live = listener.Live
-	log.Printf("ssh-proxy: internal API on :%s (HTTP/JSON — see /NOTES_SANDBOX.md)", httpPort)
+	log.Printf("ssh-proxy: internal API on %s (HTTP/JSON — see /NOTES_SANDBOX.md)", listen)
 	log.Printf("  -> vault: %s", vaultURL)
 	log.Printf("  -> audit: %s", auditURL)
 	if recorderURL != "" {
@@ -251,7 +254,7 @@ func runService() {
 	}
 
 	go func() {
-		log.Fatal(rt.ListenAndServe(":"+httpPort, httpServer.Routes(), interfaces.CallerRules()))
+		log.Fatal(rt.ListenAndServe(listen, httpServer.Routes(), interfaces.CallerRules()))
 	}()
 
 	// On SIGTERM/SIGINT (a rolling update, say) flush what is still queued,

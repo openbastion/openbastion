@@ -34,9 +34,9 @@ func runService() {
 		log.Fatalf("%v", err)
 	}
 
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8086"
+	listen, err := rt.ListenFromEnv("8086")
+	if err != nil {
+		log.Fatalf("%v", err)
 	}
 	dsn := os.Getenv("DATABASE_URL")
 	signingKeyHex := os.Getenv("TOKEN_SIGNING_KEY_HEX")
@@ -185,11 +185,11 @@ func runService() {
 	if auditURL == "" {
 		auditURL = rt.DefaultURL("127.0.0.1:8082")
 	}
-	auditClient, err := rt.Client(mtls.Peer{URL: auditURL, Service: mtls.AuditService})
+	audit, err := rt.Upstream(mtls.AuditService, auditURL)
 	if err != nil {
 		log.Fatalf("authentication: %v", err)
 	}
-	svc.WithAudit(&infrastructure.AuditHTTPClient{BaseURL: auditURL, Client: auditClient},
+	svc.WithAudit(&infrastructure.AuditHTTPClient{BaseURL: audit.BaseURL, Client: audit.Client},
 		refusalbudget.New(refusalbudget.DefaultBurst, refusalbudget.DefaultRatePerMinute))
 	log.Printf("authentication: logins are written to the audit at %s before a token is issued — the audit down, no login (ADR-0064)", auditURL)
 
@@ -229,16 +229,16 @@ func runService() {
 		if brokerURL == "" {
 			brokerURL = rt.DefaultURL("127.0.0.1:8084")
 		}
-		brokerClient, err := rt.Client(mtls.Peer{URL: brokerURL, Service: mtls.SessionBroker})
+		broker, err := rt.Upstream(mtls.SessionBroker, brokerURL)
 		if err != nil {
 			log.Fatalf("authentication: %v", err)
 		}
-		go infrastructure.Changes.Run(context.Background(), poolDB, brokerClient, brokerURL)
+		go infrastructure.Changes.Run(context.Background(), poolDB, broker.Client, broker.BaseURL)
 		log.Printf("authentication: changes of access are told to the Session Broker at %s (ADR-0223)", brokerURL)
 	}
 	routes := srv.Routes()
-	log.Printf("authentication listening on :%s (HTTP/JSON — see /NOTES_SANDBOX.md)", port)
-	log.Fatal(rt.ListenAndServe(":"+port, routes, interfaces.CallerRules()))
+	log.Printf("authentication listening on %s (HTTP/JSON — see /NOTES_SANDBOX.md)", listen)
+	log.Fatal(rt.ListenAndServe(listen, routes, interfaces.CallerRules()))
 }
 
 // The variables of one provider of each kind (ADR-0035, ADR-0061); IDENTITY_PROVIDERS_FILE excludes them.
