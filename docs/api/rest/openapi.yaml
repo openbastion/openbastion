@@ -5824,6 +5824,7 @@ components:
             sessions.breakglass: false
             sessions.approve: false
             sessions.reviewBreakGlass: false
+            sessions.reviewCommands: false
             sessions.read: false
             sessions.terminate: false
             secrets.inject: false

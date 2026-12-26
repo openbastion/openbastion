@@ -50,9 +50,17 @@ func TestCommandReviewFlow_ARealBashWaitsForAnotherPerson(t *testing.T) {
 	broker := startMTLSService(t, root, bin("./services/access/session-broker/cmd/session-broker", "broker"), "20617", pki, mtls.SessionBroker,
 		"AUTHENTICATION_URL="+authn.baseURL, "AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL="+vault.baseURL, "AUDIT_URL="+audit.baseURL,
 		"WORKFLOW_SERVICE_URL="+workflow.baseURL, "SSH_PROXY_URL="+proxy.baseURL, "BREAKGLASS_NOTIFY_URL="+channel.URL)
-	gateway := startService(t, root, bin("./services/access/api-gateway/cmd/api-gateway", "gateway"), "20610", pki.env(mtls.APIGateway,
+	// Both applications, when they are built, for the screens of the review (c3).
+	adminUI, portal := filepath.Join(root, "web", "admin-ui", "dist"), filepath.Join(root, "web", "user-portal", "dist")
+	screens := []string{"ADMIN_UI_DIR=" + adminUI, "USER_PORTAL_DIR=" + portal}
+	for _, dir := range []string{adminUI, portal} {
+		if _, err := os.Stat(filepath.Join(dir, "index.html")); err != nil {
+			screens = nil
+		}
+	}
+	gateway := startService(t, root, bin("./services/access/api-gateway/cmd/api-gateway", "gateway"), "20610", append(pki.env(mtls.APIGateway,
 		"AUTHENTICATION_URL="+authn.baseURL, "SESSION_BROKER_URL="+broker.baseURL, "VAULT_URL="+vault.baseURL, "AUTHORIZATION_URL="+authz.baseURL,
-		"WORKFLOW_SERVICE_URL="+workflow.baseURL, "AUDIT_URL="+audit.baseURL, "COMMAND_RECORDER_URL="+recorder.baseURL, "CLIENT_LOGIN_BURST=50", "CLIENT_REQUEST_BURST=1000")...)
+		"WORKFLOW_SERVICE_URL="+workflow.baseURL, "AUDIT_URL="+audit.baseURL, "COMMAND_RECORDER_URL="+recorder.baseURL, "CLIENT_LOGIN_BURST=50", "CLIENT_REQUEST_BURST=1000"), screens...)...)
 
 	const account, secret = "acc_review_shell", "bash-target-secret"
 	target, home := startBashTargetSSHServer(t, secret)
@@ -196,6 +204,56 @@ func TestCommandReviewFlow_ARealBashWaitsForAnotherPerson(t *testing.T) {
 	says(sh, "you gave it up", 1)
 	waitUntil(t, 10*time.Second, "the review to be over", func() bool { return len(pending(oncall)) == 0 })
 	decide(oncall, r, "approve", http.StatusConflict)
+
+	// The same decisions on the screens: approved in the User Portal, rejected in the Admin UI. The
+	// line is on neither page before it is asked for.
+	t.Run("on the screens", func(t *testing.T) {
+		chrome := findChrome()
+		if chrome == "" || screens == nil {
+			t.Skip("no Chrome, or the applications are not built (make ui-build)")
+		}
+		for _, screen := range []struct{ name, path, line, done string }{
+			{"portal", "/portal/approvals", "touch from-portal # " + strings.Repeat("x", 90), "Commande approuvée sur " + account},
+			{"admin", "/ui/sessions/commands", "touch from-admin # " + strings.Repeat("x", 90), "Commande rejetée sur " + account},
+		} {
+			refused := strings.Count(sh.output(), "it was rejected")
+			page := startHeadlessChrome(t, chrome)
+			page.dump = os.Getenv("COMMAND_REVIEW_BROWSER_DUMP")
+			page.viewport(1280, 1000)
+			page.call("Page.navigate", map[string]any{"url": gateway.baseURL + screen.path})
+			page.signIn("rshell-oncall", "rshell-oncall-long-password")
+			page.waitTrue("an empty list", `document.body.innerText.includes("Aucune commande ne vous attend.")`, 20*time.Second)
+			typeKeys(sh, screen.line+"\r")
+			page.waitTrue("the waiting command, without a reload", `document.body.innerText.includes("Ligne avec touch")`, 20*time.Second)
+			if string(page.eval(fmt.Sprintf(`document.documentElement.innerHTML.includes(%q)`, screen.line))) != "false" {
+				t.Errorf("%s: the line is on the page before it is read", screen.name)
+			}
+			page.clickButton("Lire la ligne")
+			page.waitTrue("the line", fmt.Sprintf(`[...document.querySelectorAll('[data-slot="command-reviews"] li code')].some((c) => c.innerText === %q)`, screen.line), 10*time.Second)
+			page.screenshot(page.dump, "command-review-"+screen.name+".png")
+			// On a phone, the line wraps: what is cut or needs a sideways scroll is not read.
+			page.viewport(390, 1000)
+			page.waitTrue("the line within the width of a phone", `(() => { const c = document.querySelector('[data-slot="command-reviews"] li code').getBoundingClientRect();
+				return c.left >= 0 && c.right <= 390 && document.documentElement.scrollWidth <= 390; })()`, 5*time.Second)
+			page.screenshot(page.dump, "command-review-"+screen.name+"-390.png")
+			if screen.name == "portal" {
+				page.clickButton("Approuver")
+				page.clickButton("Approuver la ligne")
+			} else {
+				page.clickButton("Rejeter")
+			}
+			page.waitTrue("the decision", fmt.Sprintf(`document.body.innerText.includes(%q)`, screen.done), 10*time.Second)
+			if screen.name == "portal" {
+				appears("from-portal")
+				time.Sleep(350 * time.Millisecond)
+			} else {
+				says(sh, "it was rejected", refused+1)
+			}
+		}
+		if made("from-admin") {
+			t.Error("a line rejected on the screen ran")
+		}
+	})
 
 	// The session is ended by somebody else while its line waits, then the line is approved.
 	cutID, cut := connect()
