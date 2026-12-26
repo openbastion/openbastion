@@ -181,7 +181,7 @@ func (s *AuthenticationService) VerifyPasskeyLogin(ctx context.Context, challeng
 	if err := s.mfa.UpdateWebAuthnCredential(ctx, owner.ID, key); err != nil {
 		return "", 0, err
 	}
-	token, ttl, err := s.issueWith(ctx, owner, roles, ActionLoginPasskey,
+	token, ttl, err := s.issueWith(ctx, owner, roles, ActionLoginPasskey, true,
 		map[string]string{"device": deviceID(held.ID), "device_name": held.Name})
 	if errors.Is(err, ErrAccountDisabled) {
 		return "", 0, s.passkeyRefusedWith(ctx, owner, reasonAccountDisabled)

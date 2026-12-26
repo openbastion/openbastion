@@ -68,7 +68,7 @@ func TestUserAdministrationHTTP(t *testing.T) {
 	var login struct{ AccessToken string }
 	_ = json.Unmarshal([]byte(step("/auth/v1/login", `{"username":"dba","password":"dba-pass"}`, 200, "")), &login)
 	verify := `{"token":"` + login.AccessToken + `"}`
-	step("/auth/v1/verify", verify, 200, `"roles":["dba"]`)
+	step("/auth/v1/verify", verify, 200, `"roles":["dba"],"secondFactor":false`)
 	users.down = true
 	step("/auth/v1/verify", verify, 503, "cannot be checked now")
 	step("/auth/v1/verify", `{"token":"forged"}`, 401, "")

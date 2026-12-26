@@ -30,11 +30,14 @@ type ProofHTTPClient struct {
 }
 
 type policyProofRequest struct {
-	ActorUserID string          `json:"actor_user_id"`
-	PolicyID    string          `json:"policy_id,omitempty"`
-	Reason      string          `json:"reason,omitempty"`
-	Creates     *createdPolicy  `json:"creates,omitempty"`
-	Proof       json.RawMessage `json:"proof,omitempty"`
+	ActorUserID string         `json:"actor_user_id"`
+	PolicyID    string         `json:"policy_id,omitempty"`
+	Reason      string         `json:"reason,omitempty"`
+	Creates     *createdPolicy `json:"creates,omitempty"`
+	// CreatesConditional is Creates for a policy with conditions. An Authentication Service that does not
+	// know the field answers 400; it would ignore conditions in Creates, and prove less than is created.
+	CreatesConditional *createdPolicy  `json:"creates_conditional,omitempty"`
+	Proof              json.RawMessage `json:"proof,omitempty"`
 }
 
 type createdPolicy struct {
@@ -43,6 +46,7 @@ type createdPolicy struct {
 	ResourcePattern string `json:"resource_pattern"`
 	ActionPattern   string `json:"action_pattern"`
 	Effect          string `json:"effect"`
+	Conditions      string `json:"conditions,omitempty"` // canonical (ADR-0236)
 }
 
 type policyProofChallenge struct {
@@ -62,8 +66,15 @@ func (c *ProofHTTPClient) Prove(ctx context.Context, w domain.Withdrawal, proof 
 // ProveCreation is application.ProofVerifier.ProveCreation. An Authentication Service of before
 // ADR-0232 answers 400: nothing is created.
 func (c *ProofHTTPClient) ProveCreation(ctx context.Context, actorID string, p domain.Policy, proof []byte) error {
-	return c.ask(ctx, policyProofRequest{ActorUserID: actorID, Proof: proof, Creates: &createdPolicy{
-		Name: p.Name, Role: p.Role, ResourcePattern: p.ResourcePattern, ActionPattern: p.ActionPattern, Effect: string(p.Effect)}})
+	created := &createdPolicy{Name: p.Name, Role: p.Role, ResourcePattern: p.ResourcePattern, ActionPattern: p.ActionPattern,
+		Effect: string(p.Effect), Conditions: p.Conditions.Canonical()}
+	asked := policyProofRequest{ActorUserID: actorID, Proof: proof}
+	if p.Conditions == nil {
+		asked.Creates = created
+	} else {
+		asked.CreatesConditional = created
+	}
+	return c.ask(ctx, asked)
 }
 
 // ask: only a 204 is a proof.

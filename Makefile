@@ -102,6 +102,7 @@ build: proto-gen ## Compile tous les modules, estampillés de leur version
 		./pkg/migrate/... \
 		./pkg/refusalbudget/... \
 		./pkg/accesschange/... \
+		./pkg/accesscontext/... \
 		./pkg/dbpool/... \
 		./tools/db-pool-budget/... \
 		./pkg/webhook/... \
@@ -145,6 +146,7 @@ vet: proto-gen ## go vet sur tous les modules
 	$(GO) vet ./pkg/migrate/...
 	$(GO) vet ./pkg/refusalbudget/...
 	$(GO) vet ./pkg/accesschange/...
+	$(GO) vet ./pkg/accesscontext/...
 	$(GO) vet ./pkg/dbpool/...
 	$(GO) vet ./tools/db-pool-budget/...
 	$(GO) vet ./pkg/webhook/...
@@ -189,6 +191,7 @@ test: proto-gen ## Tests unitaires de tous les modules (hermétique ; PostgreSQL
 		./pkg/migrate/... \
 		./pkg/refusalbudget/... \
 		./pkg/accesschange/... \
+		./pkg/accesscontext/... \
 		./pkg/dbpool/... \
 		./tools/db-pool-budget/... \
 		./pkg/webhook/... \

@@ -125,7 +125,7 @@ func (w *resyncWorld) withRoles(t *testing.T, n int) (out int) {
 }
 
 func (w *resyncWorld) tokenRoles(token string) ([]string, error) {
-	_, _, roles, err := w.svc.VerifyToken(context.Background(), token)
+	_, _, roles, _, err := w.svc.VerifyToken(context.Background(), token)
 	return roles, err
 }
 

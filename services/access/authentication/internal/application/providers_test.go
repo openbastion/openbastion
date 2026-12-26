@@ -58,7 +58,7 @@ func (w *providersWorld) startAt(t *testing.T, provider string) string {
 
 func (w *providersWorld) who(t *testing.T, token string) (string, []string) {
 	t.Helper()
-	_, name, roles, _, _, err := w.tokens.Verify(token)
+	_, name, roles, _, _, _, err := w.tokens.Verify(token)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestProviders_TheAccountsMadeBeforeAreTheAdoptingEntrysOnly(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		userID, name, _, _, _, _ := w.tokens.Verify(tok)
+		userID, name, _, _, _, _, _ := w.tokens.Verify(tok)
 		if adopt == "corp" && (userID != legacy.ID || name != "oidc:42") {
 			t.Fatalf("adopting: account %s %q, want the legacy one", userID, name)
 		}
@@ -206,7 +206,7 @@ func TestProviders_TheAccountsMadeBeforeAreTheAdoptingEntrysOnly(t *testing.T) {
 		// partner never adopts: its sub 42 is never the legacy account.
 		w.b.next = application.OIDCIdentity{Subject: "42", Groups: []string{"contractors"}}
 		tok, _, _ = w.svc.FinishOIDC(ctx, "code", w.startAt(t, "partner"))
-		if userID, _, _, _, _, _ := w.tokens.Verify(tok); userID == legacy.ID {
+		if userID, _, _, _, _, _, _ := w.tokens.Verify(tok); userID == legacy.ID {
 			t.Fatal("partner's sub 42 reached the legacy account")
 		}
 	}

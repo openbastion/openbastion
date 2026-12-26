@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/accesscontext"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/application"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/infrastructure"
 )
@@ -210,4 +211,14 @@ func TestTerminateOverHTTP_AProxyThatCannotBeToldIsA503_NothingIsEnded_AndTheCau
 	if rec := send(good, http.MethodDelete, "/sessions/"+id, `{"callerId":"alice","actorRoles":["dba"]}`); rec.Code != http.StatusOK {
 		t.Fatalf("the same call with the proxy back: %d %q, want 200", rec.Code, rec.Body.String())
 	}
+}
+
+func (a terminateAuthz) CheckAccessUnder(ctx context.Context, _ accesscontext.Facts, roles []string, resource, action string) (application.AccessDecision, error) {
+	allowed, reason, err := a.CheckAccess(ctx, roles, resource, action)
+	return application.AccessDecision{Allowed: allowed, Reason: reason}, err
+}
+
+func (a *recordingAuthz) CheckAccessUnder(ctx context.Context, _ accesscontext.Facts, roles []string, resource, action string) (application.AccessDecision, error) {
+	allowed, reason, err := a.CheckAccess(ctx, roles, resource, action)
+	return application.AccessDecision{Allowed: allowed, Reason: reason}, err
 }

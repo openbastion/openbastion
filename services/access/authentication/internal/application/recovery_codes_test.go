@@ -109,6 +109,7 @@ func TestRecoveryCodes_ACodeEndsALoginOnce_AndANewGenerationReplacesTheOld(t *te
 	if err != nil || token == "" {
 		t.Fatalf("login by %q: %v", typed, err)
 	}
+	saysSecondFactor(t, w.tokens, token, false)
 	if d := audit.last(t, application.ActionLoginRecoveryCode); d["recovery_codes_remaining"] != "9" {
 		t.Fatalf("audit details %v", d)
 	}

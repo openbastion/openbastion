@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/openbastion/openbastion/pkg/accesscontext"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/application"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/infrastructure"
@@ -227,4 +228,9 @@ func TestReadOverHTTP_ReadingChangesNothing_AndOtherMethodsAreNotReads(t *testin
 			t.Fatalf("%s: %d, want 405", m, rec.Code)
 		}
 	}
+}
+
+func (a *readAuthz) CheckAccessUnder(ctx context.Context, _ accesscontext.Facts, roles []string, resource, action string) (application.AccessDecision, error) {
+	allowed, reason, err := a.CheckAccess(ctx, roles, resource, action)
+	return application.AccessDecision{Allowed: allowed, Reason: reason}, err
 }

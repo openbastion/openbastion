@@ -32,6 +32,7 @@ const (
 	CauseAccountDisabled = "account_disabled"
 	CausePolicy          = "policy"
 	CauseCapability      = "capability"
+	CauseConditions      = "conditions_not_met" // a policy allows it, elsewhere or at another time (ADR-0236)
 	// Of the administrator who asked for a session on somebody's behalf, until it is approved (ADR-0207).
 	CauseInitiatorInactive = "initiator_inactive"
 	CauseInitiatorPolicy   = "initiator_policy"
@@ -57,11 +58,11 @@ func ExplainedBy(ref, cause string) string {
 	kind, id, _ := strings.Cut(ref, ":")
 	switch kind {
 	case ChangePolicy:
-		if cause == CausePolicy || cause == CauseCapability {
+		if cause == CausePolicy || cause == CauseCapability || cause == CauseConditions {
 			return id
 		}
 	case ChangeUser: // the roles are the user's: losing one is refused by a policy
-		if cause == CauseUserInactive || cause == CausePolicy || cause == CauseCapability {
+		if cause == CauseUserInactive || cause == CausePolicy || cause == CauseCapability || cause == CauseConditions {
 			return id
 		}
 	case ChangeAccount:

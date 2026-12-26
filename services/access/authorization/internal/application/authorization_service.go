@@ -13,6 +13,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/accesscontext"
 	"github.com/openbastion/openbastion/services/access/authorization/internal/domain"
 )
 
@@ -20,10 +21,21 @@ type AuthorizationService struct {
 	policies domain.PolicyRepository
 	audit    AuditEmitter
 	proofs   ProofVerifier // of a withdrawal that gives an access back; nil, none is possible
+	now      func() time.Time
 }
 
 func NewAuthorizationService(policies domain.PolicyRepository, audit AuditEmitter) *AuthorizationService {
-	return &AuthorizationService{policies: policies, audit: audit}
+	return &AuthorizationService{policies: policies, audit: audit, now: time.Now}
+}
+
+// WithClock sets the clock the schedules of the policies are read against (ADR-0236).
+func (s *AuthorizationService) WithClock(now func() time.Time) *AuthorizationService {
+	s.now = now
+	return s
+}
+
+func (s *AuthorizationService) facts(known accesscontext.Facts) domain.Facts {
+	return domain.Facts{Now: s.now(), Facts: known}
 }
 
 // PolicyAdminResource gates who may create or modify policies — the
@@ -81,7 +93,7 @@ func checkPolicy(p domain.Policy) error {
 	if p.Effect == domain.EffectAllow && domain.CoversBreakGlassUnnamed(p.ResourcePattern) {
 		return domain.ErrBreakGlassNotNamed
 	}
-	return nil
+	return p.CheckConditions()
 }
 
 // checkAuthorStaysIn refuses a deny that takes from its author, who holds actorRoles, the right to
@@ -107,9 +119,14 @@ func checkAuthorStaysIn(p domain.Policy, actorRoles []string) error {
 //
 // createdBy is the author's login name, kept with the policy; actorID is who the audit names, and proves.
 func (s *AuthorizationService) CreatePolicy(ctx context.Context, actorRoles []string, name, role, resourcePattern, actionPattern string, effect domain.Effect, createdBy, actorID string, proof []byte) (*domain.Policy, error) {
+	return s.CreatePolicyUnder(ctx, actorRoles, name, role, resourcePattern, actionPattern, effect, nil, createdBy, actorID, proof)
+}
+
+// CreatePolicyUnder is CreatePolicy with the conditions of an allow (ADR-0236), nil for none.
+func (s *AuthorizationService) CreatePolicyUnder(ctx context.Context, actorRoles []string, name, role, resourcePattern, actionPattern string, effect domain.Effect, conditions *domain.Conditions, createdBy, actorID string, proof []byte) (*domain.Policy, error) {
 	p := &domain.Policy{
 		ID: randomID("policy"), Name: name, Role: role,
-		ResourcePattern: resourcePattern, ActionPattern: actionPattern, Effect: effect, CreatedBy: createdBy,
+		ResourcePattern: resourcePattern, ActionPattern: actionPattern, Effect: effect, Conditions: conditions, CreatedBy: createdBy,
 		CreatedAt: time.Now().UTC(),
 	}
 	if err := checkPolicy(*p); err != nil {
@@ -223,6 +240,10 @@ type Decision struct {
 	Allowed          bool
 	RequiresApproval bool // reserved; ADR-0138 N+1 assignment is resolved by Workflow Service, not this flag
 	Reason           string
+	Outcome          domain.Outcome
+	Unmet            []domain.Unmet // the kinds of conditions that are missing, of conditions_not_met
+	Conditional      bool           // the facts of the request decided
+	Until            time.Time      // when the schedule that allows ends; zero, never (ADR-0236 §9)
 }
 
 // InertBreakGlassAllows returns the stored allow policies that ADR-0191 makes inert for
@@ -244,8 +265,13 @@ func (s *AuthorizationService) InertBreakGlassAllows(ctx context.Context) ([]*do
 	return out, nil
 }
 
-// CheckAccess answers one question for the caller's roles, by domain.Evaluate, the one rule.
+// CheckAccess is CheckAccessIn when nothing is known of the request.
 func (s *AuthorizationService) CheckAccess(ctx context.Context, actorRoles []string, resource, action string) (Decision, error) {
+	return s.CheckAccessIn(ctx, actorRoles, resource, action, accesscontext.Facts{})
+}
+
+// CheckAccessIn answers one question for the caller's roles, by domain.Evaluate, the one rule.
+func (s *AuthorizationService) CheckAccessIn(ctx context.Context, actorRoles []string, resource, action string, known accesscontext.Facts) (Decision, error) {
 	if resource == "" || action == "" {
 		return Decision{Allowed: false, Reason: "resource and action are required"}, nil
 	}
@@ -253,24 +279,29 @@ func (s *AuthorizationService) CheckAccess(ctx context.Context, actorRoles []str
 	if err != nil {
 		return Decision{}, err
 	}
-	return decide(policies, resource, action), nil
+	return decide(policies, resource, action, s.facts(known)), nil
 }
 
 // decide is CheckAccess's rule on policies already read: Capabilities asks it many times on one
 // read of the store.
-func decide(policies []*domain.Policy, resource, action string) Decision {
+func decide(policies []*domain.Policy, resource, action string, f domain.Facts) Decision {
 	if resource == "" || action == "" {
 		return Decision{Allowed: false, Reason: "resource and action are required"}
 	}
-	switch domain.Evaluate(policies, resource, action).Outcome {
+	e := domain.Evaluate(policies, resource, action, f)
+	d := Decision{Outcome: e.Outcome, Unmet: e.Unmet, Conditional: e.Conditional, Until: e.Until}
+	switch e.Outcome {
 	case domain.OutcomeAllowed:
-		return Decision{Allowed: true, Reason: "allow policy matched"}
+		d.Allowed, d.Reason = true, "allow policy matched"
 	case domain.OutcomeDenied:
 		// Not which one: this goes to whoever is refused (ADR-0225 §11).
-		return Decision{Allowed: false, Reason: "an explicit policy denies this access"}
+		d.Reason = "an explicit policy denies this access"
+	case domain.OutcomeConditions:
+		d.Reason = "the conditions of the access are not met"
 	default:
-		return Decision{Allowed: false, Reason: "no policy matches this resource for the caller's roles"}
+		d.Reason = "no policy matches this resource for the caller's roles"
 	}
+	return d
 }
 
 // MaxCapabilityQueries bounds one Capabilities call (ADR-0131): the Gateway's catalogue is a
@@ -291,9 +322,16 @@ type CapabilityQuery struct {
 // ErrInvalidCapabilityQuery: an empty, oversized or malformed list of questions.
 var ErrInvalidCapabilityQuery = errors.New("invalid capability query")
 
+// Capability is the answer to a CapabilityQuery. Unmet: refused for want of these conditions alone, so it
+// may be allowed later, or from elsewhere (ADR-0236); never said of a Prefix.
+type Capability struct {
+	Allowed bool
+	Unmet   []domain.Unmet
+}
+
 // Capabilities answers each query for actorRoles on one read of the policy store, in order. A
 // store error is an error (fail closed: nothing is answered), never "no".
-func (s *AuthorizationService) Capabilities(ctx context.Context, actorRoles []string, queries []CapabilityQuery) ([]bool, error) {
+func (s *AuthorizationService) Capabilities(ctx context.Context, actorRoles []string, queries []CapabilityQuery, known accesscontext.Facts) ([]Capability, error) {
 	if len(queries) == 0 || len(queries) > MaxCapabilityQueries {
 		return nil, fmt.Errorf("%w: between 1 and %d queries", ErrInvalidCapabilityQuery, MaxCapabilityQueries)
 	}
@@ -306,12 +344,13 @@ func (s *AuthorizationService) Capabilities(ctx context.Context, actorRoles []st
 	if err != nil {
 		return nil, err
 	}
-	answers := make([]bool, len(queries))
+	answers, facts := make([]Capability, len(queries)), s.facts(known)
 	for i, q := range queries {
 		if q.Prefix {
-			answers[i] = domain.AllowsSomeUnder(policies, q.Resource, q.Action)
+			answers[i].Allowed = domain.AllowsSomeUnder(policies, q.Resource, q.Action)
 		} else {
-			answers[i] = decide(policies, q.Resource, q.Action).Allowed
+			d := decide(policies, q.Resource, q.Action, facts)
+			answers[i] = Capability{d.Allowed, d.Unmet}
 		}
 	}
 	return answers, nil

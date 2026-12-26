@@ -137,6 +137,9 @@ func (s *InMemoryStore) SaveIfStatus(ctx context.Context, sess *domain.Session, 
 		return false, nil
 	}
 	cp := *sess
+	if expected == domain.StatusActive && current.ExpiresAt.Before(cp.ExpiresAt) {
+		cp.ExpiresAt = current.ExpiresAt
+	}
 	s.keepReview(&cp)
 	s.attest(&cp)
 	s.sessions[sess.ID] = &cp

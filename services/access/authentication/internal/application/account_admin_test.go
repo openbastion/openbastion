@@ -453,7 +453,7 @@ func TestActivation_EndsWhatThePasswordOfBeforeOpened_AndLeavesTheSecondFactor(t
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, _, err := w.svc.VerifyToken(ctx, token); name == "dba" && err != nil {
+		if _, _, _, _, err := w.svc.VerifyToken(ctx, token); name == "dba" && err != nil {
 			t.Fatalf("a code not used yet ended a token: %v", err)
 		}
 		w.audit.down = true
@@ -465,7 +465,7 @@ func TestActivation_EndsWhatThePasswordOfBeforeOpened_AndLeavesTheSecondFactor(t
 			t.Fatal(err)
 		}
 	}
-	if _, _, _, err := w.svc.VerifyToken(ctx, token); !errors.Is(err, application.ErrTokenRevoked) {
+	if _, _, _, _, err := w.svc.VerifyToken(ctx, token); !errors.Is(err, application.ErrTokenRevoked) {
 		t.Fatalf("a token of before: %v", err)
 	}
 	*w.now = w.now.Add(30 * time.Second)

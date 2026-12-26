@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"sync"
 	"time"
 
 	"github.com/lib/pq"
@@ -55,6 +56,15 @@ func NewPostgresStore(db *sql.DB) *PostgresStore {
 
 // Changes is the outbox of the policies that may take a right away (ADR-0223 §4).
 var Changes = accesschange.NewOutbox("authorization_access_changes", accesschange.Policy)
+
+// inForce is every policy in force, as one table: those with conditions are apart, out of sight of an
+// earlier version of this service, which would grant without them (ADR-0236 §17).
+const inForce = `(
+		SELECT id, name, role, resource_pattern, action_pattern, effect, created_by, created_at, '' AS conditions FROM policies
+		UNION ALL
+		SELECT id, name, role, resource_pattern, action_pattern, effect, created_by, created_at, conditions FROM policies_conditional) AS p`
+
+const policyColumns = `id, name, role, resource_pattern, action_pattern, effect, created_by, created_at, conditions`
 
 // Create is domain.PolicyRepository.Create.
 func (s *PostgresStore) Create(ctx context.Context, p *domain.Policy, recorded func() error) error {
@@ -129,16 +139,15 @@ func guarded(ctx context.Context, tx *sql.Tx, guard domain.Guard) error {
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, int64(rightsLock)); err != nil {
 		return err
 	}
-	rows, err := tx.QueryContext(ctx, `
-		SELECT id, name, role, resource_pattern, action_pattern, effect, created_by, created_at FROM policies`)
+	rows, err := tx.QueryContext(ctx, `SELECT `+policyColumns+` FROM `+inForce)
 	if err != nil {
 		return err
 	}
-	inForce, err := scanPolicies(rows)
+	policies, err := scanPolicies(rows)
 	if err != nil {
 		return err
 	}
-	return guard(inForce)
+	return guard(policies)
 }
 
 // withdraw moves a policy to policies_withdrawn, which no decision reads, then for an allow writes its
@@ -157,9 +166,12 @@ func (s *PostgresStore) withdraw(ctx context.Context, w domain.Withdrawal, guard
 	err = tx.QueryRowContext(ctx, `
 		WITH gone AS (
 			DELETE FROM policies WHERE id = $1
-			RETURNING id, name, role, resource_pattern, action_pattern, effect, created_by, created_at)
-		INSERT INTO policies_withdrawn (id, name, role, resource_pattern, action_pattern, effect, created_by, created_at, withdrawn_by, reason)
-		SELECT id, name, role, resource_pattern, action_pattern, effect, created_by, created_at, $2, $3 FROM gone
+			RETURNING id, name, role, resource_pattern, action_pattern, effect, created_by, created_at, '' AS conditions),
+		conditional AS (
+			DELETE FROM policies_conditional WHERE id = $1
+			RETURNING id, name, role, resource_pattern, action_pattern, effect, created_by, created_at, conditions)
+		INSERT INTO policies_withdrawn (`+policyColumns+`, withdrawn_by, reason)
+		SELECT `+policyColumns+`, $2, $3 FROM (SELECT * FROM gone UNION ALL SELECT * FROM conditional) AS p
 		RETURNING effect`, w.PolicyID, w.By, w.Reason).Scan(&effect)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.ErrNoSuchPolicy
@@ -189,10 +201,17 @@ func (s *PostgresStore) create(ctx context.Context, p *domain.Policy, guard doma
 	if err := guarded(ctx, tx, guard); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `
-		INSERT INTO policies (id, name, role, resource_pattern, action_pattern, effect, created_by, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, now())`,
-		p.ID, p.Name, p.Role, p.ResourcePattern, p.ActionPattern, string(p.Effect), p.CreatedBy)
+	if p.Conditions == nil {
+		_, err = tx.ExecContext(ctx, `
+			INSERT INTO policies (id, name, role, resource_pattern, action_pattern, effect, created_by, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, now())`,
+			p.ID, p.Name, p.Role, p.ResourcePattern, p.ActionPattern, string(p.Effect), p.CreatedBy)
+	} else {
+		_, err = tx.ExecContext(ctx, `
+			INSERT INTO policies_conditional (id, name, role, resource_pattern, action_pattern, effect, created_by, created_at, conditions)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, now(), $8)`,
+			p.ID, p.Name, p.Role, p.ResourcePattern, p.ActionPattern, string(p.Effect), p.CreatedBy, p.Conditions.Canonical())
+	}
 	var pqErr *pq.Error
 	if errors.As(err, &pqErr) && pqErr.Code == "23505" { // unique_violation
 		return domain.ErrAlreadyExists
@@ -220,8 +239,7 @@ func (s *PostgresStore) ForRoles(ctx context.Context, roles []string) ([]*domain
 		return nil, nil
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, name, role, resource_pattern, action_pattern, effect, created_by, created_at
-		FROM policies WHERE role = ANY($1)`, pq.Array(roles))
+		SELECT `+policyColumns+` FROM `+inForce+` WHERE role = ANY($1)`, pq.Array(roles))
 	if err != nil {
 		return nil, err
 	}
@@ -230,8 +248,7 @@ func (s *PostgresStore) ForRoles(ctx context.Context, roles []string) ([]*domain
 
 // All is domain.PolicyRepository.All.
 func (s *PostgresStore) All(ctx context.Context) ([]*domain.Policy, error) {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, name, role, resource_pattern, action_pattern, effect, created_by, created_at FROM policies`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+policyColumns+` FROM `+inForce)
 	if err != nil {
 		return nil, err
 	}
@@ -246,14 +263,14 @@ func (s *PostgresStore) List(ctx context.Context, filter domain.PolicyFilter, li
 		return nil, 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	const kept = ` FROM policies WHERE ($1 = '' OR role = $1) AND ($2 = '' OR effect = $2)`
+	const kept = ` FROM ` + inForce + ` WHERE ($1 = '' OR role = $1) AND ($2 = '' OR effect = $2)`
 	var total int
 	if err := tx.QueryRowContext(ctx, `SELECT count(*)`+kept, filter.Role, string(filter.Effect)).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	rows, err := tx.QueryContext(ctx, `
-		SELECT id, name, role, resource_pattern, action_pattern, effect, created_by, created_at`+kept+`
-		ORDER BY role COLLATE "C", resource_pattern COLLATE "C", action_pattern COLLATE "C", effect COLLATE "C" LIMIT $3 OFFSET $4`,
+		SELECT `+policyColumns+kept+`
+		ORDER BY role COLLATE "C", resource_pattern COLLATE "C", action_pattern COLLATE "C", effect COLLATE "C", conditions COLLATE "C" LIMIT $3 OFFSET $4`,
 		filter.Role, string(filter.Effect), limit, offset)
 	if err != nil {
 		return nil, 0, err
@@ -266,25 +283,33 @@ func (s *PostgresStore) List(ctx context.Context, filter domain.PolicyFilter, li
 // LIKE). Read once at startup (ADR-0191), so a sequential scan is acceptable.
 func (s *PostgresStore) WildcardAllows(ctx context.Context) ([]*domain.Policy, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, name, role, resource_pattern, action_pattern, effect, created_by, created_at
-		FROM policies WHERE effect = 'allow' AND resource_pattern LIKE '%*'`)
+		SELECT `+policyColumns+` FROM `+inForce+` WHERE effect = 'allow' AND resource_pattern LIKE '%*'`)
 	if err != nil {
 		return nil, err
 	}
 	return scanPolicies(rows)
 }
 
+// unreadable says once that a stored condition cannot be used: policies are read at every decision.
+var unreadable sync.Once
+
 func scanPolicies(rows *sql.Rows) ([]*domain.Policy, error) {
 	defer rows.Close()
 	var out []*domain.Policy
 	for rows.Next() {
 		var p domain.Policy
-		var effect string
+		var effect, conditions string
 		var createdBy sql.NullString
-		if err := rows.Scan(&p.ID, &p.Name, &p.Role, &p.ResourcePattern, &p.ActionPattern, &effect, &createdBy, &p.CreatedAt); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Role, &p.ResourcePattern, &p.ActionPattern, &effect, &createdBy, &p.CreatedAt, &conditions); err != nil {
 			return nil, err
 		}
 		p.Effect = domain.Effect(effect)
+		p.Conditions = domain.ReadConditions([]byte(conditions))
+		if err := p.Conditions.Check(); err != nil {
+			unreadable.Do(func() {
+				log.Printf("authorization: WARNING policy %q (id %s) grants nothing: %v (ADR-0236; said once)", p.Name, p.ID, err)
+			})
+		}
 		if createdBy.Valid {
 			p.CreatedBy = createdBy.String
 		}
@@ -299,7 +324,7 @@ func scanPolicies(rows *sql.Rows) ([]*domain.Policy, error) {
 // and not anything cached.
 func (s *PostgresStore) Count(ctx context.Context) (int, error) {
 	var n int
-	row := s.db.QueryRowContext(ctx, `SELECT count(*) FROM policies`)
+	row := s.db.QueryRowContext(ctx, `SELECT count(*) FROM `+inForce)
 	if err := row.Scan(&n); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return 0, nil

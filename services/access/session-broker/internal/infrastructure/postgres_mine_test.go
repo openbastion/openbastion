@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/accesscontext"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/application"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/infrastructure"
@@ -55,4 +56,9 @@ func TestPostgres_MySessions_TheRequestersRows_AndNoPageOnceOneIsTampered(t *tes
 	if r, err := broker.MySessions(ctx, bob, application.MySessionsRequest{}); err != nil || len(r.Sessions) != 1 {
 		t.Fatalf("bob's sessions: %d, %v", len(r.Sessions), err)
 	}
+}
+
+func (a allowNothing) CheckAccessUnder(ctx context.Context, _ accesscontext.Facts, roles []string, resource, action string) (application.AccessDecision, error) {
+	allowed, reason, err := a.CheckAccess(ctx, roles, resource, action)
+	return application.AccessDecision{Allowed: allowed, Reason: reason}, err
 }

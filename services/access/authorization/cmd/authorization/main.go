@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"log"
 	"os"
+	_ "time/tzdata" // the time zones of the schedules (ADR-0236), whatever the image holds
 
 	"github.com/openbastion/openbastion/pkg/buildinfo"
 	"github.com/openbastion/openbastion/pkg/command"

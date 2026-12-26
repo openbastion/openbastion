@@ -13,6 +13,8 @@ import "strings"
 //     wildcard that the prefix starts with): false, whatever allows;
 //   - otherwise true when an allow policy for the action can match some resource of the prefix.
 //
+// An allow with conditions counts whether they are met or not (ADR-0236): they may be, later.
+//
 // A deny on part of the prefix does not make it false: the rest may still be allowed. So the
 // answer may say "some" where every allowed resource is also denied one by one; the UI then shows
 // an action the server refuses, which is what it did before this decision.

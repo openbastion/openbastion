@@ -431,24 +431,24 @@ func TestToken_IsRefusedAtTheNextRequestOnceTheAccountIsDisabled_AndStaysSoOnceE
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, name, roles, err := w.svc.VerifyToken(ctx, old); err != nil || name != "dba" || !slices.Equal(roles, []string{"dba"}) {
+	if _, name, roles, _, err := w.svc.VerifyToken(ctx, old); err != nil || name != "dba" || !slices.Equal(roles, []string{"dba"}) {
 		t.Fatalf("before: %s %v %v", name, roles, err)
 	}
 	w.disable(t, "dba")
-	if _, _, roles, err := w.svc.VerifyToken(ctx, old); !errors.Is(err, application.ErrTokenRevoked) || roles != nil {
+	if _, _, roles, _, err := w.svc.VerifyToken(ctx, old); !errors.Is(err, application.ErrTokenRevoked) || roles != nil {
 		t.Fatalf("disabled: %v %v", roles, err)
 	}
 	if done, err := w.svc.EnableUser(ctx, "admin-cli", "dba", "came back to the team"); err != nil || !done {
 		t.Fatalf("enable: %v %v", done, err)
 	}
-	if _, _, _, err := w.svc.VerifyToken(ctx, old); !errors.Is(err, application.ErrTokenRevoked) {
+	if _, _, _, _, err := w.svc.VerifyToken(ctx, old); !errors.Is(err, application.ErrTokenRevoked) {
 		t.Fatalf("the token of before, once enabled again: %v", err)
 	}
 	fresh, _, err := w.svc.Login(ctx, "dba", "dba-pass")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := w.svc.VerifyToken(ctx, fresh); err != nil {
+	if _, _, _, _, err := w.svc.VerifyToken(ctx, fresh); err != nil {
 		t.Fatalf("a new token: %v", err)
 	}
 }
@@ -458,7 +458,7 @@ func TestToken_ARoleTakenAwayStopsAtOnce_AndOneGivenWaitsForALogin(t *testing.T)
 	ctx := context.Background()
 	roles := func(token string) []string {
 		t.Helper()
-		_, _, r, err := w.svc.VerifyToken(ctx, token)
+		_, _, r, _, err := w.svc.VerifyToken(ctx, token)
 		if err != nil || r == nil {
 			t.Fatalf("verify: %v %v", r, err)
 		}
@@ -489,11 +489,11 @@ func TestToken_AnAccountThatCannotBeRead_IsNoAnswer_AndOneThatIsGoneIsARefusal(t
 	ctx := context.Background()
 	token, _, _ := w.svc.Login(ctx, "dba", "dba-pass")
 	broken := application.NewAuthenticationService(brokenUsers{w.store}, infrastructure.Argon2Hasher{}, w.tokens, time.Hour)
-	if id, _, roles, err := broken.VerifyToken(ctx, token); !errors.Is(err, application.ErrTokenCheckUnavailable) || id != "" || roles != nil {
+	if id, _, roles, _, err := broken.VerifyToken(ctx, token); !errors.Is(err, application.ErrTokenCheckUnavailable) || id != "" || roles != nil {
 		t.Fatalf("%q %v %v", id, roles, err)
 	}
 	gone := application.NewAuthenticationService(infrastructure.NewInMemoryStore(), infrastructure.Argon2Hasher{}, w.tokens, time.Hour)
-	if _, _, _, err := gone.VerifyToken(ctx, token); !errors.Is(err, application.ErrTokenRevoked) {
+	if _, _, _, _, err := gone.VerifyToken(ctx, token); !errors.Is(err, application.ErrTokenRevoked) {
 		t.Fatalf("an account that is gone: %v", err)
 	}
 }

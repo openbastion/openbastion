@@ -25,9 +25,11 @@ func (p Policy) reaches(pattern string) bool {
 	return p.Effect == EffectDeny || grantsByName(p.ResourcePattern, strings.TrimSuffix(pattern, "*"))
 }
 
-// Covers reports whether p, of the same role and effect as q, already does all that q does.
+// Covers reports whether p, of the same role and effect as q, already does all that q does. One with
+// conditions only covers one that has the same.
 func (p Policy) Covers(q Policy) bool {
 	return p.Role == q.Role && p.Effect == q.Effect &&
+		(p.Conditions == nil || p.Conditions.Canonical() == q.Conditions.Canonical()) &&
 		within(q.ResourcePattern, p.ResourcePattern) && within(q.ActionPattern, p.ActionPattern) && p.reaches(q.ResourcePattern)
 }
 
@@ -55,5 +57,6 @@ func SortPolicies(policies []*Policy) {
 
 func comparePolicies(a, b *Policy) int {
 	return cmp.Or(cmp.Compare(a.Role, b.Role), cmp.Compare(a.ResourcePattern, b.ResourcePattern),
-		cmp.Compare(a.ActionPattern, b.ActionPattern), cmp.Compare(a.Effect, b.Effect), cmp.Compare(a.ID, b.ID))
+		cmp.Compare(a.ActionPattern, b.ActionPattern), cmp.Compare(a.Effect, b.Effect),
+		cmp.Compare(a.Conditions.Canonical(), b.Conditions.Canonical()), cmp.Compare(a.ID, b.ID))
 }

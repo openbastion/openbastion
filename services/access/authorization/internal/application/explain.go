@@ -8,10 +8,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/openbastion/openbastion/pkg/accesscontext"
 	"github.com/openbastion/openbastion/services/access/authorization/internal/domain"
 )
 
@@ -62,6 +65,40 @@ func (q Question) check(minRoles, maxRoles int) error {
 	return nil
 }
 
+// Assumed is the request a reading supposes (ADR-0236 §15): when, from where, and after which login. The
+// zero value is now, from nowhere known, without a second factor.
+type Assumed struct {
+	At            time.Time
+	SourceAddress string
+	SecondFactor  bool
+}
+
+func (s *AuthorizationService) assume(a Assumed) (domain.Facts, error) {
+	f := s.facts(accesscontext.JSON{SourceAddress: a.SourceAddress, SecondFactor: a.SecondFactor}.Facts())
+	if a.SourceAddress != "" && (!f.SourceAddress.IsValid() || strings.Contains(a.SourceAddress, "%")) {
+		return f, fmt.Errorf("%w: sourceAddress is not an address", ErrInvalidReading)
+	}
+	if !a.At.IsZero() {
+		if year := a.At.UTC().Year(); year < 2000 || year > 2200 {
+			return f, fmt.Errorf("%w: at is out of its bounds", ErrInvalidReading)
+		}
+		f.Now = a.At
+	}
+	return f, nil
+}
+
+func (a Assumed) describe(into map[string]string) {
+	if !a.At.IsZero() {
+		into["assumed_at"] = a.At.UTC().Format(time.RFC3339)
+	}
+	if a.SourceAddress != "" {
+		into["assumed_source_address"] = a.SourceAddress
+	}
+	if a.SecondFactor {
+		into["assumed_second_factor"] = "true"
+	}
+}
+
 // PolicyPage is one page of the policies, in the order of their unique key.
 type PolicyPage struct {
 	Items []*domain.Policy
@@ -91,6 +128,8 @@ func (s *AuthorizationService) ListPolicies(ctx context.Context, actor Actor, fi
 // Explanation is the answer to a question, and why.
 type Explanation struct {
 	Outcome domain.Outcome
+	Unmet   []domain.Unmet
+	Until   time.Time // when the schedule that allows ends; zero, never
 	Roles   []string
 	Applied []domain.Applied // the deciding first, MaxShownPolicies at most
 	Total   int
@@ -98,12 +137,16 @@ type Explanation struct {
 
 // Explain answers q as CheckAccess would, with every policy that covers it. userID is the account whose
 // roles they are, if the question was about one: it only goes to the audit.
-func (s *AuthorizationService) Explain(ctx context.Context, actor Actor, userID string, q Question) (Explanation, error) {
+func (s *AuthorizationService) Explain(ctx context.Context, actor Actor, userID string, q Question, assumed Assumed) (Explanation, error) {
 	least, most := 1, MaxQuestionRoles
 	if userID != "" {
 		least, most = 0, MaxAccountRoles
 	}
 	if err := q.check(least, most); err != nil {
+		return Explanation{}, err
+	}
+	facts, err := s.assume(assumed)
+	if err != nil {
 		return Explanation{}, err
 	}
 	if err := s.requirePolicyRight(ctx, actor.Roles, PolicyReadAction); err != nil {
@@ -113,16 +156,18 @@ func (s *AuthorizationService) Explain(ctx context.Context, actor Actor, userID 
 	if err != nil {
 		return Explanation{}, err
 	}
-	e := domain.Evaluate(policies, q.Resource, q.Action)
+	e := domain.Evaluate(policies, q.Resource, q.Action, facts)
 	domain.SortApplied(e.Applied)
 	roles := slices.Clone(q.Roles)
 	slices.Sort(roles)
 	roles = slices.Compact(roles)
-	out := Explanation{Outcome: e.Outcome, Roles: roles, Total: len(e.Applied), Applied: e.Applied[:min(len(e.Applied), MaxShownPolicies)]}
-	return out, s.recordReading(ctx, actor, ActionDecisionExplained, map[string]string{
+	out := Explanation{Outcome: e.Outcome, Unmet: e.Unmet, Until: e.Until, Roles: roles, Total: len(e.Applied), Applied: e.Applied[:min(len(e.Applied), MaxShownPolicies)]}
+	details := map[string]string{
 		"user_id": userID, "resource": q.Resource, "action": q.Action, "roles": rolesForAudit(roles),
 		"role_count": strconv.Itoa(len(roles)), "policy_count": strconv.Itoa(out.Total),
-	})
+	}
+	assumed.describe(details)
+	return out, s.recordReading(ctx, actor, ActionDecisionExplained, details)
 }
 
 // Refusal is why CreatePolicy, or WithdrawPolicy, would refuse. Empty: it would do it.
@@ -133,6 +178,7 @@ const (
 	RefusedInvalidText    Refusal = "invalid_text"
 	RefusedInvalidPattern Refusal = "invalid_pattern"
 	RefusedBreakGlass     Refusal = "break_glass_not_named"
+	RefusedConditions     Refusal = "invalid_conditions" // ADR-0236
 	RefusedNoRight        Refusal = "right_missing"
 	RefusedLocksAuthorOut Refusal = "locks_author_out"
 	RefusedDuplicate      Refusal = "already_exists"
@@ -147,6 +193,7 @@ var refusals = []struct {
 	{domain.ErrInvalidPolicyText, RefusedInvalidText},
 	{domain.ErrInvalidPolicyPattern, RefusedInvalidPattern},
 	{domain.ErrBreakGlassNotNamed, RefusedBreakGlass},
+	{domain.ErrInvalidConditions, RefusedConditions},
 	{ErrAccessDenied, RefusedNoRight},
 	{ErrLocksAuthorOut, RefusedLocksAuthorOut},
 	{domain.ErrAlreadyExists, RefusedDuplicate},
@@ -183,8 +230,8 @@ type Simulation struct {
 
 // Simulate tries candidate without writing it: the checks of CreatePolicy, then the policies as they
 // are, read once.
-func (s *AuthorizationService) Simulate(ctx context.Context, actor Actor, candidate domain.Policy, questions []Question) (Simulation, error) {
-	return s.simulate(ctx, actor, questions, func(all []*domain.Policy) (change, error) {
+func (s *AuthorizationService) Simulate(ctx context.Context, actor Actor, candidate domain.Policy, questions []Question, assumed Assumed) (Simulation, error) {
+	return s.simulate(ctx, actor, questions, assumed, func(all []*domain.Policy) (change, error) {
 		c := change{others: all, after: all, details: map[string]string{}}
 		var err error
 		if c.refusal, err = refusalOf(candidate, actor.Roles, all); err == nil && checkPolicy(candidate) == nil {
@@ -203,11 +250,11 @@ func (s *AuthorizationService) Simulate(ctx context.Context, actor Actor, candid
 // SimulateWithdrawal tries the withdrawal of the policy id without doing it (ADR-0231 §9): the checks
 // of WithdrawPolicy, then what the others would answer without it. Redundant is then a policy that
 // makes the withdrawal change nothing.
-func (s *AuthorizationService) SimulateWithdrawal(ctx context.Context, actor Actor, id string, questions []Question) (Simulation, error) {
+func (s *AuthorizationService) SimulateWithdrawal(ctx context.Context, actor Actor, id string, questions []Question, assumed Assumed) (Simulation, error) {
 	if !domain.ValidText(id) {
 		return Simulation{}, fmt.Errorf("%w: a policy identifier is 1 to %d bytes", ErrInvalidReading, domain.MaxTextBytes)
 	}
-	return s.simulate(ctx, actor, questions, func(all []*domain.Policy) (change, error) {
+	return s.simulate(ctx, actor, questions, assumed, func(all []*domain.Policy) (change, error) {
 		c := change{others: all, after: all, details: map[string]string{}}
 		p, rest, err := withdrawable(all, actor.Roles, id)
 		if p != nil {
@@ -220,7 +267,9 @@ func (s *AuthorizationService) SimulateWithdrawal(ctx context.Context, actor Act
 }
 
 func describe(p domain.Policy) map[string]string {
-	return map[string]string{"role": p.Role, "effect": string(p.Effect), "resource_pattern": p.ResourcePattern, "action_pattern": p.ActionPattern}
+	out := p.Conditions.Details()
+	maps.Copy(out, map[string]string{"role": p.Role, "effect": string(p.Effect), "resource_pattern": p.ResourcePattern, "action_pattern": p.ActionPattern})
+	return out
 }
 
 // change is what a trial weighs: the policy that would come or go, nil if none could, the others, and
@@ -232,7 +281,7 @@ type change struct {
 	details       map[string]string // for the audit
 }
 
-func (s *AuthorizationService) simulate(ctx context.Context, actor Actor, questions []Question, weigh func(all []*domain.Policy) (change, error)) (Simulation, error) {
+func (s *AuthorizationService) simulate(ctx context.Context, actor Actor, questions []Question, assumed Assumed, weigh func(all []*domain.Policy) (change, error)) (Simulation, error) {
 	if len(questions) > MaxSimulatedQuestions {
 		return Simulation{}, fmt.Errorf("%w: at most %d questions", ErrInvalidReading, MaxSimulatedQuestions)
 	}
@@ -240,6 +289,10 @@ func (s *AuthorizationService) simulate(ctx context.Context, actor Actor, questi
 		if err := q.check(1, MaxQuestionRoles); err != nil {
 			return Simulation{}, err
 		}
+	}
+	facts, err := s.assume(assumed)
+	if err != nil {
+		return Simulation{}, err
 	}
 	if err := s.requirePolicyRight(ctx, actor.Roles, PolicyReadAction); err != nil {
 		return Simulation{}, err
@@ -269,10 +322,11 @@ func (s *AuthorizationService) simulate(ctx context.Context, actor Actor, questi
 	}
 	for _, q := range questions {
 		out.Trials = append(out.Trials, Trial{
-			Before: domain.Evaluate(ofRoles(all, q.Roles), q.Resource, q.Action).Outcome,
-			After:  domain.Evaluate(ofRoles(c.after, q.Roles), q.Resource, q.Action).Outcome,
+			Before: domain.Evaluate(ofRoles(all, q.Roles), q.Resource, q.Action, facts).Outcome,
+			After:  domain.Evaluate(ofRoles(c.after, q.Roles), q.Resource, q.Action, facts).Outcome,
 		})
 	}
+	assumed.describe(c.details)
 	c.details["question_count"] = strconv.Itoa(len(questions))
 	c.details["overlap_count"] = strconv.Itoa(out.SameRole.Total + out.OtherRoles.Total)
 	return out, s.recordReading(ctx, actor, ActionPolicySimulated, c.details)
@@ -282,7 +336,7 @@ func (s *AuthorizationService) simulate(ctx context.Context, actor Actor, questi
 func refusalOf(candidate domain.Policy, actorRoles []string, all []*domain.Policy) (Refusal, error) {
 	err := checkPolicy(candidate)
 	if err == nil {
-		if d := decide(ofRoles(all, actorRoles), PolicyAdminResource, PolicyCreateAction); !d.Allowed {
+		if d := decide(ofRoles(all, actorRoles), PolicyAdminResource, PolicyCreateAction, domain.Facts{}); !d.Allowed {
 			err = ErrAccessDenied
 		}
 	}

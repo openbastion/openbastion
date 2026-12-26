@@ -57,3 +57,7 @@ replace github.com/openbastion/openbastion/pkg/sshtunnel => ../../../pkg/sshtunn
 require github.com/openbastion/openbastion/pkg/cmdpolicy v0.0.0
 
 replace github.com/openbastion/openbastion/pkg/cmdpolicy => ../../../pkg/cmdpolicy
+
+require github.com/openbastion/openbastion/pkg/accesscontext v0.0.0
+
+replace github.com/openbastion/openbastion/pkg/accesscontext => ../../../pkg/accesscontext

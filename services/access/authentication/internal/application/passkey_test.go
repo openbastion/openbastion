@@ -106,10 +106,11 @@ func TestPasskey_AStrictRoleSignsInWithItsPasskeyAlone_AuditedFirst_AndTheChalle
 	if err != nil || token == "" {
 		t.Fatalf("a passkey, a strict role: %q %v — want a token and no other step", token, err)
 	}
-	subject, _, roles, _, _, err := w.tokens.Verify(token)
+	subject, _, roles, _, _, _, err := w.tokens.Verify(token)
 	if err != nil || subject != root || len(roles) != 1 || roles[0] != "platform-admin" {
 		t.Fatalf("token: %s %v %v", subject, roles, err)
 	}
+	saysSecondFactor(t, w.tokens, token, true)
 	var logged *detailedEvent
 	for i := range a.detailed {
 		if a.detailed[i].action == application.ActionLoginPasskey {
@@ -249,7 +250,7 @@ func TestPasskey_ADirectoryAccount_IsReadAgainFromItsDirectory(t *testing.T) {
 	w.dir.id.Groups = []string{dbasDN, adminsDN}
 	w.svc.WithDirectory(w.dir, application.RoleMap{adminsDN: {"platform-admin"}, dbasDN: {"dba"}})
 	token, err = signIn(t, w, f, "pk-alice", u.ID)
-	_, _, roles, _, _, _ := w.tokens.Verify(token)
+	_, _, roles, _, _, _, _ := w.tokens.Verify(token)
 	if err != nil || len(roles) != 2 {
 		t.Fatalf("roles read again: %v %v", roles, err)
 	}
