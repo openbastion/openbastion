@@ -1,6 +1,6 @@
 # ADR-0236 — Une politique qui donne un accès peut porter des conditions : horaire, réseau, second facteur
 
-**Statut** `Proposé` · 26 décembre 2026. Sujet choisi par le propriétaire du projet le même jour (« Oui, conditions d'accès »). Rien n'est mis en œuvre.
+**Statut** `Accepté` · proposé et accepté le 26 décembre 2026 par le propriétaire du projet (« Accepter ADR-0236 »), avec les cinq propositions de fin de document. Rien n'est encore mis en œuvre.
 
 **Contexte** — GAP-006. Une politique lie un rôle, une ressource et une action, et rien d'autre. « Les astreintes ouvrent la production la nuit », « la production ne s'ouvre que depuis le réseau d'administration » ou « jamais sans second facteur » ne peuvent pas s'écrire.
 
@@ -134,9 +134,9 @@ sequenceDiagram
 - **(b)** Les faits : second facteur dans le jeton, adresse par la Gateway, ligne attestée, `connect` et balayage. Les deux autres conditions s'ouvrent.
 - **(c)** Les écrans : conditions dans le formulaire et la liste, contexte supposé dans « Pourquoi cet accès ? », et, dans le User Portal, un compte sous conditions reste visible avec la mention qu'il n'est pas ouvert maintenant.
 
-**À trancher par le propriétaire**
+**Décidé par le propriétaire** (26 décembre 2026 : les cinq propositions sont retenues)
 
-| # | Question | Proposition |
+| # | Question | Réponse retenue |
 |---|---|---|
 | 1 | Les conditions restent-elles réservées aux `allow` ? | oui ; un fait manquant ne peut alors que refuser |
 | 2 | Une session ouverte s'arrête-t-elle à la fin de l'horaire ? | oui, avec l'échéance annoncée dès l'ouverture |
