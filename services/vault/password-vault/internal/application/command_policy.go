@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/openbastion/openbastion/pkg/cmdpolicy"
+	"github.com/openbastion/openbastion/pkg/cmdpolicy/judge"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/domain"
 )
 
@@ -45,6 +46,26 @@ func (s *VaultService) SetCommandPolicy(ctx context.Context, actorID string, act
 	}
 	log.Printf("password-vault: account %s command policy set by %s (%d rules)", accountID, actorID, len(normalized.Rules))
 	return normalized, nil
+}
+
+// TryCommandPolicy says what the SSH Proxy would do with these lines under a policy, stored or not. It
+// changes nothing, and the lines, which may hold a secret, are neither kept nor logged. It asks for the
+// right to set the policy: the lines are read with some effort.
+func (s *VaultService) TryCommandPolicy(ctx context.Context, actorRoles []string, accountID string, policy cmdpolicy.Policy, lines []string) ([]judge.Tried, error) {
+	if err := s.requireAdminAccess(ctx, actorRoles, accountID, "vault:account:command-policy"); err != nil {
+		return nil, err
+	}
+	a, err := s.accounts.Get(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	if a.DisabledAt != nil {
+		return nil, domain.ErrNotFound
+	}
+	if a.Protocol != "ssh" {
+		return nil, ErrNotSSH
+	}
+	return judge.Try(policy, lines)
 }
 
 func (s *VaultService) emitCommandPolicyAudit(ctx context.Context, actorID, accountID string, policy cmdpolicy.Policy, success bool) error {

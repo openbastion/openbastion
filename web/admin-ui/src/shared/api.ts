@@ -159,6 +159,8 @@ export interface Account {
   browserSftpPolicy?: BrowserSFTPPolicy;
   // Exact destinations for local SSH forwarding (ADR-0204); empty by default.
   sshTunnelPolicy?: SSHTunnelPolicy;
+  // Which commands of an SSH session are permitted, signalled or refused (ADR-0228).
+  commandPolicy?: CommandPolicy;
   // How the proxy opens an SSH target (ADR-0226): "certificate" has no stored secret. The line is
   // what its target must hold; absent when the Vault has no authority.
   sshAuthentication?: "password" | "certificate";
@@ -172,6 +174,24 @@ export interface BrowserSFTPPolicy {
 
 export interface SSHTunnelPolicy {
   destinations: { host: string; port: number }[];
+}
+
+export type CommandOutcome = "allow" | "alert" | "deny";
+
+// The command policy of an SSH account (ADR-0228): a guard-rail against mistakes, applied by the SSH
+// Proxy. `otherwise` is what becomes of a command that no rule names.
+export interface CommandPolicy {
+  rules: { command: string; outcome: CommandOutcome }[];
+  otherwise: "allow" | "deny";
+}
+
+// What the proxy would do with one line, answered by the proxy's own code.
+export interface CommandTrial {
+  effect: "sent" | "alerted" | "refused";
+  rule: number; // the rank of the rule that decided, 0 when none did
+  otherwise: boolean;
+  unreadable: string; // why the line could not be read, empty when it was
+  open: boolean; // the shell waits for the rest: the next line continues it
 }
 
 // The realm and KDCs of an RDP account (ADR-0100), as the Vault stores them: the realm in upper case,

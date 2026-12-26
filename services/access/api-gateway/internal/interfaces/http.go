@@ -2481,6 +2481,34 @@ func (g *GatewayServer) handleVaultAccountItem(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	// POST /vault/accounts/{id}/command-policy/trial says what the SSH Proxy would do with a few lines
+	// under a policy, stored or not (ADR-0228). It changes nothing, so it spends none of the budget of
+	// the account changes; the Vault asks for the same right as the change.
+	if accountID, ok := strings.CutSuffix(rest, "/command-policy/trial"); ok {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if accountID == "" || strings.Contains(accountID, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		var body struct {
+			CommandPolicy *cmdpolicy.Policy `json:"commandPolicy"`
+			Lines         []string          `json:"lines"`
+		}
+		dec := json.NewDecoder(io.LimitReader(r.Body, 256<<10))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&body); err != nil || body.CommandPolicy == nil || body.CommandPolicy.Rules == nil || body.CommandPolicy.Otherwise == "" || len(body.Lines) == 0 {
+			http.Error(w, "the body requires commandPolicy.rules, commandPolicy.otherwise and lines", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPost, g.vaultURL+"/vault/v1/accounts/"+neturl.PathEscape(accountID)+"/command-policy/trial", map[string]any{
+			"commandPolicy": body.CommandPolicy, "lines": body.Lines, "actorRoles": id.Roles,
+		})
+		return
+	}
+
 	// PUT /vault/accounts/{id}/command-policy says which commands of an SSH session are permitted,
 	// signalled or refused (ADR-0228). Only the policy is the client's; the Vault validates it, and
 	// audits before persisting.
