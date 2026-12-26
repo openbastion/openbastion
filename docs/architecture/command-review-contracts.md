@@ -1,6 +1,6 @@
 # Contrats de la revue d'une commande SSH — ADR-0228, incrément (c)
 
-**Statut** : validés par le propriétaire le 25 décembre 2026 (option A, § 1). (c1) est livré : Workflow Service, Command Recorder et Session Broker. (c2) l'est aussi : SSH Proxy, Gateway, notification, et le Vault accepte `review`. Restent les écrans (c3) ; d'ici là, une revue se décide par l'API.
+**Statut** : validés par le propriétaire le 25 décembre 2026 (option A, § 1). (c1) est livré : Workflow Service, Command Recorder et Session Broker. (c2) l'est aussi : SSH Proxy, Gateway, notification, et le Vault accepte `review`. Les écrans (c3) aussi : User Portal, page « Approbations », et Admin UI, onglet « Commandes à approuver » des sessions (§ 10).
 
 Une ligne dont l'issue est `review` attend la décision d'une autre personne avant que l'Entrée parte vers la cible. Ce document fixe qui décide, ce que chaque service dit aux autres, et ce qui se passe quand l'un d'eux manque. Les principes sont ceux d'ADR-0228 § 8 et § 9.
 
@@ -167,7 +167,7 @@ Le Workflow Service garde en plus ses propres événements `workflow.*` (créati
 |---|---|
 | (c1), livré | Workflow Service, Command Recorder, Session Broker |
 | (c2), livré | SSH Proxy, Gateway, notification ; le Vault accepte `review`. Parcours complet sur processus réels |
-| (c3) | écran des revues dans le User Portal et l'Admin UI. `review` est déjà dans l'éditeur de politique, livré avec (c2) : sans lui, l'éditeur aurait enregistré une autre issue |
+| (c3), livré | écran des revues dans le User Portal et l'Admin UI, un seul composant. Une ligne s'approuve seulement après y avoir été lue, à la révision lue ; une ligne qui ne peut pas être montrée telle quelle peut seulement être rejetée. `review` était déjà dans l'éditeur de politique, livré avec (c2) : sans lui, l'éditeur aurait enregistré une autre issue |
 
 ## 11. Hors périmètre
 

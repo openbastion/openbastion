@@ -46,6 +46,9 @@ describe("User Portal internationalisation", () => {
     expect(text.sessions.confirm("db-01")).toContain("Terminate the session on db-01?");
     expect(text.sessions.terminated("s-123")).toBe("Session s-123 has been terminated.");
     expect(text.sessions.errors.tooMany(12)).toBe("Too many actions in a short time. Try again in 12 seconds.");
+    expect(text.commandReviews.reviewOf("reboot")).toBe("Line with reboot");
+    expect(text.commandReviews.confirmApprove("alice", "db-01")).toBe("Approve exactly what is shown? It will run once, in the session of alice on db-01.");
+    expect(text.commandReviews.errors.tooMany(12)).toBe("Too many actions in a short time: try again in 12 s.");
     expect(text.screen.end("session_revoked")).toBe("The session was revoked.");
     expect(text.screen.clipboard.counter(3, 100)).toContain("3 / 100 characters");
     expect(text.requests.justificationHelp(10)).toBe("At least 10 characters: what you plan to do, and why.");
