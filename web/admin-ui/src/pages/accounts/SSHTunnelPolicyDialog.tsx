@@ -1,9 +1,14 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useRef, useState } from "react";
 import { Alert, Button, Input, Label, formActionsClass, hintClass } from "@openbastion/ui";
 import { Account, SSHTunnelPolicy } from "../../shared/api";
 import { Modal } from "../../shared/ui/Modal";
 import { accountDialogFormClass } from "./account-dialog-classes";
 import { useAppTranslation } from "../../shared/i18n";
+
+type Destination = SSHTunnelPolicy["destinations"][number];
+// `key` is React's only: neither the host, which changes at each letter typed, nor the index, which
+// shifts when a row is removed, can identify a row. It never leaves this dialog.
+type Row = Destination & { key: number };
 
 // The account's exact local-forwarding allowlist (ADR-0204). Empty means deny all; the proxy
 // validates DNS/IP results and the session-scoped Authorization capability again at channel open.
@@ -19,14 +24,14 @@ export function SSHTunnelPolicyDialog({
   onCancel: () => void;
 }) {
   const { t } = useAppTranslation();
-  const [policy, setPolicy] = useState<SSHTunnelPolicy>({ destinations: account.sshTunnelPolicy?.destinations ?? [] });
+  const nextKey = useRef(0);
+  const newRow = ({ host, port }: Destination): Row => ({ key: nextKey.current++, host, port });
+  const [rows, setRows] = useState<Row[]>(() => (account.sshTunnelPolicy?.destinations ?? []).map(newRow));
   const [working, setWorking] = useState(false);
   const [validationError, setValidationError] = useState<string>();
 
-  function update(index: number, patch: Partial<SSHTunnelPolicy["destinations"][number]>) {
-    setPolicy((current) => ({
-      destinations: current.destinations.map((destination, i) => i === index ? { ...destination, ...patch } : destination),
-    }));
+  function update(key: number, patch: Partial<Destination>) {
+    setRows((current) => current.map((row) => row.key === key ? { ...row, ...patch } : row));
     setValidationError(undefined);
   }
 
@@ -55,7 +60,7 @@ export function SSHTunnelPolicyDialog({
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    void save(policy);
+    void save({ destinations: rows.map(({ host, port }) => ({ host, port })) });
   }
 
   return (
@@ -68,18 +73,18 @@ export function SSHTunnelPolicyDialog({
       <form className={accountDialogFormClass} onSubmit={submit} aria-label={t("accounts.sshTunnelPolicy.title", { id: account.id })}>
         <fieldset>
           <legend>{t("accounts.sshTunnelPolicy.destinations")}</legend>
-          {policy.destinations.length === 0 ? <p>{t("accounts.sshTunnelPolicy.empty")}</p> : null}
-          {policy.destinations.map((destination, index) => (
-            <div className="ssh-tunnel-destination" key={`${index}-${destination.host}`}>
+          {rows.length === 0 ? <p>{t("accounts.sshTunnelPolicy.empty")}</p> : null}
+          {rows.map((row) => (
+            <div className="ssh-tunnel-destination" key={row.key}>
               <Label>
                 {t("accounts.sshTunnelPolicy.host")}
                 <Input
-                  value={destination.host}
+                  value={row.host}
                   autoComplete="off"
                   spellCheck={false}
                   required
                   maxLength={253}
-                  onChange={(event) => update(index, { host: event.target.value })}
+                  onChange={(event) => update(row.key, { host: event.target.value })}
                   aria-label={t("accounts.sshTunnelPolicy.host")}
                 />
               </Label>
@@ -91,12 +96,12 @@ export function SSHTunnelPolicyDialog({
                   max={65535}
                   step={1}
                   required
-                  value={String(destination.port)}
-                  onChange={(event) => update(index, { port: Number(event.target.value) })}
+                  value={String(row.port)}
+                  onChange={(event) => update(row.key, { port: Number(event.target.value) })}
                   aria-label={t("accounts.sshTunnelPolicy.port")}
                 />
               </Label>
-              <Button type="button" variant="secondary" disabled={working} onClick={() => setPolicy((current) => ({ destinations: current.destinations.filter((_, i) => i !== index) }))}>
+              <Button type="button" variant="secondary" disabled={working} onClick={() => setRows((current) => current.filter(({ key }) => key !== row.key))}>
                 {t("accounts.sshTunnelPolicy.remove")}
               </Button>
             </div>
@@ -104,8 +109,8 @@ export function SSHTunnelPolicyDialog({
           <Button
             type="button"
             variant="secondary"
-            disabled={working || policy.destinations.length >= 32}
-            onClick={() => { setPolicy((current) => ({ destinations: [...current.destinations, { host: "", port: 22 }] })); setValidationError(undefined); }}
+            disabled={working || rows.length >= 32}
+            onClick={() => { const row = newRow({ host: "", port: 22 }); setRows((current) => [...current, row]); setValidationError(undefined); }}
           >
             {t("accounts.sshTunnelPolicy.add")}
           </Button>
