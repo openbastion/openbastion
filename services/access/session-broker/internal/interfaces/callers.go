@@ -17,6 +17,15 @@ func CallerRules() []mtls.Rule {
 		{Path: "/sessions", Callers: []string{mtls.APIGateway}},
 		{Path: "/sessions/", Prefix: true, Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPost, Path: "/internal/v1/shadow-ended", Callers: []string{mtls.RDPVNCProxy}},
+		// ADR-0228 (c): the SSH proxy asks for the review of a line it holds, and nobody else does.
+		{Method: http.MethodPost, Path: commandReviewsInternal, Callers: []string{mtls.SSHProxy}},
+		{Method: http.MethodPost, Path: commandReviewsInternal + "/{review_id}/claim", Template: true, Callers: []string{mtls.SSHProxy}},
+		{Method: http.MethodPost, Path: commandReviewsInternal + "/{review_id}/cancel", Template: true, Callers: []string{mtls.SSHProxy}},
+		// The people who decide come through the Gateway, which says who they are.
+		{Method: http.MethodGet, Path: "/command-reviews", Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodGet, Path: "/command-reviews/{review_id}", Template: true, Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodPost, Path: "/command-reviews/{review_id}/approve", Template: true, Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodPost, Path: "/command-reviews/{review_id}/reject", Template: true, Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPost, Path: "/internal/v1/takeover-ended", Callers: []string{mtls.RDPVNCProxy}},
 		// ADR-0223 §4: each of the three may report its own kind of change only, see the handler.
 		{Method: http.MethodPost, Path: reevaluatePath, Callers: []string{mtls.Authorization, mtls.Authentication, mtls.PasswordVault}},

@@ -92,6 +92,8 @@ type recordRequest struct {
 
 type recordResponse struct {
 	EntriesReceived int `json:"entries_received"`
+	// LastSequences is the rank of the last command of each session of the batch (ADR-0228 (c)).
+	LastSequences map[string]int64 `json:"last_sequences"`
 }
 
 func (s *HTTPServer) handleRecord(w http.ResponseWriter, r *http.Request) {
@@ -108,14 +110,14 @@ func (s *HTTPServer) handleRecord(w http.ResponseWriter, r *http.Request) {
 	for _, e := range req.Entries {
 		entries = append(entries, domain.CommandEntry{SessionID: e.SessionID, Timestamp: e.Timestamp, Command: e.Command})
 	}
-	n, err := s.svc.Record(r.Context(), entries)
+	n, sequences, err := s.svc.Record(r.Context(), entries)
 	if err != nil {
 		http.Error(w, err.Error(), statusFor(err))
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
-	_ = json.NewEncoder(w).Encode(recordResponse{EntriesReceived: n})
+	_ = json.NewEncoder(w).Encode(recordResponse{EntriesReceived: n, LastSequences: sequences})
 }
 
 // -- GET /recorder/v1/sessions/{id}/commands (mirrors GET /sessions/{id}/recording, docs/api/rest/openapi.yaml) --
@@ -135,6 +137,10 @@ type recordingResponse struct {
 
 func (s *HTTPServer) handleSession(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/recorder/v1/sessions/")
+	if sessionID, ok := strings.CutSuffix(rest, "/reviewed-lines"); ok {
+		s.handleReviewedLines(w, r, sessionID)
+		return
+	}
 	sessionID, ok := strings.CutSuffix(rest, "/commands")
 	if !ok || sessionID == "" || strings.Contains(sessionID, "/") {
 		http.NotFound(w, r)
@@ -178,6 +184,42 @@ func (s *HTTPServer) handleSession(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(out)
 }
 
+// handleReviewedLines answers GET /recorder/v1/sessions/{id}/reviewed-lines (ADR-0228 (c)). Who
+// reads is the Gateway's to say, as above; so are the account and the ranks.
+func (s *HTTPServer) handleReviewedLines(w http.ResponseWriter, r *http.Request, sessionID string) {
+	if sessionID == "" || strings.Contains(sessionID, "/") {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	q := r.URL.Query()
+	first, _ := strconv.Atoi(q.Get("first"))
+	last, _ := strconv.Atoi(q.Get("last"))
+	entries, err := s.svc.GetReviewedLines(r.Context(), q.Get("callerId"), splitCommaList(q.Get("actorRoles")), sessionID, q.Get("accountId"), first, last)
+	if err != nil {
+		status := statusFor(err)
+		if status >= http.StatusInternalServerError {
+			log.Printf("command-recorder: reading lines %d to %d of session %s for their review not done: %v", first, last, sessionID, err)
+		}
+		http.Error(w, http.StatusText(status), status)
+		return
+	}
+	out := reviewedLinesResponse{Lines: make([]string, 0, len(entries))}
+	for _, e := range entries {
+		out.Lines = append(out.Lines, e.Command)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(out)
+}
+
+type reviewedLinesResponse struct {
+	Lines []string `json:"lines"`
+}
+
 // statusFor maps an application error onto an HTTP status. A dependency that
 // did not answer (Authorization, or the audit a read must be written to) is a
 // 503; anything else that is neither a refused batch nor a refused read is the
@@ -187,6 +229,8 @@ func statusFor(err error) int {
 	switch {
 	case errors.Is(err, domain.ErrInvalidEntry), errors.Is(err, domain.ErrNotASessionID), errors.Is(err, application.ErrInvalidSearch):
 		return http.StatusBadRequest
+	case errors.Is(err, domain.ErrNoSuchLines):
+		return http.StatusNotFound
 	case errors.Is(err, domain.ErrForbidden):
 		return http.StatusForbidden
 	case errors.Is(err, domain.ErrUnavailable):

@@ -100,7 +100,7 @@ func TestRecord_StoresEntriesAndGetRecordingReturnsThemInOrder(t *testing.T) {
 	ctx := context.Background()
 	t0 := time.Now().UTC()
 
-	n, err := svc.Record(ctx, []domain.CommandEntry{
+	n, _, err := svc.Record(ctx, []domain.CommandEntry{
 		entry("s1", "whoami", t0),
 		entry("s1", "ls -la", t0.Add(time.Second)),
 	})
@@ -130,7 +130,7 @@ func TestRecord_RefusesTheWholeBatchIfAnyEntryIsInvalid(t *testing.T) {
 	for name, batch := range cases {
 		t.Run(name, func(t *testing.T) {
 			svc, _, _ := newService()
-			n, err := svc.Record(context.Background(), batch)
+			n, _, err := svc.Record(context.Background(), batch)
 			if !errors.Is(err, domain.ErrInvalidEntry) || n != 0 {
 				t.Fatalf("expected ErrInvalidEntry and 0 stored, got n=%d err=%v", n, err)
 			}
@@ -149,7 +149,7 @@ func TestRecord_RefusesAnOversizedBatch(t *testing.T) {
 	for i := range batch {
 		batch[i] = entry("s1", "x", time.Now())
 	}
-	if _, err := svc.Record(context.Background(), batch); !errors.Is(err, domain.ErrInvalidEntry) {
+	if _, _, err := svc.Record(context.Background(), batch); !errors.Is(err, domain.ErrInvalidEntry) {
 		t.Fatalf("expected ErrInvalidEntry, got %v", err)
 	}
 }
@@ -162,7 +162,7 @@ func TestRecord_NormalizesAwkwardCommandsInsteadOfLosingThem(t *testing.T) {
 	// "a" shifts every "é" (2 bytes) onto an odd offset, so the cut at
 	// MaxCommandBytes lands in the MIDDLE of a character and must back up.
 	long := "a" + strings.Repeat("é", MaxCommandBytes)
-	_, err := svc.Record(ctx, []domain.CommandEntry{
+	_, _, err := svc.Record(ctx, []domain.CommandEntry{
 		entry("s1", "  padded  ", now),
 		entry("s1", "bad\xffbytes", now.Add(time.Millisecond)),
 		entry("s1", "nul\x00inside", now.Add(2*time.Millisecond)),
@@ -193,7 +193,7 @@ func TestGetRecording_OrdersByTimestampThenInsertion(t *testing.T) {
 	t0 := time.Now().UTC()
 
 	// Recorded out of timestamp order, with a tie on t0.
-	_, _ = svc.Record(ctx, []domain.CommandEntry{
+	_, _, _ = svc.Record(ctx, []domain.CommandEntry{
 		entry("s1", "third", t0.Add(time.Second)),
 		entry("s1", "first-a", t0),
 		entry("s1", "first-b", t0),
@@ -208,7 +208,7 @@ func TestGetRecording_OnlyReturnsTheRequestedSession(t *testing.T) {
 	svc, _, _ := newService()
 	ctx := context.Background()
 	now := time.Now().UTC()
-	_, _ = svc.Record(ctx, []domain.CommandEntry{entry("s1", "mine", now), entry("s2", "theirs", now)})
+	_, _, _ = svc.Record(ctx, []domain.CommandEntry{entry("s1", "mine", now), entry("s2", "theirs", now)})
 
 	got, total, _ := svc.GetRecording(ctx, reader, auditor, "s1", 1, 20)
 	if total != 1 || !equal(commandsOf(got), []string{"mine"}) {
@@ -232,7 +232,7 @@ func TestGetRecording_PaginatesAndClamps(t *testing.T) {
 	for i := 0; i < 25; i++ {
 		batch = append(batch, entry("s1", "cmd-"+string(rune('a'+i)), t0.Add(time.Duration(i)*time.Second)))
 	}
-	_, _ = svc.Record(ctx, batch)
+	_, _, _ = svc.Record(ctx, batch)
 
 	page2, total, _ := svc.GetRecording(ctx, reader, auditor, "s1", 2, 10)
 	if total != 25 || len(page2) != 10 || page2[0].Command != "cmd-k" {
@@ -260,7 +260,7 @@ func TestGetRecording_PaginatesAndClamps(t *testing.T) {
 func TestGetRecording_IsDeniedWithoutAuthorization(t *testing.T) {
 	svc, _, authz := newService()
 	ctx := context.Background()
-	_, _ = svc.Record(ctx, []domain.CommandEntry{entry("s1", "secret-ish", time.Now())})
+	_, _, _ = svc.Record(ctx, []domain.CommandEntry{entry("s1", "secret-ish", time.Now())})
 
 	for _, roles := range [][]string{nil, {}, {"dba"}} {
 		got, total, err := svc.GetRecording(ctx, reader, roles, "s1", 1, 20)
@@ -277,7 +277,7 @@ func TestGetRecording_IsDeniedWithoutAuthorization(t *testing.T) {
 // not called a refusal: it is a 503, the same read is served once it is back (ADR-0022).
 func TestGetRecording_FailsClosedWhenAuthorizationIsUnreachable(t *testing.T) {
 	svc, _, authz, audit := newAuditedService()
-	_, _ = svc.Record(context.Background(), []domain.CommandEntry{entry("s1", "x", time.Now())})
+	_, _, _ = svc.Record(context.Background(), []domain.CommandEntry{entry("s1", "x", time.Now())})
 	authz.err = errors.New("connection refused")
 
 	got, total, err := svc.GetRecording(context.Background(), reader, auditor, "s1", 1, 20)
@@ -294,7 +294,7 @@ func TestGetRecording_FailsClosedWhenAuthorizationIsUnreachable(t *testing.T) {
 func TestGetRecording_DenialDoesNotRevealWhetherASessionHasEntries(t *testing.T) {
 	svc, _, _ := newService()
 	ctx := context.Background()
-	_, _ = svc.Record(ctx, []domain.CommandEntry{entry("exists", "x", time.Now())})
+	_, _, _ = svc.Record(ctx, []domain.CommandEntry{entry("exists", "x", time.Now())})
 
 	_, _, errExisting := svc.GetRecording(ctx, reader, []string{"dba"}, "exists", 1, 20)
 	_, _, errMissing := svc.GetRecording(ctx, reader, []string{"dba"}, "does-not-exist", 1, 20)
@@ -340,7 +340,7 @@ func TestGetRecording_EveryServedPageIsAnEventUnderTheReadersName(t *testing.T) 
 	svc, _, _, audit := newAuditedService()
 	ctx := context.Background()
 	t0 := time.Now().UTC()
-	_, _ = svc.Record(ctx, []domain.CommandEntry{entry("s1", "whoami", t0), entry("s1", "id", t0.Add(time.Second))})
+	_, _, _ = svc.Record(ctx, []domain.CommandEntry{entry("s1", "whoami", t0), entry("s1", "id", t0.Add(time.Second))})
 
 	for page := 1; page <= 2; page++ {
 		if got, _, err := svc.GetRecording(ctx, reader, auditor, "s1", page, 1); err != nil || len(got) != 1 {
@@ -368,7 +368,7 @@ func TestGetRecording_AnEmptyRecordingIsAReadOnTheRecord(t *testing.T) {
 func TestGetRecording_IsNotServedWithoutTheAudit_AndIsOnceItIsBack(t *testing.T) {
 	svc, _, _, audit := newAuditedService()
 	ctx := context.Background()
-	_, _ = svc.Record(ctx, []domain.CommandEntry{entry("s1", "cat /etc/shadow", time.Now())})
+	_, _, _ = svc.Record(ctx, []domain.CommandEntry{entry("s1", "cat /etc/shadow", time.Now())})
 
 	audit.err = errors.New("audit service: connection refused")
 	got, total, err := svc.GetRecording(ctx, reader, auditor, "s1", 1, 20)
@@ -390,7 +390,7 @@ func TestGetRecording_IsNotServedWithoutTheAudit_AndIsOnceItIsBack(t *testing.T)
 // record, and nobody is asked anything.
 func TestGetRecording_IsRefusedWithoutAName(t *testing.T) {
 	svc, _, authz, audit := newAuditedService()
-	_, _ = svc.Record(context.Background(), []domain.CommandEntry{entry("s1", "x", time.Now())})
+	_, _, _ = svc.Record(context.Background(), []domain.CommandEntry{entry("s1", "x", time.Now())})
 
 	got, _, err := svc.GetRecording(context.Background(), "", auditor, "s1", 1, 20)
 	if !errors.Is(err, domain.ErrForbidden) || got != nil {
@@ -403,7 +403,7 @@ func TestGetRecording_IsRefusedWithoutAName(t *testing.T) {
 
 func TestGetRecording_ARefusalIsNotAServedRead(t *testing.T) {
 	svc, _, _, audit := newAuditedService()
-	_, _ = svc.Record(context.Background(), []domain.CommandEntry{entry("s1", "x", time.Now())})
+	_, _, _ = svc.Record(context.Background(), []domain.CommandEntry{entry("s1", "x", time.Now())})
 	if _, _, err := svc.GetRecording(context.Background(), reader, []string{"dba"}, "s1", 1, 20); !errors.Is(err, domain.ErrForbidden) {
 		t.Fatalf("want forbidden, got %v", err)
 	}
@@ -456,7 +456,7 @@ func refusals(a *fakeAudit, actor string) int {
 
 func TestGetRecording_ARefusalIsAnEventUnderTheCallersName(t *testing.T) {
 	svc, _, _, audit := newAuditedService()
-	_, _ = svc.Record(context.Background(), []domain.CommandEntry{entry("s1", "x", time.Now())})
+	_, _, _ = svc.Record(context.Background(), []domain.CommandEntry{entry("s1", "x", time.Now())})
 	if _, _, err := svc.GetRecording(context.Background(), "u_bob", []string{"dba"}, "s1", 1, 20); !errors.Is(err, domain.ErrForbidden) {
 		t.Fatalf("want forbidden, got %v", err)
 	}
