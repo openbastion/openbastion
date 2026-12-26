@@ -44,8 +44,11 @@ export default defineConfig({
         strictPort: true,
         allowedHosts: previewHosts,
         proxy: Object.fromEntries(apiPaths.map((path) => [path, { target: gateway }])),
+        watch: {
+          usePolling: true,
+        },
       }
-    : { port: 3100 },
+    : { port: 3100, watch: { usePolling: true } },
   build: {
     outDir: "dist",
     assetsInlineLimit: 0,
