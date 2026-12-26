@@ -376,14 +376,15 @@ func (g *commandGuard) submitted(line proxycore.SubmittedLine, afterInterrupt bo
 	}
 	g.tooLong = false
 
-	if v.Outcome.Severity() > cmdpolicy.Alert.Severity() {
+	effect := v.Effect(g.blocking) // the decision a trial of the policy gives too
+	if effect == judge.Refused && v.Outcome.Severity() > cmdpolicy.Alert.Severity() {
 		g.auditRefusal(g.ruleDetails(v))
 		if v.Rule == judge.Otherwise {
 			return "this command is not among those the account's command policy allows"
 		}
 		return fmt.Sprintf("rule %d of the account's command policy refuses %q", v.Rule, g.policy.Policy.Rules[v.Rule-1].Command)
 	}
-	if v.Unreadable != "" && g.blocking {
+	if effect == judge.Refused {
 		g.auditRefusal(map[string]string{"rule": "unreadable", "reason": v.Unreadable})
 		return v.Unreadable + ", and the account's command policy refuses what the proxy cannot read"
 	}
@@ -394,7 +395,7 @@ func (g *commandGuard) submitted(line proxycore.SubmittedLine, afterInterrupt bo
 		}
 		g.unverified = true
 	}
-	if v.Outcome == cmdpolicy.Alert {
+	if effect == judge.Alerted {
 		if g.emit("session.command_alerted", g.ruleDetails(v), true) != nil {
 			return notSignalled
 		}

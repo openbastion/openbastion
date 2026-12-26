@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/openbastion/openbastion/pkg/cmdpolicy"
+	"github.com/openbastion/openbastion/pkg/cmdpolicy/judge"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/application"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/domain"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/infrastructure"
@@ -111,5 +112,37 @@ func TestSetCommandPolicyNeedsAnAuditAndALiveAccount(t *testing.T) {
 	}
 	if _, err := svc.SetCommandPolicy(ctx, "operator", adminRoles, "shell", policy); !errors.Is(err, domain.ErrNotFound) || len(audit.events) != 0 {
 		t.Fatalf("a disabled account: %v, audited %v", err, audit.events)
+	}
+}
+
+// A trial is not a change: it is authorized as one, and stores and audits nothing.
+func TestTryCommandPolicyIsAuthorizedAndChangesNothing(t *testing.T) {
+	svc, store, authz, audit := pinnedService(t)
+	ctx := context.Background()
+	if err := onboardTest(svc, ctx, adminRoles, "shell", "s", "root", host, "ssh", domain.RotationManual, []byte("pw")); err != nil {
+		t.Fatal(err)
+	}
+	policy := cmdpolicy.Policy{Rules: []cmdpolicy.Rule{{Command: "reboot", Outcome: cmdpolicy.Deny}}, Otherwise: cmdpolicy.Allow}
+	audit.down = true
+	got, err := svc.TryCommandPolicy(ctx, adminRoles, "shell", policy, []string{"sudo reboot"})
+	if err != nil || len(got) != 1 || got[0].Effect != judge.Refused || got[0].Rule != 1 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if a, _ := store.Get(ctx, "shell"); len(a.CommandPolicy.Rules) != 0 {
+		t.Fatalf("a trial stored a policy: %+v", a.CommandPolicy)
+	}
+	authz.allowed = false
+	if got, err := svc.TryCommandPolicy(ctx, []string{"dba"}, "shell", policy, []string{"ls"}); !errors.Is(err, application.ErrAccessDenied) || got != nil {
+		t.Fatalf("without the right: %+v %v", got, err)
+	}
+	if authz.lastResource != "vault:account-admin:shell" || authz.lastAction != "vault:account:command-policy" {
+		t.Fatalf("authorization checked %s %s", authz.lastResource, authz.lastAction)
+	}
+	authz.allowed, audit.down = true, false
+	if err := svc.DisableAccount(ctx, adminRoles, "shell"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.TryCommandPolicy(ctx, adminRoles, "shell", policy, []string{"ls"}); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("a disabled account: %v", err)
 	}
 }

@@ -114,7 +114,7 @@ func newCapturingVault(t *testing.T) *capturingVault {
 		})
 	})
 	mux.HandleFunc("/vault/v1/accounts/", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPut {
+		if r.Method == http.MethodPut || r.Method == http.MethodPost {
 			c.pinCalls++
 			c.lastPinPath = r.URL.Path
 			_ = json.NewDecoder(r.Body).Decode(&c.lastPin)
@@ -1065,6 +1065,53 @@ func TestHandleVaultAccountItem_SetCommandPolicyTakesOnlyThePolicy(t *testing.T)
 	}
 	sent, _ := json.Marshal(vault.lastPin)
 	if want := `{"actorId":"user_admin","actorRoles":["operator"],"commandPolicy":{"otherwise":"allow","rules":[{"command":"systemctl stop","outcome":"deny"}]}}`; string(sent) != want {
+		t.Fatalf("forwarded %s", sent)
+	}
+}
+
+// ADR-0228: a trial takes the policy and the lines from the client, the roles from the token, and
+// spends nothing of the budget of the account changes.
+func TestHandleVaultAccountItem_ATrialOfACommandPolicy(t *testing.T) {
+	const validToken = "tok-admin"
+	authSrv := newFakeTokenVerifierServer(t, validToken, "user_admin", "admin1", []string{"operator"})
+	defer authSrv.Close()
+	broker := newCapturingSessionBroker(t)
+	defer broker.srv.Close()
+	vault := newCapturingVault(t)
+	defer vault.srv.Close()
+	gw := newTestGateway(t, authSrv.URL, broker.srv.URL, vault.srv.URL, "").
+		WithVaultAccountActionLimiter(application.NewVaultAccountActionLimiter(1, 1))
+	call := func(method, path, body string) int {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+validToken)
+		rec := httptest.NewRecorder()
+		gw.Routes().ServeHTTP(rec, req)
+		return rec.Code
+	}
+	const path, policy = "/vault/accounts/acc1/command-policy/trial", `{"rules":[{"command":"reboot","outcome":"deny"}],"otherwise":"allow"}`
+	for _, tc := range []struct {
+		name, method, path, body string
+		want                     int
+	}{
+		{"no line", http.MethodPost, path, `{"commandPolicy":` + policy + `,"lines":[]}`, http.StatusBadRequest},
+		{"no policy", http.MethodPost, path, `{"lines":["ls"]}`, http.StatusBadRequest},
+		{"no rules", http.MethodPost, path, `{"commandPolicy":{"otherwise":"deny"},"lines":["ls"]}`, http.StatusBadRequest},
+		{"no otherwise", http.MethodPost, path, `{"commandPolicy":{"rules":[]},"lines":["ls"]}`, http.StatusBadRequest},
+		{"roles", http.MethodPost, path, `{"commandPolicy":` + policy + `,"lines":["ls"],"actorRoles":["vault-admin"]}`, http.StatusBadRequest},
+		{"nested path", http.MethodPost, "/vault/accounts/a/b/command-policy/trial", `{"commandPolicy":` + policy + `,"lines":["ls"]}`, http.StatusNotFound},
+		{"PUT", http.MethodPut, path, `{"commandPolicy":` + policy + `,"lines":["ls"]}`, http.StatusMethodNotAllowed},
+	} {
+		if got := call(tc.method, tc.path, tc.body); got != tc.want || vault.lastPinPath != "" {
+			t.Errorf("%s: %d, forwarded to %q", tc.name, got, vault.lastPinPath)
+		}
+	}
+	for range 3 {
+		if got := call(http.MethodPost, path, `{"commandPolicy":`+policy+`,"lines":["ls"]}`); got != http.StatusOK || vault.lastPinPath != "/vault/v1/accounts/acc1/command-policy/trial" {
+			t.Fatalf("%d, forwarded to %q", got, vault.lastPinPath)
+		}
+	}
+	sent, _ := json.Marshal(vault.lastPin)
+	if want := `{"actorRoles":["operator"],"commandPolicy":{"otherwise":"allow","rules":[{"command":"reboot","outcome":"deny"}]},"lines":["ls"]}`; string(sent) != want {
 		t.Fatalf("forwarded %s", sent)
 	}
 }

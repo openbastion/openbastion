@@ -1,11 +1,12 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { Account, ApiError, Page, Session, accountPath } from "../../shared/api";
+import { Account, ApiError, CommandTrial, Page, Session, accountPath } from "../../shared/api";
 import { Notice } from "../../shared/Notice";
 import { useSignedIn } from "../../shared/session";
 import { AdminPage } from "../../shared/ui/AdminPage";
 import { ScreenProfileDialog } from "./ScreenProfileDialog";
 import { BrowserSFTPPolicyDialog } from "./BrowserSFTPPolicyDialog";
 import { SSHTunnelPolicyDialog } from "./SSHTunnelPolicyDialog";
+import { CommandPolicyDialog } from "./CommandPolicyDialog";
 import { KerberosDialog } from "./KerberosDialog";
 import { AuthorityLineDialog } from "./AuthorityLineDialog";
 import { ConvertToCertificateDialog } from "./ConvertToCertificateDialog";
@@ -114,6 +115,7 @@ export function Accounts({
   const [screenProfileFor, setScreenProfileFor] = useState<Account>();
   const [browserSFTPPolicyFor, setBrowserSFTPPolicyFor] = useState<Account>();
   const [sshTunnelPolicyFor, setSSHTunnelPolicyFor] = useState<Account>();
+  const [commandPolicyFor, setCommandPolicyFor] = useState<Account>();
   const [kerberosFor, setKerberosFor] = useState<Account>();
   const [authorityLineFor, setAuthorityLineFor] = useState<Account>();
   const [convertFor, setConvertFor] = useState<Account>();
@@ -318,6 +320,11 @@ export function Accounts({
       setOk(undefined);
       setSSHTunnelPolicyFor(a);
     },
+    commandPolicy(a) {
+      setError(undefined);
+      setOk(undefined);
+      setCommandPolicyFor(a);
+    },
     kerberos(a) {
       setError(undefined);
       setOk(undefined);
@@ -422,7 +429,7 @@ export function Accounts({
       }
       hints={[t("accounts.hints.rotation"), t("accounts.hints.hostKey"), t("accounts.hints.tls")]}
     >
-      <Notice error={accountAction || screenProfileFor || browserSFTPPolicyFor || sshTunnelPolicyFor || kerberosFor || convertFor || approvalDecision ? undefined : error} ok={accountAction || screenProfileFor || browserSFTPPolicyFor || sshTunnelPolicyFor || kerberosFor || convertFor || approvalDecision ? undefined : ok} />
+      <Notice error={accountAction || screenProfileFor || browserSFTPPolicyFor || sshTunnelPolicyFor || commandPolicyFor || kerberosFor || convertFor || approvalDecision ? undefined : error} ok={accountAction || screenProfileFor || browserSFTPPolicyFor || sshTunnelPolicyFor || commandPolicyFor || kerberosFor || convertFor || approvalDecision ? undefined : ok} />
       {onboardOpen && can("accounts.onboard") ? (
         <div id="onboard-account">
           <OnboardAccount
@@ -750,6 +757,19 @@ export function Accounts({
               setError(err);
               return false;
             }
+          }}
+        />
+      ) : null}
+      {commandPolicyFor ? (
+        <CommandPolicyDialog
+          account={commandPolicyFor}
+          onCancel={() => setCommandPolicyFor(undefined)}
+          onTry={async (commandPolicy, lines) =>
+            (await api.request<{ results: CommandTrial[] }>("POST", `${accountPath(commandPolicyFor.id)}/command-policy/trial`, { commandPolicy, lines })).results}
+          onSave={async (commandPolicy) => {
+            await api.request("PUT", `${accountPath(commandPolicyFor.id)}/command-policy`, { commandPolicy });
+            setOk(t("accounts.notices.commandPolicySet", { id: commandPolicyFor.id }));
+            load();
           }}
         />
       ) : null}

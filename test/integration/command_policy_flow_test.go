@@ -112,6 +112,20 @@ func TestCommandPolicyFlow_ARealBashRunsWhatThePolicyLets_AcrossRealProcesses(t 
 	if d := spy.detailsOf("vault.command_policy_set", account); d["rule_count"] != "2" || len(d["policy_sha256"]) != 64 {
 		t.Errorf("vault.command_policy_set says %v", d)
 	}
+	// A trial changes nothing, and answers as the proxy is about to.
+	try := func(user string) (int, string) {
+		t.Helper()
+		code, _, answer := rawRequest(t, http.MethodPost, gw.baseURL+"/vault/accounts/"+account+"/command-policy/trial", tokens[user],
+			`{"commandPolicy":`+policy+`,"lines":["touch bad","t\\ouch bad","bash -c 'touch bad'","mkdir three","ls"]}`)
+		return code, answer
+	}
+	if code, answer := try("operator"); code != http.StatusForbidden {
+		t.Errorf("a trial without the right: %d %s", code, answer)
+	}
+	if code, answer := try("admin"); code != http.StatusOK || strings.Count(answer, `"effect":"refused","rule":1`) != 3 ||
+		strings.Count(answer, `"effect":"alerted","rule":2`) != 1 || strings.Count(answer, `"effect":"sent","rule":0`) != 1 {
+		t.Errorf("a trial: %d %s", code, answer)
+	}
 	typeKeys(open, "touch two\r") // a session keeps the policy it was connected with
 	appears("two")
 

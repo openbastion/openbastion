@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/openbastion/openbastion/pkg/cmdpolicy"
+	"github.com/openbastion/openbastion/pkg/cmdpolicy/judge"
 	"github.com/openbastion/openbastion/pkg/proxycore"
 )
 
@@ -530,5 +531,42 @@ func TestGuard_ACorrectedLineIsTypedAgainWhenTheTargetMayKeepMore(t *testing.T) 
 	b.press(t, "\x03", "ls\r", "reboot ", "\x15", "ls", "\r")
 	if got := b.sent(); !strings.HasSuffix(got, discarded+" ls\r") {
 		t.Errorf("after a Ctrl-C: sent %q", got)
+	}
+}
+
+// The trial of a policy (ADR-0228, increment (b)) says what the guard does, line after line.
+func TestGuard_DoesWhatATrialSays(t *testing.T) {
+	lines := []string{
+		"ls", "reboot", "sudo passwd bob", "ls | xargs reboot", "bash -c 'reboot'", "$X", "echo )", "", "id",
+		"if true; then", "passwd bob", "fi", "for i in 1 2; do", "reboot", "ls", "cat <<E", "reboot", "E", "true && \\", "ls",
+	}
+	for _, p := range []cmdpolicy.Policy{
+		rules("allow", "deny reboot", "alert passwd"), rules("allow", "alert reboot", "alert passwd"), rules("deny", "allow ls", "alert id", "allow true"),
+	} {
+		tried, err := judge.Try(p, lines)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := newGuardBench(t, p)
+		for i, line := range lines {
+			before, events := len(b.sent()), len(b.events())
+			b.press(t, line, "\r")
+			got, last := judge.Refused, ""
+			if strings.HasSuffix(b.sent()[before:], "\r") {
+				got = judge.Sent
+			}
+			for _, e := range b.events()[events:] {
+				if strings.HasPrefix(e, "session.command_alerted") {
+					got = judge.Alerted
+				}
+				if !strings.HasPrefix(e, "session.command_unverified") {
+					last = e
+				}
+			}
+			want := tried[i]
+			if got != want.Effect || want.Rule > 0 && last != "" && !strings.Contains(last, fmt.Sprintf(" %d ", want.Rule)) {
+				t.Errorf("under %v, line %d %q: the guard %s (%s), the trial says %+v", p, i+1, line, got, last, want)
+			}
+		}
 	}
 }

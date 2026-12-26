@@ -8430,6 +8430,13 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : le champ `otherwise` ; `otherwise: deny` non appliqué à une invite de mot de passe ; le programme tapé jamais écrit dans l'audit ; un mot placé après une option inconnue lu des deux façons ; 100 ms d'attente après un Ctrl-C ; 1 024 touches et 64 états examinés pour une ligne corrigée ; sévérités haute (`alert`) et moyenne (refus) ; un Vault trop ancien fait refuser toute connexion SSH.
 - **Limites** : un garde-fou, pas une frontière. Un refus pendant qu'un programme tourne le suspend (`fg` le reprend). zsh peut rester bloqué si ce Ctrl-Z tombe à l'instant où il lance un programme : vu dans des suites de touches sans pause, sous charge ; plus rien ne s'y exécute, il faut rouvrir une session. Avec `stty noflsh` ou sur un équipement réseau, Ctrl-Z ne jette rien. Ni l'écran d'administration (b) ni `review` (c) n'existent. Non exécutés ici : navigateur, RDP, VNC et Compose, laissés à la CI.
 
+## 25 décembre 2026 — L'écran des politiques de commande et l'essai d'une ligne, incrément (b) (ADR-0228)
+
+- **Livré** : « Commandes SSH » sur un compte SSH de l'Admin UI édite la politique et essaie jusqu'à 20 lignes avant d'enregistrer. L'essai est rendu par le Vault (`POST /vault/accounts/{id}/command-policy/trial`) avec le paquet que le proxy exécute ; la décision est une seule fonction, appelée par les deux.
+- **Prouvé** : `TestGuard_DoesWhatATrialSays` tape 20 lignes sous trois politiques dans le garde-fou du proxy et compare avec l'essai. `command_policy_flow_test.go` essaie, puis tape les mêmes commandes dans un vrai bash sur processus réels. Admin UI : 711 tests. 38 mutations, 37 tuées, dont une après un test ajouté ; la dernière est sans effet possible (politique normalisée ou non, même lecture). Écran vu dans Chromium à 1 200 et 390 px, avec des réponses simulées.
+- **Choix renversables** : l'essai demande le droit de modifier la politique, n'est pas audité et ne consomme pas le budget de modification des comptes.
+- **Limites** : l'essai ne couvre ni une invite de mot de passe, ni une ligne complétée ou rappelée. `review` (c) n'existe pas.
+
 ## 25 décembre 2026 — Politiques de commande SSH : cinq formes que le juge ne voyait pas (ADR-0228)
 
 - **Trouvé** en jouant sur ce juge les tests d'une seconde mise en œuvre d'ADR-0228 (PR 678, fermée au profit de la 677). Une commande interdite passait sans être vue, ou sans être dite illisible, dans : `trap 'reboot' EXIT`, `fc -s reb`, `xargs -I{} {}`, `find . -exec {} \;`, `coproc 2>&1 reboot`. Deux autres du même ordre : `bash -c + 'reboot'` et `su root -- -c reboot`.

@@ -14,6 +14,7 @@ require (
 	github.com/spf13/cobra v1.10.2 // indirect
 	github.com/spf13/pflag v1.0.9 // indirect
 	golang.org/x/sys v0.51.0 // indirect
+	mvdan.cc/sh/v3 v3.15.0 // indirect
 )
 
 // Transport mTLS interne (ADR-0010). Un replace local explicite, comme pour
