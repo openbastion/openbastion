@@ -8454,3 +8454,11 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Non prouvé avec un vrai bash** : l'arrêt d'Authentication, d'Authorization et de l'Audit Service pendant une revue. Pour Authentication et l'Audit Service, `TestCommandReviewFlow` montre que le Broker répond `503`, et le proxy traite tout `503` de la même façon.
 - **Choix renversables** : une question par seconde, 5 min 10 s au plus ; 250 ms de silence après la décision ; ligne refusée sans demande si l'enregistrement ne la montre pas exactement ; annulation `answer_lost` ; mêmes touches retirées qu'avec `deny`.
 - **Limites** : pas d'écran de revue (c3), l'API seulement. Une construction tapée ligne à ligne peut demander deux approbations. L'approbateur lit la ligne, pas le script qu'elle appelle.
+
+## 25 décembre 2026 — Politiques de commande SSH : cinq formes que le juge ne voyait pas (ADR-0228)
+
+- **Trouvé** en jouant sur ce juge les tests d'une seconde mise en œuvre d'ADR-0228 (PR 678, fermée au profit de la 677). Une commande interdite passait sans être vue, ou sans être dite illisible, dans : `trap 'reboot' EXIT`, `fc -s reb`, `xargs -I{} {}`, `find . -exec {} \;`, `coproc 2>&1 reboot`. Deux autres du même ordre : `bash -c + 'reboot'` et `su root -- -c reboot`.
+- **Corrigé** : le texte de `trap` est jugé ; les autres sont lues, ou illisibles, donc refusées sous une politique qui refuse et signalées sous `alert`. Un mot où `xargs -I` ou `find` insère un nom n'est plus tenu pour connu.
+- **Effet visible** : `find . -exec sh -c '… {}' \;` est refusé sous une politique qui refuse, car le nom du fichier devient du code du shell. `coproc` suivi d'une redirection l'est aussi, à cause de l'analyseur.
+- **Prouvé** : trente cas ajoutés à `judge_test.go`, tous rouges avant la correction ; formes vérifiées dans un vrai bash. 22 mutations, 21 tuées ; la dernière retire une copie défensive sans effet sur le verdict.
+- **Vu une fois, non reproduit** : après un refus dans une construction puis Ctrl-C, bash a perdu la première lettre d'une commande permise (`echo` lu `cho`) malgré l'espace ajouté devant. Aucune commande interdite n'est partie en 1 200 essais de la même suite.
