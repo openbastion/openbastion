@@ -24,7 +24,7 @@
 
 Onze ports internes peuvent donc se fermer. Ils exigent déjà le mTLS et une liste d'appelants par route (ADR-0010). Mais tout conteneur du réseau, et l'hôte lui-même, peut ouvrir une connexion vers chacun et atteindre sa pile TLS.
 
-PostgreSQL et Redis ont été mesurés le 26 décembre 2026, TLS activé. PostgreSQL 16.16 répond `S` (TLS accepté) à une demande de TLS en TCP, et `N` (refusé) sur sa socket ; `libpq` y ignore `sslmode` ([documentation](https://www.postgresql.org/docs/16/libpq-connect.html)). Redis 7.0.15 répond en clair sur sa socket, et une poignée de main TLS n'y aboutit pas. Les passer en socket retirerait le chiffrement et l'authentification exigés par ADR-0189 et ADR-0215.
+PostgreSQL et Redis ont été mesurés le 26 décembre 2026, TLS activé. PostgreSQL 16.16 répond `S` (TLS accepté) à une demande de TLS en TCP, et `N` (refusé) sur sa socket ; `libpq` y ignore `sslmode` ([documentation](https://www.postgresql.org/docs/16/libpq-connect.html)). Redis 7.0.15 répond en clair sur sa socket, et une poignée de main TLS n'y aboutit pas. Compose utilise Redis 8.12, pas mesuré ici : la PR 3 le vérifiera sur cette image. Les passer en socket retirerait le chiffrement et l'authentification exigés par ADR-0189 et ADR-0215.
 
 **Décision**
 
