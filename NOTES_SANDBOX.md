@@ -8488,3 +8488,11 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Prouvé** : `TestLine_BashRunsNothingTheJudgeDidNotSee` reprend le tirage (10 000 textes en CI, `JUDGE_SEED` pour d'autres) ; 301 tirages de suite (1 031 697 lignes exécutées par bash), aucune ligne interdite passée. `TestGuard_ALetterIsNotAKeyOfARealShell` montre que la commande part sans garde-fou et pas avec. 30 mutations, toutes tuées, dont deux après un cas ajouté.
 - **Effet visible** : `if $X` ou `if true; then reboot` est refusé tout de suite, sans attendre la fin. Une ligne accentuée permise est refusée aussi, quelle que soit la locale de la cible.
 - **Non repris de la 678** : bloquer Ctrl-D dans une construction ouverte (on ne pourrait plus finir un `cat` après une apostrophe) ; tenir pour illisible toute option inconnue d'un lanceur (`main` la lit des deux façons).
+
+## 26 décembre 2026 — Le SFTP du navigateur était refusé dès que le mTLS est actif (ADR-0202, ADR-0050)
+
+- **Trouvé** en relisant les routes internes pour ADR-0235 : `GET /internal/v1/sftp` n'avait pas de ligne dans les règles d'appelants du SSH Proxy. Avec `INTERNAL_TLS=required`, la valeur par défaut, la Gateway recevait 403 : l'explorateur SFTP du navigateur ne s'ouvrait jamais. Le parcours réel d'ADR-0202 tourne sans mTLS et ne le voyait pas.
+- **Corrigé** : la route est ouverte à la Gateway seule, comme le terminal.
+- **Prouvé** : `TestEveryRegisteredRouteHasACaller` lit maintenant les routes dans `http.go` au lieu d'une liste tenue à la main. Le parcours mTLS sur neuf processus réels vérifie que la Gateway atteint le proxy et que le Vault est refusé. Les trois tests étaient rouges avant la correction.
+- **Limite** : le transfert complet d'un fichier par le navigateur n'est toujours pas rejoué sous mTLS ; seul l'accès à la route l'est.
+- **Test voisin réparé, sans lien avec la route** : `TestOwedAudit_OneAtATime…` (Authentication) a échoué une fois en CI : il supposait cinq requêtes en moins de 300 ms, la durée du bail. Le bail court vient maintenant en dernier et plus rien ne doit finir avant lui. Avec 400 ms ajoutées, l'ancien test échoue comme en CI et le nouveau passe ; quatre mutations de la requête SQL, toutes tuées.

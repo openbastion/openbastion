@@ -1003,6 +1003,8 @@ func TestMTLS_TheWholeProductOverMutualTLS_AndItsAttackers_AcrossNineRealProcess
 		{"a compromised Gateway asks the proxy for a ticket", mtls.APIGateway, http.MethodPost, proxyURL + "/internal/v1/establish-session",
 			map[string]any{"session_id": "evil", "target_host": targetAddr, "target_user": "root", "vault_scope_token": "forged", "ttl_seconds": 60, "break_glass": true}, "an unrecorded session"},
 
+		{"the Vault attaches to a session's browser SFTP", mtls.PasswordVault, http.MethodGet, proxyURL + "/internal/v1/sftp", nil, "a file channel"},
+
 		// Who may cut a session (ADR-0017, ADR-0018): the Broker tells the proxy, after deciding
 		// that the caller may end it; the Gateway alone names that caller. A service that could
 		// tell the proxy to cut would end anybody's session; one that could name the caller
@@ -1193,6 +1195,10 @@ func TestMTLS_TheWholeProductOverMutualTLS_AndItsAttackers_AcrossNineRealProcess
 			if status, raw := mustCall(t, p.clientAs(t, ok.caller), http.MethodGet, ok.url, nil); status != http.StatusOK {
 				t.Errorf("%s: got %d %q", ok.name, status, raw)
 			}
+		}
+		// Browser SFTP is off here: the proxy's own 503 says the Gateway passed the caller rules (ADR-0202).
+		if status, raw := mustCall(t, p.clientAs(t, mtls.APIGateway), http.MethodGet, proxyURL+"/internal/v1/sftp", nil); status != http.StatusServiceUnavailable {
+			t.Errorf("the Gateway attaches to browser SFTP: got %d %q, want the proxy's 503", status, raw)
 		}
 		status, raw := mustCall(t, p.clientAs(t, mtls.CommandRecorder), http.MethodPost, authzURL+"/authz/v1/check-access",
 			map[string]any{"actor_roles": []string{"dba"}, "resource": "vault:account:" + accountID, "action": "read"})
