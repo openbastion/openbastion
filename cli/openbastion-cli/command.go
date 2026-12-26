@@ -46,7 +46,7 @@ func newRootCommand(stdin io.Reader) *cobra.Command {
 			return userCreate(authn, username, display, roles, cmd.InOrStdin(), cmd.OutOrStdout())
 		},
 	}
-	create.Flags().String("authn", "", "URL of the Authentication Service, e.g. https://authentication:8086")
+	create.Flags().String("authn", "", "URL of the Authentication Service, e.g. unix:///run/openbastion/authentication/internal.sock")
 	create.Flags().String("username", "", "the new user's name")
 	create.Flags().String("display", "", "display name (defaults to the username)")
 	create.Flags().String("roles", "", "comma-separated roles")
@@ -100,7 +100,7 @@ func newRootCommand(stdin io.Reader) *cobra.Command {
 			return verifyChain(url, cmd.OutOrStdout())
 		},
 	}
-	verify.Flags().String("audit", "", "URL of the Audit Service, e.g. https://audit-service:8082")
+	verify.Flags().String("audit", "", "URL of the Audit Service, e.g. unix:///run/openbastion/audit-service/internal.sock")
 	injections := &cobra.Command{
 		Use: "secret-injections", Short: "Rapprocher les preuves immuables des injections Vault", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -111,7 +111,7 @@ func newRootCommand(stdin io.Reader) *cobra.Command {
 			return secretInjections(cmd.Context(), auditURL, limit, before, output, cmd.OutOrStdout())
 		},
 	}
-	injections.Flags().String("audit", "", "URL of the Audit Service, e.g. https://audit-service:8082")
+	injections.Flags().String("audit", "", "URL of the Audit Service, e.g. unix:///run/openbastion/audit-service/internal.sock")
 	injections.Flags().Int("limit", 100, "number of outcomes to return (1-500)")
 	injections.Flags().String("before", "", "pagination cursor: injection ID from the previous page")
 	injections.Flags().String("output", "table", "output format: table or json")
@@ -128,7 +128,7 @@ func newRootCommand(stdin io.Reader) *cobra.Command {
 			return mfaEnrollmentCode(authn, local, directory, directoryID, cmd.OutOrStdout())
 		},
 	}
-	enrollment.Flags().String("authn", "", "URL of the Authentication Service, e.g. https://authentication:8086")
+	enrollment.Flags().String("authn", "", "URL of the Authentication Service, e.g. unix:///run/openbastion/authentication/internal.sock")
 	enrollment.Flags().String("local", "", "the local account's name")
 	enrollment.Flags().String("directory", "", "the directory login name (sAMAccountName or uid)")
 	enrollment.Flags().String("directory-id", "", "the directory's id in IDENTITY_PROVIDERS_FILE (ADR-0076); empty: the directory of the LDAP_* variables")
@@ -179,7 +179,7 @@ func newRootCommand(stdin io.Reader) *cobra.Command {
 			return authUnlock(authn, username, directory, directoryID, cmd.OutOrStdout())
 		},
 	}
-	unlock.Flags().String("authn", "", "URL of the Authentication Service, e.g. https://authentication:8086")
+	unlock.Flags().String("authn", "", "URL of the Authentication Service, e.g. unix:///run/openbastion/authentication/internal.sock")
 	unlock.Flags().String("username", "", "the local identifier, as it was typed (case and spaces at both ends do not matter)")
 	unlock.Flags().String("directory", "", "the directory login name (sAMAccountName or uid)")
 	unlock.Flags().String("directory-id", "", "the directory's id in IDENTITY_PROVIDERS_FILE (ADR-0076); empty: the directory of the LDAP_* variables")
@@ -189,7 +189,7 @@ func newRootCommand(stdin io.Reader) *cobra.Command {
 }
 
 func addMFAAccountFlags(cmd *cobra.Command) {
-	cmd.Flags().String("authn", "", "URL of the Authentication Service, e.g. https://authentication:8086")
+	cmd.Flags().String("authn", "", "URL of the Authentication Service, e.g. unix:///run/openbastion/authentication/internal.sock")
 	cmd.Flags().String("username", "", "the account's name (ldap:<id> for a directory account)")
 }
 

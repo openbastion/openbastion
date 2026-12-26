@@ -4,9 +4,9 @@
 // installation cannot do through the public API: create the first users, and verify the audit
 // chain.
 //
-//	openbastion-cli user create -authn https://authentication:8086 -username alice -roles platform-admin,vault-admin < password
-//	openbastion-cli user disable -authn https://authentication:8086 -username alice -reason "left the company"
-//	openbastion-cli audit verify-chain -audit https://audit-service:8082
+//	openbastion-cli user create -authn unix:///run/openbastion/authentication/internal.sock -username alice -roles platform-admin,vault-admin < password
+//	openbastion-cli user disable -authn unix:///run/openbastion/authentication/internal.sock -username alice -reason "left the company"
+//	openbastion-cli audit verify-chain -audit unix:///run/openbastion/audit-service/internal.sock
 //
 // A password is read from standard input, never from an argument (an argument is in the
 // process list and the shell history).

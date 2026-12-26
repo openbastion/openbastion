@@ -58,14 +58,14 @@ func runService() {
 	}
 
 	port := mustEnv("PORT", "8080")
-	authenticationURL := mustEnv("AUTHENTICATION_URL", rt.DefaultURL("127.0.0.1:8086"))
-	sessionBrokerURL := mustEnv("SESSION_BROKER_URL", rt.DefaultURL("127.0.0.1:8084"))
-	vaultURL := mustEnv("VAULT_URL", rt.DefaultURL("127.0.0.1:8081"))
-	authorizationURL := mustEnv("AUTHORIZATION_URL", rt.DefaultURL("127.0.0.1:8083"))
-	workflowServiceURL := mustEnv("WORKFLOW_SERVICE_URL", rt.DefaultURL("127.0.0.1:8091"))
-	commandRecorderURL := mustEnv("COMMAND_RECORDER_URL", rt.DefaultURL("127.0.0.1:8087"))
-	auditURL := mustEnv("AUDIT_URL", rt.DefaultURL("127.0.0.1:8082"))
-	videoRecorderGRPCURL := mustEnv("VIDEO_RECORDER_GRPC_URL", rt.DefaultURL("127.0.0.1:8089"))
+	authenticationURL := mustEnv("AUTHENTICATION_URL", rt.DefaultAddress(mtls.Authentication, "127.0.0.1:8086"))
+	sessionBrokerURL := mustEnv("SESSION_BROKER_URL", rt.DefaultAddress(mtls.SessionBroker, "127.0.0.1:8084"))
+	vaultURL := mustEnv("VAULT_URL", rt.DefaultAddress(mtls.PasswordVault, "127.0.0.1:8081"))
+	authorizationURL := mustEnv("AUTHORIZATION_URL", rt.DefaultAddress(mtls.Authorization, "127.0.0.1:8083"))
+	workflowServiceURL := mustEnv("WORKFLOW_SERVICE_URL", rt.DefaultAddress(mtls.WorkflowService, "127.0.0.1:8091"))
+	commandRecorderURL := mustEnv("COMMAND_RECORDER_URL", rt.DefaultAddress(mtls.CommandRecorder, "127.0.0.1:8087"))
+	auditURL := mustEnv("AUDIT_URL", rt.DefaultAddress(mtls.AuditService, "127.0.0.1:8082"))
+	videoRecorderGRPCURL := mustEnv("VIDEO_RECORDER_GRPC_URL", rt.DefaultGRPCAddress(mtls.VideoRecorder, "127.0.0.1:8089"))
 	videoRecorderClient, err := infrastructure.NewVideoRecorderGRPCClient(rt, videoRecorderGRPCURL)
 	if err != nil {
 		log.Fatalf("api-gateway: Video Recorder client: %v", err)

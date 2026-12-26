@@ -68,11 +68,20 @@ func (rt *Runtime) Enabled() bool { return rt.mode == Required }
 // Credentials exposes the identity (nil when disabled), for tests and diagnostics.
 func (rt *Runtime) Credentials() *Credentials { return rt.creds }
 
-// DefaultURL is the URL a peer listening on hostPort is reached at when no
-// environment variable says otherwise: https under mutual TLS, http otherwise.
-func (rt *Runtime) DefaultURL(hostPort string) string {
+// DefaultAddress is where service is reached when no environment variable says otherwise: the
+// socket it listens on by default under mutual TLS (ADR-0235), hostPort in plain HTTP otherwise.
+func (rt *Runtime) DefaultAddress(service, hostPort string) string {
+	return rt.defaultAddress(service, internalSocket, hostPort)
+}
+
+// DefaultGRPCAddress is DefaultAddress for a service's gRPC listener.
+func (rt *Runtime) DefaultGRPCAddress(service, hostPort string) string {
+	return rt.defaultAddress(service, grpcSocket, hostPort)
+}
+
+func (rt *Runtime) defaultAddress(service, socket, hostPort string) string {
 	if rt.Enabled() {
-		return "https://" + hostPort
+		return "unix://" + rt.socket(service, socket)
 	}
 	return "http://" + hostPort
 }

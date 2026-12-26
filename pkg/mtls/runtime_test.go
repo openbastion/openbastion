@@ -27,8 +27,11 @@ func TestSetup_ARequiredServiceMustHoldItsOwnCertificate(t *testing.T) {
 	if !rt.Enabled() || rt.Credentials() == nil || rt.Credentials().Identity() != "session-broker" {
 		t.Errorf("enabled=%v", rt.Enabled())
 	}
-	if got := rt.DefaultURL("127.0.0.1:8081"); got != "https://127.0.0.1:8081" {
-		t.Errorf("default URL %q", got)
+	if got := rt.DefaultAddress("password-vault", "127.0.0.1:8081"); got != "unix:///run/openbastion/password-vault/internal.sock" {
+		t.Errorf("default address %q", got)
+	}
+	if got := rt.DefaultGRPCAddress("video-recorder", "127.0.0.1:8089"); got != "unix:///run/openbastion/video-recorder/grpc.sock" {
+		t.Errorf("default gRPC address %q", got)
 	}
 }
 
@@ -71,8 +74,8 @@ func TestRuntime_DisabledIsPlainAndSaysSo(t *testing.T) {
 	if rt.Enabled() || rt.Credentials() != nil {
 		t.Fatal("a disabled runtime has credentials")
 	}
-	if got := rt.DefaultURL("127.0.0.1:8081"); got != "http://127.0.0.1:8081" {
-		t.Errorf("default URL %q", got)
+	if got := rt.DefaultAddress("password-vault", "127.0.0.1:8081"); got != "http://127.0.0.1:8081" {
+		t.Errorf("default address %q", got)
 	}
 	c, err := rt.Client(mtls.Peer{URL: "http://127.0.0.1:8081", Service: "password-vault"})
 	if err != nil || c != http.DefaultClient {

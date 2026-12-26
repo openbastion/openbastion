@@ -244,7 +244,7 @@ Le CLI d'administration peut rapprocher les événements `session.secret_injecti
 
 ```sh
 openbastion-cli audit secret-injections \
-  -audit https://audit-service:8082 \
+  -audit unix:///run/openbastion/audit-service/internal.sock \
   -limit 100 \
   -output table
 ```
@@ -253,7 +253,7 @@ Le CLI utilise `INTERNAL_TLS=required` (défaut), `TLS_CERT_FILE`, `TLS_KEY_FILE
 
 ```sh
 openbastion-cli audit secret-injections \
-  -audit https://audit-service:8082 \
+  -audit unix:///run/openbastion/audit-service/internal.sock \
   -limit 100 \
   -before 0123456789abcdef0123456789abcdef \
   -output json
@@ -316,8 +316,11 @@ curl --fail --silent --show-error \
   --cacert .pki/ca.pem --cert .pki/admin-cli/cert.pem --key .pki/admin-cli/key.pem \
   -H 'Content-Type: application/json' \
   -d '{"from":"2026-11-01T00:00:00Z","to":"2026-12-01T00:00:00Z"}' \
-  https://audit-service:8082/audit/v1/reports/privileged-activity
+  --unix-socket /run/openbastion/audit-service/internal.sock \
+  https://audit-service/audit/v1/reports/privileged-activity
 ```
+
+Si l'Audit Service écoute sur un port (`PORT`), retirer `--unix-socket` et donner `https://audit-service:8082`.
 
 - **Chaque lecture est écrite dans la chaîne** avant d'être servie (`audit.activity_report.served`, avec l'empreinte du rapport). Lire un relevé laisse donc une trace, au nom de `admin-cli` ou de l'utilisateur que la Gateway a vérifié.
 - **Vérifier un relevé reçu** : la même période redonne la même empreinte (`report_digest`), même après archivage des mois qu'elle couvre. Une empreinte différente pour la même période signifie qu'un événement de la période a changé, été ajouté ou été retiré : vérifier alors la chaîne avec `verify-chain`.
