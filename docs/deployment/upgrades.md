@@ -97,6 +97,13 @@ Un client SSH ne reçoit plus le texte de l'erreur réseau (« connection refuse
 - La migration `006_withdrawn_policies.sql` d'Authorization ajoute une table ; la migration `023_policy_withdrawal_step_up.sql` d'Authentication remplace une contrainte d'une petite table de défis. Pas de fenêtre de maintenance.
 - Un réplica d'Authorization d'avant la mise à jour n'applique pas une politique retirée : elle a quitté la table qu'il lit.
 
+## ADR-0228 — les politiques de commande SSH
+
+- **Mettez à jour dans cet ordre : Vault, tous les SSH Proxy, Session Broker, Gateway, Admin UI.** Un nouveau Broker devant un ancien Vault refuse **toute** connexion SSH, même sans politique. Devant un ancien proxy, il refuse les comptes qui ont une politique.
+- **N'enregistrez pas de politique avant la fin de la mise à jour** : un ancien Broker l'ignore, et la session s'ouvre sans elle.
+- La migration `017_command_policy.sql` ajoute au Vault une colonne avec valeur par défaut (tout est permis). Rien ne change pour les comptes existants.
+- Avant de mettre un `deny` sur un compte, prévenez ses opérateurs : complétion, historique, éditeurs et lettres accentuées ne passent plus. Voir [Politique de commande SSH](../administration/privileged-accounts.md#politique-de-commande-ssh-adr-0228).
+
 ## ADR-0227 — le journal d'audit peut partir vers un SIEM
 
 - **Rien ne change sans configuration** : aucune connexion sortante, et le démarrage le dit.

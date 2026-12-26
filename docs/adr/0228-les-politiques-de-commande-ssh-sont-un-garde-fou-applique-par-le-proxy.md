@@ -121,6 +121,13 @@ flowchart TD
 - les alertes sont de sévérité haute, les refus de sévérité moyenne ;
 - un Vault trop ancien pour donner le champ fait refuser toute connexion SSH, pas seulement celles des comptes à politique.
 
+**Précisé le 26 décembre 2026, renversable** :
+
+- sous une politique qui refuse, une lettre hors ASCII n'est pas transmise et la ligne est refusée à l'Entrée. Dans une locale d'un octet par caractère, bash prend ces octets pour des touches Meta : `ü` rappelle la plus ancienne commande de l'historique, et l'Entrée l'exécutait sans qu'elle soit jugée. Omettre la lettre et transmettre le reste a été écarté : `rm -rf /data/é` deviendrait `rm -rf /data/`. Une invite de mot de passe n'est pas concernée ;
+- une ligne inachevée est refusée dès qu'un morceau est interdit ou illisible : l'analyseur attend parfois une fin que bash n'attend pas. Une alerte et `otherwise` attendent toujours la fin ;
+- un refus s'écrit aussi dans l'enregistrement, après la ligne : sans cela, il disait qu'elle avait été exécutée ;
+- un secret ne s'injecte pas dans une construction ouverte, sauf à une invite de mot de passe.
+
 **Prouvé** : voir `NOTES_SANDBOX.md`, 25 décembre 2026.
 
 ## Incrément (b) mis en œuvre (25 décembre 2026)

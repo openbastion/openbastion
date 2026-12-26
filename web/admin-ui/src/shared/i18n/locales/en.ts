@@ -2116,6 +2116,7 @@ export default {
         history: "recall of the history",
         length: "line too long",
         nesting: "too many open or nested constructs",
+        letter: "a letter outside ASCII, which a shell may take for a key",
       },
       save: "Save the policy",
       problems: {

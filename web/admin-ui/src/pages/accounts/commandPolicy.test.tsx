@@ -80,10 +80,11 @@ describe("ADR-0228 command policy of an SSH account", () => {
         answer({ effect: "refused", otherwise: true }),
         answer({ effect: "refused", unreadable: "a reason of tomorrow" }),
         answer({ open: true }),
+        answer({ effect: "refused", unreadable: "it holds a letter outside ASCII, which a shell may take for a key" }),
       ] } },
     }, withRules);
     type(form.getByLabelText("Règle 1 : commande"), "poweroff");
-    type(form.getByLabelText("Lignes à essayer, une par ligne"), "id\nsudo poweroff\npasswd; $X\n\necho )\nif true\n\n");
+    type(form.getByLabelText("Lignes à essayer, une par ligne"), "id\nsudo poweroff\npasswd; $X\n\necho )\nif true\nls é\n\n");
     fireEvent.click(form.getByRole("button", { name: "Essayer" }));
     const items = (await form.findAllByRole("listitem")).map((li) => li.textContent);
     expect(items).toEqual([
@@ -93,10 +94,11 @@ describe("ADR-0228 command policy of an SSH account", () => {
       "Refusée(ligne vide)aucune règle ne permet une de ses commandes",
       "Refuséeecho )a reason of tomorrow",
       "Transmiseif truele shell attend la suite",
+      "Refuséels élettre hors ASCII, qu'un shell peut prendre pour une touche",
     ]);
     expect(calls.filter((c) => c.method !== "GET")).toMatchObject([{ method: "POST", body: {
       commandPolicy: { rules: [{ command: "poweroff", outcome: "deny" }, { command: "passwd", outcome: "alert" }], otherwise: "allow" },
-      lines: ["id", "sudo poweroff", "passwd; $X", "", "echo )", "if true"],
+      lines: ["id", "sudo poweroff", "passwd; $X", "", "echo )", "if true", "ls é"],
     } }]);
     type(form.getByLabelText("Règle 1 : issue"), "alert");
     expect(form.queryAllByRole("listitem")).toEqual([]);
