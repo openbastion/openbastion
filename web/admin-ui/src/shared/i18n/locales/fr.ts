@@ -1036,6 +1036,14 @@ export default {
       unavailable: "Le relevé d’activité privilégiée demande la permission audit:activity-report:read.",
     },
   },
+  workbench: {
+    title: "Atelier de base de données",
+    open: "Ouvrir l'atelier",
+    close: "Fermer l'atelier",
+    loading: "Ouverture de l'atelier…",
+    refused: "La connexion a été refusée.",
+    requesterOnly: "Seule la personne à qui la session est destinée peut ouvrir son atelier.",
+  },
   recording: {
     title: "Enregistrements",
     hint: "Chaque page relue est un événement d'audit à votre nom.",
@@ -1044,6 +1052,12 @@ export default {
     empty: "Aucune commande enregistrée pour cette session.",
     sessionCommands: "Commandes de la session",
     commandCount: "{{count}} commande(s)",
+    outcome: {
+      statement: "Requête {{number}} :",
+      of: "Issue de la requête {{number}} :",
+      state: { ok: "exécutée", error: "refusée par la base", cancelled: "arrêtée", refused: "non envoyée", unknown: "inconnue, elle a pu s'exécuter" },
+      rows: "{{shown}} ligne(s)",
+    },
     noun: "commande(s)",
   },
   users: {
@@ -2079,6 +2093,8 @@ export default {
       disable: "Désactiver",
       screenProfile: "Profil d'écran",
       browserSFTPPolicy: "Transferts SFTP navigateur",
+      databaseReadWrite: "Permettre l'écriture",
+      databaseReadOnly: "Repasser en lecture seule",
       sshTunnelPolicy: "Tunnels SSH locaux",
       commandPolicy: "Commandes SSH",
       kerberos: "Kerberos",
@@ -2091,6 +2107,8 @@ export default {
       rotationFailedTitle: "Rotations planifiées échouées d'affilée : le secret n'a pas changé. Voir le journal du Vault.",
     },
     onboard: {
+      database: "Base de données",
+      databaseHint: "Le compte est créé en lecture seule. La base doit accepter TLS et SCRAM-SHA-256, et le compte ne doit être ni superutilisateur, ni membre d'un rôle qui lit, écrit ou exécute sur le serveur.",
       label: "Enregistrer un compte",
       submit: "Enregistrer",
       id: "Identifiant",
@@ -2158,6 +2176,15 @@ export default {
       download: "Télécharger des fichiers depuis la cible",
       hint: "Chaque transfert est audité (nom, taille et SHA-256). Le contenu n'est pas conservé. Les transferts passent exclusivement par le proxy SSH et sont soumis aux limites de déploiement.",
       save: "Enregistrer les autorisations SFTP",
+    },
+    databaseMode: {
+      name: { read_only: "lecture seule", read_write: "lecture et écriture" },
+      title: { read_only: "Repasser {{id}} en lecture seule ?", read_write: "Permettre l'écriture sur {{id}} ?" },
+      description: {
+        read_only: "Les prochaines connexions s'exécuteront en lecture seule. Elles seront refusées si le compte a trop de droits sur la base. Les connexions déjà ouvertes gardent leur mode.",
+        read_write: "Les prochaines connexions pourront modifier la base. OpenBastion ne filtre pas les requêtes : la vraie limite est les droits du compte sur la base. Les connexions déjà ouvertes gardent leur mode.",
+      },
+      confirm: { read_only: "Repasser en lecture seule", read_write: "Permettre l'écriture" },
     },
     sshTunnelPolicy: {
       title: "Tunnels SSH locaux de {{id}}",
@@ -2247,6 +2274,7 @@ export default {
       screenProfileSet: "Profil d'écran de {{id}} enregistré",
       screenProfileRemoved: "{{id}} : profil d'écran retiré, tout est permis",
       browserSFTPPolicySet: "{{id}} : autorisations SFTP navigateur mises à jour",
+      databaseMode: { read_only: "{{id}} : lecture seule pour les prochaines connexions", read_write: "{{id}} : lecture et écriture pour les prochaines connexions" },
       sshTunnelPolicySet: "{{id}} : destinations des tunnels SSH mises à jour",
       commandPolicySet: "{{id}} : politique de commande enregistrée",
       onboarded: "{{id}} enregistré",

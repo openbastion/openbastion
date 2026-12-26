@@ -24,7 +24,7 @@ export interface SavedAccountView {
 export const savedAccountViewsKey = "openbastion.admin-ui.account-views.v1";
 
 const allowedValues: Record<AccountFilterField, readonly string[]> = {
-  protocol: ["ssh", "rdp", "vnc"],
+  protocol: ["ssh", "rdp", "vnc", "postgresql"],
   approval: ["required", "not-required"],
   identity: ["pinned", "missing"],
   rotation: ["due", "failed", "none"],

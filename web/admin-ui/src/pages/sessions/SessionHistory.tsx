@@ -147,7 +147,7 @@ export function SessionHistory() {
         <Label className={referenceSelectClass}>
           <Select aria-label={t("sessions.history.protocol")} value={protocol} onChange={(event) => setProtocol(event.target.value)}>
             <option value="">{t("sessions.history.allProtocols")}</option>
-            {(["ssh", "rdp", "vnc"] as const).map((value) => <option key={value} value={value}>{value.toUpperCase()}</option>)}
+            {(["ssh", "rdp", "vnc", "postgresql"] as const).map((value) => <option key={value} value={value}>{value === "postgresql" ? "PostgreSQL" : value.toUpperCase()}</option>)}
           </Select>
           <ChevronDown size={14} aria-hidden="true" />
         </Label>

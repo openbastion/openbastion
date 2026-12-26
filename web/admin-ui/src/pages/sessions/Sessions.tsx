@@ -9,6 +9,7 @@ import { Notice } from "../../shared/Notice";
 import { useSignedIn } from "../../shared/session";
 import { AdminPage } from "../../shared/ui/AdminPage";
 import { ScreenViewer } from "../screen/ScreenViewer";
+import { WorkbenchPanel } from "./WorkbenchPanel";
 import { AttachedScreen, SessionDetail } from "./SessionDetail";
 import { SessionRequest } from "./SessionRequest";
 import { OnBehalfNote, requestOutcome, requesterText } from "./OnBehalf";
@@ -81,6 +82,8 @@ export function Sessions({
   const [lookup, setLookup] = useState("");
   const [found, setFound] = useState<Session>();
   const [screen, setScreen] = useState<AttachedScreen>();
+  // The session whose workbench is open: leaving it, for another session or for its end, closes it.
+  const [workbench, setWorkbench] = useState<string>();
   const [sshTicket, setSshTicket] = useState<{ sessionId: string; ticket: SshTicket }>();
   const [sshTicketBusy, setSshTicketBusy] = useState(false);
   const sshTicketBusyRef = useRef(false);
@@ -137,6 +140,19 @@ export function Sessions({
     closeInspection();
     setFound(session);
     void openScreen(session.id, choice);
+  }
+
+  function openWorkbench(sessionId: string) {
+    setError(undefined);
+    setOk(undefined);
+    setWorkbench(sessionId);
+  }
+
+  function openInspectionWorkbench(session: Session) {
+    closeInspection();
+    setView("live");
+    setFound(session);
+    openWorkbench(session.id);
   }
 
   const load = useCallback(() => {
@@ -370,7 +386,7 @@ export function Sessions({
         </TabsList>
 
         <TabsContent value="live">
-          <div data-slot="sessions-live-workspace" data-screen={screen ? "true" : undefined} className={workspaceClass}>
+          <div data-slot="sessions-live-workspace" data-screen={screen || workbench === found?.id && workbench ? "true" : undefined} className={workspaceClass}>
             <section data-slot="sessions-live-queue" className={queueClass} aria-labelledby="sessions-live-queue-title">
               <div className={panelHeadingClass}>
                 <div>
@@ -420,7 +436,7 @@ export function Sessions({
               {pending?.truncated ? <p className={truncatedClass}>{t("sessions.pending.truncated")}</p> : null}
             </section>
 
-            <section className={detailClass(Boolean(screen))} aria-labelledby="sessions-live-detail-title">
+            <section className={detailClass(Boolean(screen || (workbench && workbench === found?.id)))} aria-labelledby="sessions-live-detail-title">
               {found ? (
                 <>
                   <header className={detailHeadingClass}>
@@ -431,7 +447,7 @@ export function Sessions({
                     </div>
                     <StatusBadge status={found.status} />
                   </header>
-                  <SessionDetail session={found} onOpenScreen={openScreen} onConnectSsh={openSshTicket} connectingSsh={sshTicketBusy} sshTicket={sshTicket} onHideSshTicket={discardSshTicket} onTerminate={askDecision.bind(null, "terminate")} onConflict={(err) => void refreshAfterConflict(found.id, err)} />
+                  <SessionDetail session={found} onOpenScreen={openScreen} onOpenWorkbench={openWorkbench} onConnectSsh={openSshTicket} connectingSsh={sshTicketBusy} sshTicket={sshTicket} onHideSshTicket={discardSshTicket} onTerminate={askDecision.bind(null, "terminate")} onConflict={(err) => void refreshAfterConflict(found.id, err)} />
                   {found.status === "pending_approval" ? (
                     // The Broker's rule (decide): neither the requester nor the person the session is for
                     // approves the request (ADR-0207),
@@ -451,6 +467,7 @@ export function Sessions({
                       </div>
                     )
                   ) : null}
+                  {workbench === found.id && found.status === "active" ? <WorkbenchPanel key={found.id} sessionId={found.id} onClose={() => setWorkbench(undefined)} /> : null}
                   {screen ? (
                     <ScreenViewer
                       key={screen.key}
@@ -509,6 +526,7 @@ export function Sessions({
         sessionId={activeInspectionId ?? null}
         onClose={closeInspection}
         onOpenScreen={openInspectionScreen}
+        onOpenWorkbench={openInspectionWorkbench}
         onTerminate={askDecision.bind(null, "terminate")}
         onConflict={refreshAfterConflict}
         onOpenRecording={(sessionId) => {

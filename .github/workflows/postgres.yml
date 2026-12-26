@@ -55,6 +55,7 @@ jobs:
           OPENBASTION_ADR0138_BROWSER_REQUIRED: "1"
           OPENBASTION_SCREEN_BROWSER_REQUIRED: "1"
           OPENBASTION_TERMINAL_BROWSER_REQUIRED: "1"
+          OPENBASTION_WORKBENCH_BROWSER_REQUIRED: "1"
         run: |
           export OPENBASTION_TERMINAL_UI_DIR="$RUNNER_TEMP/terminal-ui"
           source "$RUNNER_TEMP/postgres-test-env.sh"

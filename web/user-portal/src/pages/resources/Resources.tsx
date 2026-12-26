@@ -12,7 +12,7 @@ import type { Api } from "../../shared/api";
 import { ResumeSessionAction } from "../sessions/ResumeSessionAction";
 import { portalCardTitleButtonClass, portalCountClass, portalFavoriteFilterClass, portalPageClass, portalProtocolFilterClass, portalResourceCardClass, portalResourceCardFootClass, portalResourceCardHeadClass, portalResourceControlsClass, portalResourceGridClass, portalSearchClass, portalSectionHeadClass, portalSegmentButtonClass, portalSegmentedClass, portalStarButtonClass, portalTableActionsClass, portalTableCardClass, portalTableContainerClass } from "../../app/portal-classes";
 
-const protocols = ["ssh", "rdp", "vnc"] as const;
+const protocols = ["ssh", "rdp", "vnc", "postgresql"] as const;
 type View = "cards" | "table";
 
 export function Resources({ api, requester, catalogue, onReload, onSignOut }: { api: Api; requester: string; catalogue: Catalogue; onReload: () => void; onSignOut: () => void }) {
@@ -85,7 +85,7 @@ export function Resources({ api, requester, catalogue, onReload, onSignOut }: { 
   const actionFor = (account: UsableAccount) => {
     const session = sessionByAccount.get(account.id);
     if (session?.status === "active") {
-      if (session.protocol === account.protocol && ["ssh", "rdp", "vnc"].includes(account.protocol)) {
+      if (session.protocol === account.protocol && (protocols as readonly string[]).includes(account.protocol)) {
         return { kind: "resume" as const, label: text.resources.resume, session };
       }
       return { kind: "none" as const, label: text.resources.actionUnavailable };

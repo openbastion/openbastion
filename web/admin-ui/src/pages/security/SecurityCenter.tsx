@@ -21,7 +21,7 @@ function findingsFor(accounts: Account[], now: number, t: TFunction): Finding[] 
     if (protocol === "ssh" && !account.hostKeyFingerprint) {
       reasons.push({ text: t("security.reasons.hostKey"), rotation: false });
     }
-    if ((protocol === "vnc" || protocol === "rdp") && (!account.tlsCertificateSha256 || !account.targetDomain)) {
+    if ((protocol === "vnc" || protocol === "rdp" || protocol === "postgresql") && (!account.tlsCertificateSha256 || !account.targetDomain)) {
       reasons.push({ text: t("security.reasons.tls"), rotation: false });
     }
     if (account.rotationOwedSince) {

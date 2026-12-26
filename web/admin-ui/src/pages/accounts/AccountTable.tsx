@@ -17,6 +17,7 @@ export interface AccountActions {
   browserSFTPPolicy: (account: Account) => void;
   // Exact local-forwarding destinations for an SSH account (ADR-0204).
   sshTunnelPolicy: (account: Account) => void;
+  databaseMode: (account: Account) => void;
   commandPolicy: (account: Account) => void;
   // The realm and KDCs of an RDP account (ADR-0100).
   kerberos: (account: Account) => void;
@@ -87,6 +88,7 @@ export function AccountTable({ accounts, actions }: { accounts: Account[]; actio
                   ? <Badge className={referencePillClass} tone="neutral">{t("accounts.table.approvalRequired")}</Badge>
                   : <span className={referenceCellMutedClass}>{t("accounts.reference.directAccess")}</span>}
                 <span className={referenceCellNoteClass}>{a.username}</span>
+                {a.databaseMode ? <span className={referenceCellNoteClass}>{a.databaseName} · {t(`accounts.databaseMode.name.${a.databaseMode}`)}</span> : null}
               </td>
               <td>
                 <AccountStatePill account={a} />
@@ -130,6 +132,11 @@ export function AccountTable({ accounts, actions }: { accounts: Account[]; actio
                   {a.protocol === "rdp" ? (
                     <GatedButton capability="accounts.kerberos" onClick={() => actions.kerberos(a)}>
                       {a.kerberos ? t("accounts.table.kerberosOn", { realm: a.kerberos.realm }) : t("accounts.table.kerberos")}
+                    </GatedButton>
+                  ) : null}
+                  {a.databaseMode ? (
+                    <GatedButton capability="accounts.databaseMode" onClick={() => actions.databaseMode(a)}>
+                      {t(a.databaseMode === "read_write" ? "accounts.table.databaseReadOnly" : "accounts.table.databaseReadWrite")}
                     </GatedButton>
                   ) : null}
                   {a.sshAuthentication === "certificate" ? (

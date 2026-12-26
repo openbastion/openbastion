@@ -76,6 +76,15 @@ export class Api {
     return this.send<T>("POST", `/sessions/${encodeURIComponent(sessionId)}/attach-ticket`, { attachId }, undefined, "same-origin", this.token);
   }
 
+  // A connection of a database workbench (ADR-0237): the same cookie, then the same ticket request.
+  connectWorkbench<T>(sessionId: string): Promise<T> {
+    return this.send<T>("POST", `/sessions/${encodeURIComponent(sessionId)}/connect`, { transport: "workbench" }, undefined, "same-origin", this.token);
+  }
+
+  createWorkbenchAttachTicket<T>(sessionId: string, attachId: string): Promise<T> {
+    return this.send<T>("POST", `/sessions/${encodeURIComponent(sessionId)}/attach-ticket`, { attachId }, undefined, "same-origin", this.token);
+  }
+
   // Browser SFTP uses a separate channel and one-use attach ticket (ADR-0202).
   connectSFTP<T>(sessionId: string): Promise<T> {
     return this.send<T>("POST", `/sessions/${encodeURIComponent(sessionId)}/connect`, { transport: "web_sftp" }, undefined, "same-origin", this.token);

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -129,7 +130,22 @@ func cell(answer map[string]any) string {
 	return fmt.Sprint(rows[0].([]any)[0])
 }
 
-func TestDatabaseWorkbench_AcrossRealProcesses_OverMutualTLS(t *testing.T) {
+// workbenchRig is an installation that opens one real PostgreSQL: its services as processes over
+// mutual TLS, on the ten ports from base, and three people.
+type workbenchRig struct {
+	db                                                   *sql.DB
+	target                                               *pgtest.Server
+	gateway                                              workbenchAPI
+	admin, alice, auditor                                string // tokens
+	run, good, stranger                                  string
+	ask                                                  map[string]any
+	session                                              func(account string) string
+	audit, authorization, vault, recorder, proxy, broker *mtlsProc
+	startRecorder                                        func() *mtlsProc
+}
+
+func startWorkbenchRig(t *testing.T, base int, adminUI, portal string) *workbenchRig {
+	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("TEST_DATABASE_URL not set — skipping PostgreSQL-backed integration test (see /NOTES_SANDBOX.md)")
@@ -148,7 +164,8 @@ func TestDatabaseWorkbench_AcrossRealProcesses_OverMutualTLS(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	root, p := repoRoot(t), newTestPKI(t)
-	at := func(port string) string { return "https://127.0.0.1:" + port }
+	port := func(n int) string { return strconv.Itoa(base + n) }
+	at := func(n int) string { return "https://127.0.0.1:" + port(n) }
 	bin := func(path, name string) string { return buildBinary(t, root, path, name+"-237") }
 	run := fmt.Sprint(time.Now().UnixNano())
 	const secret = "canary-password-of-the-target"
@@ -161,35 +178,35 @@ func TestDatabaseWorkbench_AcrossRealProcesses_OverMutualTLS(t *testing.T) {
 
 	truncateAuditEvents(t, db)
 	t.Cleanup(func() { truncateAuditEvents(t, db) })
-	audit := startMTLSService(t, root, bin("./services/recording-audit/audit-service/cmd/audit-service", "audit"), "20661", p, mtls.AuditService,
+	audit := startMTLSService(t, root, bin("./services/recording-audit/audit-service/cmd/audit-service", "audit"), port(1), p, mtls.AuditService,
 		"DATABASE_URL="+dsn, "AUDIT_CHAIN_KEY_HEX="+testKMSKeyHex(t), "AUDIT_ANCHOR_FILE="+t.TempDir()+"/anchors.jsonl")
-	authorization := startMTLSService(t, root, bin("./services/access/authorization/cmd/authorization", "authorization"), "20662", p, mtls.Authorization,
-		"DATABASE_URL="+dsn, "AUDIT_URL="+at("20661"), "AUTHENTICATION_URL="+at("20663"))
-	startMTLSService(t, root, bin("./services/access/authentication/cmd/authentication", "authentication"), "20663", p, mtls.Authentication,
-		"DATABASE_URL="+dsn, "AUDIT_URL="+at("20661"), "TOKEN_SIGNING_KEY_HEX="+testKMSKeyHex(t), "SKIP_DEMO_SEED=1")
-	vault := startMTLSService(t, root, bin("./services/vault/password-vault/cmd/password-vault", "password-vault"), "20664", p, mtls.PasswordVault,
-		"SKIP_DEMO_SEED=1", "AUTHORIZATION_URL="+at("20662"), "AUDIT_URL="+at("20661"))
+	authorization := startMTLSService(t, root, bin("./services/access/authorization/cmd/authorization", "authorization"), port(2), p, mtls.Authorization,
+		"DATABASE_URL="+dsn, "AUDIT_URL="+at(1), "AUTHENTICATION_URL="+at(3))
+	startMTLSService(t, root, bin("./services/access/authentication/cmd/authentication", "authentication"), port(3), p, mtls.Authentication,
+		"DATABASE_URL="+dsn, "AUDIT_URL="+at(1), "TOKEN_SIGNING_KEY_HEX="+testKMSKeyHex(t), "SKIP_DEMO_SEED=1")
+	vault := startMTLSService(t, root, bin("./services/vault/password-vault/cmd/password-vault", "password-vault"), port(4), p, mtls.PasswordVault,
+		"SKIP_DEMO_SEED=1", "AUTHORIZATION_URL="+at(2), "AUDIT_URL="+at(1))
 	recorderBin := bin("./services/recording-audit/command-recorder/cmd/command-recorder", "command-recorder")
 	recorderKey := testKMSKeyHex(t)
 	startRecorder := func() *mtlsProc {
-		return startMTLSService(t, root, recorderBin, "20665", p, mtls.CommandRecorder,
-			"DATABASE_URL="+dsn, "KMS_KEY_HEX="+recorderKey, "AUTHORIZATION_URL="+at("20662"), "AUDIT_URL="+at("20661"))
+		return startMTLSService(t, root, recorderBin, port(5), p, mtls.CommandRecorder,
+			"DATABASE_URL="+dsn, "KMS_KEY_HEX="+recorderKey, "AUTHORIZATION_URL="+at(2), "AUDIT_URL="+at(1))
 	}
 	recorder := startRecorder()
-	proxy := startMTLSService(t, root, bin("./services/proxy/database-proxy/cmd/database-proxy", "database-proxy"), "20666", p, mtls.DatabaseProxy,
-		"VAULT_URL="+at("20664"), "AUDIT_URL="+at("20661"), "COMMAND_RECORDER_URL="+at("20665"), "DATABASE_ENGINES=postgresql",
-		"TARGET_TLS_ROOTS_FILE="+authority, "TARGET_ALLOWED_CIDRS=127.0.0.0/8", "DATABASE_PROXY_PUBLIC_ENDPOINT=127.0.0.1:20666")
-	broker := startMTLSService(t, root, bin("./services/access/session-broker/cmd/session-broker", "session-broker"), "20668", p, mtls.SessionBroker,
-		"AUTHORIZATION_URL="+at("20662"), "AUTHENTICATION_URL="+at("20663"), "VAULT_URL="+at("20664"), "AUDIT_URL="+at("20661"),
-		"DATABASE_PROXY_URL="+at("20666"), "BREAKGLASS_MAX_MINUTES=30", "BREAKGLASS_APPROVAL=disabled")
-	gateway := workbenchAPI{t, startService(t, root, bin("./services/access/api-gateway/cmd/api-gateway", "api-gateway"), "20669", p.env(mtls.APIGateway,
-		"AUTHENTICATION_URL="+at("20663"), "AUTHORIZATION_URL="+at("20662"), "SESSION_BROKER_URL="+at("20668"), "VAULT_URL="+at("20664"),
-		"COMMAND_RECORDER_URL="+at("20665"), "AUDIT_URL="+at("20661"), "CLIENT_LOGIN_BURST=100", "SESSION_ACTION_BURST=100", "SESSION_REQUEST_BURST=100", "VAULT_ACCOUNT_ACTION_BURST=50")...).baseURL}
+	proxy := startMTLSService(t, root, bin("./services/proxy/database-proxy/cmd/database-proxy", "database-proxy"), port(6), p, mtls.DatabaseProxy,
+		"VAULT_URL="+at(4), "AUDIT_URL="+at(1), "COMMAND_RECORDER_URL="+at(5), "DATABASE_ENGINES=postgresql",
+		"TARGET_TLS_ROOTS_FILE="+authority, "TARGET_ALLOWED_CIDRS=127.0.0.0/8", "DATABASE_PROXY_PUBLIC_ENDPOINT=127.0.0.1:"+port(6))
+	broker := startMTLSService(t, root, bin("./services/access/session-broker/cmd/session-broker", "session-broker"), port(8), p, mtls.SessionBroker,
+		"AUTHORIZATION_URL="+at(2), "AUTHENTICATION_URL="+at(3), "VAULT_URL="+at(4), "AUDIT_URL="+at(1),
+		"DATABASE_PROXY_URL="+at(6), "BREAKGLASS_MAX_MINUTES=30", "BREAKGLASS_APPROVAL=disabled")
+	gateway := workbenchAPI{t, startService(t, root, bin("./services/access/api-gateway/cmd/api-gateway", "api-gateway"), port(9), p.env(mtls.APIGateway,
+		"AUTHENTICATION_URL="+at(3), "AUTHORIZATION_URL="+at(2), "SESSION_BROKER_URL="+at(8), "VAULT_URL="+at(4),
+		"COMMAND_RECORDER_URL="+at(5), "AUDIT_URL="+at(1), "CLIENT_LOGIN_BURST=100", "SESSION_ACTION_BURST=100", "SESSION_REQUEST_BURST=100", "VAULT_ACCOUNT_ACTION_BURST=50", "ADMIN_UI_DIR="+adminUI, "USER_PORTAL_DIR="+portal)...).baseURL}
 
 	asCLI := p.clientAs(t, mtls.AdminCLI)
 	login := func(name, role string) string {
 		t.Helper()
-		if status, raw := mustCall(t, asCLI, http.MethodPost, at("20663")+"/auth/v1/users", map[string]any{"username": name + run, "displayName": name, "password": "a-long-password", "roles": []string{role + run}}); status != http.StatusCreated {
+		if status, raw := mustCall(t, asCLI, http.MethodPost, at(3)+"/auth/v1/users", map[string]any{"username": name + run, "displayName": name, "password": "a-long-password", "roles": []string{role + run}}); status != http.StatusCreated {
 			t.Fatalf("user: %d %s", status, raw)
 		}
 		return jsonField(t, gateway.must("", http.MethodPost, "/auth/login", map[string]any{"username": name + run, "password": "a-long-password"}, http.StatusOK), "accessToken")
@@ -214,6 +231,14 @@ func TestDatabaseWorkbench_AcrossRealProcesses_OverMutualTLS(t *testing.T) {
 		ask["targetAccountId"] = account
 		return jsonField(t, gateway.must(alice, http.MethodPost, "/sessions", ask, http.StatusCreated), "id")
 	}
+	return &workbenchRig{db: db, target: target, gateway: gateway, admin: admin, alice: alice, auditor: auditor, run: run, good: good, stranger: stranger, ask: ask, session: session,
+		audit: audit, authorization: authorization, vault: vault, recorder: recorder, proxy: proxy, broker: broker, startRecorder: startRecorder}
+}
+
+func TestDatabaseWorkbench_AcrossRealProcesses_OverMutualTLS(t *testing.T) {
+	rig := startWorkbenchRig(t, 20660, "", "")
+	db, target, gateway, run, ask, session := rig.db, rig.target, rig.gateway, rig.run, rig.ask, rig.session
+	admin, alice, auditor, good, stranger := rig.admin, rig.alice, rig.auditor, rig.good, rig.stranger
 
 	// Read only, until the administrator says otherwise.
 	id := session(good)
@@ -272,8 +297,8 @@ func TestDatabaseWorkbench_AcrossRealProcesses_OverMutualTLS(t *testing.T) {
 	}
 
 	// The recorder is gone: the statement does not reach the target, and the whole session ends.
-	_ = recorder.cmd.Process.Kill()
-	_ = recorder.cmd.Wait()
+	_ = rig.recorder.cmd.Process.Kill()
+	_ = rig.recorder.cmd.Wait()
 	if got := tab.run("SELECT 'must-not-reach-the-target'"); got["type"] != "end" || got["code"] != "recording_lost" {
 		t.Fatalf("%v", got)
 	}
@@ -286,7 +311,7 @@ func TestDatabaseWorkbench_AcrossRealProcesses_OverMutualTLS(t *testing.T) {
 	if status, out, _ := gateway.call(alice, http.MethodPost, "/sessions/"+id+"/connect", map[string]any{"transport": "workbench"}); status != http.StatusServiceUnavailable {
 		t.Fatalf("a connection without a recorder: %d %s", status, out)
 	}
-	startRecorder()
+	rig.recorder = rig.startRecorder()
 
 	// The end of the session stops what runs, on the target too, before it is confirmed.
 	sleeper := gateway.open(alice, id)
@@ -345,7 +370,7 @@ func TestDatabaseWorkbench_AcrossRealProcesses_OverMutualTLS(t *testing.T) {
 	if err := db.QueryRow(`SELECT count(*) FROM audit_events WHERE details::text LIKE '%canary%' OR details::text LIKE '%customers%'`).Scan(&leaked); err != nil || leaked != 0 {
 		t.Errorf("%d event(s) hold a secret, data or a statement (%v)", leaked, err)
 	}
-	for name, proc := range map[string]*mtlsProc{"audit": audit, "authorization": authorization, "vault": vault, "recorder": recorder, "proxy": proxy, "broker": broker} {
+	for name, proc := range map[string]*mtlsProc{"audit": rig.audit, "authorization": rig.authorization, "vault": rig.vault, "recorder": rig.recorder, "proxy": rig.proxy, "broker": rig.broker} {
 		if out := proc.out.String(); strings.Contains(out, "canary") || strings.Contains(out, "customers") {
 			t.Errorf("the log of %s holds a secret, data or a statement:\n%s", name, out)
 		}
