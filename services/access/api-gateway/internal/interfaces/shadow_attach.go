@@ -7,13 +7,12 @@ import (
 	"errors"
 	"io"
 	"log"
-	"net"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/pkg/screenstream"
 	gatewayinfra "github.com/openbastion/openbastion/services/access/api-gateway/internal/infrastructure"
 )
@@ -95,10 +94,10 @@ func (g *GatewayServer) handleShadowAttachTicket(w http.ResponseWriter, r *http.
 		http.Error(w, "invalid Shadow attachment response", http.StatusBadGateway)
 		return
 	}
-	host, _, hostErr := net.SplitHostPort(ticket.ProxyEndpoint)
+	_, endpointErr := mtls.EndpointAddress(ticket.ProxyEndpoint)
 	now := time.Now().UTC()
 	expires := ticket.ExpiresAt
-	if ticket.ProxyTicket == "" || ticket.RequestID == "" || hostErr != nil || host == "" || strings.ContainsAny(ticket.ProxyEndpoint, "/?#@") || !expires.After(now) {
+	if ticket.ProxyTicket == "" || ticket.RequestID == "" || endpointErr != nil || !expires.After(now) {
 		http.Error(w, "invalid Shadow attachment response", http.StatusBadGateway)
 		return
 	}

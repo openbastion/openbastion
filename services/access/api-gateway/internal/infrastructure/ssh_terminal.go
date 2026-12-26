@@ -3,10 +3,7 @@ package infrastructure
 import (
 	"context"
 	"fmt"
-	"net"
 	"net/http"
-	"net/url"
-	"strings"
 
 	"github.com/coder/websocket"
 	"github.com/openbastion/openbastion/pkg/mtls"
@@ -42,27 +39,14 @@ func (d *SSHTerminalWebSocketDialer) DialChannel(ctx context.Context, endpoint, 
 	default:
 		return nil, ErrSSHTerminalDialInvalid
 	}
-	host, _, err := net.SplitHostPort(endpoint)
-	if err != nil || host == "" || strings.ContainsAny(endpoint, "/?#@") {
-		return nil, ErrSSHTerminalDialInvalid
-	}
-	scheme := "https"
-	if !d.Runtime.Enabled() {
-		scheme = "http"
-	}
-	base := scheme + "://" + endpoint
-	u, err := url.Parse(base)
-	if err != nil || u.Host != endpoint || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return nil, ErrSSHTerminalDialInvalid
-	}
-	client, err := d.Runtime.Client(mtls.Peer{URL: base, Service: mtls.SSHProxy})
+	proxy, err := d.Runtime.UpstreamAt(mtls.SSHProxy, endpoint)
 	if err != nil {
 		return nil, ErrSSHTerminalDialInvalid
 	}
 	headers := make(http.Header)
 	headers.Set("Authorization", "Bearer "+ticket)
-	conn, _, err := websocket.Dial(ctx, base+path, &websocket.DialOptions{
-		HTTPClient: client, HTTPHeader: headers, Subprotocols: []string{subprotocol},
+	conn, _, err := websocket.Dial(ctx, proxy.BaseURL+path, &websocket.DialOptions{
+		HTTPClient: proxy.Client, HTTPHeader: headers, Subprotocols: []string{subprotocol},
 	})
 	if err != nil {
 		return nil, ErrSSHTerminalDialInvalid

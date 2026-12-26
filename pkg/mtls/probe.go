@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"os"
 	"strconv"
@@ -41,14 +40,7 @@ func ProbeSelf(ctx context.Context, service string, port int, path string) error
 
 func (rt *Runtime) probe(ctx context.Context, a listenAddress, path string) error {
 	if a.network == "tcp" {
-		// Every interface is reached by the loopback.
-		host, port, err := net.SplitHostPort(a.addr)
-		if err != nil {
-			return err
-		}
-		if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
-			a.addr = net.JoinHostPort("127.0.0.1", port)
-		}
+		a.addr = loopback(a.addr)
 	}
 	self, err := rt.Upstream(rt.service, a.String())
 	if err != nil {

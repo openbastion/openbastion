@@ -85,6 +85,10 @@ type ProxyClientHTTPClient struct {
 	// Client is the HTTP client to use; nil means http.DefaultClient. Under
 	// INTERNAL_TLS it is the mutual-TLS client pinned to this peer (ADR-0010).
 	Client *http.Client
+
+	// Socket is the unix:///path address of a proxy reached by one, which BaseURL does not say
+	// (ADR-0235); empty for a proxy on a port.
+	Socket string
 }
 
 func (c *ProxyClientHTTPClient) EstablishSession(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (string, string, error) {
@@ -252,9 +256,12 @@ func (c *ProxyClientHTTPClient) takeoverControl(ctx context.Context, path, sessi
 	return nil
 }
 
-// ScreenEndpoint returns only the configured RDP/VNC proxy host:port for Gateway's mTLS
+// ScreenEndpoint returns only the configured RDP/VNC proxy host:port, or its socket, for Gateway's mTLS
 // WebSocket dialer. It never derives an endpoint from user-controlled input.
 func (c *ProxyClientHTTPClient) ScreenEndpoint() string {
+	if c.Socket != "" {
+		return c.Socket
+	}
 	u, err := url.Parse(c.BaseURL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.User != nil || u.Fragment != "" {
 		return ""

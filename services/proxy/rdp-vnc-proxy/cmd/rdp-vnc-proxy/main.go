@@ -50,9 +50,10 @@ func runService() {
 	auditURL := env("AUDIT_URL", rt.DefaultURL("127.0.0.1:8082"))
 	sessionBrokerURL := env("SESSION_BROKER_URL", rt.DefaultURL("127.0.0.1:8084"))
 	recorderURL := env("VIDEO_RECORDER_GRPC_URL", rt.DefaultURL("127.0.0.1:8089"))
-	endpoint := env("RDP_VNC_PROXY_PUBLIC_ENDPOINT", "127.0.0.1:"+env("PORT", "8090"))
-	if strings.Contains(endpoint, "://") {
-		log.Fatal("RDP_VNC_PROXY_PUBLIC_ENDPOINT must be host:port, not a URL")
+	// Where the Gateway attaches a screen: on the same machine, where this proxy listens.
+	endpoint := env("RDP_VNC_PROXY_PUBLIC_ENDPOINT", listen.Endpoint())
+	if _, err := mtls.EndpointAddress(endpoint); err != nil {
+		log.Fatalf("rdp-vnc-proxy: RDP_VNC_PROXY_PUBLIC_ENDPOINT must be host:port or unix:///path, not a URL: %v", err)
 	}
 	upstream := func(address, service string) mtls.Upstream {
 		u, e := rt.Upstream(service, address)

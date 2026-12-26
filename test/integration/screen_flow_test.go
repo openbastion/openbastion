@@ -1585,7 +1585,13 @@ type screenAttachment struct{ path, cookie, ticket, setCookie, body string }
 // then the one-use ticket of that connection.
 func (a screenAPI) connect(token, sessionID string) screenAttachment {
 	a.t.Helper()
-	resp, raw := a.do(token, http.MethodPost, "/sessions/"+sessionID+"/connect", nil)
+	return a.connectWith(token, sessionID, nil)
+}
+
+// connectWith is connect for the browser channel that choice names.
+func (a screenAPI) connectWith(token, sessionID string, choice any) screenAttachment {
+	a.t.Helper()
+	resp, raw := a.do(token, http.MethodPost, "/sessions/"+sessionID+"/connect", choice)
 	if resp.StatusCode != http.StatusOK {
 		a.t.Fatalf("connect: %d %s", resp.StatusCode, raw)
 	}
@@ -1618,11 +1624,15 @@ func (a screenAPI) connect(token, sessionID string) screenAttachment {
 // -- the screen, as a browser opens it ------------------------------------------------------------
 
 func tryDialScreen(gatewayURL string, attach screenAttachment) (*websocket.Conn, error) {
+	return tryDialAttached(gatewayURL, attach, "openbastion.screen.v1")
+}
+
+func tryDialAttached(gatewayURL string, attach screenAttachment, subprotocol string) (*websocket.Conn, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	headers := http.Header{"Cookie": {"ob_session_attach=" + attach.cookie}, "Origin": {gatewayURL}}
 	url := "ws" + strings.TrimPrefix(gatewayURL, "http") + attach.path
-	conn, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: headers, Subprotocols: []string{"openbastion.screen.v1"}})
+	conn, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: headers, Subprotocols: []string{subprotocol}})
 	if err != nil {
 		return nil, err
 	}

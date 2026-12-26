@@ -11,7 +11,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -343,21 +342,12 @@ func (c *Credentials) Client(peers ...Peer) (*http.Client, error) {
 // OpenBastion service identity. The client certificate is refreshed at each
 // handshake, so service certificate rotation does not require a process restart.
 func (c *Credentials) GRPCClientTLS(peer Peer) (*tls.Config, error) {
-	u, err := url.Parse(peer.URL)
-	if err != nil || u.Host == "" {
-		return nil, fmt.Errorf("mtls: peer %q has no usable URL %q", peer.Service, peer.URL)
+	t, err := grpcTargetOf(peer, Required)
+	if err != nil {
+		return nil, err
 	}
-	if u.Scheme != "https" {
-		return nil, fmt.Errorf("mtls: peer %q is reached at %q, but INTERNAL_TLS requires https", peer.Service, peer.URL)
-	}
-	if u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
-		return nil, fmt.Errorf("mtls: gRPC peer %q URL must not contain credentials, a path, query, or fragment", peer.Service)
-	}
-	if !ValidServiceName(peer.Service) {
-		return nil, fmt.Errorf("mtls: %q is not a valid service name", peer.Service)
-	}
-	host := u.Hostname()
-	if host == "" {
+	host, _, err := net.SplitHostPort(t.addr)
+	if err != nil || host == "" {
 		return nil, fmt.Errorf("mtls: peer %q has no host", peer.Service)
 	}
 	m := c.current()
@@ -379,7 +369,7 @@ func (c *Credentials) GRPCClientTLS(peer Peer) (*tls.Config, error) {
 				return err
 			}
 			if got != peer.Service {
-				return fmt.Errorf("mtls: %s answered as %q, expected %q", u.Host, got, peer.Service)
+				return fmt.Errorf("mtls: %s answered as %q, expected %q", t.dial, got, peer.Service)
 			}
 			return nil
 		},
