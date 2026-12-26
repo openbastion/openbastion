@@ -2,7 +2,7 @@
 
 Le graphe d'appels entre services. La source de vérité des appelants autorisés est le `internal/interfaces/callers.go` de chaque service ; ce schéma la résume.
 
-Les noms de service sont ceux des SAN URI `spiffe://<domaine>/<service>` : `api-gateway`, `authentication`, `authorization`, `session-broker`, `workflow-service`, `ssh-proxy`, `password-vault`, `audit-service`, `command-recorder`, `video-recorder`, `seaweedfs`, `postgres`, `rdp-vnc-proxy` et `admin-cli`. `postgres` est un certificat serveur seulement : PostgreSQL n'appelle personne, et chaque service le vérifie par ce nom (`sslmode=verify-full`, ADR-0189).
+Les noms de service sont ceux des SAN URI `spiffe://<domaine>/<service>` : `api-gateway`, `authentication`, `authorization`, `session-broker`, `workflow-service`, `ssh-proxy`, `password-vault`, `audit-service`, `command-recorder`, `video-recorder`, `seaweedfs`, `postgres`, `rdp-vnc-proxy`, `database-proxy` et `admin-cli`. `postgres` est un certificat serveur seulement : PostgreSQL n'appelle personne, et chaque service le vérifie par ce nom (`sslmode=verify-full`, ADR-0189).
 
 ```
 utilisateur ──HTTP──► api-gateway ──► authentication (login, verify, profil de l'appelant ; ADR-0163)
@@ -31,10 +31,12 @@ authorization ──► audit-service (emit-event : politiques créées et retir
 authorization ──► authentication (policy-proof : second facteur du retrait d'un deny et de la création d'un allow, ADR-0231, ADR-0232)
 video-recorder ──► authorization · seaweedfs (S3/mTLS)
 rdp-vnc-proxy ──► video-recorder (flux gRPC)
+session-broker, api-gateway ──► database-proxy (establish-session et revoke-session ; atelier, ADR-0237)
+database-proxy ──► password-vault (fetch-credential) · audit-service · command-recorder
 admin-cli ──► authentication (création utilisateur) · audit-service (vérification chaîne)
 ```
 
-Ports par défaut : Gateway 8080, Vault 8081, Audit 8082, Authorization 8083, Broker 8084, SSH Proxy 8085 (API) + 2222 (SSH), Authentication 8086, Command Recorder 8087, Video Recorder HTTP 8088/gRPC 8089, Workflow Service 8091, SeaweedFS S3/TLS 8333, PostgreSQL 5432 (TLS 1.3 seul sur le réseau, ADR-0189). La source de vérité des appelants autorisés est `callers.go`, pas ce schéma.
+Ports par défaut : Gateway 8080, Vault 8081, Audit 8082, Authorization 8083, Broker 8084, SSH Proxy 8085 (API) + 2222 (SSH), Authentication 8086, Command Recorder 8087, Video Recorder HTTP 8088/gRPC 8089, RDP/VNC Proxy 8090, Database Proxy 8092, Workflow Service 8091, SeaweedFS S3/TLS 8333, PostgreSQL 5432 (TLS 1.3 seul sur le réseau, ADR-0189). La source de vérité des appelants autorisés est `callers.go`, pas ce schéma.
 
 ## Workflow Service (ADR-0138)
 

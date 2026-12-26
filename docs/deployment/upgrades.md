@@ -29,7 +29,7 @@ Le script ajoute uniquement PG_PASSWORD_API_GATEWAY au fichier .env existant, sa
 
 Les adresses privées habituelles (`10.…`, `172.16.…`, `192.168.…`) ne changent pas.
 
-Pour garder une de ces cibles, donnez la même valeur à `ssh-proxy`, `rdp-vnc-proxy` et `password-vault`. Avec Docker Compose, une ligne dans `.env` suffit :
+Pour garder une de ces cibles, donnez la même valeur à `ssh-proxy`, `rdp-vnc-proxy`, `database-proxy` et `password-vault`. Avec Docker Compose, une ligne dans `.env` suffit :
 
 ```sh
 TARGET_ALLOWED_CIDRS=100.64.0.0/10

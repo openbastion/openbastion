@@ -27,6 +27,7 @@ services/
     workflow-service/            hiérarchie N+1 et approbations ; propriétaire des relations et snapshots
   proxy/ssh-proxy/               premier proxy réel (golang.org/x/crypto/ssh) ; sshcodec/
   proxy/rdp-vnc-proxy/           proxy écran VNC et RDP (RDP ouvert par défaut, ADR-0088) ; internal/engine/
+  proxy/database-proxy/          atelier de base de données (ADR-0237) ; PostgreSQL ; internal/engine/, internal/pgclient/
   vault/password-vault/          comptes, secrets (chiffrés), scopes à usage unique
   recording-audit/
     audit-service/               journal chaîné par hash, signé

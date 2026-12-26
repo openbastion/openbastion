@@ -41,7 +41,7 @@ C4Component
         Component(rdp, "RDP/VNC Proxy", "Go", "Sessions VNC et RDP ; RDP ouvert par défaut (ADR-0071, ADR-0088)")
         Component(tel, "Telnet/Serial-IPMI Proxy", "Go")
         Component(winrm, "WinRM Proxy", "Go")
-        Component(db, "Database Proxy", "Go")
+        Component(db, "Database Proxy", "Go", "Atelier SQL de la console ; PostgreSQL (ADR-0237)")
         Component(k8s, "Kubernetes Proxy", "Go")
         Component(docker, "Docker Proxy", "Go")
         Component(hyp, "Hypervisor Console Proxy", "Go")
