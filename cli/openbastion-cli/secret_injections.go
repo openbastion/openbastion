@@ -57,7 +57,7 @@ func secretInjections(ctx context.Context, audit string, limit int, before, outp
 	if output != "table" && output != "json" {
 		return errors.New("audit secret-injections -output must be table or json")
 	}
-	c, err := client(audit, mtls.AuditService)
+	c, audit, err := client(audit, mtls.AuditService)
 	if err != nil {
 		return err
 	}
