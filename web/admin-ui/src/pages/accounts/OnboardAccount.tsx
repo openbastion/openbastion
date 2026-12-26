@@ -92,7 +92,7 @@ export function OnboardAccount({ onDone }: { onDone: (id: string, certificate: b
           <FormField id="onboard-database" label={t("accounts.onboard.database")} required>
             <Input value={f.databaseName} onChange={set("databaseName")} maxLength={f.protocol === "mysql" ? 64 : 63} autoComplete="off" spellCheck={false} />
           </FormField>
-          <p data-slot="hint" className={`${hintClass} wide`}>{t("accounts.onboard.databaseHint")}</p>
+          <p data-slot="hint" className={`${hintClass} wide`}>{t(f.protocol === "mysql" ? "accounts.onboard.mysqlHint" : "accounts.onboard.databaseHint")}</p>
         </>
       ) : null}
       {ssh ? (

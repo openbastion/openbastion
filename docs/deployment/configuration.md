@@ -176,7 +176,7 @@ Il sert l'atelier de bases de données de la console. Au Session Broker, `DATABA
 
 | Variable du Database Proxy | Rôle |
 |---|---|
-| `DATABASE_ENGINES` | Moteurs servis, séparés par des virgules. **Vide : aucun.** Valeur connue : `postgresql`. |
+| `DATABASE_ENGINES` | Moteurs servis, séparés par des virgules. **Vide : aucun.** Valeurs connues : `postgresql` et `mysql`, qui sert MySQL et MariaDB. |
 | `TARGET_TLS_ROOTS_FILE` | Autorités (PEM) qui signent les certificats des bases. **Obligatoire** dès qu'un moteur est servi. |
 | `VAULT_URL`, `AUDIT_URL`, `COMMAND_RECORDER_URL` | Services appelés. Sans le Command Recorder ou l'Audit Service, aucune requête ne part. |
 | `DATABASE_PROXY_PUBLIC_ENDPOINT` | Où la Gateway joint cette instance : `hôte:port` ou `unix:///chemin`. Par défaut, la première adresse où elle écoute. |

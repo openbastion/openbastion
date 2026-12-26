@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -196,6 +197,44 @@ func TestMySQL_ReadOnlyRefusesAnAccountThatCanDoMore(t *testing.T) {
 		}
 		s.Admin(t, "DROP USER app; CREATE USER app IDENTIFIED BY 'app-secret' REQUIRE SSL WITH MAX_USER_CONNECTIONS 10; GRANT SELECT ON db.* TO app; GRANT SELECT (a) ON db.t TO app; GRANT SHOW DATABASES ON *.* TO app; GRANT SELECT ON `with GRANT OPTION``ON`.* TO app")
 		connectMySQL(t, s, nil)
+	})
+}
+
+// The rights are read whole, or the account is not opened: the one that writes may be the last.
+func TestMySQL_ReadOnlyRefusesMoreRightsThanItReads(t *testing.T) {
+	var script strings.Builder
+	script.WriteString("DROP DATABASE IF EXISTS many; CREATE DATABASE many;")
+	for i := range maxGrants {
+		fmt.Fprintf(&script, "CREATE VIEW many.v%d AS SELECT 1; GRANT SELECT ON many.v%d TO app;", i, i)
+	}
+	eachMySQL(t, func(t *testing.T, s *mytest.Server) {
+		s.Admin(t, script.String())
+		if c, err := openMySQL(t, s, nil); c != nil || failureCode(err) != CodeAccountTooWide {
+			t.Fatalf("err = %v, want %s", err, CodeAccountTooWide)
+		}
+	})
+}
+
+// A statement stopped on the target by somebody else was not stopped by the operator.
+func TestMySQL_StoppedByTheTargetIsAnError(t *testing.T) {
+	eachMySQL(t, func(t *testing.T, s *mytest.Server) {
+		c := connectMySQL(t, s, nil)
+		s.Admin(t, "INSERT INTO db.t VALUES (3), (4), (5), (6), (7), (8), (9), (10)")
+		const endless = "SELECT COUNT(*) FROM t a, t b, t c, t d, t e, t f, t g, t h, t i, t j, t k"
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		go func() {
+			for ctx.Err() == nil {
+				if id := s.Admin(t, "SELECT id FROM information_schema.processlist WHERE info = '"+endless+"'"); id != "" {
+					s.Admin(t, "KILL QUERY "+id)
+					return
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+		}()
+		if a := c.Execute(ctx, endless, limits); a.State != StateError || a.Code != "1317" {
+			t.Fatalf("%+v", a)
+		}
 	})
 }
 

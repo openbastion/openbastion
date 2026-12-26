@@ -223,7 +223,9 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 
 **Mise à jour.** Mettez à jour le Vault et tous les SSH Proxy avant ou avec le Session Broker : un nouveau Broker refuse toute connexion SSH tant que le Vault ne lui donne pas le champ `commandPolicy`, et toute connexion à un compte qui porte une politique si le proxy choisi ne sait pas l'appliquer.
 
-## Compte de base de données PostgreSQL (ADR-0237)
+## Compte de base de données (ADR-0237)
+
+La procédure ci-dessous est celle de PostgreSQL. Pour MySQL et MariaDB, elle est la même, avec [quelques différences](#mysql-et-mariadb).
 
 Les sessions de ce compte s'ouvrent dans l'atelier SQL de la console : l'opérateur n'a ni logiciel à installer, ni mot de passe à connaître.
 
@@ -254,6 +256,23 @@ curl -X PUT https://bastion.example.com/api/v1/vault/accounts/{accountId}/tls-pi
 
 - **En `read_only`**, chaque requête s'exécute dans une transaction en lecture seule, puis est annulée. Un réglage fait par `SET` ne dure donc pas d'une requête à l'autre.
 - **En `read_write`, OpenBastion ne filtre rien.** La limite est celle des droits du compte sur la base : donnez-lui seulement ce qu'il faut.
+
+### MySQL et MariaDB
+
+Les deux ont le même protocole, `mysql`. L'instance du proxy doit le servir : `DATABASE_ENGINES=postgresql,mysql`.
+
+```sql
+CREATE USER 'shop_ro'@'10.0.4.%' IDENTIFIED BY '…' REQUIRE SSL;
+GRANT SELECT, SHOW VIEW ON shop.* TO 'shop_ro'@'10.0.4.%';
+SHOW GRANTS FOR 'shop_ro'@'10.0.4.%';
+```
+
+- **En `read_only`, seuls ces droits sont acceptés** : `USAGE`, `SELECT`, `SHOW VIEW` et `SHOW DATABASES`. Un autre droit, un rôle ou `WITH GRANT OPTION` fait refuser la connexion. MySQL et MariaDB laissent un compte puissant agir hors de la transaction : c'est donc la liste de ses droits qui le retient.
+- **MariaDB donne parfois des droits à tout le monde sur la base `test`** (`TO PUBLIC`). Ils font refuser le compte : retirez-les avec `mariadb-secure-installation`.
+- **Ne donnez pas la lecture de la base `mysql`** : elle contient les empreintes des mots de passe.
+- **Authentification** : `caching_sha2_password` ou `mysql_native_password`. Les autres méthodes sont refusées.
+- **Chaque onglet ouvre deux connexions**, la seconde servant à arrêter une requête. Comptez-les dans `MAX_USER_CONNECTIONS`.
+- **Sur MariaDB en `read_only`**, seule une requête qui rend des lignes est exécutée : `SET` ou `USE` sont refusés. Écrivez `base.table` pour lire une autre base.
 
 Une base est refusée au break-glass, comme un écran. Ce que ce mode ne couvre pas est dans les [limites connues](../security/known-limitations.md).
 

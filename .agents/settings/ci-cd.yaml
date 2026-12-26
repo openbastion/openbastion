@@ -12,7 +12,7 @@ ci:
     containers: .github/workflows/containers.yml
   standalone_workflows:                  # hors de la porte requise
     windows_rdp: .github/workflows/windows-rdp.yml   # Windows Server 2022 (dockur), ADR-0071 ; PR touchant pkg/rdp…, lundi ; ISO 2022 en cache, épinglée (ADR-0171) ; cibles sans session en en-US clonées des packages ghcr.io/openbastion/iso-windows/windows-server-<version>, par empreinte (base-image.ref, ADR-0173)
-    fuzz: .github/workflows/fuzz.yml                 # make fuzz, 30 s par cible, pkg/rdp, pkg/vnc, pkg/screenstream, pkg/cmdpolicy, pkg/workbench et le client PostgreSQL ; PR qui les touche, mardi ; entrée fautive en artefact
+    fuzz: .github/workflows/fuzz.yml                 # make fuzz, 30 s par cible, pkg/rdp, pkg/vnc, pkg/screenstream, pkg/cmdpolicy, pkg/workbench et les clients PostgreSQL et MySQL ; PR qui les touche, mardi ; entrée fautive en artefact
   local_actions:
     setup_go: .github/actions/setup-go/action.yml
     setup_node: .github/actions/setup-node/action.yml

@@ -2107,6 +2107,7 @@ export default {
     },
     onboard: {
       database: "Database",
+      mysqlHint: "The account is created read only. The database must accept TLS, and the account must hold read rights alone: SELECT, SHOW VIEW, SHOW DATABASES, and no role.",
       databaseHint: "The account is created read only. The database must accept TLS and SCRAM-SHA-256, and the account must be neither a superuser nor a member of a role that reads, writes or runs programs on the server.",
       label: "Onboard an account",
       submit: "Onboard",

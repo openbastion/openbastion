@@ -167,8 +167,8 @@ var housekeepingLimits = mysqlclient.Limits{Rows: 1, Bytes: 1024, CellBytes: 64}
 
 // Execute runs, in read_only, a statement in a transaction of its own that cannot write; the session is
 // then reset. Where a block could end that transaction and write after it, only what the target says
-// returns rows runs. The default of the session is for what ends that
-// transaction by itself, as CHECK TABLE does.
+// returns rows runs. The default of the session is for what ends that transaction by itself, as CHECK
+// TABLE does.
 func (c *mySQL) Execute(ctx context.Context, statement string, limits Limits) Answer {
 	run := c.conn.Execute
 	if c.readOnly {

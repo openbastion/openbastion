@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -343,6 +344,43 @@ func TestReal_TheEnvironmentIsNotRead(t *testing.T) {
 		}
 		if r := run(t, c, "SHOW SESSION STATUS LIKE 'Ssl_cipher'"); r.Rows[0][1].Text == "" {
 			t.Fatal("not in TLS")
+		}
+	})
+}
+
+// The connection that stops a statement goes where the first one went, whatever the name says by then.
+func TestReal_BothConnectionsReachOneServer(t *testing.T) {
+	each(t, func(t *testing.T, s *mytest.Server) {
+		cfg := config(t, s, "app")
+		var asked []string
+		cfg.Address, cfg.Dial = "db.example:3306", func(ctx context.Context, network, address string) (net.Conn, error) {
+			asked = append(asked, address)
+			return (&net.Dialer{}).DialContext(ctx, network, s.Addr)
+		}
+		c, err := Open(context.Background(), cfg, []byte(secret))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Close()
+		if want := []string{"db.example:3306", s.Addr}; !slices.Equal(asked, want) {
+			t.Fatalf("asked %v, want %v", asked, want)
+		}
+	})
+}
+
+// What a target takes as one statement, and what returns rows: the target says it.
+func TestReal_TheTargetSaysWhatReturnsRows(t *testing.T) {
+	each(t, func(t *testing.T, s *mytest.Server) {
+		c := open(t, s)
+		if blocks, err := c.RunsBlocks(); err != nil || blocks != (s.Flavour == mytest.MariaDB) {
+			t.Fatalf("blocks %t, %v", blocks, err)
+		}
+		run(t, c, "CREATE TABLE r (a int)")
+		if _, err := c.ExecuteRead(context.Background(), "INSERT INTO r VALUES (1)", wide); !errors.Is(err, ErrNotARead) {
+			t.Fatalf("err = %v", err)
+		}
+		if r, err := c.ExecuteRead(context.Background(), "SELECT COUNT(*) FROM r", wide); err != nil || r.Rows[0][0].Text != "0" {
+			t.Fatalf("%+v, %v", r, err)
 		}
 	})
 }

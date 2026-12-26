@@ -32,6 +32,13 @@ jobs:
       - uses: ./.github/actions/setup-proto-tools
         with:
           go-version: ${{ env.GO_VERSION }}
+      # The other targets of the workbench (ADR-0237): never skipped in this job.
+      - name: Fetch a real MySQL and a real MariaDB
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          bash scripts/ci/fetch-mysql-test-servers.sh "$RUNNER_TEMP/dbtest"
+          echo "MYSQL_TEST_SERVERS=$RUNNER_TEMP/dbtest" >> "$GITHUB_ENV"
+          echo "REQUIRE_MYSQL_SERVERS=1" >> "$GITHUB_ENV"
       # The unit and dedicated database suites need no browser or VNC target.
       - name: unit tests with the database
         run: |
