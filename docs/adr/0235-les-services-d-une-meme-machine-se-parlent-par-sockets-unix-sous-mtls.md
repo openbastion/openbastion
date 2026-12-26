@@ -1,6 +1,6 @@
 # ADR-0235 — Sur une même machine, les services se parlent par sockets Unix sous mTLS ; le port TCP se demande par son nom
 
-**Statut** `Proposé` · 26 décembre 2026 · complète ADR-0010, ADR-0033, ADR-0050 et ADR-0190 sans les remplacer. Demandé par Bony Kiss le 26 décembre 2026 : « Mon but principal est de fermé les ports (limités au maximum) sur une même machine au profit des sockets sous mTLS obligatoirement, comme pour DOCKER_HOST multi-protocol ». Aucun code n'est écrit.
+**Statut** `Accepté` · 26 décembre 2026 · complète ADR-0010, ADR-0033, ADR-0050 et ADR-0190 sans les remplacer. Demandé par Bony Kiss le 26 décembre 2026 : « Mon but principal est de fermé les ports (limités au maximum) sur une même machine au profit des sockets sous mTLS obligatoirement, comme pour DOCKER_HOST multi-protocol ». Accepté par Bony Kiss le 26 décembre 2026 (choix « Accepter, socket par défaut »). Mise en œuvre à venir, en trois PR.
 
 **Contexte** — Chaque service interne écoute en TCP sur toutes les interfaces de son conteneur (`:PORT`). Dans `deploy/docker-compose/`, tout tourne sur un seul hôte, et le réseau `internal` porte :
 
