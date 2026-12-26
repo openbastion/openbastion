@@ -13,7 +13,7 @@ Tout le reste de ce guide explique comment ces trois invariants sont concrèteme
 | Domaine | Mesure |
 |---|---|
 | Transport | TLS partout ; mTLS obligatoire pour tout trafic inter-services. |
-| Autorisation | RBAC (rôles) + ABAC (attributs contextuels : heure, IP, risque) combinés. |
+| Autorisation | RBAC (rôle, ressource, action). Les conditions d'horaire, de réseau et de second facteur sont proposées (ADR-0236), pas mises en œuvre. |
 | Chiffrement au repos | AES-256 pour secrets, enregistrements vidéo/commande, exports. |
 | Hachage | Argon2id pour tout secret applicatif nécessitant un hash. |
 | Identité de session | JWT courte durée, renouvellement via OIDC. |
