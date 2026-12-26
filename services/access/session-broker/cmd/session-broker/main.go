@@ -61,7 +61,10 @@ func runService() {
 		log.Fatalf("%v", err)
 	}
 
-	port := mustEnv("PORT", "8084")
+	listen, err := rt.ListenFromEnv("8084")
+	if err != nil {
+		log.Fatalf("%v", err)
+	}
 	authzURL := mustEnv("AUTHORIZATION_URL", rt.DefaultURL("127.0.0.1:8083"))
 	authenticationURL := mustEnv("AUTHENTICATION_URL", rt.DefaultURL("127.0.0.1:8086"))
 	vaultURL := mustEnv("VAULT_URL", rt.DefaultURL("127.0.0.1:8081"))
@@ -107,32 +110,33 @@ func runService() {
 	// Each client is pinned to the identity of the one service it calls: the
 	// Broker never hands a scope to anything but the Vault, nor a break-glass
 	// flag to anything but the SSH Proxy (ADR-0009, ADR-0010).
-	peer := func(url, service string) *http.Client {
-		c, err := rt.Client(mtls.Peer{URL: url, Service: service})
+	upstream := func(address, service string) mtls.Upstream {
+		u, err := rt.Upstream(service, address)
 		if err != nil {
 			log.Fatalf("session-broker: %v", err)
 		}
-		return c
+		return u
 	}
-	vaultClient := peer(vaultURL, mtls.PasswordVault)
-	authz := &infrastructure.AuthorizationHTTPClient{BaseURL: authzURL, Client: peer(authzURL, mtls.Authorization)}
-	users := &infrastructure.UserDirectoryHTTPClient{BaseURL: authenticationURL, Client: peer(authenticationURL, mtls.Authentication)}
-	mfaAction := &infrastructure.MFAActionClient{BaseURL: authenticationURL, Client: peer(authenticationURL, mtls.Authentication)}
-	vault := &infrastructure.VaultAuthorizationHTTPClient{BaseURL: vaultURL, Client: vaultClient}
-	audit := &infrastructure.AuditHTTPClient{BaseURL: auditURL, Client: peer(auditURL, mtls.AuditService)}
-	workflow := &infrastructure.WorkflowHTTPClient{BaseURL: workflowURL, Client: peer(workflowURL, mtls.WorkflowService)}
+	passwordVault, authentication := upstream(vaultURL, mtls.PasswordVault), upstream(authenticationURL, mtls.Authentication)
+	authorization, auditService, workflowService := upstream(authzURL, mtls.Authorization), upstream(auditURL, mtls.AuditService), upstream(workflowURL, mtls.WorkflowService)
+	authz := &infrastructure.AuthorizationHTTPClient{BaseURL: authorization.BaseURL, Client: authorization.Client}
+	users := &infrastructure.UserDirectoryHTTPClient{BaseURL: authentication.BaseURL, Client: authentication.Client}
+	mfaAction := &infrastructure.MFAActionClient{BaseURL: authentication.BaseURL, Client: authentication.Client}
+	vault := &infrastructure.VaultAuthorizationHTTPClient{BaseURL: passwordVault.BaseURL, Client: passwordVault.Client}
+	audit := &infrastructure.AuditHTTPClient{BaseURL: auditService.BaseURL, Client: auditService.Client}
+	workflow := &infrastructure.WorkflowHTTPClient{BaseURL: workflowService.BaseURL, Client: workflowService.Client}
 	if pgStore != nil {
 		// ADR-0116 §3, §6: each committed change of a session's row moves its independent head in
 		// the Audit Service, and is confirmed only once it has; every read a decision rests on
 		// compares the row with that head.
 		pgStore.WithAttestor(audit).WithHeads(audit)
 	}
-	accounts := &infrastructure.AccountLookupHTTPClient{BaseURL: vaultURL, Client: vaultClient}
+	accounts := &infrastructure.AccountLookupHTTPClient{BaseURL: passwordVault.BaseURL, Client: passwordVault.Client}
 	// Every instance of the SSH proxy, each addressed directly and pinned to the proxy's
 	// identity (ADR-0046): a ticket is issued by one, a revocation is asked of all.
 	sshInstances := make([]infrastructure.ProxyInstance, 0, len(sshProxyURLs))
 	for _, u := range sshProxyURLs {
-		sshInstances = append(sshInstances, infrastructure.ProxyInstance{Name: hostOf(u), Client: &infrastructure.ProxyClientHTTPClient{BaseURL: u, Client: peer(u, mtls.SSHProxy)}})
+		sshInstances = append(sshInstances, infrastructure.ProxyInstance{Name: hostOf(u), Client: &infrastructure.ProxyClientHTTPClient{BaseURL: u, Client: upstream(u, mtls.SSHProxy).Client}})
 	}
 	sshPool, err := infrastructure.NewProxyPool(sshInstances)
 	if err != nil {
@@ -140,7 +144,7 @@ func runService() {
 	}
 	vncInstances := make([]infrastructure.ProxyInstance, 0, len(vncProxyURLs))
 	for _, u := range vncProxyURLs {
-		vncInstances = append(vncInstances, infrastructure.ProxyInstance{Name: hostOf(u), Client: &infrastructure.ProxyClientHTTPClient{BaseURL: u, Client: peer(u, mtls.RDPVNCProxy)}})
+		vncInstances = append(vncInstances, infrastructure.ProxyInstance{Name: hostOf(u), Client: &infrastructure.ProxyClientHTTPClient{BaseURL: u, Client: upstream(u, mtls.RDPVNCProxy).Client}})
 	}
 	vncPool, err := infrastructure.NewProxyPool(vncInstances)
 	if err != nil {
@@ -355,7 +359,7 @@ func runService() {
 		}
 	}
 
-	log.Printf("session-broker listening on :%s (HTTP/JSON — see /NOTES_SANDBOX.md)", port)
+	log.Printf("session-broker listening on %s (HTTP/JSON — see /NOTES_SANDBOX.md)", listen)
 	log.Printf("  -> authorization: %s", authzURL)
 	log.Printf("  -> authentication: %s (mTLS action step-up, a user's current roles)", authenticationURL)
 	log.Printf("  -> vault:         %s", vaultURL)
@@ -373,7 +377,7 @@ func runService() {
 		log.Printf("session-broker: PostgreSQL pool max_open=%d max_idle=%d", poolConfig.MaxOpenConns, poolConfig.MaxIdleConns)
 	}
 	routes := srv.Routes()
-	log.Fatal(rt.ListenAndServe(":"+port, routes, interfaces.CallerRules()))
+	log.Fatal(rt.ListenAndServe(listen, routes, interfaces.CallerRules()))
 }
 
 func redactDSN(dsn string) string {

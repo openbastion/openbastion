@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,8 +37,12 @@ func runService() {
 
 	httpPort := boundedIntEnv("PORT", 8088, 1, 65535)
 	grpcPort := boundedIntEnv("GRPC_PORT", 8089, 1, 65535)
-	if httpPort == grpcPort {
+	if httpPort == grpcPort && os.Getenv("INTERNAL_LISTEN") == "" {
 		log.Fatal("video-recorder: PORT and GRPC_PORT must be different")
+	}
+	listen, err := runtime.ListenFromEnv(strconv.Itoa(httpPort))
+	if err != nil {
+		log.Fatalf("%v", err)
 	}
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
@@ -94,19 +97,19 @@ func runService() {
 	keys := recordingKeyWrapper(ctx)
 	authzURL := envOr("AUTHORIZATION_URL", runtime.DefaultURL("127.0.0.1:8083"))
 	auditURL := envOr("AUDIT_URL", runtime.DefaultURL("127.0.0.1:8082"))
-	authzHTTP, err := serviceClient(runtime, mtls.Peer{URL: authzURL, Service: mtls.Authorization})
+	authorization, err := serviceUpstream(runtime, mtls.Authorization, authzURL)
 	if err != nil {
 		log.Fatalf("video-recorder: authorization client: %v", err)
 	}
-	auditHTTP, err := serviceClient(runtime, mtls.Peer{URL: auditURL, Service: mtls.AuditService})
+	audit, err := serviceUpstream(runtime, mtls.AuditService, auditURL)
 	if err != nil {
 		log.Fatalf("video-recorder: audit client: %v", err)
 	}
 
 	svc := application.NewRecorderService(
 		infrastructure.NewPostgresStore(db), objects, keys,
-		&infrastructure.AuthorizationHTTPClient{BaseURL: authzURL, Client: authzHTTP},
-		&infrastructure.AuditHTTPClient{BaseURL: auditURL, Client: auditHTTP},
+		&infrastructure.AuthorizationHTTPClient{BaseURL: authorization.BaseURL, Client: authorization.Client},
+		&infrastructure.AuditHTTPClient{BaseURL: audit.BaseURL, Client: audit.Client},
 	).WithReadRefusalAudit(
 		boundedIntEnv("RECORDING_READ_AUDIT_BURST", application.DefaultReadAuditBurst, 1, application.MaxReadAuditBurst),
 		boundedIntEnv("RECORDING_READ_AUDIT_RATE_PER_MINUTE", application.DefaultReadAuditRatePerMinute, 1, application.MaxReadAuditRatePerMinute),
@@ -127,29 +130,30 @@ func runService() {
 	httpApplication.WithMetrics(dbpool.MetricsHandler("video-recorder", db, poolConfig))
 	httpRoutes := httpApplication.Routes()
 	log.Printf("video-recorder: PostgreSQL pool max_open=%d max_idle=%d", poolConfig.MaxOpenConns, poolConfig.MaxIdleConns)
-	httpServer := runtime.Server(":"+strconv.Itoa(httpPort), httpRoutes, interfaces.HTTPCallerRules())
+	httpServer := runtime.Server("", httpRoutes, interfaces.HTTPCallerRules())
 	grpcServer := interfaces.NewGRPCServer(svc, runtime)
-	log.Printf("video-recorder: HTTP health on :%d; gRPC on :%d", httpPort, grpcPort)
+	log.Printf("video-recorder: HTTP health on %s; gRPC on :%d", listen, grpcPort)
 	log.Printf("  -> authorization: %s", authzURL)
 	log.Printf("  -> audit: %s (every read, a run of segments, is audited before decryption)", auditURL)
 	log.Printf("  -> S3 endpoint: %s; bucket: %q", safeEndpoint(os.Getenv("S3_ENDPOINT")), os.Getenv("S3_BUCKET"))
-	if err := serve(ctx, httpServer, grpcServer, httpPort, grpcPort, runtime.Enabled()); err != nil {
+	if err := serve(ctx, runtime, httpServer, grpcServer, listen, grpcPort); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func serve(ctx context.Context, httpServer *http.Server, grpcServer interface {
+func serve(ctx context.Context, runtime *mtls.Runtime, httpServer *http.Server, grpcServer interface {
 	Serve(net.Listener) error
 	Stop()
-}, httpPort, grpcPort int, tlsEnabled bool) error {
-	httpListener, err := net.Listen("tcp", fmt.Sprintf(":%d", httpPort))
+}, listen mtls.Listen, grpcPort int) error {
+	httpListeners, err := listen.Open()
 	if err != nil {
 		return fmt.Errorf("listening for HTTP health: %w", err)
 	}
-	defer httpListener.Close()
-	if tlsEnabled {
-		httpListener = tls.NewListener(httpListener, httpServer.TLSConfig)
-	}
+	defer func() {
+		for _, l := range httpListeners {
+			_ = l.Close()
+		}
+	}()
 	grpcListener, err := net.Listen("tcp", fmt.Sprintf(":%d", grpcPort))
 	if err != nil {
 		return fmt.Errorf("listening for gRPC: %w", err)
@@ -157,7 +161,7 @@ func serve(ctx context.Context, httpServer *http.Server, grpcServer interface {
 	defer grpcListener.Close()
 
 	serveErrors := make(chan error, 2)
-	go func() { serveErrors <- httpServer.Serve(httpListener) }()
+	go func() { serveErrors <- runtime.Serve(httpServer, httpListeners) }()
 	go func() { serveErrors <- grpcServer.Serve(grpcListener) }()
 
 	var serveErr error
@@ -203,14 +207,15 @@ func recordingKeyWrapper(ctx context.Context) domain.KeyWrapper {
 	return key
 }
 
-func serviceClient(runtime *mtls.Runtime, peer mtls.Peer) (*http.Client, error) {
-	client, err := runtime.Client(peer)
+func serviceUpstream(runtime *mtls.Runtime, service, address string) (mtls.Upstream, error) {
+	upstream, err := runtime.Upstream(service, address)
 	if err != nil {
-		return nil, err
+		return mtls.Upstream{}, err
 	}
-	copy := *client
-	copy.Timeout = 5 * time.Second
-	return &copy, nil
+	client := *upstream.Client
+	client.Timeout = 5 * time.Second
+	upstream.Client = &client
+	return upstream, nil
 }
 
 func boundedIntEnv(name string, fallback, min, max int) int {

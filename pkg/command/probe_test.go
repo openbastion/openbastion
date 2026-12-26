@@ -7,7 +7,8 @@ import (
 	"testing"
 )
 
-// `<service> probe` passes its port and path to the probe, needs a port, and fails as the probe does.
+// `<service> probe` passes its port and path to the probe, and fails as the probe does. With no port the
+// probe finds the address itself (ADR-0235).
 func TestProbeCommand(t *testing.T) {
 	var gotPort int
 	var gotPath string
@@ -32,8 +33,8 @@ func TestProbeCommand(t *testing.T) {
 	if err := run("--port", "8090"); err != nil || gotPath != "/healthz" {
 		t.Fatalf("the default path: %v, %q", err, gotPath)
 	}
-	if err := run(); err == nil || gotPort != 0 {
-		t.Fatalf("without a port: %v, probe called with %d", err, gotPort)
+	if err := run("--path", "/readyz"); err != nil || gotPort != 0 || gotPath != "/readyz" {
+		t.Fatalf("without a port: %v, asked %d %q", err, gotPort, gotPath)
 	}
 	fail = true
 	if err := run("--port", "8088"); err == nil {

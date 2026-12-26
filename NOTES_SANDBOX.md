@@ -8497,6 +8497,14 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Limite** : le transfert complet d'un fichier par le navigateur n'est toujours pas rejoué sous mTLS ; seul l'accès à la route l'est.
 - **Test voisin réparé, sans lien avec la route** : `TestOwedAudit_OneAtATime…` (Authentication) a échoué une fois en CI : il supposait cinq requêtes en moins de 300 ms, la durée du bail. Le bail court vient maintenant en dernier et plus rien ne doit finir avant lui. Avec 400 ms ajoutées, l'ancien test échoue comme en CI et le nouveau passe ; quatre mutations de la requête SQL, toutes tuées.
 
+## 26 décembre 2026 — Les services peuvent se parler par sockets Unix, première PR (ADR-0235)
+
+- **Décision du propriétaire** : fermer les ports internes d'une même machine au profit de sockets, mTLS obligatoire, socket par défaut.
+- **Livré** : `INTERNAL_LISTEN` et les adresses `unix://` et `tcp://` dans `pkg/mtls`, tous les services, la sonde et `openbastion-cli`. **Le défaut n'a pas encore changé** : sans réglage, chaque service garde son port.
+- **Prouvé** : `TestSockets_ASessionAcrossRealProcessesWithoutTheirPorts`, neuf processus réels : création de comptes par la CLI, connexion, politique, session SSH, enregistrement relu, chaîne d'audit vérifiée. Selon le noyau, seuls les ports demandés pour la Gateway et le SSH Proxy sont ouverts. L'Audit Service tué reprend sa socket ; un second exemplaire est refusé. 40 mutations sur `pkg/mtls`, toutes tuées, dont trois après un test ajouté.
+- **Choix renversables** : `INTERNAL_LISTEN` n'accepte pas `https://` ; `/tmp`, même avec son bit collant, est refusé comme répertoire ; la perte d'un seul écouteur arrête le service ; la sonde sans `--port` exige une réponse de chaque adresse.
+- **Limites** : les adresses des proxys et le gRPC du Video Recorder restent en TCP jusqu'à la deuxième PR. Le mode `0660` est posé juste après la création de la socket : pendant cet instant, seuls le répertoire et le mTLS la protègent.
+
 ## 26 décembre 2026 — Un accès peut dépendre de l'horaire, du réseau et du second facteur (ADR-0236)
 
 - **Livré**, les trois incréments ensemble : un `allow` d'ouverture de session ou d'urgence peut porter un horaire, des réseaux et un second facteur. La session se ferme au plus tard à la fin de l'horaire, annoncée dès l'ouverture. L'Admin UI écrit les conditions, les montre et permet de supposer une requête ; le portail garde un compte fermé dans la liste et dit pourquoi. Aucune dépendance nouvelle. Migrations Authorization 007 et Session Broker 022 ; module `pkg/accesscontext`.

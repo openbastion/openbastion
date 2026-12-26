@@ -122,8 +122,7 @@ func runValidateRestore(parent context.Context, output io.Writer, manifestPath, 
 		return fmt.Errorf("restored S3 bucket WORM readiness: %w", err)
 	}
 
-	auditURL := envOr("AUDIT_URL", runtime.DefaultURL("127.0.0.1:8082"))
-	auditHTTP, err := serviceClient(runtime, mtls.Peer{URL: auditURL, Service: mtls.AuditService})
+	auditService, err := serviceUpstream(runtime, mtls.AuditService, envOr("AUDIT_URL", runtime.DefaultURL("127.0.0.1:8082")))
 	if err != nil {
 		return fmt.Errorf("configuring Audit Service mTLS client: %w", err)
 	}
@@ -146,7 +145,7 @@ func runValidateRestore(parent context.Context, output io.Writer, manifestPath, 
 		ObjectBackupID:          os.Getenv("RESTORE_OBJECT_BACKUP_ID"),
 		ObjectReplicationPoint:  os.Getenv("RESTORE_OBJECT_REPLICATION_POINT"),
 	}
-	audit := &infrastructure.AuditHTTPClient{BaseURL: auditURL, Client: auditHTTP}
+	audit := &infrastructure.AuditHTTPClient{BaseURL: auditService.BaseURL, Client: auditService.Client}
 	validator := restore.Validator{
 		Objects:            objects,
 		Inventory:          objects,

@@ -108,8 +108,17 @@ func runService() {
 	if err != nil {
 		log.Fatalf("api-gateway: %v", err)
 	}
+	// What the URLs of its requests begin with: a peer on a Unix socket has a name of its own (ADR-0235).
+	origin := func(address, service string) string {
+		o, err := rt.Origin(mtls.Peer{URL: address, Service: service})
+		if err != nil {
+			log.Fatalf("api-gateway: %v", err)
+		}
+		return o
+	}
+	authenticationOrigin := origin(authenticationURL, mtls.Authentication)
 
-	authClient := &infrastructure.AuthenticationHTTPClient{BaseURL: authenticationURL, Client: upstreams}
+	authClient := &infrastructure.AuthenticationHTTPClient{BaseURL: authenticationOrigin, Client: upstreams}
 	// Per client address (ADR-0015), before the token is looked at. Behind a reverse
 	// proxy the "client address" is the one TRUSTED_PROXY_CIDRS lets the Gateway read
 	// from X-Forwarded-For; when it is empty, or NoProxy, it is the peer's, which for everybody
@@ -154,7 +163,8 @@ func runService() {
 	default:
 		log.Fatal("api-gateway: SCREEN_ATTACH_COOKIE_SECURE must be true (default) or false (development only)")
 	}
-	srv := interfaces.NewGatewayServer(authClient, requestLimiter, loginLimiter, authenticationURL, sessionBrokerURL, vaultURL, authorizationURL, commandRecorderURL).
+	srv := interfaces.NewGatewayServer(authClient, requestLimiter, loginLimiter, authenticationOrigin, origin(sessionBrokerURL, mtls.SessionBroker), origin(vaultURL, mtls.PasswordVault),
+		origin(authorizationURL, mtls.Authorization), origin(commandRecorderURL, mtls.CommandRecorder)).
 		WithHTTPClient(upstreams).
 		WithScreenAttach(&infrastructure.ScreenWebSocketDialer{Runtime: rt}, screenCookieSecure).
 		WithScreenOrigins(screenOrigins(os.Getenv("SCREEN_ALLOWED_ORIGINS"))).
@@ -163,8 +173,8 @@ func runService() {
 		WithVaultAccountActionLimiter(application.NewVaultAccountActionLimiter(vaultActionBurst, vaultActionRate)).
 		WithProxyTrust(trust).
 		WithVideoRecorderClient(videoRecorderClient).
-		WithAuditServiceURL(auditURL).
-		WithWorkflowServiceURL(workflowServiceURL).
+		WithAuditServiceURL(origin(auditURL, mtls.AuditService)).
+		WithWorkflowServiceURL(origin(workflowServiceURL, mtls.WorkflowService)).
 		WithSnippetStore(snippetStore)
 
 	// Shadow app-ticket state is isolated from SSH terminal state and shared across

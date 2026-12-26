@@ -58,7 +58,10 @@ func runService() {
 		log.Fatalf("%v", err)
 	}
 
-	port := mustEnv("PORT", "8087")
+	listen, err := rt.ListenFromEnv("8087")
+	if err != nil {
+		log.Fatalf("%v", err)
+	}
 	authzURL := mustEnv("AUTHORIZATION_URL", rt.DefaultURL("127.0.0.1:8083"))
 	// Every read of a recording is written here before it is served, and is not served
 	// without it (ADR-0022): there is no setting that turns this off.
@@ -106,16 +109,16 @@ func runService() {
 		log.Printf("command-recorder: DATABASE_URL not set, using in-memory storage (dev/test only — recordings are lost on restart)")
 	}
 
-	authzClient, err := rt.Client(mtls.Peer{URL: authzURL, Service: mtls.Authorization})
+	authorization, err := rt.Upstream(mtls.Authorization, authzURL)
 	if err != nil {
 		log.Fatalf("command-recorder: %v", err)
 	}
-	authz := &infrastructure.AuthorizationHTTPClient{BaseURL: authzURL, Client: authzClient}
-	auditClient, err := rt.Client(mtls.Peer{URL: auditURL, Service: mtls.AuditService})
+	authz := &infrastructure.AuthorizationHTTPClient{BaseURL: authorization.BaseURL, Client: authorization.Client}
+	auditService, err := rt.Upstream(mtls.AuditService, auditURL)
 	if err != nil {
 		log.Fatalf("command-recorder: %v", err)
 	}
-	audit := &infrastructure.AuditHTTPClient{BaseURL: auditURL, Client: auditClient}
+	audit := &infrastructure.AuditHTTPClient{BaseURL: auditService.BaseURL, Client: auditService.Client}
 	svc := application.NewRecorderService(repo, authz, audit)
 	if _, durable := repo.(domain.CheckpointRepository); durable {
 		go checkpointEvery(svc, time.Second)
@@ -142,7 +145,7 @@ func runService() {
 	}
 	srv := interfaces.NewHTTPServer(svc)
 
-	log.Printf("command-recorder listening on :%s (HTTP/JSON — see /NOTES_SANDBOX.md)", port)
+	log.Printf("command-recorder listening on %s (HTTP/JSON — see /NOTES_SANDBOX.md)", listen)
 	log.Printf("  -> authorization: %s", authzURL)
 	log.Printf("  -> audit: %s (every read of a recording is written there before it is served)", auditURL)
 	log.Printf("command-recorder: the refusals of reads of a recording are written to the audit per user: a burst of %d, then %d a minute (per process; a refusal is the same whatever the budget says)", readBurst, readRate)
@@ -151,7 +154,7 @@ func runService() {
 		log.Printf("command-recorder: PostgreSQL pool max_open=%d max_idle=%d", poolConfig.MaxOpenConns, poolConfig.MaxIdleConns)
 	}
 	routes := srv.Routes()
-	log.Fatal(rt.ListenAndServe(":"+port, routes, interfaces.CallerRules()))
+	log.Fatal(rt.ListenAndServe(listen, routes, interfaces.CallerRules()))
 }
 
 func redactDSN(dsn string) string {

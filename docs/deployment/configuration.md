@@ -113,6 +113,30 @@ Les limites **par adresse** (login et requêtes authentifiées) ont besoin de l'
 
 Un ticket ne vaut que sur l'instance qui l'a émis : **ne mettez pas d'équilibreur TCP devant les ports SSH**, donnez à chaque instance son adresse. Le Broker répartit les tickets à tour de rôle et passe une instance qui ne répond pas. Une terminaison doit être confirmée par **toutes** les instances : une seule injoignable, et `DELETE /sessions/{id}` répond `503` sans rien terminer. Une instance définitivement arrêtée se retire de `SSH_PROXY_URLS`, Broker redémarré : c'est à vous de savoir qu'elle est arrêtée, le Broker ne peut pas le distinguer d'une coupure réseau.
 
+## Adresses internes : port ou socket Unix (ADR-0235)
+
+Sur une même machine, les services peuvent se parler par sockets Unix au lieu de ports. Le mTLS, les identités et les règles d'appelants sont les mêmes. **Rien ne change sans réglage** : le port reste le défaut, y compris dans Docker Compose.
+
+| Variable | Rôle |
+|---|---|
+| `INTERNAL_LISTEN` | Où un service interne écoute : une ou plusieurs adresses séparées par des virgules, `unix:///chemin` ou `tcp://hôte:port` (`tcp://:8081` pour toutes les interfaces). Avec `PORT` en même temps, le service refuse de démarrer. Sans effet sur la Gateway, dont l'écoute est publique. |
+| `PORT` | Le port TCP du service, comme avant. |
+| `VAULT_URL`, `AUDIT_URL`, `AUTHORIZATION_URL`, `AUTHENTICATION_URL`, `SESSION_BROKER_URL`, `WORKFLOW_SERVICE_URL`, `COMMAND_RECORDER_URL`, `RECORDER_URL` | L'adresse d'un pair : `unix:///chemin`, `tcp://hôte:port` ou `https://hôte:port` (les deux dernières sont équivalentes). `openbastion-cli` accepte les mêmes dans `-authn` et `-audit`. |
+
+Exemple, pour le Vault et ceux qui l'appellent :
+
+```sh
+install -d -o openbastion -g openbastion -m 0750 /run/openbastion/password-vault
+INTERNAL_LISTEN=unix:///run/openbastion/password-vault/internal.sock   # le Vault
+VAULT_URL=unix:///run/openbastion/password-vault/internal.sock         # ses appelants
+```
+
+- **Le répertoire est créé par vous**, un par service. Le service refuse de démarrer s'il manque, ou si d'autres que son propriétaire et son groupe peuvent y écrire. `/run` est vidé à chaque redémarrage de la machine : le recréer avec `tmpfiles.d` ou `RuntimeDirectory=` de systemd.
+- **Un appelant d'un autre utilisateur Unix** doit être dans le groupe de la socket (mode `0660`). Cela ouvre la socket, pas le service : le certificat décide toujours.
+- **Pour passer d'un port à une socket sans coupure**, écouter sur les deux (`unix://…,tcp://:8081`), changer les appelants un par un, puis retirer le port.
+- **Refusés au démarrage** : un autre schéma, un chemin relatif ou non canonique, un chemin de plus de 107 octets, `unix://` avec `INTERNAL_TLS=disabled`, une socket déjà tenue par une instance vivante. Une socket laissée par un arrêt brutal est remplacée. Le fichier voisin `….lock` reste en place, c'est voulu.
+- **Pas encore par socket** : `SSH_PROXY_URL(S)`, `RDP_VNC_PROXY_URL(S)`, `VIDEO_RECORDER_GRPC_URL` et le port gRPC du Video Recorder (`GRPC_PORT`). Les deux proxys gardent donc un port interne : `INTERNAL_LISTEN=tcp://:8085`, ou `PORT`.
+
 ## Adresses que les cibles peuvent avoir (ADR-0222)
 
 Le proxy SSH, le proxy RDP/VNC et le Password Vault ne se connectent pas à n'importe quelle adresse. L'adresse est jugée après la résolution DNS, au moment de se connecter.
