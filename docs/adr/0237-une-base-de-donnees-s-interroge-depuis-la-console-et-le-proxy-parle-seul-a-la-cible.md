@@ -1,6 +1,6 @@
 # ADR-0237 — Une base de données s'interroge depuis la console : le navigateur envoie une requête, et seul le Database Proxy parle à la cible
 
-**Statut** `Proposé` · 26 décembre 2026, à la demande du propriétaire du projet (« rédige l'ADR du Database Proxy avec : SQL workbench in the console, Redis Workbench in the console, Mongo workbench, etc. ») · catégorie : Proxy base de données
+**Statut** `Accepté` · proposé et accepté le 26 décembre 2026 par le propriétaire du projet (« Accepter ADR-0237 »), avec les cinq propositions de fin de document ; pas encore mis en œuvre. Demande d'origine : (« rédige l'ADR du Database Proxy avec : SQL workbench in the console, Redis Workbench in the console, Mongo workbench, etc. ») · catégorie : Proxy base de données
 
 **Contexte** — GAP-002 : aucune session ne peut s'ouvrir vers une base de données. ADR-0139 (accepté) cadre un proxy pour les clients PostgreSQL natifs, ADR-0140 (jamais accepté) ses contrats. Relevé dans le code le 26 décembre 2026 :
 
@@ -120,7 +120,7 @@ sequenceDiagram
     P-->>N: résultat
 ```
 
-**Ce que deviennent ADR-0139 et ADR-0140, si celui-ci est accepté**
+**Ce que deviennent ADR-0139 et ADR-0140, par l'acceptation de celui-ci**
 
 - **ADR-0139 reste valable** pour les clients natifs (`psql`, DBeaver), livrés en dernier. Son point 5.3, l'absence de texte SQL, cède au point 9 ci-dessus.
 - **ADR-0140 est remplacé** : son point 1 est repris (point 18), ses points 2 à 4 (service et table à part, empreinte sans texte) ne seront pas construits. Il n'a jamais été accepté et rien n'en existe dans le code.
@@ -168,12 +168,12 @@ Dans chaque incrément : certificat d'une autre autorité refusé avant tout sec
 - **Un éditeur sans dépendance** (zone de texte) : pas de coloration ni de complétion, pour un gain de 130 Kio.
 - **Accepter une cible sans TLS sur un réseau « sûr »** : le secret partirait en clair vers une cible non prouvée. C'est l'invariant d'ADR-0039.
 
-**Questions pour le propriétaire**
+**Questions tranchées par le propriétaire**
 
-| Question | Proposition |
+| Question | Réponse retenue |
 |---|---|
 | Livrer les ateliers d'abord, et les clients natifs (`psql`, DBeaver) en dernier ? | oui |
 | Enregistrer le texte des requêtes, chiffré, sans les résultats ? | oui |
 | Mettre `read_only` par défaut, et refuser une base sans TLS ? | oui |
 | Accepter cinq dépendances : `pgx` (MIT), `go-sql-driver/mysql` (MPL-2.0), le pilote MongoDB (Apache-2.0), `go-mssqldb` (BSD-3-Clause) dans le proxy, CodeMirror 6 (MIT) dans la console ? `go-redis` est déjà utilisé. | oui ; la MPL-2.0 demande la revue de licence prévue par nos règles avant (b) |
-| Tester contre un vrai MongoDB et un vrai SQL Server en CI, dans des images que nous ne distribuons pas ? Leurs licences (SSPL, propriétaire) demandent votre accord. | oui |
+| Tester contre un vrai MongoDB et un vrai SQL Server en CI, dans des images que nous ne distribuons pas ? Leurs licences (SSPL, propriétaire) demandaient son accord. | oui |

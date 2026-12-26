@@ -1,6 +1,6 @@
 # ADR-0140 — Les contrats PostgreSQL séparent l'établissement de session et l'acquittement des opérations
 
-**Statut** `Proposé` · 2026-11-25 · contrats d'intégration du Database Proxy après ADR-0139
+**Statut** `Remplacé par ADR-0237` ([lien](0237-une-base-de-donnees-s-interroge-depuis-la-console-et-le-proxy-parle-seul-a-la-cible.md), 26 décembre 2026 ; jamais accepté, son point 1 est repris) · 2026-11-25 · contrats d'intégration du Database Proxy après ADR-0139
 
 ## Contexte
 

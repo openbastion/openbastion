@@ -28,7 +28,7 @@ Le backlog est organisé en trois axes. Les risques de sécurité sont distingu�
 
 | Sujet | État | Prochaine action |
 |---|---|---|
-| **ADR-0237 — bases de données depuis la console (GAP-002)** | Proposé le 26 décembre 2026 : ateliers SQL, Redis et MongoDB ; clients natifs (ADR-0139) en dernier. | Cinq questions au propriétaire, puis (a) : le socle et PostgreSQL. Rien n'est livré. |
+| **ADR-0237 — bases de données depuis la console (GAP-002)** | Accepté le 26 décembre 2026 : ateliers SQL, Redis et MongoDB ; clients natifs (ADR-0139) en dernier. | (a) : le socle et PostgreSQL. Rien n'est livré. |
 | **ADR-0236 — conditions d'accès (GAP-006)** | Accepté et livré le 26 décembre 2026 : (a) le modèle et l'horaire, (b) réseau et second facteur, (c) les écrans. | Aucune. Selon le besoin : comparer l'adresse du client SSH à celle de la session. |
 | **ADR-0228 — politiques de commande SSH** | Incréments (a) et (b) livrés : Vault, Broker, proxy, `allow`/`alert`/`deny` ; écran de l'Admin UI, avec l'essai d'une ligne par le code du proxy. | (c) `review`, contrats validés (`docs/architecture/command-review-contracts.md`) : (c1) Workflow Service, Command Recorder et Broker livrés ; (c2) proxy, Gateway, notification et Vault livrés ; (c3) écrans des revues dans le User Portal et l'Admin UI livrés. Rien ne reste de cet ADR. |
 | **ADR-0221 — restauration vidéo** | Validateur livré (PR #583) ; exercé en laboratoire le 24 décembre 2026 (`make test-video-restore`, issue #595), preuves relues et acceptées. | Issue #646 : jouer l'exercice sur un vrai site de reprise (niveau P3), puis faire approuver ou refuser la réouverture. |
