@@ -8437,6 +8437,14 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : l'essai demande le droit de modifier la politique, n'est pas audité et ne consomme pas le budget de modification des comptes.
 - **Limites** : l'essai ne couvre ni une invite de mot de passe, ni une ligne complétée ou rappelée. `review` (c) n'existe pas.
 
+## 25 décembre 2026 — La revue d'une commande SSH, les services, incrément (c1) (ADR-0228)
+
+- **Décision du propriétaire** : toute personne qui tient le droit `command-review:account:{id}` approuve, jamais le titulaire ni l'initiateur de la session.
+- **Livré** : Workflow Service (demande `command` sans approbateur désigné, liste, décision, consommation unique ; migration `004`), Command Recorder (`last_sequences`, lecture des seules lignes en revue), Session Broker (routes du SSH Proxy et de la Gateway). **Personne ne les appelle encore** : le Vault refuse toujours `review`.
+- **Prouvé** : `TestCommandReviewFlow`, huit processus réels en mTLS, en mémoire et sur PostgreSQL : deux personnes exclues bien qu'elles aient le droit ou un droit voisin, une approbation qui sert une fois, chaque route refusée aux autres identités, puis Authentication, Workflow et Audit arrêtés l'un après l'autre sans qu'une ligne parte. Huit réclamations simultanées, une seule accordée, dans les deux magasins et dans le Broker. 51 mutations, 51 tuées, dont cinq après un test ajouté ou resserré.
+- **Choix renversables** : l'événement `approved` du Broker suit la décision (celui du Workflow Service la précède) ; une minute de marge entre les horloges ; `409` pour une revue déjà finie ; 500 revues examinées au plus par liste.
+- **Limites** : le SSH Proxy, la Gateway, la notification (c2) et les écrans (c3) n'existent pas. Si la réponse à une création se perd, la session garde une demande en attente jusqu'à l'annulation ou l'échéance.
+
 ## 25 décembre 2026 — Politiques de commande SSH : cinq formes que le juge ne voyait pas (ADR-0228)
 
 - **Trouvé** en jouant sur ce juge les tests d'une seconde mise en œuvre d'ADR-0228 (PR 678, fermée au profit de la 677). Une commande interdite passait sans être vue, ou sans être dite illisible, dans : `trap 'reboot' EXIT`, `fc -s reb`, `xargs -I{} {}`, `find . -exec {} \;`, `coproc 2>&1 reboot`. Deux autres du même ordre : `bash -c + 'reboot'` et `su root -- -c reboot`.

@@ -49,6 +49,7 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("POST /internal/v1/approval-requests/{request_id}/approve", s.handleApproveRequest)
 	mux.HandleFunc("POST /internal/v1/approval-requests/{request_id}/reject", s.handleRejectRequest)
 	mux.HandleFunc("POST /internal/v1/approval-requests/{request_id}/cancel", s.handleCancelApprovalRequest)
+	mux.HandleFunc("POST /internal/v1/approval-requests/{request_id}/consume", s.handleConsumeApprovalRequest)
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	if s.metrics != nil {
 		mux.Handle("/metrics", s.metrics)

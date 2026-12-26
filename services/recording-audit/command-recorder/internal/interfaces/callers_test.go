@@ -17,6 +17,9 @@ func TestCallerRules(t *testing.T) {
 
 		mtlstest.Allow("api-gateway", "GET", "/recorder/v1/sessions/s1/commands"),
 		mtlstest.Deny("ssh-proxy", "GET", "/recorder/v1/sessions/s1/commands"),
+		mtlstest.Allow("api-gateway", "GET", "/recorder/v1/sessions/s1/reviewed-lines"),
+		mtlstest.Deny("ssh-proxy", "GET", "/recorder/v1/sessions/s1/reviewed-lines"),
+		mtlstest.Deny("session-broker", "GET", "/recorder/v1/sessions/s1/reviewed-lines"),
 		mtlstest.Deny("session-broker", "GET", "/recorder/v1/sessions/s1/commands"),
 		mtlstest.Deny("admin-cli", "GET", "/recorder/v1/sessions/s1/commands"),
 		mtlstest.Deny("api-gateway", "POST", "/recorder/v1/sessions/s1/commands"),
@@ -34,6 +37,7 @@ func TestEveryRegisteredRouteHasACaller(t *testing.T) {
 		{Method: "GET", Path: "/metrics"},
 		{Method: "POST", Path: "/recorder/v1/command-entries"},
 		{Method: "GET", Path: "/recorder/v1/sessions/s1/commands"},
+		{Method: "GET", Path: "/recorder/v1/sessions/s1/reviewed-lines"},
 		{Method: "GET", Path: "/readyz"}, {Method: "GET", Path: "/healthz"},
 	})
 }
