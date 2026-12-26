@@ -8472,6 +8472,13 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Prouvé** : trente cas ajoutés à `judge_test.go`, tous rouges avant la correction ; formes vérifiées dans un vrai bash. 22 mutations, 21 tuées ; la dernière retire une copie défensive sans effet sur le verdict.
 - **Vu une fois, non reproduit** : après un refus dans une construction puis Ctrl-C, bash a perdu la première lettre d'une commande permise (`echo` lu `cho`) malgré l'espace ajouté devant. Aucune commande interdite n'est partie en 1 200 essais de la même suite.
 
+## 26 décembre 2026 — CI Windows : le téléchargement de gopher-rdp est relancé quand le réseau tombe
+
+- **Constat** : le 21 décembre 2026, le job 156715914684 a échoué parce que github.com n'a pas répondu pendant 134 s à l'unique `git fetch` de `gopher-rdp.sh`. Tous ses tests RDP avaient réussi. Seul cas trouvé dans les passages en échec depuis le 7 décembre.
+- **Corrigé** : cinq essais de 60 s au plus, séparés de pauses de 5, 10, 20 et 40 s, soit 6 min 15 s au pire. Le commit reste épinglé et vérifié. Si aucun essai n'aboutit, l'étape échoue toujours, et le journal dit chaque essai.
+- **Prouvé** : `.github/scripts/test-gopher-rdp-fetch.sh`, sans réseau, joué par le job « Changes » de la CI ; rouge sur l'ancien script ; 9 mutations, toutes tuées. Un vrai `git fetch` coupé par `timeout` devant un serveur muet ne laisse pas de verrou, et l'essai suivant aboutit.
+- **Limites** : toute erreur de `git fetch` est relancée, même une erreur définitive (commit disparu), qui échoue donc 75 s plus tard. Les modules Go du client ne sont pas couverts par cette relance.
+
 ## 26 décembre 2026 — Politiques de commande SSH : ce que la PR 678 vérifiait et pas `main` (ADR-0228)
 
 - **Trouvé** en passant sur `main` les tests de la PR 678, fermée au profit de la 677. Son tirage au hasard fait exécuter à un vrai bash des lignes que le juge laisse passer : sur 40 tirages (166 080 lignes exécutées), 15 lignes interdites passaient sans être vues. Et dans une locale `C`, `POSIX` ou absente, taper `ü`, `¼` ou `Ƽ` puis Entrée sous une politique qui refuse exécutait la plus ancienne commande de l'historique, sans qu'elle soit jugée.
