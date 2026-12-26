@@ -37,10 +37,14 @@ func runService() {
 
 	httpPort := boundedIntEnv("PORT", 8088, 1, 65535)
 	grpcPort := boundedIntEnv("GRPC_PORT", 8089, 1, 65535)
-	if httpPort == grpcPort && os.Getenv("INTERNAL_LISTEN") == "" {
+	if httpPort == grpcPort && os.Getenv("INTERNAL_LISTEN") == "" && os.Getenv("GRPC_LISTEN") == "" {
 		log.Fatal("video-recorder: PORT and GRPC_PORT must be different")
 	}
 	listen, err := runtime.ListenFromEnv(strconv.Itoa(httpPort))
+	if err != nil {
+		log.Fatalf("%v", err)
+	}
+	grpcListen, err := runtime.GRPCListenFromEnv(strconv.Itoa(grpcPort))
 	if err != nil {
 		log.Fatalf("%v", err)
 	}
@@ -132,11 +136,11 @@ func runService() {
 	log.Printf("video-recorder: PostgreSQL pool max_open=%d max_idle=%d", poolConfig.MaxOpenConns, poolConfig.MaxIdleConns)
 	httpServer := runtime.Server("", httpRoutes, interfaces.HTTPCallerRules())
 	grpcServer := interfaces.NewGRPCServer(svc, runtime)
-	log.Printf("video-recorder: HTTP health on %s; gRPC on :%d", listen, grpcPort)
+	log.Printf("video-recorder: HTTP health on %s; gRPC on %s", listen, grpcListen)
 	log.Printf("  -> authorization: %s", authzURL)
 	log.Printf("  -> audit: %s (every read, a run of segments, is audited before decryption)", auditURL)
 	log.Printf("  -> S3 endpoint: %s; bucket: %q", safeEndpoint(os.Getenv("S3_ENDPOINT")), os.Getenv("S3_BUCKET"))
-	if err := serve(ctx, runtime, httpServer, grpcServer, listen, grpcPort); err != nil {
+	if err := serve(ctx, runtime, httpServer, grpcServer, listen, grpcListen); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -144,25 +148,23 @@ func runService() {
 func serve(ctx context.Context, runtime *mtls.Runtime, httpServer *http.Server, grpcServer interface {
 	Serve(net.Listener) error
 	Stop()
-}, listen mtls.Listen, grpcPort int) error {
+}, listen, grpcListen mtls.Listen) error {
 	httpListeners, err := listen.Open()
 	if err != nil {
 		return fmt.Errorf("listening for HTTP health: %w", err)
 	}
-	defer func() {
-		for _, l := range httpListeners {
-			_ = l.Close()
-		}
-	}()
-	grpcListener, err := net.Listen("tcp", fmt.Sprintf(":%d", grpcPort))
+	defer closeAll(httpListeners)
+	grpcListeners, err := grpcListen.Open()
 	if err != nil {
 		return fmt.Errorf("listening for gRPC: %w", err)
 	}
-	defer grpcListener.Close()
+	defer closeAll(grpcListeners)
 
-	serveErrors := make(chan error, 2)
+	serveErrors := make(chan error, 1+len(grpcListeners))
 	go func() { serveErrors <- runtime.Serve(httpServer, httpListeners) }()
-	go func() { serveErrors <- grpcServer.Serve(grpcListener) }()
+	for _, l := range grpcListeners {
+		go func(l net.Listener) { serveErrors <- grpcServer.Serve(l) }(l)
+	}
 
 	var serveErr error
 	select {
@@ -179,6 +181,12 @@ func serve(ctx context.Context, runtime *mtls.Runtime, httpServer *http.Server, 
 	}
 	grpcServer.Stop()
 	return serveErr
+}
+
+func closeAll(listeners []net.Listener) {
+	for _, l := range listeners {
+		_ = l.Close()
+	}
 }
 
 func recordingKeyWrapper(ctx context.Context) domain.KeyWrapper {

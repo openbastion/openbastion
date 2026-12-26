@@ -16,6 +16,8 @@ type Runtime struct {
 	service string
 	mode    Mode
 	creds   *Credentials
+	// socketDir is where another service may send this one to a socket (UpstreamAt).
+	socketDir string
 }
 
 // Setup reads the environment (INTERNAL_TLS, TLS_*) and establishes the
@@ -35,7 +37,13 @@ func SetupWith(service string, s Settings) (*Runtime, error) {
 	if !ValidServiceName(service) {
 		return nil, fmt.Errorf("mtls: %q is not a valid service name", service)
 	}
-	rt := &Runtime{service: service, mode: s.Mode}
+	rt := &Runtime{service: service, mode: s.Mode, socketDir: s.SocketDir}
+	if rt.socketDir == "" {
+		rt.socketDir = DefaultSocketDir
+	}
+	if err := checkSocketPath(rt.socketDir); err != nil {
+		return nil, fmt.Errorf("%s: INTERNAL_SOCKET_DIR=%q: %w", service, rt.socketDir, err)
+	}
 	if s.Mode == Disabled {
 		log.Printf("%s: WARNING INTERNAL_TLS=disabled — calls between services are neither encrypted nor authenticated, and any caller may claim any identity. Development only; never in production", service)
 		return rt, nil

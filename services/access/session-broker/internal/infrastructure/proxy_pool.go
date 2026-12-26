@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/openbastion/openbastion/pkg/cmdpolicy"
+	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 )
@@ -51,7 +52,7 @@ type SSHTunnelInstanceClient interface {
 }
 
 // ProxyInstance is one proxy, addressed directly. Name is its stable identity within the pool
-// (normally https://host:port), Client is the pinned-mTLS client.
+// (https://host:port or unix:///path), Client is the pinned-mTLS client.
 type ProxyInstance struct {
 	Name   string
 	Client InstanceClient
@@ -264,12 +265,15 @@ func (p *ProxyPool) EstablishSessionWithBrowserSFTPPolicy(ctx context.Context, s
 	return endpoint, ticket, nil
 }
 
-// ControlEndpoint returns the HTTP listener host:port of the deterministic
-// owner of sessionID. ProxyInstance.Name is the configured internal URL
-// (scheme://host:port), while EstablishSession's public endpoint is the native
+// ControlEndpoint returns the HTTP listener of the deterministic owner of
+// sessionID: host:port, or the unix:///path of its socket (ADR-0235).
+// ProxyInstance.Name is the configured internal address, while EstablishSession's public endpoint is the native
 // protocol listener and must never be used for Gateway WebSocket dialing.
 func (p *ProxyPool) ControlEndpoint(sessionID string) (string, error) {
 	in := p.selected(sessionID)
+	if strings.HasPrefix(in.Name, "unix://") {
+		return mtls.EndpointAddress(in.Name)
+	}
 	u, err := url.Parse(in.Name)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
 		return "", fmt.Errorf("proxy instance %q has no valid internal control endpoint", in.Name)

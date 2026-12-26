@@ -7,13 +7,12 @@ import (
 	"errors"
 	"io"
 	"log"
-	"net"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/pkg/screenstream"
 	gatewayinfra "github.com/openbastion/openbastion/services/access/api-gateway/internal/infrastructure"
 )
@@ -89,10 +88,10 @@ func (g *GatewayServer) handleTakeoverAttachTicket(w http.ResponseWriter, r *htt
 		http.Error(w, "invalid takeover attach response", http.StatusBadGateway)
 		return
 	}
-	host, _, hostErr := net.SplitHostPort(capability.ProxyEndpoint)
+	_, endpointErr := mtls.EndpointAddress(capability.ProxyEndpoint)
 	now := time.Now().UTC()
 	expires := capability.ExpiresAt
-	if capability.ProxyTicket == "" || capability.RequestID != requestID || hostErr != nil || host == "" || strings.ContainsAny(capability.ProxyEndpoint, "/?#@") || !expires.After(now) {
+	if capability.ProxyTicket == "" || capability.RequestID != requestID || endpointErr != nil || !expires.After(now) {
 		g.abortTakeoverAttach(id, sessionID, requestID)
 		http.Error(w, "invalid takeover attach response", http.StatusBadGateway)
 		return

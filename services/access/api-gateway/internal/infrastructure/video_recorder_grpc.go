@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 
 	"github.com/openbastion/openbastion/pkg/mtls"
 	recordingv1 "github.com/openbastion/openbastion/proto/recording/v1"
@@ -29,28 +28,16 @@ func NewVideoRecorderGRPCClient(runtime *mtls.Runtime, endpoint string) (*VideoR
 	if runtime == nil {
 		return nil, errors.New("video recorder gRPC client requires an mTLS runtime")
 	}
-	u, err := url.Parse(endpoint)
-	if err != nil || u.Host == "" || u.User != nil || u.Opaque != "" ||
-		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
-		return nil, errors.New("VIDEO_RECORDER_GRPC_URL must be an origin with a host")
+	target, tlsConfig, err := runtime.GRPCPeer(mtls.Peer{URL: endpoint, Service: mtls.VideoRecorder})
+	if err != nil {
+		return nil, fmt.Errorf("VIDEO_RECORDER_GRPC_URL: %w", err)
 	}
-	wantScheme := "https"
-	var transport credentials.TransportCredentials
-	if runtime.Enabled() {
-		tlsConfig, err := runtime.GRPCClientTLS(mtls.Peer{URL: endpoint, Service: mtls.VideoRecorder})
-		if err != nil {
-			return nil, err
-		}
+	transport := insecure.NewCredentials()
+	if tlsConfig != nil {
 		transport = credentials.NewTLS(tlsConfig)
-	} else {
-		wantScheme = "http"
-		transport = insecure.NewCredentials()
-	}
-	if u.Scheme != wantScheme {
-		return nil, fmt.Errorf("VIDEO_RECORDER_GRPC_URL must use %s for the configured INTERNAL_TLS mode", wantScheme)
 	}
 	conn, err := grpc.NewClient(
-		u.Host,
+		target,
 		grpc.WithTransportCredentials(transport),
 		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(maxVideoRecorderAnswerBytes)),
 	)

@@ -29,20 +29,50 @@ func (l Listen) String() string {
 // commas, or PORT, a TCP port on every interface, which is defaultPort when neither is set. Both at
 // once is an error: a port nobody meant to leave open must not come from a forgotten variable.
 func (rt *Runtime) ListenFromEnv(defaultPort string) (Listen, error) {
-	addresses, port := os.Getenv("INTERNAL_LISTEN"), os.Getenv("PORT")
+	return rt.listenFrom("INTERNAL_LISTEN", "PORT", defaultPort)
+}
+
+// GRPCListenFromEnv is ListenFromEnv for a service's gRPC listener: GRPC_LISTEN or GRPC_PORT.
+func (rt *Runtime) GRPCListenFromEnv(defaultPort string) (Listen, error) {
+	return rt.listenFrom("GRPC_LISTEN", "GRPC_PORT", defaultPort)
+}
+
+func (rt *Runtime) listenFrom(listenName, portName, defaultPort string) (Listen, error) {
+	addresses, port := os.Getenv(listenName), os.Getenv(portName)
 	switch {
 	case addresses != "" && port != "":
-		return nil, fmt.Errorf("%s: INTERNAL_LISTEN and PORT are both set — refusing to start: keep one (PORT=%s is tcp://:%s in INTERNAL_LISTEN)", rt.service, port, port)
+		return nil, fmt.Errorf("%s: %s and %s are both set — refusing to start: keep one (%s=%s is tcp://:%s in %s)", rt.service, listenName, portName, portName, port, port, listenName)
 	case addresses != "":
 		l, err := parseListen(addresses, rt.mode)
 		if err != nil {
-			return nil, fmt.Errorf("%s: INTERNAL_LISTEN: %w — refusing to start", rt.service, err)
+			return nil, fmt.Errorf("%s: %s: %w — refusing to start", rt.service, listenName, err)
 		}
 		return l, nil
 	case port == "":
 		port = defaultPort
 	}
 	return Listen{{"tcp", ":" + port}}, nil
+}
+
+// Endpoint is where a service of the same machine reaches the first address of l, as host:port or
+// unix:///path: what EndpointAddress reads.
+func (l Listen) Endpoint() string {
+	if len(l) == 0 {
+		return ""
+	}
+	if l[0].network == "unix" {
+		return l[0].String()
+	}
+	return loopback(l[0].addr)
+}
+
+// loopback is addr as this machine reaches it: every interface includes 127.0.0.1.
+func loopback(addr string) string {
+	host, port, err := net.SplitHostPort(addr)
+	if ip := net.ParseIP(host); err == nil && (host == "" || (ip != nil && ip.IsUnspecified())) {
+		return net.JoinHostPort("127.0.0.1", port)
+	}
+	return addr
 }
 
 func parseListen(s string, mode Mode) (Listen, error) {

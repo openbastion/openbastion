@@ -120,8 +120,11 @@ Sur une même machine, les services peuvent se parler par sockets Unix au lieu d
 | Variable | Rôle |
 |---|---|
 | `INTERNAL_LISTEN` | Où un service interne écoute : une ou plusieurs adresses séparées par des virgules, `unix:///chemin` ou `tcp://hôte:port` (`tcp://:8081` pour toutes les interfaces). Avec `PORT` en même temps, le service refuse de démarrer. Sans effet sur la Gateway, dont l'écoute est publique. |
-| `PORT` | Le port TCP du service, comme avant. |
-| `VAULT_URL`, `AUDIT_URL`, `AUTHORIZATION_URL`, `AUTHENTICATION_URL`, `SESSION_BROKER_URL`, `WORKFLOW_SERVICE_URL`, `COMMAND_RECORDER_URL`, `RECORDER_URL` | L'adresse d'un pair : `unix:///chemin`, `tcp://hôte:port` ou `https://hôte:port` (les deux dernières sont équivalentes). `openbastion-cli` accepte les mêmes dans `-authn` et `-audit`. |
+| `GRPC_LISTEN` | La même chose pour l'écouteur gRPC du Video Recorder, avec `GRPC_PORT` à la place de `PORT`. |
+| `PORT`, `GRPC_PORT` | Le port TCP du service, comme avant. |
+| `VAULT_URL`, `AUDIT_URL`, `AUTHORIZATION_URL`, `AUTHENTICATION_URL`, `SESSION_BROKER_URL`, `WORKFLOW_SERVICE_URL`, `COMMAND_RECORDER_URL`, `RECORDER_URL`, `SSH_PROXY_URL(S)`, `RDP_VNC_PROXY_URL(S)`, `VIDEO_RECORDER_GRPC_URL` | L'adresse d'un pair : `unix:///chemin`, `tcp://hôte:port` ou `https://hôte:port` (les deux dernières sont équivalentes). `openbastion-cli` accepte les mêmes dans `-authn` et `-audit`. |
+| `INTERNAL_SOCKET_DIR` | Le répertoire qui contient les sockets des services de la machine, `/run/openbastion` par défaut. **Lu par la Gateway** : le Broker lui dit où est le proxy d'une session, et elle refuse une socket placée ailleurs. À fixer seulement si vos sockets ne sont pas sous `/run/openbastion`. |
+| `RDP_VNC_PROXY_PUBLIC_ENDPOINT` | Où la Gateway joint ce proxy RDP/VNC : `hôte:port` ou `unix:///chemin`. Par défaut, la première adresse où il écoute. |
 
 Exemple, pour le Vault et ceux qui l'appellent :
 
@@ -135,7 +138,8 @@ VAULT_URL=unix:///run/openbastion/password-vault/internal.sock         # ses app
 - **Un appelant d'un autre utilisateur Unix** doit être dans le groupe de la socket (mode `0660`). Cela ouvre la socket, pas le service : le certificat décide toujours.
 - **Pour passer d'un port à une socket sans coupure**, écouter sur les deux (`unix://…,tcp://:8081`), changer les appelants un par un, puis retirer le port.
 - **Refusés au démarrage** : un autre schéma, un chemin relatif ou non canonique, un chemin de plus de 107 octets, `unix://` avec `INTERNAL_TLS=disabled`, une socket déjà tenue par une instance vivante. Une socket laissée par un arrêt brutal est remplacée. Le fichier voisin `….lock` reste en place, c'est voulu.
-- **Pas encore par socket** : `SSH_PROXY_URL(S)`, `RDP_VNC_PROXY_URL(S)`, `VIDEO_RECORDER_GRPC_URL` et le port gRPC du Video Recorder (`GRPC_PORT`). Les deux proxys gardent donc un port interne : `INTERNAL_LISTEN=tcp://:8085`, ou `PORT`.
+- **Les ports qui restent** : celui de la Gateway et celui du protocole SSH, où les personnes se connectent, et ceux de PostgreSQL, de Redis et du stockage S3.
+- **Changer l'adresse d'un proxy** peut attribuer une session ouverte à un autre proxy quand il y en a plusieurs : terminer les sessions avant. La Gateway et le Broker se mettent à jour ensemble : une Gateway plus ancienne refuse une socket donnée par le Broker.
 
 ## Adresses que les cibles peuvent avoir (ADR-0222)
 

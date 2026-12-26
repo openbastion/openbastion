@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -79,27 +78,15 @@ func NewVideoRecorderClient(runtime *mtls.Runtime, endpoint string) (*VideoRecor
 	if runtime == nil {
 		return nil, errors.New("rdp-vnc-proxy: Video Recorder requires an mTLS runtime")
 	}
-	u, err := url.Parse(endpoint)
-	if err != nil || u.Host == "" || u.User != nil || u.Opaque != "" ||
-		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
-		return nil, errors.New("rdp-vnc-proxy: VIDEO_RECORDER_GRPC_URL must be an origin with a host")
+	target, tlsConfig, err := runtime.GRPCPeer(mtls.Peer{URL: endpoint, Service: mtls.VideoRecorder})
+	if err != nil {
+		return nil, fmt.Errorf("rdp-vnc-proxy: VIDEO_RECORDER_GRPC_URL: %w", err)
 	}
-	wantScheme := "https"
-	var transport credentials.TransportCredentials
-	if runtime.Enabled() {
-		tlsConfig, err := runtime.GRPCClientTLS(mtls.Peer{URL: endpoint, Service: mtls.VideoRecorder})
-		if err != nil {
-			return nil, err
-		}
+	transport := insecure.NewCredentials()
+	if tlsConfig != nil {
 		transport = credentials.NewTLS(tlsConfig)
-	} else {
-		wantScheme = "http"
-		transport = insecure.NewCredentials()
 	}
-	if u.Scheme != wantScheme {
-		return nil, fmt.Errorf("rdp-vnc-proxy: VIDEO_RECORDER_GRPC_URL must use %s for the configured INTERNAL_TLS mode", wantScheme)
-	}
-	conn, err := grpc.NewClient(u.Host,
+	conn, err := grpc.NewClient(target,
 		grpc.WithTransportCredentials(transport),
 		grpc.WithDefaultCallOptions(
 			grpc.MaxCallRecvMsgSize(maxVideoRecorderMessageBytes),

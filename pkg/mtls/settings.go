@@ -57,10 +57,13 @@ type Settings struct {
 
 	TrustDomain    string
 	ReloadInterval time.Duration
+
+	// SocketDir holds the sockets of the machine's services; empty means DefaultSocketDir.
+	SocketDir string
 }
 
 // SettingsFromEnv reads TLS_CERT_FILE, TLS_KEY_FILE, TLS_CA_FILE,
-// TLS_TRUST_DOMAIN, TLS_RELOAD_INTERVAL and INTERNAL_TLS through getenv.
+// TLS_TRUST_DOMAIN, TLS_RELOAD_INTERVAL, INTERNAL_TLS and INTERNAL_SOCKET_DIR through getenv.
 func SettingsFromEnv(getenv func(string) string) (Settings, error) {
 	mode, err := ParseMode(getenv("INTERNAL_TLS"))
 	if err != nil {
@@ -73,6 +76,7 @@ func SettingsFromEnv(getenv func(string) string) (Settings, error) {
 		CAFile:         getenv("TLS_CA_FILE"),
 		TrustDomain:    getenv("TLS_TRUST_DOMAIN"),
 		ReloadInterval: DefaultReloadInterval,
+		SocketDir:      getenv("INTERNAL_SOCKET_DIR"),
 	}
 	if s.TrustDomain == "" {
 		s.TrustDomain = DefaultTrustDomain

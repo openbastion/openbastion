@@ -70,8 +70,8 @@ func runService() {
 	vaultURL := mustEnv("VAULT_URL", rt.DefaultURL("127.0.0.1:8081"))
 	auditURL := mustEnv("AUDIT_URL", rt.DefaultURL("127.0.0.1:8082"))
 	workflowURL := mustEnv("WORKFLOW_SERVICE_URL", rt.DefaultURL("127.0.0.1:8091"))
-	sshProxyURLs := proxyURLsFor("SSH_PROXY_URLS", "SSH_PROXY_URL", rt.DefaultURL("127.0.0.1:8085"))
-	vncProxyURLs := proxyURLsFor("RDP_VNC_PROXY_URLS", "RDP_VNC_PROXY_URL", rt.DefaultURL("127.0.0.1:8090"))
+	sshProxyURLs := proxyURLsFor(rt, mtls.SSHProxy, "SSH_PROXY_URLS", "SSH_PROXY_URL", rt.DefaultURL("127.0.0.1:8085"))
+	vncProxyURLs := proxyURLsFor(rt, mtls.RDPVNCProxy, "RDP_VNC_PROXY_URLS", "RDP_VNC_PROXY_URL", rt.DefaultURL("127.0.0.1:8090"))
 
 	var poolDB *sql.DB
 	var poolConfig dbpool.Config
@@ -134,18 +134,12 @@ func runService() {
 	accounts := &infrastructure.AccountLookupHTTPClient{BaseURL: passwordVault.BaseURL, Client: passwordVault.Client}
 	// Every instance of the SSH proxy, each addressed directly and pinned to the proxy's
 	// identity (ADR-0046): a ticket is issued by one, a revocation is asked of all.
-	sshInstances := make([]infrastructure.ProxyInstance, 0, len(sshProxyURLs))
-	for _, u := range sshProxyURLs {
-		sshInstances = append(sshInstances, infrastructure.ProxyInstance{Name: hostOf(u), Client: &infrastructure.ProxyClientHTTPClient{BaseURL: u, Client: upstream(u, mtls.SSHProxy).Client}})
-	}
+	sshInstances := proxyInstances(sshProxyURLs, mtls.SSHProxy, upstream)
 	sshPool, err := infrastructure.NewProxyPool(sshInstances)
 	if err != nil {
 		log.Fatalf("session-broker: SSH_PROXY_URLS: %v", err)
 	}
-	vncInstances := make([]infrastructure.ProxyInstance, 0, len(vncProxyURLs))
-	for _, u := range vncProxyURLs {
-		vncInstances = append(vncInstances, infrastructure.ProxyInstance{Name: hostOf(u), Client: &infrastructure.ProxyClientHTTPClient{BaseURL: u, Client: upstream(u, mtls.RDPVNCProxy).Client}})
-	}
+	vncInstances := proxyInstances(vncProxyURLs, mtls.RDPVNCProxy, upstream)
 	vncPool, err := infrastructure.NewProxyPool(vncInstances)
 	if err != nil {
 		log.Fatalf("session-broker: RDP_VNC_PROXY_URLS: %v", err)
@@ -451,8 +445,8 @@ func expireEvery(svc *application.SessionBrokerService, every time.Duration) {
 }
 
 // proxyURLsFor reads a proxy-family pool: the plural variable is a comma-separated list of
-// 1 to 16 distinct URLs; the singular form names one instance; never both. A typo fails startup.
-func proxyURLsFor(listName, oneName, def string) []string {
+// 1 to 16 distinct addresses; the singular form names one instance; never both. A typo fails startup.
+func proxyURLsFor(rt *mtls.Runtime, service, listName, oneName, def string) []string {
 	list, one := os.Getenv(listName), os.Getenv(oneName)
 	switch {
 	case list != "" && one != "":
@@ -466,13 +460,17 @@ func proxyURLsFor(listName, oneName, def string) []string {
 	var out []string
 	for _, raw := range strings.Split(list, ",") {
 		u := strings.TrimSpace(raw)
-		parsed, err := url.Parse(u)
-		if u == "" || err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
-			log.Fatalf("session-broker: %s must be URLs of the proxy instances separated by commas (https://host:port,…); %q is not one", listName, u)
+		instance, err := rt.Upstream(service, u)
+		if err != nil {
+			log.Fatalf("session-broker: %s must be the addresses of the proxy instances separated by commas (https://host:port or unix:///path,…): %v", listName, err)
 		}
-		key := strings.TrimSuffix(strings.ToLower(parsed.Scheme+"://"+parsed.Host+parsed.Path), "/")
+		name := instanceName(instance)
+		key := name
+		if !strings.HasPrefix(name, "unix://") {
+			key = strings.ToLower(name) // a host's case says nothing, a path's does
+		}
 		if seen[key] {
-			log.Fatalf("session-broker: %s names %s twice: each instance once", listName, hostOf(u))
+			log.Fatalf("session-broker: %s names %s twice: each instance once", listName, name)
 		}
 		seen[key] = true
 		out = append(out, u)
@@ -483,13 +481,31 @@ func proxyURLsFor(listName, oneName, def string) []string {
 	return out
 }
 
-// hostOf is the scheme and host of an internal URL, which is what the log says of an instance.
-func hostOf(raw string) string {
-	u, err := url.Parse(raw)
+// proxyInstances is one client per address, each under the name the pool knows it by.
+func proxyInstances(addresses []string, service string, upstream func(address, service string) mtls.Upstream) []infrastructure.ProxyInstance {
+	instances := make([]infrastructure.ProxyInstance, 0, len(addresses))
+	for _, address := range addresses {
+		u := upstream(address, service)
+		client := &infrastructure.ProxyClientHTTPClient{BaseURL: u.BaseURL, Client: u.Client}
+		if strings.HasPrefix(u.Address, "unix://") {
+			client.Socket = u.Address
+		}
+		instances = append(instances, infrastructure.ProxyInstance{Name: instanceName(u), Client: client})
+	}
+	return instances
+}
+
+// instanceName is what the pool chooses a session's proxy by (ADR-0046), and what the log says of
+// it: the scheme and host of its URL, or its socket. tcp:// and https:// name the same instance.
+func instanceName(u mtls.Upstream) string {
+	if strings.HasPrefix(u.Address, "unix://") {
+		return u.Address
+	}
+	parsed, err := url.Parse(u.BaseURL)
 	if err != nil {
 		return "?"
 	}
-	return u.Scheme + "://" + u.Host
+	return parsed.Scheme + "://" + parsed.Host
 }
 
 // main dispatches the common version command before entering the service lifecycle.
