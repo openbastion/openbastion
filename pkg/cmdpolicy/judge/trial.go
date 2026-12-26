@@ -14,17 +14,20 @@ import (
 type Effect string
 
 const (
-	Sent    Effect = "sent"
-	Alerted Effect = "alerted" // signalled to the audit, then sent
-	Refused Effect = "refused"
+	Sent     Effect = "sent"
+	Alerted  Effect = "alerted"  // signalled to the audit, then sent
+	Reviewed Effect = "reviewed" // sent only if another person approves it (ADR-0228 § 8)
+	Refused  Effect = "refused"
 )
 
 // Effect is the decision of the SSH Proxy, and the answer of a trial: a line that cannot be read is
 // refused by a blocking policy only (ADR-0228 § 4 and 5).
 func (v Verdict) Effect(blocking bool) Effect {
 	switch {
-	case v.Outcome.Severity() > cmdpolicy.Alert.Severity(), v.Unreadable != "" && blocking:
+	case v.Outcome.Severity() > cmdpolicy.Review.Severity(), v.Unreadable != "" && blocking:
 		return Refused
+	case v.Outcome == cmdpolicy.Review:
+		return Reviewed
 	case v.Outcome == cmdpolicy.Alert:
 		return Alerted
 	}
@@ -88,8 +91,8 @@ func Try(policy cmdpolicy.Policy, lines []string) ([]Tried, error) {
 		t := Tried{Effect: v.Effect(blocking), Rule: v.Rule, Unreadable: v.Unreadable}
 		if t.Effect == Refused {
 			t.Otherwise = v.Outcome == cmdpolicy.Deny && v.Rule == Otherwise
-			if v.Outcome.Severity() <= cmdpolicy.Alert.Severity() {
-				t.Rule = 0 // the rule that permits a part of the line is not what refuses it
+			if v.Outcome.Severity() <= cmdpolicy.Review.Severity() {
+				t.Rule = 0 // a rule that would let the line run, approved or not, is not what refuses it
 			}
 			j.Reset() // the proxy interrupts what the line was a part of
 		}

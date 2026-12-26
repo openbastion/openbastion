@@ -176,7 +176,7 @@ export interface SSHTunnelPolicy {
   destinations: { host: string; port: number }[];
 }
 
-export type CommandOutcome = "allow" | "alert" | "deny";
+export type CommandOutcome = "allow" | "alert" | "review" | "deny";
 
 // The command policy of an SSH account (ADR-0228): a guard-rail against mistakes, applied by the SSH
 // Proxy. `otherwise` is what becomes of a command that no rule names.
@@ -187,7 +187,7 @@ export interface CommandPolicy {
 
 // What the proxy would do with one line, answered by the proxy's own code.
 export interface CommandTrial {
-  effect: "sent" | "alerted" | "refused";
+  effect: "sent" | "alerted" | "reviewed" | "refused";
   rule: number; // the rank of the rule that decided, 0 when none did
   otherwise: boolean;
   unreadable: string; // why the line could not be read, empty when it was

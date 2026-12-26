@@ -160,7 +160,7 @@ Chaque canal `direct-tcpip` est revalidé par le proxy : capacité signée de se
 
 ## Politique de commande SSH (ADR-0228)
 
-Un compte SSH peut refuser ou signaler certaines commandes. **C'est un garde-fou, pas une frontière de sécurité** : il arrête les erreurs et rend visible ce qui est sensible. Un opérateur décidé le contourne par un script déposé, un alias, `make`, un éditeur ou un interpréteur. Ce qui doit être impossible se retire au compte, sur la cible.
+Un compte SSH peut refuser ou signaler certaines commandes, ou les faire approuver par une autre personne. **C'est un garde-fou, pas une frontière de sécurité** : il arrête les erreurs et rend visible ce qui est sensible. Un opérateur décidé le contourne par un script déposé, un alias, `make`, un éditeur ou un interpréteur. Ce qui doit être impossible se retire au compte, sur la cible.
 
 L'action exige l'autorisation Vault `vault:account:command-policy` sur `vault:account-admin:{id}`. Dans l'Admin UI : **Accès privilégiés**, onglet **Comptes**, bouton **Commandes SSH** du compte. Par l'API :
 
@@ -175,13 +175,13 @@ curl -X PUT https://bastion.example.com/api/v1/vault/accounts/acc_prod_db/comman
 
 `rules` et `otherwise` sont obligatoires ; `{"rules":[],"otherwise":"allow"}` retire la politique. Une modification vaut pour les connexions suivantes ; terminez la session pour l'imposer tout de suite.
 
-**Essayer avant d'enregistrer.** Le même écran prend jusqu'à 20 lignes et dit, pour chacune, si elle serait transmise, signalée ou refusée, et par quelle règle. La réponse vient du code du proxy (`POST /vault/accounts/{id}/command-policy/trial`, même droit). Rien n'est exécuté, enregistré ni audité. N'y mettez pas de mot de passe : les lignes passent par la Gateway et le Vault, sans y être conservées. Les lignes sont lues à la suite, comme dans un terminal : `if true; then`, puis `reboot`. L'essai ne dit rien d'une invite de mot de passe, ni d'une ligne complétée par Tab ou rappelée de l'historique.
+**Essayer avant d'enregistrer.** Le même écran prend jusqu'à 20 lignes et dit, pour chacune, si elle serait transmise, signalée, retenue pour approbation ou refusée, et par quelle règle. La réponse vient du code du proxy (`POST /vault/accounts/{id}/command-policy/trial`, même droit). Rien n'est exécuté, enregistré ni audité. N'y mettez pas de mot de passe : les lignes passent par la Gateway et le Vault, sans y être conservées. Les lignes sont lues à la suite, comme dans un terminal : `if true; then`, puis `reboot`. L'essai ne dit rien d'une invite de mot de passe, ni d'une ligne complétée par Tab ou rappelée de l'historique.
 
-**Écrire une règle.** Un programme et, si besoin, ses premiers mots. `/sbin/reboot`, `'reboot'` et `re\boot` sont `reboot`. Les options ne se comparent pas : `rm` se refuse, `rm -rf` seul non ; `systemctl --now stop x` est reconnu par `systemctl stop`. Il n'y a pas de joker. Si plusieurs règles s'appliquent, la plus sévère l'emporte (`deny`, puis `alert`, puis `allow`). Avec `"otherwise":"deny"`, seules les commandes nommées passent, y compris les commandes internes du shell (`cd`, `exit`, `echo`) : il faut donc les lister.
+**Écrire une règle.** Un programme et, si besoin, ses premiers mots. `/sbin/reboot`, `'reboot'` et `re\boot` sont `reboot`. Les options ne se comparent pas : `rm` se refuse, `rm -rf` seul non ; `systemctl --now stop x` est reconnu par `systemctl stop`. Il n'y a pas de joker. Si plusieurs règles s'appliquent, la plus sévère l'emporte (`deny`, puis `review`, `alert` et `allow`). Avec `"otherwise":"deny"`, seules les commandes nommées passent, y compris les commandes internes du shell (`cd`, `exit`, `echo`) : il faut donc les lister.
 
 **Ce que le proxy lit.** Chaque commande de la ligne : enchaînements, tubes, substitutions, fonctions, constructions sur plusieurs lignes. Il regarde aussi derrière ces lanceurs, et eux seuls : `sudo`, `doas`, `su -c`, `env`, `nohup`, `setsid`, `nice`, `ionice`, `chrt`, `timeout`, `stdbuf`, `time`, `xargs`, `watch`, `exec`, `command`, `builtin`, `busybox`, `chroot`, `flock`, `eval`, `trap`, `find` avec `-exec`, `-execdir`, `-ok` ou `-okdir`, et `sh`, `bash`, `dash`, `ash`, `zsh`, `ksh`, `mksh` avec `-c`. `fc`, qui rejoue l'historique, est illisible sauf `fc -l`. Un nom de commande que `xargs -I` ou `find` remplit (`xargs -I{} {}`, `find . -exec {} \;`) est illisible aussi.
 
-| | Politique avec `deny` | Politique avec seulement `alert` |
+| | Politique avec `deny` ou `review` | Politique avec seulement `alert` |
 |---|---|---|
 | Tab, flèches, historique, déplacement du curseur | non transmis, avec un signal sonore | transmis |
 | `vi`, `less`, `mysql`, `python` interactifs | inutilisables | normaux |
@@ -191,7 +191,24 @@ curl -X PUT https://bastion.example.com/api/v1/vault/accounts/acc_prod_db/comman
 
 Un refus ne ferme pas la session : la ligne est effacée chez la cible et l'opérateur lit la règle. Dans un collage, tout ce qui suit un refus est abandonné. Le break-glass n'y échappe pas. SFTP, SCP, rsync et les tunnels ne sont pas concernés.
 
-**À savoir sous une politique avec `deny` :**
+**Faire approuver une commande (`review`).** La ligne attend cinq minutes au plus qu'une autre personne l'approuve ; l'opérateur le lit dans son terminal, et Ctrl-C l'abandonne. Approuvée, elle s'exécute une fois. Rejetée, expirée, ou si un service manque, elle ne s'exécute pas et la session continue.
+
+- **Qui approuve** : toute personne active qui tient l'action `command:review` sur `command-review:account:{id}`, sauf celle qui tient la session et celle qui l'a ouverte pour elle. Ce droit donne à lire les lignes en attente : il est distinct de `session-approve`. Sans personne pour approuver, `review` vaut `deny`.
+- **Comment** : par l'API en attendant l'écran (incrément (c3)). Lisez la ligne avant de décider.
+
+```sh
+curl -H "Authorization: Bearer $TOKEN" https://bastion.example.com/api/v1/command-reviews
+curl -H "Authorization: Bearer $TOKEN" https://bastion.example.com/api/v1/command-reviews/$ID
+curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"revision":1}' https://bastion.example.com/api/v1/command-reviews/$ID/approve   # ou /reject
+```
+
+- **Être prévenu** : le webhook `BREAKGLASS_NOTIFY_URL` du Session Broker reçoit `command_review.requested`, avec le programme de la règle, jamais la ligne.
+- **Ce qui est refusé sans demande** : une ligne tapée à une invite de mot de passe, et celle que l'enregistrement ne montrerait pas exactement (caractère non imprimable, ligne vide ou retrait dans une construction, plus de 64 lignes).
+- Une construction tapée ligne à ligne peut demander deux approbations, pour la ligne puis pour l'ensemble. Tapez-la sur une seule ligne.
+- N'écrivez pas de mot de passe dans une ligne à approuver : l'approbateur la lit.
+
+**À savoir sous une politique avec `deny` ou `review` :**
 
 - Après un Ctrl-C, le proxy attend 100 ms et met une espace devant la ligne suivante. Sans elle, bash 5.2 peut perdre le premier caractère de cette ligne : `xreboot`, permis, s'exécuterait comme `reboot`. Un mot de passe tapé juste après un Ctrl-C à une invite qui y a survécu reçoit donc cette espace, et sera refusé par la cible.
 - Une ligne qui contient une lettre hors ASCII (`é`, `ü`, `“`) est refusée, même si la commande est permise : `Ctrl-U` ou `Ctrl-C` efface la ligne et permet d'en taper une autre. Là où un caractère tient sur un octet (locale `C` ou `POSIX`, celle d'un serveur où rien n'est réglé), bash prend ces octets pour des touches : `ü` rappelle la plus ancienne commande de l'historique, et l'Entrée l'exécute. Le proxy ne connaît pas la locale de la cible. Pour un nom de fichier accentué, employez un motif (`rm rapport-?t*.txt`) après l'avoir vérifié avec `ls`.

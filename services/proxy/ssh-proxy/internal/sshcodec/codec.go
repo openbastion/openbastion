@@ -246,7 +246,9 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 	}
 
 	toOperator := &syncWriter{w: client}
-	guard, err := c.newCommandGuard(ctx, toOperator)
+	guardCtx, endGuard := context.WithCancel(ctx)
+	defer endGuard()
+	guard, err := c.newCommandGuard(guardCtx, toOperator)
 	if err != nil {
 		return err
 	}
@@ -289,6 +291,11 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 	// serialized writer. The secret path writes directly to target stdin and
 	// bypasses Recorder; it is never copied into the client-to-target tee.
 	input := &serializedSSHInput{writer: stdin, guard: guard}
+	if guard != nil {
+		guard.lock = &input.mu
+		// Not waited for: whoever has the lock may be writing to an operator who no longer reads.
+		defer func() { go guard.stop() }()
+	}
 	if c.SecretTyperReady != nil {
 		cleanup := c.SecretTyperReady(ctx, c.SessionID, "ssh", c.TargetHost, c.TargetUser, input, c.SecretInputRecorder)
 		if cleanup != nil {
