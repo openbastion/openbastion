@@ -13,6 +13,7 @@ import {
   Search,
   Shield,
   Sliders,
+  Terminal,
   User,
   Users,
 } from "./design/icons";
@@ -36,7 +37,9 @@ export type RouteId =
   | "policies"
   | "audit"
   | "portal"
-  | "profile";
+  | "profile"
+  | "nexus-ssh"
+  | "nexus-rdp";
 
 export type RouteGroup = "sessions" | "securite" | "pilotage" | "portail";
 
@@ -68,6 +71,8 @@ export const ROUTES: PrototypeRoute[] = [
   { id: "audit", path: "/journal-audit", label: "Journal d'audit", description: "Événements et corrélation", group: "pilotage", icon: List },
   { id: "portal", path: "/portail", label: "Portail — Mes accès", description: "Reprise rapide et cibles", group: "portail", icon: Home },
   { id: "profile", path: "/profil", label: "Profil & WebAuthn", description: "Préférences et enrôlement", group: "portail", icon: User },
+  { id: "nexus-ssh", path: "/nexus-ssh", label: "Nexus SSH", description: "Terminal & SFTP (maquette portée)", group: "sessions", icon: Terminal },
+  { id: "nexus-rdp", path: "/nexus-rdp", label: "Nexus RDP", description: "Bureau distant (maquette portée)", group: "sessions", icon: Monitor },
 ];
 
 export const GROUP_LABELS: Record<RouteGroup, string> = {

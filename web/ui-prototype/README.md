@@ -16,7 +16,7 @@ transferts, replay, step-up MFA, approbation de connexion.
 - Aucune action simulée ne déclenche de fausse opération backend ; l'interface n'annonce jamais un
   succès avant une confirmation serveur (transfert : résultat inconnu sans accusé).
 
-## Écrans (16)
+## Écrans (18)
 
 | # | Écran | Route | Ce qui est pilotable |
 | --- | --- | --- | --- |
@@ -36,6 +36,13 @@ transferts, replay, step-up MFA, approbation de connexion.
 | 14 | Pilotage : journal d'audit | `#/journal-audit` | Filtres période/type/acteur/résultat/cible, tableau UTC ISO 8601, détail structuré, filtre par corrélation, exports simulés |
 | 15 | Portail : mes accès | `#/portail` | Reprise rapide, filtres (Tout/Favoris/Actifs/familles), cartes de cibles avec état et latence, favoris locaux, activité récente |
 | 16 | Compte : profil & WebAuthn | `#/profil` | Identité, disponibilité, déconnexion SSO confirmée, préférences RDP, clés MFA, assistant WebAuthn en 4 étapes |
+| 17 | Sessions : Nexus SSH | `#/nexus-ssh` | Hub SSH (dossiers, épinglés, recherche, grille/liste, connexion rapide, nouvel hôte, trousseau de clés, ssh-agent), terminal multiplexé (onglets, split, broadcast, snippets, tunnels), SFTP et commandes simulées |
+| 18 | Sessions : Nexus RDP | `#/nexus-rdp` | Hub RDP (dossiers, épinglés, recherche, adresse ad hoc, tunnels, réveil, identifiants), session avec HUD (télémétrie, plein écran, clavier, presse-papiers, fichiers distants, redirections, reconnexion) |
+
+Les écrans 17 et 18 sont les maquettes Nexus SSH et Nexus RDP, portées depuis les prototypes
+autonomes `web/nexus-ssh-prototype` et `web/nexus-rdp-prototype` (supprimés du dépôt) vers le design
+system Atelier : mêmes parcours et données simulées, sans Tailwind ni `lucide-react`, thèmes clair et
+sombre. Comme le reste de la maquette, leurs actions restent fictives et ne touchent aucun service.
 
 ## Direction visuelle — « Atelier »
 
@@ -49,7 +56,7 @@ Identité et design system **propres à la maquette**, sans dépendance à `@ope
   `--ink`, `--accent`, `--ok`, `--warn`, `--danger`, `--info`, rayons, ombres, durées).
 - **Typographie** : Inter pour l'interface, IBM Plex Mono pour les identifiants, hôtes, ports,
   tickets et commandes ; fontes embarquées dans `src/design/fonts/` (OFL 1.1). Chiffres de chapitre
-  `01`–`16`.
+  `01`–`18`.
 - **Navigation repensée** : rail « sommaire » numéroté et groupé (Parcours — Sessions / Sécurité,
   Pilotage — Admin UI, Portail & compte), tiroir plein écran sous 1100 px, barre supérieure avec fil
   d'ariane, thème et densité, et lien « chapitre précédent / suivant » en pied de page. Routes par
@@ -63,7 +70,8 @@ Identité et design system **propres à la maquette**, sans dépendance à `@ope
   onglets au clavier (flèches, Origine/Fin), libellés associés, `aria-current`, `role="status"`.
 
 Les feuilles sont chargées dans l'ordre par `src/styles.css` : `design/tokens.css`,
-`design/base.css`, `design/components.css`, `design/screens.css`.
+`design/base.css`, `design/components.css`, `design/screens.css`, puis les feuilles dédiées
+`design/nexus-ssh.css` et `design/nexus-rdp.css`.
 
 ## Lancer
 

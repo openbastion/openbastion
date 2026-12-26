@@ -27,6 +27,8 @@ import { PoliciesScreen } from "./screens/PoliciesScreen";
 import { AuditScreen } from "./screens/AuditScreen";
 import { PortalScreen } from "./screens/PortalScreen";
 import { ProfileScreen } from "./screens/ProfileScreen";
+import { NexusSshScreen } from "./screens/NexusSshScreen";
+import { NexusRdpScreen } from "./screens/NexusRdpScreen";
 
 type Theme = "light" | "dark";
 type Density = "comfortable" | "compact";
@@ -132,6 +134,10 @@ export function App() {
         return <PortalScreen />;
       case "profile":
         return <ProfileScreen />;
+      case "nexus-ssh":
+        return <NexusSshScreen />;
+      case "nexus-rdp":
+        return <NexusRdpScreen />;
     }
   }
 

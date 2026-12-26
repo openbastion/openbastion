@@ -146,6 +146,10 @@ export const User = (p: IconProps) => (
   <Svg {...p}><circle cx="12" cy="8.5" r="3.5" /><path d="M5 19.5c0-3.4 3.1-5.5 7-5.5s7 2.1 7 5.5" /></Svg>
 );
 
+export const Terminal = (p: IconProps) => (
+  <Svg {...p}><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><path d="m7.5 9.5 3 2.5-3 2.5M12.5 15h4" /></Svg>
+);
+
 export const Logo = (p: IconProps) => (
   <Svg {...p}><path d="M12 3 20 7.3v6.5c0 4.5-3.4 7.6-8 9.2-4.6-1.6-8-4.7-8-9.2V7.3z" /><path d="M12 8v7M9 11h6" /></Svg>
 );
