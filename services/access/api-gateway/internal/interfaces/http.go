@@ -362,8 +362,12 @@ func (g *GatewayServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/me/sessions", g.requireAuth(g.handleMeSessions))                           // ADR-0161
 	mux.HandleFunc("/me/activity", g.requireAuth(g.handleMeActivity))                           // ADR-0163
 	mux.HandleFunc("/me/profile", g.requireAuth(g.handleMeProfile))                             // ADR-0163
-	mux.HandleFunc("/snippets", g.requireAuth(g.handleSnippets))                                // ADR-0203
-	mux.HandleFunc("/snippets/", g.requireAuth(g.handleSnippet))                                // ADR-0203
+	mux.HandleFunc("GET /command-reviews", g.requireAuth(g.handleCommandReviews))               // ADR-0228
+	mux.HandleFunc("GET /command-reviews/{reviewId}", g.requireAuth(g.handleCommandReview))
+	mux.HandleFunc("POST /command-reviews/{reviewId}/approve", g.requireAuth(g.decideCommandReview("approve")))
+	mux.HandleFunc("POST /command-reviews/{reviewId}/reject", g.requireAuth(g.decideCommandReview("reject")))
+	mux.HandleFunc("/snippets", g.requireAuth(g.handleSnippets)) // ADR-0203
+	mux.HandleFunc("/snippets/", g.requireAuth(g.handleSnippet)) // ADR-0203
 	mux.HandleFunc("/directory/users", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if r.Method == http.MethodPost { // ADR-0229

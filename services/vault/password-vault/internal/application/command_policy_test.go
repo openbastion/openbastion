@@ -40,9 +40,9 @@ func TestSetCommandPolicyIsAuthorizedAuditedAndSSHOnly(t *testing.T) {
 	}
 
 	authz.allowed = true
-	review := cmdpolicy.Policy{Rules: []cmdpolicy.Rule{{Command: "reboot", Outcome: cmdpolicy.Review}}, Otherwise: cmdpolicy.Allow}
-	if _, err := svc.SetCommandPolicy(ctx, "operator", adminRoles, "shell", review); !errors.Is(err, cmdpolicy.ErrInvalidPolicy) || len(policy().Rules) != 0 {
-		t.Fatalf("a policy that nothing applies yet is stored: %v %+v", err, policy())
+	later := cmdpolicy.Policy{Rules: []cmdpolicy.Rule{{Command: "reboot", Outcome: "later"}}, Otherwise: cmdpolicy.Allow}
+	if _, err := svc.SetCommandPolicy(ctx, "operator", adminRoles, "shell", later); !errors.Is(err, cmdpolicy.ErrInvalidPolicy) || len(policy().Rules) != 0 {
+		t.Fatalf("a policy that nothing applies is stored: %v %+v", err, policy())
 	}
 	invalid := cmdpolicy.Policy{Rules: []cmdpolicy.Rule{{Command: "reboot", Outcome: cmdpolicy.Deny}, {Command: " reboot", Outcome: cmdpolicy.Allow}}}
 	if _, err := svc.SetCommandPolicy(ctx, "operator", adminRoles, "shell", invalid); !errors.Is(err, cmdpolicy.ErrInvalidPolicy) || len(policy().Rules) != 0 {
