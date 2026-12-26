@@ -491,6 +491,7 @@ services:
       VAULT_URL: unix:///run/openbastion/password-vault/internal.sock
       AUDIT_URL: unix:///run/openbastion/audit-service/internal.sock
       RECORDER_URL: unix:///run/openbastion/command-recorder/internal.sock
+      SESSION_BROKER_URL: unix:///run/openbastion/session-broker/internal.sock # asked for the review of a command line (ADR-0228)
       RECORDING_POLICY: required
       # The addresses a target may have (ADR-0222): exceptions to what is refused by default, and more to refuse.
       TARGET_ALLOWED_CIDRS: ${TARGET_ALLOWED_CIDRS:-}

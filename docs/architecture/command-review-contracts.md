@@ -1,6 +1,6 @@
 # Contrats de la revue d'une commande SSH — ADR-0228, incrément (c)
 
-**Statut** : validés par le propriétaire le 25 décembre 2026 (option A, § 1). (c1) est livré : Workflow Service, Command Recorder et Session Broker. Personne ne s'en sert encore : une politique qui contient `review` reste refusée par le Vault (`400`) jusqu'à (c2).
+**Statut** : validés par le propriétaire le 25 décembre 2026 (option A, § 1). (c1) est livré : Workflow Service, Command Recorder et Session Broker. (c2) l'est aussi : SSH Proxy, Gateway, notification, et le Vault accepte `review`. Restent les écrans (c3) ; d'ici là, une revue se décide par l'API.
 
 Une ligne dont l'issue est `review` attend la décision d'une autre personne avant que l'Entrée parte vers la cible. Ce document fixe qui décide, ce que chaque service dit aux autres, et ce qui se passe quand l'un d'eux manque. Les principes sont ceux d'ADR-0228 § 8 et § 9.
 
@@ -58,13 +58,14 @@ La ligne reste dans la mémoire du proxy et dans l'éditeur du shell, Entrée re
 |---|---|---|
 | `POST /internal/v1/command-reviews` | `review_id` (tiré par le proxy, 128 bits), `session_id`, `rule`, `program`, `policy_sha256`, `first_sequence`, `last_sequence` | `202` `{status, decision_expires_at}` |
 | `POST /internal/v1/command-reviews/{review_id}/claim` | `session_id` | `200` `{status}` : `pending`, `granted`, `rejected`, `expired`, `cancelled` |
-| `POST /internal/v1/command-reviews/{review_id}/cancel` | `session_id`, `reason_code` : `operator_abandoned`, `session_ended` | `204` |
+| `POST /internal/v1/command-reviews/{review_id}/cancel` | `session_id`, `reason_code` : `operator_abandoned`, `session_ended`, `answer_lost` | `204` |
 
 - Le proxy n'envoie ni la ligne, ni le titulaire, ni le compte : le Broker lit les deux derniers dans **sa** session, dont il vérifie la signature (ADR-0116) et le statut `active`. Un autre `session_id` que celui de la demande donne `404`.
 - Échéance : la plus proche entre 5 minutes et la fin de la session. Le Workflow Service en accepte 6, pour l'écart entre les deux horloges.
 - `claim` est la seule lecture. Sur une demande approuvée, il la **consomme** et répond `granted` ; tout `claim` suivant répond `expired`. Si la réponse se perd, la ligne est refusée : une approbation perdue vaut mieux qu'une approbation rejouée.
 - Avant de répondre `granted`, le Broker revérifie que la session est active et que son titulaire a encore le droit (ADR-0223). S'il ne l'a plus, ou si la session est finie, la réponse est `cancelled` ; si personne ne peut le dire, `503`, et l'approbation reste à consommer jusqu'à l'échéance.
 - Une seule demande en attente par session ; une seconde donne `409`, et la ligne est refusée.
+- `answer_lost` (ajouté par (c2)) : le proxy n'a pas reçu la réponse à sa demande. Il refuse la ligne, puis annule jusqu'à trois fois une demande qui a pu être créée.
 
 ### 4.2 Session Broker → Workflow Service (étendu)
 
@@ -92,6 +93,7 @@ La Gateway relaie vers les mêmes chemins du Session Broker (`api-gateway` seul)
 - L'acteur et ses rôles viennent du jeton, jamais du corps. Les identifiants de session, de compte et les rangs passés au Command Recorder viennent du Broker, jamais du client.
 - Une demande que l'appelant ne peut pas décider donne `404`, comme si elle n'existait pas. Celle qui est déjà décidée ou expirée donne `409` à qui aurait pu la décider.
 - Une construction sur plusieurs lignes (`if … fi`) est montrée entière : c'est elle qui est approuvée.
+- La réponse publique ne porte pas les rangs, et `GET /command-reviews/{id}` ne répond rien si une seule ligne manque.
 
 ### 4.5 Le droit
 
@@ -116,6 +118,9 @@ Aucune ligne existante n'est réécrite ni supprimée. Le Session Broker n'ajout
 - Approuvée, l'Entrée part. Refusée, expirée ou en erreur, la ligne est effacée comme sous `deny`.
 - Une ligne qui porte à la fois `review` et `deny` est refusée tout de suite, sans demande.
 - **À une invite de mot de passe, `review` vaut refus** : le recorder n'a gardé qu'une marque, l'approbateur n'aurait rien à lire.
+- Une ligne d'une construction est jugée seule, puis la construction entière : `if true; then`, `reboot`, `fi` tapés ligne à ligne demandent deux approbations. Sur une seule ligne, une seule.
+- Ce qui est montré doit être exactement ce qui est tapé : caractères imprimables, ni ligne vide ni retrait dans une construction, 64 lignes au plus. Sinon la ligne est refusée sans demande.
+- Après la décision, la frappe reprend au bout de 250 ms sans touche : la fin d'un collage reste jetée.
 - Même refus si la session n'est pas enregistrée de façon stricte (développement, ou break-glass avec recorder en panne), et si la ligne contient des caractères que l'enregistrement remplacerait : ce qui est lu doit être ce qui s'exécute.
 
 ## 7. Pannes
@@ -141,7 +146,7 @@ Jamais la ligne. Toujours la session, le compte, le rang de la règle, son progr
 | `session.command_review_granted` | Broker | après la consommation, avant de répondre `granted` ; sans elle, l'approbation est perdue |
 | `session.command_review_expired` · `_cancelled` | Broker | au `claim` qui le constate, ou à l'annulation, avec `reason_code` |
 | `recording.command_reviewed` | Command Recorder | avant de montrer les lignes |
-| `session.command_refused` | SSH Proxy | pour toute ligne qui ne part pas |
+| `session.command_refused` | SSH Proxy | pour toute ligne qui ne part pas, avec `reason` : `review_rejected`, `review_expired`, `review_cancelled`, `review_abandoned`, `review_unavailable`, `review_session_ended`, `review_not_shown`, `review_at_secret_prompt` |
 
 Le Workflow Service garde en plus ses propres événements `workflow.*` (création, décision, expiration), avec la ressource `command`.
 
@@ -160,9 +165,9 @@ Le Workflow Service garde en plus ses propres événements `workflow.*` (créati
 
 | | Contenu |
 |---|---|
-| (c1), livré | Workflow Service, Command Recorder, Session Broker ; le Vault refuse toujours `review` |
-| (c2) | SSH Proxy, Gateway, notification ; le Vault accepte `review`. Parcours complet sur processus réels |
-| (c3) | écran des revues dans le User Portal et l'Admin UI ; `review` dans l'éditeur de politique |
+| (c1), livré | Workflow Service, Command Recorder, Session Broker |
+| (c2), livré | SSH Proxy, Gateway, notification ; le Vault accepte `review`. Parcours complet sur processus réels |
+| (c3) | écran des revues dans le User Portal et l'Admin UI. `review` est déjà dans l'éditeur de politique, livré avec (c2) : sans lui, l'éditeur aurait enregistré une autre issue |
 
 ## 11. Hors périmètre
 

@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -35,8 +36,7 @@ type Outcome string
 const (
 	Allow Outcome = "allow"
 	Alert Outcome = "alert"
-	// Review holds the line for another person: reserved, refused until it is built (ADR-0228,
-	// increment (c)).
+	// Review holds the line until another person approves it (ADR-0228 § 8).
 	Review Outcome = "review"
 	Deny   Outcome = "deny"
 )
@@ -95,11 +95,9 @@ func (p Policy) Normalized() (Policy, error) {
 			return Policy{}, fmt.Errorf("%w: rule %d: %v", ErrInvalidPolicy, i+1, err)
 		}
 		switch r.Outcome {
-		case Allow, Alert, Deny:
-		case Review:
-			return Policy{}, fmt.Errorf("%w: rule %d: the outcome %q is not available yet", ErrInvalidPolicy, i+1, Review)
+		case Allow, Alert, Review, Deny:
 		default:
-			return Policy{}, fmt.Errorf("%w: rule %d: the outcome is %q, %q or %q", ErrInvalidPolicy, i+1, Allow, Alert, Deny)
+			return Policy{}, fmt.Errorf("%w: rule %d: the outcome is %q, %q, %q or %q", ErrInvalidPolicy, i+1, Allow, Alert, Review, Deny)
 		}
 		if first, ok := seen[command]; ok {
 			return Policy{}, fmt.Errorf("%w: rules %d and %d name the same command", ErrInvalidPolicy, first, i+1)
@@ -149,6 +147,11 @@ func normalizeCommand(raw string) (string, error) {
 		return "", fmt.Errorf("%q is an assignment, not a program", words[0])
 	}
 	return strings.Join(words, " "), nil
+}
+
+// Reviews says whether a rule holds a line for another person.
+func (p Policy) Reviews() bool {
+	return slices.ContainsFunc(p.Rules, func(r Rule) bool { return r.Outcome == Review })
 }
 
 // Blocking says whether the policy can refuse a line. Under such a policy the proxy withholds the

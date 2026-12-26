@@ -35,6 +35,7 @@ tags:
   - name: policies
   - name: audit
   - name: snippets
+  - name: command-reviews
 
 paths:
   /auth/login:
@@ -4008,6 +4009,109 @@ paths:
             l'audit : rien n'est servi, et la réponse ne dit rien des
             enregistrements.
 
+  /command-reviews:
+    get:
+      tags: [command-reviews]
+      summary: Liste les lignes de commande SSH que l'appelant peut approuver (ADR-0228)
+      description: >
+        Les lignes en attente sur les comptes où l'appelant a le droit
+        `command-review:account:{accountId}`, action `command:review`, sauf
+        celles de ses propres sessions. Une ligne n'est jamais donnée ici : elle se
+        lit sur l'examen lui-même. Réponse sans cache.
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200":
+          description: Une page, la plus ancienne demande d'abord
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items, page, pageSize, totalItems, truncated]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/CommandReview" } }
+                  page: { type: integer }
+                  pageSize: { type: integer }
+                  totalItems: { type: integer }
+                  truncated: { type: boolean, description: "D'autres demandes attendent, au-delà de ce que le service lit." }
+        "400": { description: Pagination invalide. }
+        "401": { description: Jeton absent ou invalide. }
+        "503": { description: Un service nécessaire est indisponible. }
+
+  /command-reviews/{reviewId}:
+    parameters:
+      - name: reviewId
+        in: path
+        required: true
+        schema: { type: string, pattern: "^[0-9a-f]{32}$" }
+    get:
+      tags: [command-reviews]
+      summary: Lit une ligne de commande à approuver (ADR-0228)
+      description: >
+        L'examen et ses lignes, telles que l'enregistrement les a. Sans toutes ses
+        lignes, aucun examen n'est rendu. La lecture est auditée. Réponse sans cache.
+      responses:
+        "200":
+          description: L'examen, avec `lines`
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CommandReview" }
+        "401": { description: Jeton absent ou invalide. }
+        "403": { description: "L'appelant n'a plus le droit de lire ces lignes." }
+        "404": { description: "Examen inconnu, ou que l'appelant n'a pas le droit de voir." }
+        "502": { description: La réponse d'un service interne est incomplète. }
+        "503": { description: Un service nécessaire est indisponible. }
+
+  /command-reviews/{reviewId}/approve:
+    parameters:
+      - name: reviewId
+        in: path
+        required: true
+        schema: { type: string, pattern: "^[0-9a-f]{32}$" }
+    post:
+      tags: [command-reviews]
+      summary: Approuve une ligne de commande, qui s'exécute une fois (ADR-0228)
+      description: >
+        Qui décide vient du jeton vérifié. La personne qui tient la session, et celle
+        qui l'a ouverte pour elle, ne peuvent pas décider. L'approbation vaut pour
+        cette ligne, une fois, dans cette session.
+      requestBody: &commandReviewDecision
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision]
+              properties:
+                revision: { type: integer, minimum: 1, description: "La révision lue : une décision déjà prise est refusée." }
+      responses: &commandReviewDecided
+        "200":
+          description: La décision est prise
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CommandReview" }
+        "400": { description: Corps invalide. }
+        "401": { description: Jeton absent ou invalide. }
+        "404": { description: "Examen inconnu, ou que l'appelant n'a pas le droit de décider." }
+        "409": { description: "Déjà décidé, abandonné ou expiré, ou session finie." }
+        "429": { description: Le budget d'actions de l'utilisateur est épuisé. }
+        "503": { description: "Un service nécessaire est indisponible ; relire l'examen avant de recommencer." }
+
+  /command-reviews/{reviewId}/reject:
+    parameters:
+      - name: reviewId
+        in: path
+        required: true
+        schema: { type: string, pattern: "^[0-9a-f]{32}$" }
+    post:
+      tags: [command-reviews]
+      summary: Rejette une ligne de commande, qui ne s'exécute pas (ADR-0228)
+      requestBody: *commandReviewDecision
+      responses: *commandReviewDecided
+
   /snippets:
     get:
       tags: [snippets]
@@ -4538,10 +4642,11 @@ paths:
         Remplace la politique de commande du compte. C'est un garde-fou contre les
         erreurs, pas une frontière de sécurité : un opérateur décidé le contourne.
         Le SSH Proxy juge chaque ligne avant de transmettre l'Entrée. Une politique
-        qui contient `deny` ôte du terminal les touches que le proxy ne suit pas
+        qui contient `deny` ou `review` ôte du terminal les touches que le proxy ne suit pas
         (Tab, flèches, historique) et refuse une ligne illisible. L'issue la plus
-        sévère l'emporte. L'issue `review` est réservée et refusée (`400`) pour
-        l'instant. Les connexions en cours gardent leur politique ; la nouvelle vaut
+        sévère l'emporte : `deny`, puis `review`, `alert` et `allow`. Une ligne sous
+        `review` attend cinq minutes au plus qu'une autre personne l'approuve
+        (`/command-reviews`). Les connexions en cours gardent leur politique ; la nouvelle vaut
         pour les suivantes. Réservé à l'administrateur du compte
         (`vault:account:command-policy`), audité avant persistance
         (`vault.command_policy_set`) ; l'identité et les rôles viennent du jeton vérifié.
@@ -5941,15 +6046,33 @@ components:
             required: [command, outcome]
             properties:
               command: { type: string, minLength: 1, maxLength: 200, example: "systemctl stop", description: "Un programme, sans chemin, et ses premiers mots : 8 mots au plus. Ni option, ni guillemet, ni joker." }
-              outcome: { type: string, enum: [allow, alert, deny] }
+              outcome: { type: string, enum: [allow, alert, review, deny], description: "`review` : la ligne attend qu'une autre personne l'approuve (`/command-reviews`)." }
         otherwise: { type: string, enum: [allow, deny], description: "Issue d'une commande qu'aucune règle ne nomme ; `deny` fait de la politique la liste des commandes permises." }
+
+    CommandReview:
+      type: object
+      additionalProperties: false
+      required: [id, sessionId, accountId, requesterId, rule, program, status, createdAt, expiresAt, revision]
+      properties:
+        id: { type: string, pattern: "^[0-9a-f]{32}$" }
+        sessionId: { type: string }
+        accountId: { type: string }
+        requesterId: { type: string, description: "Qui tient la session." }
+        initiatorId: { type: string, description: "Qui l'a ouverte, si c'est quelqu'un d'autre (ADR-0207)." }
+        rule: { type: integer, minimum: 1, maximum: 64, description: "Rang de la règle qui demande l'approbation." }
+        program: { type: string, description: "Le programme que la règle nomme." }
+        status: { type: string }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        revision: { type: integer, minimum: 1 }
+        lines: { type: array, maxItems: 64, items: { type: string }, description: "Ce qui attend, tel que tapé ; seulement quand on lit un examen." }
 
     CommandTrial:
       type: object
       additionalProperties: false
       required: [effect, rule, otherwise, unreadable, open]
       properties:
-        effect: { type: string, enum: [sent, alerted, refused], description: "Transmise ; signalée à l'audit puis transmise ; refusée." }
+        effect: { type: string, enum: [sent, alerted, reviewed, refused], description: "Transmise ; signalée à l'audit puis transmise ; retenue jusqu'à l'approbation d'une autre personne ; refusée." }
         rule: { type: integer, minimum: 0, maximum: 64, description: "Rang de la règle qui a décidé ; 0 si aucune." }
         otherwise: { type: boolean, description: "Refusée parce qu'aucune règle ne nomme une de ses commandes." }
         unreadable: { type: string, description: "Pourquoi la ligne n'a pas pu être lue ; vide si elle l'a été. Avec `sent` ou `alerted`, la session serait marquée non vérifiée." }

@@ -234,6 +234,44 @@ func TestSockets_ASessionAcrossRealProcessesWithoutTheirPorts(t *testing.T) {
 		}
 	}
 
+	// A command that waits for another person: the SSH Proxy asks the Broker (ADR-0228 (c)).
+	const reviewed = "acc_socket_review"
+	bash, home := startBashTargetSSHServer(t, "socket-bash-secret")
+	if status := gatewayOnboardAccount(t, gatewayURL, admin, reviewed, "socket-review", "root", bash, "socket-bash-secret"); status != http.StatusCreated {
+		t.Fatalf("onboarding of the reviewed account: %d", status)
+	}
+	for role, resource := range map[string]string{"dba": "vault:account:" + reviewed, "session-auditor": "command-review:account:" + reviewed} {
+		if status := gatewayCreatePolicy(t, gatewayURL, admin, role+"-review", role, resource, "allow", ""); status != http.StatusCreated {
+			t.Fatalf("policy of %s: %d", role, status)
+		}
+	}
+	if code, _, answer := rawRequest(t, http.MethodPut, gatewayURL+"/vault/accounts/"+reviewed+"/command-policy", admin,
+		`{"commandPolicy":{"rules":[{"command":"touch","outcome":"review"}],"otherwise":"allow"}}`); code != http.StatusOK {
+		t.Fatalf("a policy with a review: %d %s", code, answer)
+	}
+	held, status := gatewayCreateSession(t, gatewayURL, operator, "", nil, reviewed)
+	if status != http.StatusCreated {
+		t.Fatalf("reviewed session: %d", status)
+	}
+	if _, ticket, status = gatewayConnect(t, gatewayURL, operator, held.ID); status != http.StatusOK {
+		t.Fatalf("connect to the reviewed account: %d", status)
+	}
+	bashShell := openShell(t, "127.0.0.1:"+sshPort, ticket)
+	bashShell.waitFor("ready> ")
+	fmt.Fprint(bashShell.stdin, "touch approved\r")
+	var waiting struct{ Items []struct{ ID string } }
+	waitUntil(t, 10*time.Second, "the command to wait for its review\n"+proxy.out.String(), func() bool {
+		code, _, raw := rawRequest(t, http.MethodGet, gatewayURL+"/command-reviews", auditor, "")
+		return code == http.StatusOK && json.Unmarshal([]byte(raw), &waiting) == nil && len(waiting.Items) == 1
+	})
+	if code, _, raw := rawRequest(t, http.MethodPost, gatewayURL+"/command-reviews/"+waiting.Items[0].ID+"/approve", auditor, `{"revision":1}`); code != http.StatusOK {
+		t.Fatalf("approval: %d %s", code, raw)
+	}
+	waitUntil(t, 10*time.Second, "the approved command to run", func() bool {
+		_, err := os.Stat(filepath.Join(home, "approved"))
+		return err == nil
+	})
+
 	if status, body := gatewayJSONRequest(t, gatewayURL, http.MethodGet, "/approval-hierarchy", admin, nil, nil); status == http.StatusBadGateway || status == http.StatusServiceUnavailable {
 		t.Errorf("the Workflow Service through the Gateway: %d %s", status, body)
 	}

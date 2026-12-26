@@ -50,7 +50,6 @@ func TestNormalizedRefusesARuleThatProtectsNothing(t *testing.T) {
 		"not UTF-8":        {rule("re\xffboot", "deny"), "UTF-8"},
 		"too long":         {rule(strings.Repeat("a", cmdpolicy.MaxRuleBytes+1), "deny"), "bytes"},
 		"too many words":   {rule("a b c d e f g h i", "deny"), "words"},
-		"review":           {rule("reboot", "review"), "not available yet"},
 		"unknown outcome":  {rule("reboot", "block"), "outcome"},
 		"no outcome":       {rule("reboot", ""), "outcome"},
 		"otherwise alert":  {cmdpolicy.Policy{Otherwise: "alert"}, "otherwise"},
@@ -80,6 +79,9 @@ func TestBlockingAndInert(t *testing.T) {
 		{cmdpolicy.Policy{Rules: []cmdpolicy.Rule{{Command: "a", Outcome: "review"}}}, true, false},
 		{cmdpolicy.Policy{Otherwise: "deny"}, true, false},
 	} {
+		if reviews := len(tc.policy.Rules) == 1 && tc.policy.Rules[0].Outcome == "review"; tc.policy.Reviews() != reviews {
+			t.Errorf("%+v: reviews %v", tc.policy, !reviews)
+		}
 		if tc.policy.Blocking() != tc.blocking || tc.policy.Inert() != tc.inert {
 			t.Errorf("%+v: blocking %v, inert %v", tc.policy, tc.policy.Blocking(), tc.policy.Inert())
 		}
@@ -89,7 +91,7 @@ func TestBlockingAndInert(t *testing.T) {
 func TestDigestCoversEveryRuleAndTheirOrder(t *testing.T) {
 	a, b := cmdpolicy.Rule{Command: "a", Outcome: "deny"}, cmdpolicy.Rule{Command: "b", Outcome: "deny"}
 	seen := map[string]int{}
-	for i, p := range []cmdpolicy.Policy{{}, {Otherwise: "deny"}, {Rules: []cmdpolicy.Rule{a, b}}, {Rules: []cmdpolicy.Rule{b, a}},
+	for i, p := range []cmdpolicy.Policy{{}, {Otherwise: "deny"}, {Rules: []cmdpolicy.Rule{{Command: "a", Outcome: "review"}, b}}, {Rules: []cmdpolicy.Rule{a, b}}, {Rules: []cmdpolicy.Rule{b, a}},
 		{Rules: []cmdpolicy.Rule{{Command: "a", Outcome: "alert"}, b}}} {
 		d, err := p.Digest()
 		if err != nil || len(d) != 64 {
