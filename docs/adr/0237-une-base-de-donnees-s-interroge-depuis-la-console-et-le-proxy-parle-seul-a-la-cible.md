@@ -1,0 +1,179 @@
+# ADR-0237 — Une base de données s'interroge depuis la console : le navigateur envoie une requête, et seul le Database Proxy parle à la cible
+
+**Statut** `Proposé` · 26 décembre 2026, à la demande du propriétaire du projet (« rédige l'ADR du Database Proxy avec : SQL workbench in the console, Redis Workbench in the console, Mongo workbench, etc. ») · catégorie : Proxy base de données
+
+**Contexte** — GAP-002 : aucune session ne peut s'ouvrir vers une base de données. ADR-0139 (accepté) cadre un proxy pour les clients PostgreSQL natifs, ADR-0140 (jamais accepté) ses contrats. Relevé dans le code le 26 décembre 2026 :
+
+- `services/proxy/database-proxy` contient un décodeur PostgreSQL, un client SCRAM, des tickets et deux routes internes. Il n'a **ni binaire, ni écouteur, ni connexion à une cible, ni enregistrement**.
+- Le Password Vault et le Session Broker ne connaissent que `ssh`, `rdp` et `vnc` ; tout autre protocole est refusé.
+- Le terminal web (ADR-0201) et l'écran distant (ADR-0071) ont déjà résolu le rattachement d'un navigateur : cookie, ticket à usage unique, WebSocket relayé par la Gateway.
+
+Un atelier dans la console ne demande pas de proxy « natif ». Le proxy n'a pas à imiter un serveur de base de données : il reçoit une requête, l'enregistre, l'exécute avec un pilote et rend un résultat. Le même parcours sert donc à plusieurs moteurs.
+
+**Ce qui a été mesuré avant d'écrire** (PostgreSQL 16.16, MariaDB 10.11.14, Redis 7.0.15, dans le conteneur de développement ; non mesuré : MySQL, MongoDB, SQL Server)
+
+| Question | Constat |
+|---|---|
+| Une transaction PostgreSQL en lecture seule suffit-elle ? | Non pour un compte à privilèges. `DELETE` caché dans un `WITH` ou un `EXPLAIN ANALYZE` est refusé, mais `COPY t TO PROGRAM '…'` **exécute une commande système** et `pg_read_file` lit un fichier du serveur |
+| Peut-on sortir de cette transaction ? | Oui par `SET TRANSACTION READ WRITE`, si c'est la première instruction ; non si le proxy a déjà lu quelque chose. Un `COMMIT` dans un bloc `DO` ou une procédure est refusé |
+| Et sur MariaDB ? | La lecture seule ne tient pas : `CREATE TABLE`, `SELECT … INTO OUTFILE` et `SET GLOBAL` passent |
+| Plusieurs instructions en un message ? | PostgreSQL les refuse lui-même par le protocole étendu, sans analyse de notre part |
+| Le pilote PostgreSQL `pgx` par défaut ? | Il **se replie en clair** si le serveur refuse TLS, et lit `PGSSLMODE` et `PGOPTIONS` dans l'environnement. Un `COPY … FROM STDIN` le bloque sans fin |
+| Les autres pilotes par défaut ? | `go-redis` réessaie trois fois une commande, le pilote MongoDB réessaie les écritures ; celui de SQL Server suit une redirection donnée par le serveur (lu dans leur code) |
+| L'éditeur CodeMirror sous notre politique de contenu ? | Ses styles sont bloqués dans la page ; ils s'appliquent dans un *shadow root*, sans rien assouplir. 130 Kio compressés |
+
+ADR et invariants touchés : ADR-0003, ADR-0008, ADR-0018, ADR-0039, ADR-0115, ADR-0139, ADR-0201, ADR-0218, ADR-0222, ADR-0223, ADR-0236. Aucun n'est assoupli.
+
+**Décision**
+
+*Le parcours*
+
+1. **Le navigateur n'a jamais de protocole de base de données en main.** Il envoie du texte ou une commande structurée. La Gateway relaie, le Database Proxy enregistre puis exécute, la cible répond au proxy. Aucune adresse, aucun compte ni aucune base ne vient du navigateur : tout vient du compte du Vault.
+2. **Une session de base de données est une session comme les autres** : même demande, mêmes droits (`session:create`), mêmes approbations, conditions, réévaluation, échéance et terminaison. Le rattachement est celui d'ADR-0201 : `POST /sessions/{id}/connect` avec `transport: workbench`, ticket à usage unique, puis `/sessions/{id}/workbench` (sous-protocole `openbastion.workbench.v1`, messages JSON bornés). Le demandeur seul y accède.
+3. **Un onglet est une connexion à la cible**, quatre au plus par session. Fermer l'onglet annule la transaction en cours. Aucune reconnexion automatique.
+4. **Un seul service, des moteurs éteints par défaut.** Tous les moteurs vivent dans `database-proxy` ; `DATABASE_ENGINES` nomme ceux qu'une instance sert (vide : aucun). Une installation peut ainsi isoler un moteur dans ses propres instances.
+
+*Les ateliers*
+
+5. **Trois ateliers, un par famille**, dans un paquet partagé `web/packages/workbench` (comme l'écran distant, ADR-0162), servi par le User Portal et par l'Admin UI :
+
+   | Atelier | Moteurs | Ce qu'il offre |
+   |---|---|---|
+   | SQL | PostgreSQL, puis MySQL et MariaDB, puis SQL Server | arborescence des schémas, éditeur avec complétion, grille de résultats, structure d'une table, plan d'exécution, transaction ouverte et fermée par des boutons |
+   | Redis | Redis, Valkey | parcours des clés par préfixe avec `SCAN`, vue selon le type (chaîne, hash, liste, ensemble, flux), durée de vie, ligne de commande |
+   | MongoDB | MongoDB | bases et collections, recherche par filtre, projection et tri, étapes d'agrégation, index, plan |
+
+   L'atelier MongoDB prend du JSON étendu, **pas du JavaScript** : ce n'est pas `mongosh`.
+6. **L'explorateur n'est pas un canal à part.** Ses lectures sont des requêtes fixes, écrites dans le proxy, enregistrées comme les autres. Modifier une cellule ou une clé écrit une requête, la montre, et ne l'exécute qu'après confirmation.
+7. **Le résultat est une donnée hostile** : affiché comme texte, jamais comme HTML, sans lien actif. Les grands entiers et les décimaux voyagent en texte pour ne pas être arrondis.
+
+*Ce qui part vers la cible*
+
+8. **Enregistrer, puis exécuter** (ADR-0008). Chaque requête est acquittée par le Command Recorder avant de partir, et son issue avant que le résultat soit montré. Sans acquittement de la requête, elle ne part pas. Sans acquittement de l'issue, le résultat n'est pas montré et la session est coupée.
+9. **Le texte de la requête est enregistré, chiffré ; les résultats ne le sont pas.** C'est l'ADR que le point 5.3 d'ADR-0139 demandait avant toute capture du texte. L'enregistrement réutilise les entrées du Command Recorder : chiffrement par session, chaîne d'intégrité et points de contrôle (ADR-0218), relecture auditée, recherche (ADR-0080). Une entrée porte un type, `statement` ou `outcome`, couvert par la chaîne. L'issue contient l'état, la durée, le nombre de lignes et le code d'erreur du moteur, jamais son message, qui peut citer des données.
+10. **Une requête par message, et c'est la cible qui le garantit** : protocole étendu de PostgreSQL, instructions multiples désactivées pour MySQL. Pour SQL Server, qui les accepte, le lot entier est une seule entrée. L'éditeur découpe pour le confort ; le proxy ne s'y fie pas.
+11. **Aucun nouvel essai.** Si la connexion casse après l'envoi d'une requête, l'issue est `unknown`, dite à l'opérateur. Les nouveaux essais des pilotes sont coupés.
+12. **Refusé** : `COPY … FROM STDIN` et `TO STDOUT`, `LOAD DATA LOCAL`, `MONITOR`, `SUBSCRIBE`, commandes Redis bloquantes, `AUTH`, `HELLO`, `RESET`, `CLIENT REPLY`, tunnel, adresse libre.
+
+*Lecture seule ou écriture*
+
+13. **Chaque compte porte un mode : `read_only`, par défaut, ou `read_write`.** Le mode est figé à la connexion et affiché en permanence. Le changer demande un droit propre (`vault:account:database-mode`) et s'écrit à l'audit avant d'avoir effet.
+14. **`read_only` ne repose pas sur une lecture du SQL**, que les mesures ci-dessus contournent. À l'ouverture, le proxy vérifie le compte sur la cible et **refuse la connexion s'il peut trop** :
+
+    | Moteur | Exigé | En plus |
+    |---|---|---|
+    | PostgreSQL | ni superutilisateur, ni membre, même indirect, d'un rôle qui lit, écrit ou exécute sur le serveur | chaque requête dans une transaction en lecture seule, déjà utilisée par le proxy avant elle |
+    | MySQL, MariaDB | que des privilèges d'une liste fermée de lecture | transaction en lecture seule |
+    | SQL Server | que des permissions d'une liste fermée de lecture | — |
+    | Redis | — | liste fermée de commandes de lecture, tenue par le proxy ; `KEYS` et les scripts n'y sont pas |
+    | MongoDB | — | liste fermée de commandes ; `$out`, `$merge`, `$where`, `$function` et `$accumulator` refusés |
+
+15. **`read_write` ne filtre pas.** La vraie frontière est le droit donné au compte sur la cible, et l'écran d'administration le dit. Confirmer un `DROP` ou un `DELETE` sans `WHERE` est un confort de l'interface, pas un contrôle.
+
+*Confiance dans la cible*
+
+16. **TLS obligatoire, certificat épinglé** : empreinte et nom, comme RDP et VNC (ADR-0039, `pkg/tlspin`). Une cible sans TLS est refusée, sans option pour passer outre. La connexion passe par `pkg/targetdial` (ADR-0222), une seule adresse, sans découverte ni redirection : un nœud MongoDB ou Redis à la fois.
+17. **Le pilote est configuré par le code seul.** L'environnement et les fichiers du système ne changent rien, et un test le prouve en les remplissant de valeurs hostiles. PostgreSQL : `SCRAM-SHA-256` seulement (ADR-0139). MySQL : jamais le mot de passe en clair ni un fichier local.
+18. **Le Vault reste seul maître de l'identité de la cible.** Le Broker ne transmet que la session, l'octroi à usage unique et la durée restante. Le proxy reçoit du Vault l'adresse, le compte, la base, l'épinglage et le secret (point 1 d'ADR-0140, repris tel quel). Rien de tout cela ne revient à la Gateway.
+
+*Bornes*
+
+19. Valeurs par défaut, toutes finies et réglables :
+
+    | Borne | Valeur |
+    |---|---|
+    | requête | 256 Kio |
+    | résultat montré | 1 000 lignes et 4 Mio, puis « tronqué » |
+    | cellule | 64 Kio |
+    | durée d'une requête | 60 s, 15 min au plus |
+    | transaction laissée ouverte | 5 min, puis annulée |
+    | connexions | 256 par instance, 32 par cible, 8 par personne, 4 par session |
+    | mémoire des résultats en cours | 512 Mio par instance ; au-delà, la requête attend ou est refusée |
+
+20. **Annuler** passe par le mécanisme du moteur. Redis n'en a pas : la connexion est fermée, et l'issue est `unknown` pour une écriture.
+
+*Hors de cette décision*
+
+21. **Break-glass refusé** pour une base de données, comme pour un écran. **Pas d'export en fichier**, ni d'observation, ni de prise en main, ni de règles par requête (l'équivalent d'ADR-0228). La rotation automatique du secret reste impossible : ces comptes sont en `manual`.
+22. **Un moteur de plus** (Oracle, Cassandra, ClickHouse, Elasticsearch…) demande un complément à cet ADR : son pilote et sa licence, sa façon d'épingler, ce que vaut sa lecture seule, ses commandes refusées, et un test sur un vrai serveur.
+
+```mermaid
+sequenceDiagram
+    participant N as Navigateur
+    participant G as Gateway
+    participant P as Database Proxy
+    participant V as Password Vault
+    participant R as Command Recorder
+    participant C as Base cible
+    N->>G: ticket à usage unique
+    G->>P: rattachement
+    P->>V: octroi à usage unique
+    V-->>P: cible, compte, épinglage, secret
+    P->>C: TLS épinglé, authentification
+    N->>P: requête, relayée par la Gateway
+    P->>R: statement
+    R-->>P: acquitté
+    P->>C: exécution
+    C-->>P: résultat
+    P->>R: outcome
+    R-->>P: acquitté
+    P-->>N: résultat
+```
+
+**Ce que deviennent ADR-0139 et ADR-0140, si celui-ci est accepté**
+
+- **ADR-0139 reste valable** pour les clients natifs (`psql`, DBeaver), livrés en dernier. Son point 5.3, l'absence de texte SQL, cède au point 9 ci-dessus.
+- **ADR-0140 est remplacé** : son point 1 est repris (point 18), ses points 2 à 4 (service et table à part, empreinte sans texte) ne seront pas construits. Il n'a jamais été accepté et rien n'en existe dans le code.
+
+**Mise en œuvre, en six incréments**
+
+| Incrément | Contenu | Preuve attendue |
+|---|---|---|
+| (a) | Le socle et PostgreSQL : Vault, Broker, binaire du proxy, enregistrement, Gateway, atelier SQL | vrai PostgreSQL 16 en TLS, processus réels sous mTLS, vrai navigateur ; recorder arrêté : la requête n'atteint pas la cible ; `COPY … TO PROGRAM` impossible en `read_only` |
+| (b) | MySQL et MariaDB | vrais serveurs ; compte qui a `FILE` ou `CREATE` refusé en `read_only` ; `LOAD DATA LOCAL` demandé par un serveur hostile sans effet |
+| (c) | Redis et Valkey, atelier Redis | vrais serveurs en TLS ; écriture coupée en vol : jamais rejouée |
+| (d) | MongoDB, atelier MongoDB | vrai serveur ; aucune connexion vers un autre membre annoncé ; `$out` caché dans une étape imbriquée refusé |
+| (e) | SQL Server | vrai serveur ; redirection demandée par le serveur refusée |
+| (f) | Clients natifs PostgreSQL (ADR-0139) | `psql` et un pilote courant |
+
+Dans chaque incrément : certificat d'une autre autorité refusé avant tout secret, secret canari absent de toutes les sorties, session révoquée pendant une requête, fuzzing des messages reçus.
+
+**Conséquences**
+
+- (+) Attendu, à mesurer : une base s'interroge sans logiciel sur le poste, sans mot de passe connu de l'opérateur et sans port ouvert entre son poste et la base.
+- (+) L'enregistrement dit ce qui a été demandé, mot pour mot, et se cherche comme une commande SSH.
+- (+) Ajouter un moteur ne change ni la Gateway, ni le Broker, ni l'enregistrement.
+- (−) **Les données lues ne sont pas enregistrées.** On saura quelle requête a été faite et combien de lignes elle a rendues, pas lesquelles.
+- (−) **Un secret écrit dans une requête est enregistré**, chiffré, comme dans une commande SSH : `ALTER ROLE … PASSWORD '…'`.
+- (−) Les résultats traversent la Gateway en clair, comme un terminal ou un écran. Une Gateway compromise les lit.
+- (−) Rien n'empêche de copier ce qui est affiché. L'absence d'export n'est pas une protection contre la fuite.
+- (−) `read_only` ne couvre pas tout : une fonction installée sur la cible peut agir hors de la base, et une extension comme `dblink` peut écrire ailleurs. Une lecture lourde peut aussi ralentir la cible.
+- (−) `read_only` refusera des comptes aujourd'hui trop puissants : il faudra créer un compte de lecture sur chaque base.
+- (−) Une base sans TLS est inaccessible, ce qui est courant pour Redis.
+- (−) Deux acquittements par requête : le Command Recorder et l'Audit Service deviennent nécessaires à chaque requête, et l'atelier est plus lent qu'un client direct.
+- (−) Le proxy réunit plusieurs pilotes dans un processus qui tient des secrets : une faille de l'un expose les sessions des autres, sauf si les instances sont séparées (point 4).
+- (−) Un cluster Redis ou un groupe MongoDB ne se voit qu'un nœud à la fois.
+- (−) Cinq pilotes et un éditeur à tenir à jour.
+
+**Alternatives envisagées**
+
+- **Les clients natifs d'abord, comme le prévoyait ADR-0139** : le proxy devrait imiter un serveur, moteur par moteur (démarrage, annulation, requêtes préparées). L'atelier apporte l'usage demandé plus tôt et pour plusieurs moteurs.
+- **Embarquer un outil existant** (pgAdmin, Adminer, RedisInsight, mongo-express) : il détiendrait le secret de la cible, ce qu'interdit ADR-0003, et rien ne passerait par notre enregistrement.
+- **Un tunnel vers un outil web déjà installé** : aucun contrôle, aucune requête enregistrée.
+- **Un service par moteur** : meilleure isolation, mais cinq services à déployer pour le même code autour du pilote. `DATABASE_ENGINES` permet la même séparation sans l'imposer.
+- **Reconnaître une écriture en analysant le SQL** : les mesures montrent des écritures sous toutes les formes, et chaque moteur a sa grammaire. Un refus qu'on contourne donne une fausse assurance.
+- **Ne garder qu'une empreinte de la requête** (ADR-0140) : elle protège les secrets écrits dans le SQL, mais un auditeur ne saurait pas ce qui a été fait.
+- **Enregistrer aussi les résultats** : la preuve serait complète, mais l'enregistreur deviendrait une copie des données de production, avec leur durée de conservation et leurs lecteurs.
+- **La table `database_operation_events` d'ADR-0140** : il faudrait refaire la chaîne, le chiffrement, la relecture et la recherche.
+- **Un éditeur sans dépendance** (zone de texte) : pas de coloration ni de complétion, pour un gain de 130 Kio.
+- **Accepter une cible sans TLS sur un réseau « sûr »** : le secret partirait en clair vers une cible non prouvée. C'est l'invariant d'ADR-0039.
+
+**Questions pour le propriétaire**
+
+| Question | Proposition |
+|---|---|
+| Livrer les ateliers d'abord, et les clients natifs (`psql`, DBeaver) en dernier ? | oui |
+| Enregistrer le texte des requêtes, chiffré, sans les résultats ? | oui |
+| Mettre `read_only` par défaut, et refuser une base sans TLS ? | oui |
+| Accepter cinq dépendances : `pgx` (MIT), `go-sql-driver/mysql` (MPL-2.0), le pilote MongoDB (Apache-2.0), `go-mssqldb` (BSD-3-Clause) dans le proxy, CodeMirror 6 (MIT) dans la console ? `go-redis` est déjà utilisé. | oui ; la MPL-2.0 demande la revue de licence prévue par nos règles avant (b) |
+| Tester contre un vrai MongoDB et un vrai SQL Server en CI, dans des images que nous ne distribuons pas ? Leurs licences (SSPL, propriétaire) demandent votre accord. | oui |
