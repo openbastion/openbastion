@@ -143,3 +143,7 @@ Le rapport [`phase-5-lot-3-interactions.md`](../../docs/ui/proposition-ui-ux/pha
 ## Accessibilité et UX de sécurité — Phase 5, Lot 4
 
 La navigation mobile est modale au clavier : focus initial, boucle `Tab` / `Maj+Tab`, fermeture `Échap` et restitution du focus. Le titre du document suit la route ; les commandes de prise en main restent désactivées et leur motif ADR-0206 est annoncé aux technologies d'assistance. Les états désactivés sont plus lisibles et `prefers-reduced-motion` reste pris en charge. La validation Chromium a réussi 20 assertions, dont les dialogues natifs. Voir [`phase-5-lot-4-accessibilite-securite.md`](../../docs/ui/proposition-ui-ux/phase-5-lot-4-accessibilite-securite.md) pour les résultats et limites.
+
+## Phase 5 — synthèse et backlog de production (Lot 5)
+
+La Phase 5 du prototype est clôturée. Le prototype reste une référence de parcours et d'interactions, pas la source de vérité fonctionnelle. La synthèse cartographie les écrans Admin UI/User Portal déjà livrés, les contrats existants et les limites de mise en service ADR-0205/0206. Le backlog priorise le modèle Multi-Tenant et l'isolation inter-tenant avant toute interface de sélection du tenant. Voir [`synthèse Lot 5`](../../docs/ui/proposition-ui-ux/phase-5-lot-5-synthese.md) et [`backlog d'implémentation`](../../docs/ui/proposition-ui-ux/phase-5-lot-5-backlog.md).
