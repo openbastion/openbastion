@@ -188,3 +188,7 @@ La migration `021_session_metadata_unattested.sql` ajoute une table au Session B
 - **passer aux sockets** : créez `/run/openbastion/<service>`, en `0750`, un par service ([configuration](configuration.md#adresses-internes--port-ou-socket-unix-adr-0235)).
 
 Un service à qui il manque les deux refuse de démarrer et le dit dans son journal. Les sondes sans `--port` suivent d'elles-mêmes. Pour revenir en arrière, remettez `PORT` et les adresses `https://`.
+
+## ADR-0237 (f) — clients natifs PostgreSQL
+
+Rien ne change tant que vous ne les allumez pas. Pour les allumer, mettez à jour `database-proxy`, puis `session-broker`, puis `api-gateway` et les consoles, et donnez ensuite les variables `DATABASE_NATIVE_*` ([configuration](configuration.md)). Dans un autre ordre, la demande de ticket est refusée : aucune connexion ne s'ouvre à moitié.

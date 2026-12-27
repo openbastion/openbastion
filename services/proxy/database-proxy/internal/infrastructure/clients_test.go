@@ -131,7 +131,8 @@ func TestAudit_AnEventThatIsNotStoredIsAnError(t *testing.T) {
 	ctx := context.Background()
 	p := answers(t, []int{200}, "")
 	c := &AuditClient{BaseURL: p.URL}
-	for _, err := range []error{c.EmitEvent(ctx, "session.revoked", "session", "s1", true), c.AuditOpened(ctx, "s1", "postgresql", "read_only"),
+	for _, err := range []error{c.EmitEvent(ctx, "session.revoked", "session", "s1", true), c.AuditOpened(ctx, "s1", "postgresql", "read_only", ""),
+		c.AuditOpened(ctx, "s1", "postgresql", "read_only", "native"), c.AuditIdentityRefused(ctx, "s1"),
 		c.AuditTargetRefused(ctx, "s1", map[string]string{"rule": "loopback"}), c.AuditTargetPolicy(ctx, nil)} {
 		if err != nil {
 			t.Fatal(err)
@@ -140,6 +141,8 @@ func TestAudit_AnEventThatIsNotStoredIsAnError(t *testing.T) {
 	want := []string{
 		`{"actor_id":"","action":"session.revoked","resource_type":"session","resource_id":"s1","success":true}`,
 		`{"actor_id":"","action":"session.database_opened","resource_type":"session","resource_id":"s1","success":true,"details":{"mode":"read_only","protocol":"postgresql"}}`,
+		`{"actor_id":"","action":"session.database_opened","resource_type":"session","resource_id":"s1","success":true,"details":{"client":"native","mode":"read_only","protocol":"postgresql"}}`,
+		`{"actor_id":"","action":"session.database_identity_refused","resource_type":"session","resource_id":"s1","success":false}`,
 		`{"actor_id":"","action":"session.target_refused","resource_type":"session","resource_id":"s1","success":false,"details":{"rule":"loopback"}}`,
 		`{"actor_id":"","action":"proxy.target_policy_loaded","resource_type":"service","resource_id":"database-proxy","success":true}`,
 	}

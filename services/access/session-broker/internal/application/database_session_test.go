@@ -23,6 +23,46 @@ func (p *databaseProxy) EstablishDatabaseSession(_ context.Context, sessionID, h
 	return "database-proxy:8092", "ticket", p.err
 }
 
+func (p *databaseProxy) EstablishNativeDatabaseSession(_ context.Context, sessionID, holderID, protocol, scopeToken string, _ time.Duration) (string, string, time.Time, error) {
+	p.told = append(p.told, "native", sessionID, holderID, protocol, scopeToken)
+	return "bastion.example.org:5433", "native-ticket", time.Unix(1700000300, 0), p.err
+}
+
+func TestConnectNativeDatabase_IsForItsHolderAndForPostgreSQL(t *testing.T) {
+	broker, proxy, vault, sess := databaseBroker(t, "postgresql")
+	access, err := broker.ConnectNativeDatabase(context.Background(), sess.ID, "alice")
+	if err != nil || access != (application.NativeDatabaseAccess{Endpoint: "bastion.example.org:5433", Ticket: "native-ticket", Protocol: "postgresql", ExpiresAt: time.Unix(1700000300, 0), Role: "app", Database: "shop"}) {
+		t.Fatalf("%+v %v", access, err)
+	}
+	if len(proxy.told) != 5 || proxy.told[1] != sess.ID || proxy.told[2] != "alice" || proxy.calls != 0 || vault.lastProxyID != "database-proxy" {
+		t.Fatalf("told %v", proxy.told)
+	}
+	proxy.told = nil
+	if _, err := broker.ConnectNativeDatabase(context.Background(), sess.ID, "mallory"); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("somebody else: %v", err)
+	}
+	for _, protocol := range []string{"mysql", "redis", "mongodb", "sqlserver"} {
+		other, otherProxy, _, s := databaseBroker(t, protocol)
+		if _, err := other.ConnectNativeDatabase(context.Background(), s.ID, "alice"); !errors.Is(err, domain.ErrConnectTransport) || len(otherProxy.told) != 0 {
+			t.Errorf("%s: %v", protocol, err)
+		}
+	}
+	ssh := newDefaultTestBroker(&fakeAuthz{allowed: true}, &fakeVaultAuthorizer{}, &fakeAudit{})
+	s, err := ssh.CreateSession(context.Background(), "alice", nil, "acc1", "ssh", "x", "", 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ssh.ConnectNativeDatabase(context.Background(), s.ID, "alice"); !errors.Is(err, domain.ErrNotADatabase) {
+		t.Fatalf("SSH: %v", err)
+	}
+	if _, err := broker.TerminateSession(context.Background(), sess.ID, "alice", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := broker.ConnectNativeDatabase(context.Background(), sess.ID, "alice"); !errors.Is(err, domain.ErrConflict) || len(proxy.told) != 0 {
+		t.Fatalf("an ended session: %v", err)
+	}
+}
+
 func databaseBroker(t *testing.T, protocol string) (*application.SessionBrokerService, *databaseProxy, *fakeVaultAuthorizer, *domain.Session) {
 	t.Helper()
 	proxy, vault := &databaseProxy{fakeProxyClient: &fakeProxyClient{}}, &fakeVaultAuthorizer{}

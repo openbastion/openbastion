@@ -192,6 +192,16 @@ Il sert l'atelier de bases de données de la console. Au Session Broker, `DATABA
 | `DATABASE_MAX_CONNECTIONS`, `DATABASE_MAX_CONNECTIONS_PER_TARGET`, `DATABASE_MAX_CONNECTIONS_PER_USER` | 256, 32, 8 | par instance |
 | `DATABASE_RESULT_MEMORY_MIB`, résultats en cours de lecture | 512 | 16 – 16384 |
 
+**Clients natifs (ADR-0139).** Éteints par défaut. Ils ouvrent un port de plus, le seul du proxy à publier vers les postes.
+
+| Variable du Database Proxy | Rôle |
+|---|---|
+| `DATABASE_NATIVE_LISTEN` | Où il écoute, par moteur : `postgresql=0.0.0.0:5432`. Séparés par des virgules ; `postgresql` est le seul servi aujourd'hui, et `DATABASE_ENGINES` doit le nommer aussi. **Vide : aucun client natif.** |
+| `DATABASE_NATIVE_PUBLIC_ENDPOINT` | L'adresse que les personnes utilisent, sous la même forme : `postgresql=db.bastion.example.com:15432`. Un nom ou une adresse **propre à cette instance** : un ticket ne vaut que sur celle qui l'a émis. |
+| `DATABASE_NATIVE_TLS_CERT_FILE`, `DATABASE_NATIVE_TLS_KEY_FILE` | Le certificat présenté (avec sa chaîne) et sa clé, en PEM. Il doit porter le nom ci-dessus et venir d'une autorité que les postes connaissent, pas de la PKI interne. Renouvelé : redémarrez le proxy. |
+
+Un réglage incomplet ou faux arrête le service. Le proxy accepte 128 connexions pas encore authentifiées, 16 par adresse, et leur laisse 15 secondes.
+
 Une valeur hors bornes arrête le service. Les limites de connexions valent **par instance** : deux instances en acceptent deux fois plus.
 
 ## Réévaluation des sessions ouvertes (ADR-0223)

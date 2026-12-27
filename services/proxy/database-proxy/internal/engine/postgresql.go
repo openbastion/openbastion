@@ -37,10 +37,11 @@ const (
 	codeConnectionLost   = "connection_lost"
 	codeCopyRefused      = "copy_refused"
 	codeStatementNotOK   = "invalid_statement"
-	codeNotSent          = "not_sent" // stopped before it left
+	CodeNotSent          = "not_sent" // stopped before it left
 	codeNotARead         = "not_a_read"
 	codeCommandRefused   = "command_refused"   // what no account may ask through a workbench
 	codeConnectionClosed = "connection_closed" // a read that was stopped by leaving
+	codeResultTooLarge   = "result_too_large"
 	housekeepingTimeout  = 5 * time.Second
 )
 
@@ -60,11 +61,20 @@ const mayTooMuch = `SELECT pg_catalog.current_setting('is_superuser') OPERATOR(p
 func failure(code string, err error) error { return &proxycore.ScreenFailure{Code: code, Err: err} }
 
 func (e *PostgreSQL) Open(ctx context.Context, cred *proxycore.Credential) (Connection, error) {
+	c, err := e.open(ctx, cred, pgclient.Config{ApplicationName: "openbastion"})
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// open connects as the account of cred; what config says already is what the client may choose.
+func (e *PostgreSQL) open(ctx context.Context, cred *proxycore.Credential, config pgclient.Config) (*postgreSQL, error) {
 	if e == nil || e.Roots == nil || e.Dial == nil || cred == nil || cred.Type != "password" || cred.TargetHost == "" || cred.TargetUser == "" || cred.TargetDatabase == "" ||
 		(cred.DatabaseMode != ReadOnly && cred.DatabaseMode != ReadWrite) {
 		return nil, failure(CodeConfiguration, errors.New("the Vault did not deliver a whole database account"))
 	}
-	config, err := tlspin.ServerConfig(cred.TLSCertificateSHA256, e.Roots, cred.TargetDomain)
+	tlsConfig, err := tlspin.ServerConfig(cred.TLSCertificateSHA256, e.Roots, cred.TargetDomain)
 	if err != nil {
 		return nil, failure(CodeConfiguration, err)
 	}
@@ -74,7 +84,8 @@ func (e *PostgreSQL) Open(ctx context.Context, cred *proxycore.Credential) (Conn
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	conn, err := pgclient.Open(ctx, pgclient.Config{Address: cred.TargetHost, User: cred.TargetUser, Database: cred.TargetDatabase, ApplicationName: "openbastion", TLS: config, Dial: e.Dial}, cred.Material())
+	config.Address, config.User, config.Database, config.TLS, config.Dial = cred.TargetHost, cred.TargetUser, cred.TargetDatabase, tlsConfig, e.Dial
+	conn, err := pgclient.Open(ctx, config, cred.Material())
 	if err != nil {
 		return nil, failure(openCode(err), err)
 	}
@@ -134,7 +145,7 @@ func (c *postgreSQL) Execute(ctx context.Context, statement string, limits Limit
 			if c.conn.Broken() {
 				return Answer{State: StateRefused, Code: codeConnectionLost}
 			}
-			return Answer{State: StateRefused, Code: codeNotSent}
+			return Answer{State: StateRefused, Code: CodeNotSent}
 		}
 	}
 	started := time.Now()
@@ -196,7 +207,7 @@ func describe(ctx context.Context, r *pgclient.Result, err error) Answer {
 	case errors.Is(err, pgclient.ErrCopyRefused):
 		return Answer{State: StateRefused, Code: codeCopyRefused}
 	case errors.Is(err, pgclient.ErrStatement) && ctx.Err() != nil:
-		return Answer{State: StateRefused, Code: codeNotSent}
+		return Answer{State: StateRefused, Code: CodeNotSent}
 	case errors.Is(err, pgclient.ErrStatement), errors.Is(err, pgclient.ErrClosed):
 		return Answer{State: StateRefused, Code: codeStatementNotOK}
 	}

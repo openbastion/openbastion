@@ -63,12 +63,12 @@ var contractPairs = []contractPair{
 	{"services/vault/password-vault/internal/interfaces/http.go", "fetchCredentialResponse", "proto/vault/v1/vault.proto", "FetchCredentialResponse",
 		nil, map[string]string{"valid_until": "the material is good for one connection; the scope's end was checked when it was redeemed"}},
 	{"services/proxy/ssh-proxy/internal/interfaces/http.go", "establishSessionRequest", "proto/proxy/v1/proxy_control.proto", "EstablishSessionRequest",
-		map[string]string{"ttl_seconds": whyTTL}, map[string]string{"context": whyContext, "expires_at": whyExpiresAt, "clipboard_to_target": whyNoClipboard, "clipboard_from_target": whyNoClipboard, "screen_channel": whyNoScreen, "color_depth": whyNoScreen}},
-	{"services/proxy/ssh-proxy/internal/interfaces/http.go", "establishSessionResponse", "proto/proxy/v1/proxy_control.proto", "EstablishSessionResponse", nil, nil},
+		map[string]string{"ttl_seconds": whyTTL}, map[string]string{"context": whyContext, "expires_at": whyExpiresAt, "clipboard_to_target": whyNoClipboard, "clipboard_from_target": whyNoClipboard, "screen_channel": whyNoScreen, "color_depth": whyNoScreen, "native": whyNative}},
+	{"services/proxy/ssh-proxy/internal/interfaces/http.go", "establishSessionResponse", "proto/proxy/v1/proxy_control.proto", "EstablishSessionResponse", nil, map[string]string{"ticket_expires_at": whyNative, "native": whyNative}},
 	{"services/proxy/rdp-vnc-proxy/internal/interfaces/http.go", "establishRequest", "proto/proxy/v1/proxy_control.proto", "EstablishSessionRequest",
-		map[string]string{"ttl_seconds": whyTTL}, map[string]string{"context": whyContext, "target_host": "the proxy resolves the target from the one-use Vault scope", "target_user": "the proxy resolves the username from the one-use Vault scope", "command_policy": "a screen has no command lines (ADR-0228)", "expires_at": "the HTTP request supplies ttl_seconds; the proxy computes the absolute expiry", "browser_sftp_upload_enabled": whyBrowserSFTP, "browser_sftp_download_enabled": whyBrowserSFTP, "ssh_tunnel_allowed": "RDP/VNC sessions cannot request SSH local forwarding", "ssh_tunnel_policy": "RDP/VNC sessions cannot request SSH local forwarding"}},
+		map[string]string{"ttl_seconds": whyTTL}, map[string]string{"context": whyContext, "target_host": "the proxy resolves the target from the one-use Vault scope", "target_user": "the proxy resolves the username from the one-use Vault scope", "command_policy": "a screen has no command lines (ADR-0228)", "expires_at": "the HTTP request supplies ttl_seconds; the proxy computes the absolute expiry", "browser_sftp_upload_enabled": whyBrowserSFTP, "browser_sftp_download_enabled": whyBrowserSFTP, "ssh_tunnel_allowed": "RDP/VNC sessions cannot request SSH local forwarding", "ssh_tunnel_policy": "RDP/VNC sessions cannot request SSH local forwarding", "native": whyNative}},
 	{"services/proxy/rdp-vnc-proxy/internal/interfaces/http.go", "establishResponse", "proto/proxy/v1/proxy_control.proto", "EstablishSessionResponse",
-		nil, map[string]string{"command_policy_sha256": "a screen has no command lines (ADR-0228)"}},
+		nil, map[string]string{"command_policy_sha256": "a screen has no command lines (ADR-0228)", "ticket_expires_at": whyNative, "native": whyNative}},
 	{"services/proxy/rdp-vnc-proxy/internal/interfaces/http.go", "revokeRequest", "proto/proxy/v1/proxy_control.proto", "TerminateSessionRequest",
 		map[string]string{"ttl_seconds": "how long the proxy must remember the revocation (ADR-0018)"}, map[string]string{"context": whyContext}},
 	{"services/proxy/rdp-vnc-proxy/internal/interfaces/http.go", "revokeResponse", "proto/proxy/v1/proxy_control.proto", "TerminateSessionResponse",
@@ -93,6 +93,8 @@ var contractPairs = []contractPair{
 		map[string]string{"ttl_seconds": whyTTL}, notForDatabases},
 	{"services/proxy/database-proxy/internal/interfaces/control_http.go", "establishSessionResponse", "proto/proxy/v1/proxy_control.proto", "EstablishSessionResponse",
 		nil, map[string]string{"command_policy_sha256": "a database has no command lines (ADR-0228)"}},
+	{"services/access/session-broker/internal/infrastructure/proxy_client.go", "establishDatabaseSessionResponseBody", "proto/proxy/v1/proxy_control.proto", "EstablishSessionResponse",
+		nil, map[string]string{"command_policy_sha256": "a database has no command lines (ADR-0228)"}},
 	{"services/proxy/database-proxy/internal/interfaces/control_http.go", "revokeSessionRequest", "proto/proxy/v1/proxy_control.proto", "TerminateSessionRequest",
 		map[string]string{"ttl_seconds": "how long the proxy must remember the revocation (ADR-0018)"}, map[string]string{"context": whyContext}},
 	{"services/proxy/database-proxy/internal/interfaces/control_http.go", "revokeSessionResponse", "proto/proxy/v1/proxy_control.proto", "TerminateSessionResponse",
@@ -109,8 +111,8 @@ var contractPairs = []contractPair{
 		map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature}},
 	// The clients' side of the same routes (they built their bodies as maps before).
 	{"services/access/session-broker/internal/infrastructure/proxy_client.go", "establishSessionRequestBody", "proto/proxy/v1/proxy_control.proto", "EstablishSessionRequest",
-		map[string]string{"ttl_seconds": whyTTL}, map[string]string{"context": whyContext, "expires_at": whyExpiresAt}},
-	{"services/access/session-broker/internal/infrastructure/proxy_client.go", "establishSessionResponseBody", "proto/proxy/v1/proxy_control.proto", "EstablishSessionResponse", nil, nil},
+		map[string]string{"ttl_seconds": whyTTL}, map[string]string{"context": whyContext, "expires_at": whyExpiresAt, "native": whyNative}},
+	{"services/access/session-broker/internal/infrastructure/proxy_client.go", "establishSessionResponseBody", "proto/proxy/v1/proxy_control.proto", "EstablishSessionResponse", nil, map[string]string{"ticket_expires_at": whyNative, "native": whyNative}},
 	{"services/access/session-broker/internal/infrastructure/proxy_client.go", "revokeSessionRequestBody", "proto/proxy/v1/proxy_control.proto", "TerminateSessionRequest",
 		map[string]string{"ttl_seconds": "how long the proxy must remember the revocation (ADR-0018)"}, map[string]string{"context": whyContext}},
 	{"services/proxy/ssh-proxy/internal/infrastructure/vault_client.go", "fetchCredentialRequestBody", "proto/vault/v1/vault.proto", "FetchCredentialRequest", nil, nil},
@@ -419,6 +421,7 @@ func goJSONFields(t *testing.T, root, file string) map[string][]string {
 // whyKerberosRDP: Kerberos settings are set on RDP accounts only (ADR-0100); the Vault never hands
 // them for an SSH account, and the SSH proxy has nothing to do with them.
 const whyKerberosRDP = "Kerberos is for RDP accounts only (ADR-0100): the Vault never sets it on an SSH account"
+const whyNative = "native database clients only (ADR-0139): this one opens no database"
 const whyDatabase = "only the Database Proxy opens a database (ADR-0237)"
 
 // notForDatabases are the fields of EstablishSessionRequest a Database Proxy is not told.

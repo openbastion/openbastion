@@ -277,7 +277,7 @@ func TestMongoDB_StoppedByThePerson(t *testing.T) {
 		c := connectMongoDB(t, s, "app", nil)
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		if a := c.Execute(ctx, `{"ping":1}`, limits); a.State != StateRefused || a.Code != codeNotSent || c.Lost() {
+		if a := c.Execute(ctx, `{"ping":1}`, limits); a.State != StateRefused || a.Code != CodeNotSent || c.Lost() {
 			t.Fatalf("%+v", a)
 		}
 	})

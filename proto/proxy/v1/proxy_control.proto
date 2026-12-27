@@ -63,6 +63,8 @@ message EstablishSessionRequest {
   // SSH only (ADR-0228): the command policy of the account, frozen for this connection. Absent: none
   // applies. A proxy that cannot apply it opens nothing.
   CommandPolicy command_policy = 19;
+  // Databases only (ADR-0139): the ticket is for a person's own client, not for the Gateway.
+  bool native = 20;
 }
 
 message CommandPolicy {
@@ -90,6 +92,11 @@ message EstablishSessionResponse {
   // field leaves it empty, and the Broker refuses the connection.
   string command_policy_sha256 = 3;
   string connection_ticket = 2;    // jeton à usage unique, consommé à la connexion du client
+  // Databases only (ADR-0139): when a ticket nobody used ends.
+  google.protobuf.Timestamp ticket_expires_at = 4;
+  // Databases only: the ticket is for a native client, as it was asked. A proxy that does not know the
+  // field leaves it false, and the Broker refuses the connection.
+  bool native = 5;
 }
 
 message TerminateSessionRequest {

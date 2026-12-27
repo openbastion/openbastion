@@ -181,7 +181,7 @@ func (c *mySQL) Execute(ctx context.Context, statement string, limits Limits) An
 				if c.conn.Broken() {
 					return Answer{State: StateRefused, Code: codeConnectionLost}
 				}
-				return Answer{State: StateRefused, Code: codeNotSent}
+				return Answer{State: StateRefused, Code: CodeNotSent}
 			}
 		}
 	}
@@ -223,7 +223,7 @@ func describeMySQL(ctx context.Context, r *mysqlclient.Result, err error) Answer
 	case errors.Is(err, mysqlclient.ErrNotARead):
 		return Answer{State: StateRefused, Code: codeNotARead}
 	case errors.Is(err, mysqlclient.ErrStatement) && ctx.Err() != nil:
-		return Answer{State: StateRefused, Code: codeNotSent}
+		return Answer{State: StateRefused, Code: CodeNotSent}
 	case errors.Is(err, mysqlclient.ErrStatement), errors.Is(err, mysqlclient.ErrClosed):
 		return Answer{State: StateRefused, Code: codeStatementNotOK}
 	}

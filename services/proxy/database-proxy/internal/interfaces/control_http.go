@@ -29,8 +29,10 @@ type HTTPServer struct {
 	live          *proxycore.LiveSessions
 	proxyEndpoint string
 	admit         SessionAdmitter
-	databases     *Databases
-	RevokeWait    time.Duration
+	// nativeEndpoints is where native clients connect, by engine; there is no listener for the others.
+	nativeEndpoints map[string]string
+	databases       *Databases
+	RevokeWait      time.Duration
 }
 
 func NewHTTPServer(pending *domain.TicketStore, live *proxycore.LiveSessions, proxyEndpoint string, admit SessionAdmitter) *HTTPServer {
@@ -40,6 +42,13 @@ func NewHTTPServer(pending *domain.TicketStore, live *proxycore.LiveSessions, pr
 // WithDatabases gives the server what it serves. Without it, no session is established.
 func (s *HTTPServer) WithDatabases(d *Databases) *HTTPServer {
 	s.databases = d
+	return s
+}
+
+// WithNativeClients lets the Broker ask for the ticket of a native client, which connects to the endpoint of its
+// engine.
+func (s *HTTPServer) WithNativeClients(endpoints map[string]string) *HTTPServer {
+	s.nativeEndpoints = endpoints
 	return s
 }
 
@@ -68,7 +77,12 @@ type establishSessionRequest struct {
 	Protocol        string `json:"protocol"`
 	VaultScopeToken string `json:"vault_scope_token"`
 	TTLSeconds      int    `json:"ttl_seconds"`
+	// Native asks for the ticket of a native client (ADR-0139), and not of the Gateway.
+	Native bool `json:"native"`
 }
+
+// NativeDisabled is what the Broker is told when this instance takes no native client of the engine.
+const NativeDisabled = "native database clients disabled"
 
 // EngineDisabled is what the Broker is told of an engine DATABASE_ENGINES does not name.
 const EngineDisabled = "database engine disabled"
@@ -76,6 +90,10 @@ const EngineDisabled = "database engine disabled"
 type establishSessionResponse struct {
 	ProxyEndpoint    string `json:"proxy_endpoint"`
 	ConnectionTicket string `json:"connection_ticket"`
+	// TicketExpiresAt is when a ticket nobody used ends.
+	TicketExpiresAt time.Time `json:"ticket_expires_at"`
+	// Native says that the ticket is for a native client, as it was asked.
+	Native bool `json:"native,omitempty"`
 }
 
 func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Request) {
@@ -101,6 +119,13 @@ func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Reque
 		http.Error(w, EngineDisabled, http.StatusConflict)
 		return
 	}
+	endpoint := s.proxyEndpoint
+	if req.Native {
+		if endpoint = s.nativeEndpoints[req.Protocol]; endpoint == "" {
+			http.Error(w, NativeDisabled, http.StatusConflict)
+			return
+		}
+	}
 	if s.live.Revoked(req.SessionID) {
 		http.Error(w, "session revoked", http.StatusConflict)
 		return
@@ -113,12 +138,13 @@ func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	expiresAt := time.Now().UTC().Add(time.Duration(req.TTLSeconds) * time.Second)
-	ticket, err := s.pending.Register(domain.PendingSession{
+	ticket, ends, err := s.pending.Issue(domain.PendingSession{
 		SessionID:  req.SessionID,
 		ActorID:    req.ActorID,
 		Protocol:   req.Protocol,
 		ScopeToken: []byte(req.VaultScopeToken),
 		ExpiresAt:  expiresAt,
+		Native:     req.Native,
 	})
 	if err != nil {
 		if errors.Is(err, domain.ErrTicketCapacity) {
@@ -135,7 +161,7 @@ func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(establishSessionResponse{ProxyEndpoint: s.proxyEndpoint, ConnectionTicket: ticket})
+	_ = json.NewEncoder(w).Encode(establishSessionResponse{ProxyEndpoint: endpoint, ConnectionTicket: ticket, TicketExpiresAt: ends, Native: req.Native})
 }
 
 type revokeSessionRequest struct {

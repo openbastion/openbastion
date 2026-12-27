@@ -74,3 +74,18 @@ func TestAccountLookup_GetBrowserSFTPPolicy(t *testing.T) {
 		t.Fatalf("policy=%+v err=%v", got, err)
 	}
 }
+
+func TestAccountLookup_GetDatabaseIdentity(t *testing.T) {
+	answer := `{"username":"app","databaseName":"shop"}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(answer)) }))
+	defer srv.Close()
+	client := &infrastructure.AccountLookupHTTPClient{BaseURL: srv.URL}
+	if role, database, err := client.GetDatabaseIdentity(context.Background(), "acc1"); err != nil || role != "app" || database != "shop" {
+		t.Fatalf("%q %q %v", role, database, err)
+	}
+	for _, answer = range []string{`{"username":"app"}`, `{"databaseName":"shop"}`, `[]`} {
+		if _, _, err := client.GetDatabaseIdentity(context.Background(), "acc1"); err == nil {
+			t.Errorf("%s was taken", answer)
+		}
+	}
+}

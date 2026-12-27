@@ -21,7 +21,10 @@ import (
 
 // Auditor writes what the lifecycle of a session does not.
 type Auditor interface {
-	AuditOpened(ctx context.Context, sessionID, protocol, mode string) error
+	// client is "native" for a connection of a native client, and empty for one of the workbench.
+	AuditOpened(ctx context.Context, sessionID, protocol, mode, client string) error
+	// AuditIdentityRefused: a native client asked for another role or another database than the account's.
+	AuditIdentityRefused(ctx context.Context, sessionID string) error
 	AuditTargetRefused(ctx context.Context, sessionID string, details map[string]string) error
 }
 
@@ -110,16 +113,11 @@ func (s socket) Write(ctx context.Context, data []byte) error {
 func (d *Databases) serve(ctx context.Context, stream application.Stream, pending domain.PendingSession) error {
 	meta := proxycore.SessionMetadata{SessionID: pending.SessionID, ActorID: pending.ActorID, ScopeToken: string(pending.ScopeToken), ExpiresAt: pending.ExpiresAt}
 	return d.Listener.ServeDatabase(ctx, meta, func(ctx context.Context, cred *proxycore.Credential) error {
-		ctx, leave, err := d.join(ctx, pending.SessionID)
+		ctx, leave, err := d.enter(ctx, pending, cred)
 		if err != nil {
 			return err
 		}
 		defer leave()
-		release, err := d.Limits.Acquire(cred.TargetHost, pending.ActorID, pending.SessionID)
-		if err != nil {
-			return &proxycore.ScreenFailure{Code: codeTooManyConnections, Err: err}
-		}
-		defer release()
 		target, ok := d.Engines[pending.Protocol]
 		if !ok {
 			return &proxycore.ScreenFailure{Code: engine.CodeConfiguration, Err: errors.New("no such engine")}
@@ -128,17 +126,10 @@ func (d *Databases) serve(ctx context.Context, stream application.Stream, pendin
 		conn, err := target.Open(ctx, cred)
 		cred.Purge() // the target has taken it, or never will
 		if err != nil {
-			var refused *targetdial.RefusedError
-			if errors.As(err, &refused) {
-				_ = d.Audit.AuditTargetRefused(context.WithoutCancel(ctx), pending.SessionID, refused.RefusalDetails())
-			}
-			if cause := context.Cause(ctx); cause != nil {
-				return cause
-			}
-			return err
+			return d.notOpened(ctx, pending.SessionID, err)
 		}
 		defer conn.Close()
-		if err := d.Audit.AuditOpened(ctx, pending.SessionID, pending.Protocol, mode); err != nil {
+		if err := d.Audit.AuditOpened(ctx, pending.SessionID, pending.Protocol, mode, ""); err != nil {
 			return &proxycore.ScreenFailure{Code: codeAuditUnavailable, Err: err}
 		}
 		d.Workbench.Budgets.Open(pending.SessionID, pending.ExpiresAt)
@@ -156,6 +147,32 @@ func (d *Databases) serve(ctx context.Context, stream application.Stream, pendin
 		}
 		return err
 	})
+}
+
+// enter counts a connection among those of its session, of its person and of its target.
+func (d *Databases) enter(ctx context.Context, pending domain.PendingSession, cred *proxycore.Credential) (context.Context, func(), error) {
+	ctx, leave, err := d.join(ctx, pending.SessionID)
+	if err != nil {
+		return nil, nil, err
+	}
+	release, err := d.Limits.Acquire(cred.TargetHost, pending.ActorID, pending.SessionID)
+	if err != nil {
+		leave()
+		return nil, nil, &proxycore.ScreenFailure{Code: codeTooManyConnections, Err: err}
+	}
+	return ctx, func() { release(); leave() }, nil
+}
+
+// notOpened is why the target of a session was not opened.
+func (d *Databases) notOpened(ctx context.Context, sessionID string, err error) error {
+	var refused *targetdial.RefusedError
+	if errors.As(err, &refused) {
+		_ = d.Audit.AuditTargetRefused(context.WithoutCancel(ctx), sessionID, refused.RefusalDetails())
+	}
+	if cause := context.Cause(ctx); cause != nil {
+		return cause
+	}
+	return err
 }
 
 // join puts a connection among those of its session, which end together when it can no longer be

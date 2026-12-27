@@ -72,6 +72,11 @@ export class Api {
     return got.ticket;
   }
 
+  // The ticket of the person's own PostgreSQL client (ADR-0139), held to its contract by the panel.
+  connectNativeDatabase(sessionId: string): Promise<unknown> {
+    return this.request<unknown>("POST", `${sessionPath(sessionId)}/connect`, { transport: "native" });
+  }
+
   // A connection of a database workbench (ADR-0237): the same two calls and the same cookie, each
   // answer held to its contract by the shared workbench.
   async connectWorkbench(sessionId: string): Promise<{ attach: string; ticket: string }> {

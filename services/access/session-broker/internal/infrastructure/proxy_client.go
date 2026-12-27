@@ -186,44 +186,76 @@ type establishDatabaseSessionRequestBody struct {
 	Protocol        string `json:"protocol"`
 	VaultScopeToken string `json:"vault_scope_token"`
 	TTLSeconds      int    `json:"ttl_seconds"`
+	Native          bool   `json:"native,omitempty"`
+}
+
+type establishDatabaseSessionResponseBody struct {
+	ProxyEndpoint    string    `json:"proxy_endpoint"`
+	ConnectionTicket string    `json:"connection_ticket"`
+	TicketExpiresAt  time.Time `json:"ticket_expires_at"`
+	Native           bool      `json:"native"`
 }
 
 // EstablishDatabaseSession asks a Database Proxy for a ticket. It is told nothing of the target
 // (ADR-0237 §18).
 func (c *ProxyClientHTTPClient) EstablishDatabaseSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration) (string, string, error) {
-	body, err := json.Marshal(establishDatabaseSessionRequestBody{sessionID, holderID, protocol, scopeToken, int(ttl.Seconds())})
+	out, err := c.establishDatabase(ctx, establishDatabaseSessionRequestBody{sessionID, holderID, protocol, scopeToken, int(ttl.Seconds()), false})
 	if err != nil {
 		return "", "", err
 	}
+	return out.ProxyEndpoint, out.ConnectionTicket, nil
+}
+
+// EstablishNativeDatabaseSession is EstablishDatabaseSession, for a native client (ADR-0139).
+func (c *ProxyClientHTTPClient) EstablishNativeDatabaseSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration) (string, string, time.Time, error) {
+	out, err := c.establishDatabase(ctx, establishDatabaseSessionRequestBody{sessionID, holderID, protocol, scopeToken, int(ttl.Seconds()), true})
+	if err != nil {
+		return "", "", time.Time{}, err
+	}
+	if !out.Native || out.TicketExpiresAt.IsZero() {
+		// A proxy of an earlier version ignores a field it does not know: this is a ticket of the
+		// workbench, with an address that is internal. Nobody is given it, and it expires.
+		return "", "", time.Time{}, fmt.Errorf("establish-session: the proxy does not say that the ticket is for a native client")
+	}
+	return out.ProxyEndpoint, out.ConnectionTicket, out.TicketExpiresAt, nil
+}
+
+func (c *ProxyClientHTTPClient) establishDatabase(ctx context.Context, asked establishDatabaseSessionRequestBody) (*establishDatabaseSessionResponseBody, error) {
+	body, err := json.Marshal(asked)
+	if err != nil {
+		return nil, err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/internal/v1/establish-session", bytes.NewReader(body))
 	if err != nil {
-		return "", "", err
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Cache-Control", "no-store")
 	resp, err := orDefault(c.Client).Do(req)
 	if err != nil {
-		return "", "", err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		detail, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
 		switch {
 		case resp.StatusCode == http.StatusServiceUnavailable && strings.HasPrefix(string(detail), "recording unavailable"):
-			return "", "", fmt.Errorf("%w: establish-session refused by the proxy", domain.ErrRecordingUnavailable)
+			return nil, fmt.Errorf("%w: establish-session refused by the proxy", domain.ErrRecordingUnavailable)
 		case resp.StatusCode == http.StatusConflict && strings.HasPrefix(string(detail), "database engine disabled"):
-			return "", "", domain.ErrDatabaseEngineDisabled
+			return nil, domain.ErrDatabaseEngineDisabled
+		case resp.StatusCode == http.StatusConflict && strings.HasPrefix(string(detail), "native database clients disabled"):
+			return nil, domain.ErrNativeClientsDisabled
 		}
-		return "", "", fmt.Errorf("establish-session: status %d", resp.StatusCode)
+		return nil, fmt.Errorf("establish-session: status %d", resp.StatusCode)
 	}
-	var out establishSessionResponseBody
+	var out establishDatabaseSessionResponseBody
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&out); err != nil {
-		return "", "", err
+		return nil, err
 	}
 	if out.ProxyEndpoint == "" || out.ConnectionTicket == "" {
-		return "", "", fmt.Errorf("establish-session: incomplete answer")
+		return nil, fmt.Errorf("establish-session: incomplete answer")
 	}
-	return out.ProxyEndpoint, out.ConnectionTicket, nil
+	return &out, nil
 }
 
 // PrepareTakeover creates a one-shot administrator ticket on the deterministic RDP/VNC owner.

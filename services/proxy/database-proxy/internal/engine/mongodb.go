@@ -205,7 +205,7 @@ func describeMongoDB(name string, reads bool, r *mongoclient.Reply, err error, s
 		}
 		return answer
 	case errors.Is(err, mongoclient.ErrNotSent):
-		return Answer{State: StateRefused, Code: codeNotSent}
+		return Answer{State: StateRefused, Code: CodeNotSent}
 	case errors.Is(err, mongoclient.ErrClosed):
 		return Answer{State: StateRefused, Code: codeConnectionLost}
 	case reads && stopped:

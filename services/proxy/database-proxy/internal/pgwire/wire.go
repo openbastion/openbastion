@@ -153,6 +153,12 @@ func readCString(payload []byte, offset int) (string, int, bool) {
 // ReadFrontendMessage reads a typed frontend message (type byte, int32 length,
 // payload). The length includes its own four bytes, but not the type byte.
 func ReadFrontendMessage(r io.Reader) (FrontendMessage, error) {
+	return ReadFrontendMessageWithin(r, MaxFrontendMessageBytes)
+}
+
+// ReadFrontendMessageWithin is ReadFrontendMessage, for a message of at most limit bytes: a longer one
+// is refused before any of it is held.
+func ReadFrontendMessageWithin(r io.Reader, limit uint32) (FrontendMessage, error) {
 	var header [5]byte
 	if _, err := io.ReadFull(r, header[:]); err != nil {
 		return FrontendMessage{}, err
@@ -161,7 +167,7 @@ func ReadFrontendMessage(r io.Reader) (FrontendMessage, error) {
 	if length < 4 {
 		return FrontendMessage{}, fmt.Errorf("%w: frontend message length %d is below 4", ErrMalformedPacket, length)
 	}
-	if length > MaxFrontendMessageBytes {
+	if length > min(limit, MaxFrontendMessageBytes) {
 		return FrontendMessage{}, ErrPacketTooLarge
 	}
 	payload := make([]byte, int(length)-4)

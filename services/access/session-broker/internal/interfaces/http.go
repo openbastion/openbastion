@@ -530,6 +530,9 @@ type connectionTicketResponse struct {
 	Protocol             string                    `json:"protocol"`
 	ExpiresAt            time.Time                 `json:"expiresAt"`
 	BrowserSFTPPolicy    *domain.BrowserSFTPPolicy `json:"browserSftpPolicy,omitempty"`
+	// DatabaseUser and DatabaseName are what a native client of a database has to name (ADR-0139).
+	DatabaseUser string `json:"databaseUser,omitempty"`
+	DatabaseName string `json:"databaseName,omitempty"`
 }
 
 // connectRequest is what the Gateway sends: who is asking, from the verified token.
@@ -589,7 +592,15 @@ func (s *HTTPServer) handleConnect(w http.ResponseWriter, r *http.Request, sessi
 	var browserSFTPPolicy *domain.BrowserSFTPPolicy
 	var err error
 	ctx := accesscontext.With(r.Context(), accesscontext.Read(r.Header)) // the Gateway's (ADR-0236)
-	if req.Transport == "workbench" {
+	native := application.NativeDatabaseAccess{}
+	isDatabase := false
+	if req.Transport == "native" && req.Screen == nil {
+		native, err = s.svc.ConnectNativeDatabase(ctx, sessionID, req.CallerID)
+		isDatabase = !errors.Is(err, domain.ErrNotADatabase)
+	}
+	if isDatabase {
+		proxyEndpoint, ticket, protocol, expiresAt = native.Endpoint, native.Ticket, native.Protocol, native.ExpiresAt
+	} else if req.Transport == "workbench" {
 		if req.Screen != nil {
 			http.Error(w, "a screen choice is for RDP sessions only", http.StatusBadRequest)
 			return
@@ -636,6 +647,8 @@ func (s *HTTPServer) handleConnect(w http.ResponseWriter, r *http.Request, sessi
 			http.Error(w, domain.ErrConnectTransport.Error(), http.StatusConflict)
 		case errors.Is(err, domain.ErrDatabaseEngineDisabled):
 			http.Error(w, domain.ErrDatabaseEngineDisabled.Error(), http.StatusConflict)
+		case errors.Is(err, domain.ErrNativeClientsDisabled):
+			http.Error(w, domain.ErrNativeClientsDisabled.Error(), http.StatusConflict)
 		case errors.Is(err, domain.ErrBrowserSFTPDisabled):
 			http.Error(w, "browser SFTP is not enabled for this account", http.StatusConflict)
 		case errors.Is(err, domain.ErrConflict):
@@ -650,7 +663,7 @@ func (s *HTTPServer) handleConnect(w http.ResponseWriter, r *http.Request, sessi
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(connectionTicketResponse{ProxyEndpoint: proxyEndpoint, ProxyControlEndpoint: proxyControlEndpoint, Ticket: ticket, Protocol: protocol, ExpiresAt: expiresAt, BrowserSFTPPolicy: browserSFTPPolicy})
+	_ = json.NewEncoder(w).Encode(connectionTicketResponse{ProxyEndpoint: proxyEndpoint, ProxyControlEndpoint: proxyControlEndpoint, Ticket: ticket, Protocol: protocol, ExpiresAt: expiresAt, BrowserSFTPPolicy: browserSFTPPolicy, DatabaseUser: native.Role, DatabaseName: native.Database})
 }
 
 // -- POST /sessions/{id}/secret-injection-step-up and /secret-injection (ADR-0097) --

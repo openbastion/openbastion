@@ -141,3 +141,9 @@ Ces choix constituent le profil de compatibilité initial. Toute extension (autr
 
 - Les ateliers de la console sont livrés avant les clients natifs, que cet ADR continue de cadrer.
 - Le texte des requêtes est enregistré, chiffré ; les résultats ne le sont pas. Cela remplace le point 5.3 et le point 5 du profil d'interopérabilité, pour l'interdiction du texte SQL seulement.
+
+**Complément du 27 décembre 2026 — mis en œuvre** par l'incrément (f) d'[ADR-0237](0237-une-base-de-donnees-s-interroge-depuis-la-console-et-le-proxy-parle-seul-a-la-cible.md), dont les précisions disent ce qui diffère
+
+- Les limites de connexions sont celles d'ADR-0237 (256 par instance, 32 par cible, 8 par personne, 4 par session), et non une par session : un client ouvre souvent plusieurs connexions.
+- `started` et `completed` sont les entrées `statement` et `outcome` du Command Recorder. Il n'y a pas d'empreinte HMAC : le texte est enregistré, chiffré.
+- L'issue est acquittée avant que le résultat parte, comme prévu. L'entrée d'une requête préparée est écrite avant `Bind`, plus tôt que prévu ici.

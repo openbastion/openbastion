@@ -261,6 +261,31 @@ func TestWorkbench_TheEndOfTheSessionVoidsItsTickets(t *testing.T) {
 	}
 }
 
+func TestConnect_ANativePostgreSQLClientIsGivenItsOwnTicketAndNothingInternal(t *testing.T) {
+	c := newWorkbenchClient(t, newTestDatabaseProxy(t))
+	answer := map[string]any{"protocol": "postgresql", "proxyEndpoint": "bastion.example.org:5433", "proxyControlEndpoint": "internal:8092", "ticket": "native-ticket", "expiresAt": time.Now().Add(time.Minute), "databaseUser": "app", "databaseName": "shop", "other": "unknown"}
+	c.broker = func(map[string]any) (int, map[string]any) { return http.StatusOK, answer }
+	w := c.call(http.MethodPost, "/sessions/s1/connect", `{"transport":"native"}`)
+	var got map[string]any
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &got) != nil || len(got) != 6 || got["ticket"] != "native-ticket" || got["proxyEndpoint"] != "bastion.example.org:5433" || got["databaseUser"] != "app" || got["databaseName"] != "shop" ||
+		strings.Contains(w.Body.String(), "internal") || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	for _, body := range []string{`{}`, `{"transport":"web_terminal"}`} { // it has to be asked for
+		if w := c.call(http.MethodPost, "/sessions/s1/connect", body); w.Code == http.StatusOK || strings.Contains(w.Body.String(), "native-ticket") {
+			t.Errorf("%s: %d %s", body, w.Code, w.Body)
+		}
+	}
+	for field, value := range map[string]any{"protocol": "mysql", "databaseUser": "", "databaseName": "", "proxyEndpoint": "", "expiresAt": time.Now().Add(-time.Second)} {
+		right := answer[field]
+		answer[field] = value
+		if w := c.call(http.MethodPost, "/sessions/s1/connect", `{"transport":"native"}`); w.Code == http.StatusOK || strings.Contains(w.Body.String(), "native-ticket") {
+			t.Errorf("%s %v: %d %s", field, value, w.Code, w.Body)
+		}
+		answer[field] = right
+	}
+}
+
 // A database never opens as if it were SSH: the proxy's ticket would be the browser's.
 func TestConnect_ADatabaseTicketIsNeverGivenToANativeClient(t *testing.T) {
 	c := newWorkbenchClient(t, newTestDatabaseProxy(t))
