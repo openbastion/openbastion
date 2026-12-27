@@ -22,6 +22,8 @@ const (
 	MaxSessionLength = 7 * 24 * time.Hour
 	// MaxTicketLifetime is short: the Gateway spends the ticket at once, or never.
 	MaxTicketLifetime = time.Minute
+	// NativeTicketLifetime is what a person has to paste a ticket into their own client.
+	NativeTicketLifetime = 5 * time.Minute
 )
 
 // PendingSession contains only control metadata and a one-use Vault scope.
@@ -33,6 +35,9 @@ type PendingSession struct {
 	Protocol   string
 	ScopeToken []byte
 	ExpiresAt  time.Time
+	// Native says that the ticket opens the listener of native clients, and nothing else: the Gateway's
+	// ticket never opens it.
+	Native     bool
 	ticketEnds time.Time
 }
 
@@ -61,15 +66,22 @@ func NewTicketStore(maxTickets int, now func() time.Time) (*TicketStore, error) 
 	}, nil
 }
 
-// Register issues a high-entropy opaque ticket and stores only its SHA-256 digest.
+// Register issues a high-entropy opaque ticket and stores only its SHA-256 digest. A session has one
+// native ticket at most: a new one replaces the one nobody used.
 func (s *TicketStore) Register(session PendingSession) (string, error) {
+	ticket, _, err := s.Issue(session)
+	return ticket, err
+}
+
+// Issue is Register, and says when the ticket ends.
+func (s *TicketStore) Issue(session PendingSession) (string, time.Time, error) {
 	now := s.now().UTC()
 	if session.SessionID == "" || len(session.ScopeToken) == 0 || !session.ExpiresAt.After(now) || session.ExpiresAt.Sub(now) > MaxSessionLength {
-		return "", ErrInvalidTicket
+		return "", time.Time{}, ErrInvalidTicket
 	}
 	raw := make([]byte, TicketBytes)
 	if _, err := rand.Read(raw); err != nil {
-		return "", fmt.Errorf("generate connection ticket: %w", err)
+		return "", time.Time{}, fmt.Errorf("generate connection ticket: %w", err)
 	}
 	ticket := base64.RawURLEncoding.EncodeToString(raw)
 	digest := sha256.Sum256(raw)
@@ -81,16 +93,26 @@ func (s *TicketStore) Register(session PendingSession) (string, error) {
 	defer s.mu.Unlock()
 	s.pruneLocked(now)
 	if _, revoked := s.revoked[session.SessionID]; revoked {
-		return "", ErrInvalidTicket
+		return "", time.Time{}, ErrInvalidTicket
+	}
+	lifetime := MaxTicketLifetime
+	if session.Native {
+		lifetime = NativeTicketLifetime
+		for digest := range s.bySession[session.SessionID] {
+			if s.pending[digest].Native {
+				zero(s.pending[digest].ScopeToken)
+				s.dropLocked(digest, session.SessionID)
+			}
+		}
 	}
 	if len(s.bySession[session.SessionID]) >= DefaultMaxConnectionsPerSession {
-		return "", ErrTooManyTickets
+		return "", time.Time{}, ErrTooManyTickets
 	}
 	if len(s.pending) >= s.maxTickets {
-		return "", ErrTicketCapacity
+		return "", time.Time{}, ErrTicketCapacity
 	}
 	session.ScopeToken = append([]byte(nil), session.ScopeToken...)
-	session.ticketEnds = now.Add(MaxTicketLifetime)
+	session.ticketEnds = now.Add(lifetime)
 	if session.ExpiresAt.Before(session.ticketEnds) {
 		session.ticketEnds = session.ExpiresAt
 	}
@@ -99,12 +121,20 @@ func (s *TicketStore) Register(session PendingSession) (string, error) {
 		s.bySession[session.SessionID] = make(map[[sha256.Size]byte]struct{})
 	}
 	s.bySession[session.SessionID][digest] = struct{}{}
-	return ticket, nil
+	return ticket, session.ticketEnds, nil
 }
 
-// Consume atomically validates and removes a ticket. Only the digest is used
+// Consume atomically validates and removes the ticket of a workbench. Only the digest is used
 // for lookup, so the bearer token is never retained after registration.
-func (s *TicketStore) Consume(ticket string) (PendingSession, error) {
+func (s *TicketStore) Consume(ticket string) (PendingSession, error) { return s.consume(ticket, false) }
+
+// ConsumeNative is Consume, for the ticket of a native client.
+func (s *TicketStore) ConsumeNative(ticket string) (PendingSession, error) {
+	return s.consume(ticket, true)
+}
+
+// consume removes the ticket even when it is shown at the wrong door: it has left the hands it was for.
+func (s *TicketStore) consume(ticket string, native bool) (PendingSession, error) {
 	raw, err := base64.RawURLEncoding.DecodeString(ticket)
 	if err != nil || len(raw) != TicketBytes {
 		return PendingSession{}, ErrInvalidTicket
@@ -123,7 +153,7 @@ func (s *TicketStore) Consume(ticket string) (PendingSession, error) {
 		return PendingSession{}, ErrInvalidTicket
 	}
 	s.dropLocked(digest, session.SessionID)
-	if _, revoked := s.revoked[session.SessionID]; revoked {
+	if _, revoked := s.revoked[session.SessionID]; revoked || session.Native != native {
 		zero(session.ScopeToken)
 		return PendingSession{}, ErrInvalidTicket
 	}

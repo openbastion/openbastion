@@ -142,6 +142,8 @@ type workbenchRig struct {
 	session                                              func(account string) string
 	audit, authorization, vault, recorder, proxy, broker *mtlsProc
 	startRecorder                                        func() *mtlsProc
+	native                                               string // where native PostgreSQL clients connect
+	nativeAuthority                                      string // the file of the authority they check
 }
 
 func startWorkbenchRig(t *testing.T, base int, adminUI, portal string, others ...[]byte) *workbenchRig {
@@ -198,9 +200,22 @@ func startWorkbenchRig(t *testing.T, base int, adminUI, portal string, others ..
 			"DATABASE_URL="+dsn, "KMS_KEY_HEX="+recorderKey, "AUTHORIZATION_URL="+at(2), "AUDIT_URL="+at(1))
 	}
 	recorder := startRecorder()
+	// The certificate of the native listener is one that people's software checks: not the internal one.
+	certificate, certificateKey, clientAuthority, _, _, err := pgtest.Issue()
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := t.TempDir()
+	for name, content := range map[string][]byte{"native.pem": certificate, "native.key": certificateKey, "native-ca.pem": clientAuthority} {
+		if err := os.WriteFile(filepath.Join(files, name), content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	proxy := host.start(t, bin("./services/proxy/database-proxy/cmd/database-proxy", "database-proxy"), mtls.DatabaseProxy,
 		"VAULT_URL="+at(4), "AUDIT_URL="+at(1), "COMMAND_RECORDER_URL="+at(5), "DATABASE_ENGINES=postgresql,mysql,redis,mongodb,sqlserver",
-		"TARGET_TLS_ROOTS_FILE="+authority, "TARGET_ALLOWED_CIDRS=127.0.0.0/8")
+		"TARGET_TLS_ROOTS_FILE="+authority, "TARGET_ALLOWED_CIDRS=127.0.0.0/8",
+		"DATABASE_NATIVE_LISTEN=postgresql=127.0.0.1:"+port(7), "DATABASE_NATIVE_PUBLIC_ENDPOINT=postgresql="+pgtest.ServerName+":"+port(7),
+		"DATABASE_NATIVE_TLS_CERT_FILE="+filepath.Join(files, "native.pem"), "DATABASE_NATIVE_TLS_KEY_FILE="+filepath.Join(files, "native.key"))
 	broker := startMTLSService(t, root, bin("./services/access/session-broker/cmd/session-broker", "session-broker"), port(8), p, mtls.SessionBroker,
 		"AUTHORIZATION_URL="+at(2), "AUTHENTICATION_URL="+at(3), "VAULT_URL="+at(4), "AUDIT_URL="+at(1),
 		"INTERNAL_SOCKET_DIR="+host.dir, "BREAKGLASS_MAX_MINUTES=30", "BREAKGLASS_APPROVAL=disabled")
@@ -237,7 +252,8 @@ func startWorkbenchRig(t *testing.T, base int, adminUI, portal string, others ..
 		return jsonField(t, gateway.must(alice, http.MethodPost, "/sessions", ask, http.StatusCreated), "id")
 	}
 	return &workbenchRig{db: db, target: target, gateway: gateway, admin: admin, alice: alice, auditor: auditor, run: run, good: good, stranger: stranger, ask: ask, session: session,
-		audit: audit, authorization: authorization, vault: vault, recorder: recorder, proxy: proxy, broker: broker, startRecorder: startRecorder}
+		audit: audit, authorization: authorization, vault: vault, recorder: recorder, proxy: proxy, broker: broker, startRecorder: startRecorder,
+		native: "127.0.0.1:" + port(7), nativeAuthority: filepath.Join(files, "native-ca.pem")}
 }
 
 func TestDatabaseWorkbench_AcrossRealProcesses_OverMutualTLS(t *testing.T) {
@@ -290,7 +306,7 @@ func TestDatabaseWorkbench_AcrossRealProcesses_OverMutualTLS(t *testing.T) {
 	if got := gateway.open(alice, session(stranger)).first; got["type"] != "end" || got["code"] != "pin_mismatch" {
 		t.Fatalf("%v", got)
 	}
-	// Neither an emergency nor a native client opens a database.
+	// An emergency does not open a database, nor does a client that did not say what it is.
 	ask["targetAccountId"], ask["breakGlass"] = good, true
 	gateway.must(alice, http.MethodPost, "/sessions", ask, http.StatusConflict)
 	delete(ask, "breakGlass")

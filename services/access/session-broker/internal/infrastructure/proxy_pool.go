@@ -284,6 +284,24 @@ func (p *ProxyPool) EstablishDatabaseSession(ctx context.Context, sessionID, hol
 	return endpoint, ticket, nil
 }
 
+type nativeDatabaseInstance interface {
+	EstablishNativeDatabaseSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration) (string, string, time.Time, error)
+}
+
+// EstablishNativeDatabaseSession asks the same owner: its answer names its own public address.
+func (p *ProxyPool) EstablishNativeDatabaseSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration) (string, string, time.Time, error) {
+	in := p.selected(sessionID)
+	client, ok := in.Client.(nativeDatabaseInstance)
+	if !ok {
+		return "", "", time.Time{}, fmt.Errorf("%s: opens no database", in.Name)
+	}
+	endpoint, ticket, expiresAt, err := client.EstablishNativeDatabaseSession(ctx, sessionID, holderID, protocol, scopeToken, ttl)
+	if err != nil {
+		return "", "", time.Time{}, fmt.Errorf("%s: %w", in.Name, err)
+	}
+	return endpoint, ticket, expiresAt, nil
+}
+
 // ControlEndpoint returns the HTTP listener of the deterministic owner of
 // sessionID: host:port, or the unix:///path of its socket (ADR-0235).
 // ProxyInstance.Name is the configured internal address, while EstablishSession's public endpoint is the native

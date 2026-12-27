@@ -68,6 +68,9 @@ func (browserSFTPAccount) GetScreenProfile(context.Context, string) (*domain.Scr
 func (a browserSFTPAccount) GetBrowserSFTPPolicy(context.Context, string) (domain.BrowserSFTPPolicy, error) {
 	return a.policy, nil
 }
+func (browserSFTPAccount) GetDatabaseIdentity(context.Context, string) (string, string, error) {
+	return "", "", nil
+}
 func (browserSFTPAccount) GetCommandPolicy(context.Context, string) (cmdpolicy.Policy, error) {
 	return cmdpolicy.Policy{}, nil
 }
@@ -110,6 +113,9 @@ func (oneAccount) GetScreenProfile(context.Context, string) (*domain.ScreenProfi
 }
 func (oneAccount) GetBrowserSFTPPolicy(context.Context, string) (domain.BrowserSFTPPolicy, error) {
 	return domain.BrowserSFTPPolicy{}, nil
+}
+func (oneAccount) GetDatabaseIdentity(context.Context, string) (string, string, error) {
+	return "", "", nil
 }
 func (oneAccount) GetCommandPolicy(context.Context, string) (cmdpolicy.Policy, error) {
 	return cmdpolicy.Policy{}, nil
@@ -411,6 +417,9 @@ func (vncAccount) GetScreenProfile(context.Context, string) (*domain.ScreenProfi
 func (vncAccount) GetBrowserSFTPPolicy(context.Context, string) (domain.BrowserSFTPPolicy, error) {
 	return domain.BrowserSFTPPolicy{}, nil
 }
+func (vncAccount) GetDatabaseIdentity(context.Context, string) (string, string, error) {
+	return "", "", nil
+}
 func (vncAccount) GetCommandPolicy(context.Context, string) (cmdpolicy.Policy, error) {
 	return cmdpolicy.Policy{}, nil
 }
@@ -488,4 +497,48 @@ func (a denyAuthz) CheckAccessUnder(ctx context.Context, _ accesscontext.Facts, 
 func (a breakGlassDownAuthz) CheckAccessUnder(ctx context.Context, _ accesscontext.Facts, roles []string, resource, action string) (application.AccessDecision, error) {
 	allowed, reason, err := a.CheckAccess(ctx, roles, resource, action)
 	return application.AccessDecision{Allowed: allowed, Reason: reason}, err
+}
+
+// databaseAccount is a PostgreSQL account, and nativeProxy the proxy that takes native clients of it.
+type databaseAccount struct{ vncAccount }
+
+func (databaseAccount) CheckAccount(context.Context, string) (bool, string, error) {
+	return false, "postgresql", nil
+}
+func (databaseAccount) GetDatabaseIdentity(context.Context, string) (string, string, error) {
+	return "app", "shop", nil
+}
+
+type nativeProxy struct {
+	failingProxy
+	err error
+}
+
+func (p nativeProxy) EstablishNativeDatabaseSession(context.Context, string, string, string, string, time.Duration) (string, string, time.Time, error) {
+	return "bastion.example.org:5433", "native-ticket", time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC), p.err
+}
+
+func TestConnectNative_ADatabaseSaysWhoToConnectAs(t *testing.T) {
+	connect := func(proxyErr error, body string) *httptest.ResponseRecorder {
+		svc := application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), allowAuthz{}, okVault{}, quietAudit{}, databaseAccount{}, nativeProxy{err: proxyErr}, everyoneActive{})
+		sess, err := svc.CreateSession(context.Background(), "alice", []string{"dba"}, "acc1", "postgresql", "incident", "", 60)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		interfaces.NewHTTPServer(svc).Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/sessions/"+sess.ID+"/connect", strings.NewReader(body)))
+		return rec
+	}
+	rec := connect(nil, `{"callerId":"alice","transport":"native"}`)
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"proxyEndpoint":"bastion.example.org:5433","ticket":"native-ticket","protocol":"postgresql","expiresAt":"2030-01-02T03:04:05Z","databaseUser":"app","databaseName":"shop"}` {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if rec := connect(domain.ErrNativeClientsDisabled, `{"callerId":"alice","transport":"native"}`); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "native database clients") {
+		t.Errorf("not served: %d %s", rec.Code, rec.Body)
+	}
+	for _, body := range []string{`{"callerId":"alice"}`, `{"callerId":"alice","transport":"native","screen":{"colorDepth":32}}`} {
+		if rec := connect(nil, body); rec.Code == http.StatusOK || strings.Contains(rec.Body.String(), "native-ticket") {
+			t.Errorf("%s: %d %s", body, rec.Code, rec.Body)
+		}
+	}
 }

@@ -81,6 +81,11 @@ export class Api {
     return this.send<T>("POST", `/sessions/${encodeURIComponent(sessionId)}/connect`, { transport: "workbench" }, undefined, "same-origin", this.token);
   }
 
+  // The ticket of the person's own PostgreSQL client (ADR-0139): no cookie, it is not for the browser.
+  connectNativeDatabase<T>(sessionId: string): Promise<T> {
+    return this.request<T>("POST", `/sessions/${encodeURIComponent(sessionId)}/connect`, { transport: "native" });
+  }
+
   createWorkbenchAttachTicket<T>(sessionId: string, attachId: string): Promise<T> {
     return this.send<T>("POST", `/sessions/${encodeURIComponent(sessionId)}/attach-ticket`, { attachId }, undefined, "same-origin", this.token);
   }

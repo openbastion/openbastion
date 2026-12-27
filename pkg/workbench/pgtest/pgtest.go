@@ -246,11 +246,14 @@ func (s *Server) Received(t testing.TB, text string) bool {
 	return strings.Contains(s.Log(t), text)
 }
 
+// Client is the path of psql, the client a person runs.
+func (s *Server) Client() string { return filepath.Join(s.bin, "psql") }
+
 // Psql runs a script as the superuser, by PostgreSQL's own client.
 func (s *Server) Psql(t testing.TB, script string) string {
 	t.Helper()
 	_, port, _ := net.SplitHostPort(s.Addr)
-	cmd := exec.Command(filepath.Join(s.bin, "psql"), "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "host=127.0.0.1 port="+port+" user=postgres dbname=postgres sslmode=require")
+	cmd := exec.Command(s.Client(), "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "host=127.0.0.1 port="+port+" user=postgres dbname=postgres sslmode=require")
 	cmd.Env = []string{"PGPASSWORD=" + AdminPassword, "HOME=/nonexistent"}
 	cmd.Stdin = strings.NewReader(script)
 	out, err := cmd.CombinedOutput()

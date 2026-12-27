@@ -51,12 +51,13 @@ func (p *platform) note(event string) error {
 func (p *platform) EmitEvent(_ context.Context, action, _, _ string, _ bool) error {
 	return p.note(action)
 }
-func (p *platform) AuditOpened(_ context.Context, _, protocol, mode string) error {
+func (p *platform) AuditOpened(_ context.Context, _, protocol, mode, client string) error {
 	if p.auditErr != nil {
 		return p.auditErr
 	}
-	return p.note("opened " + protocol + " " + mode)
+	return p.note(strings.TrimSpace("opened " + protocol + " " + mode + " " + client))
 }
+func (p *platform) AuditIdentityRefused(context.Context, string) error { return p.note("identity") }
 func (p *platform) AuditTargetRefused(context.Context, string, map[string]string) error {
 	return p.note("refused")
 }

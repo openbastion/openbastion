@@ -142,3 +142,59 @@ func TestTicketStoreConcurrentConsumeHasOneWinner(t *testing.T) {
 		t.Fatalf("successful consumes = %d, want 1", winners)
 	}
 }
+
+func TestTicketStore_ANativeTicketOpensOneDoorAndReplacesTheLast(t *testing.T) {
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	store, err := NewTicketStore(16, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := PendingSession{SessionID: "s1", ActorID: "alice", Protocol: "postgresql", ScopeToken: []byte("scope"), ExpiresAt: now.Add(time.Hour)}
+	native := session
+	native.Native = true
+
+	for range DefaultMaxConnectionsPerSession + 2 { // tickets nobody used do not close the workbench
+		if _, err := store.Register(native); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old, ends, err := store.Issue(native)
+	if err != nil || !ends.Equal(now.Add(NativeTicketLifetime)) {
+		t.Fatal(ends, err)
+	}
+	fresh, err := store.Register(native)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ConsumeNative(old); !errors.Is(err, ErrInvalidTicket) {
+		t.Fatalf("the replaced ticket: %v", err)
+	}
+	if got, err := store.ConsumeNative(fresh); err != nil || !got.Native || string(got.ScopeToken) != "scope" {
+		t.Fatal(got, err)
+	}
+	if _, err := store.ConsumeNative(fresh); !errors.Is(err, ErrInvalidTicket) {
+		t.Fatalf("a replay: %v", err)
+	}
+
+	workbench, _ := store.Register(session)
+	fresh, _ = store.Register(native)
+	if _, err := store.ConsumeNative(workbench); !errors.Is(err, ErrInvalidTicket) {
+		t.Fatalf("the Gateway's ticket opened the native listener: %v", err)
+	}
+	if _, err := store.Consume(fresh); !errors.Is(err, ErrInvalidTicket) {
+		t.Fatalf("a native ticket opened the workbench: %v", err)
+	}
+	if store.PendingCount() != 0 {
+		t.Fatal("a ticket shown at the wrong door still lives")
+	}
+
+	fresh, _ = store.Register(native)
+	now = now.Add(NativeTicketLifetime)
+	if _, err := store.ConsumeNative(fresh); !errors.Is(err, ErrInvalidTicket) {
+		t.Fatalf("an expired ticket: %v", err)
+	}
+	native.ExpiresAt = now.Add(time.Minute)
+	if _, ends, err := store.Issue(native); err != nil || !ends.Equal(native.ExpiresAt) {
+		t.Fatalf("a ticket outlives its session: %v %v", ends, err)
+	}
+}

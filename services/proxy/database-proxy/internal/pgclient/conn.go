@@ -14,7 +14,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
+	"slices"
 	"sync"
 	"time"
 
@@ -44,6 +46,7 @@ const (
 	maxErrorBytes  = 32 << 10
 	maxAuthRounds  = 8
 	maxSetupFrames = 256
+	maxReports     = 64 << 10
 )
 
 // Config is where, and as whom. TLS verifies the server; without it nothing opens.
@@ -52,8 +55,12 @@ type Config struct {
 	User            string
 	Database        string
 	ApplicationName string
-	TLS             *tls.Config
-	Dial            func(ctx context.Context, network, address string) (net.Conn, error)
+	// Parameters are more startup parameters, which the caller has judged.
+	Parameters map[string]string
+	// Report keeps what the target says of its parameters, for TakeReports.
+	Report bool
+	TLS    *tls.Config
+	Dial   func(ctx context.Context, network, address string) (net.Conn, error)
 }
 
 // The state of the transaction, as the target last said it.
@@ -71,6 +78,7 @@ type Conn struct {
 	in      *reader
 	tx      byte
 	version string
+	reports []byte // ParameterStatus messages not taken yet
 	pid     uint32
 	secret  uint32
 	// broken says the connection cannot be used again, whatever is done.
@@ -85,6 +93,11 @@ func Open(ctx context.Context, cfg Config, password []byte) (*Conn, error) {
 	if cfg.Address == "" || cfg.User == "" || cfg.Database == "" || cfg.TLS == nil || cfg.Dial == nil || len(password) == 0 ||
 		hasNUL(cfg.User) || hasNUL(cfg.Database) || hasNUL(cfg.ApplicationName) {
 		return nil, ErrConfiguration
+	}
+	for name, value := range cfg.Parameters {
+		if name == "" || value == "" || hasNUL(name) || hasNUL(value) {
+			return nil, ErrConfiguration
+		}
 	}
 	conn, remote, err := dialTLS(ctx, cfg, cfg.Address)
 	if err != nil {
@@ -144,7 +157,11 @@ func dialTLS(ctx context.Context, cfg Config, address string) (net.Conn, string,
 func (c *Conn) start(password []byte) error {
 	var body []byte
 	body = binary.BigEndian.AppendUint32(body, pgwire.ProtocolVersion3)
-	for _, p := range [][2]string{{"user", c.cfg.User}, {"database", c.cfg.Database}, {"client_encoding", "UTF8"}, {"application_name", c.cfg.ApplicationName}} {
+	parameters := [][2]string{{"user", c.cfg.User}, {"database", c.cfg.Database}, {"client_encoding", "UTF8"}, {"application_name", c.cfg.ApplicationName}}
+	for _, name := range slices.Sorted(maps.Keys(c.cfg.Parameters)) {
+		parameters = append(parameters, [2]string{name, c.cfg.Parameters[name]})
+	}
+	for _, p := range parameters {
 		if p[1] != "" {
 			body = append(append(append(append(body, p[0]...), 0), p[1]...), 0)
 		}
@@ -297,7 +314,17 @@ func (c *Conn) parameter(body []byte) error {
 			c.version = string(value)
 		}
 	}
+	if c.cfg.Report && len(c.reports)+len(body) <= maxReports {
+		c.reports = append(c.reports, frame('S', body)...)
+	}
 	return nil
+}
+
+// TakeReports gives the ParameterStatus messages that came since the last call.
+func (c *Conn) TakeReports() []byte {
+	reports := c.reports
+	c.reports = nil
+	return reports
 }
 
 // ServerVersion is what the target says it is.

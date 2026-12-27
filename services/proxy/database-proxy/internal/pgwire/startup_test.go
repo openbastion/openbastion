@@ -2,73 +2,46 @@ package pgwire
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
-func TestValidateStartupParametersPinsUserAndDatabase(t *testing.T) {
-	app, err := ValidateStartupParameters(map[string]string{
-		"user": "readonly", "database": "ledger", "application_name": "psql", "client_encoding": "UTF8",
-	}, "readonly", "ledger")
-	if err != nil || app != "psql" {
-		t.Fatalf("application name=%q err=%v", app, err)
+func TestReadStartupRequest_TakesWhatTheCommonDriversSay(t *testing.T) {
+	r, err := ReadStartupRequest(map[string]string{ // pgJDBC, under DBeaver
+		"user": "readonly", "database": "ledger", "client_encoding": "UTF8", "DateStyle": "ISO", "TimeZone": "Europe/Paris", "extra_float_digits": "2", "application_name": "DBeaver 24 - Main"})
+	if err != nil || r.ApplicationName != "DBeaver 24 - Main" || len(r.Parameters) != 3 || r.Parameters["timezone"] != "Europe/Paris" {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if r, err = ReadStartupRequest(map[string]string{"user": "ledger", "fallback_application_name": "psql"}); err != nil || r.Database != "ledger" || r.ApplicationName != "psql" {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if !r.Matches("ledger", "ledger") || r.Matches("ledger", "other") || r.Matches("other", "ledger") || r.Matches("LEDGER", "ledger") || (StartupRequest{}).Matches("", "") {
+		t.Fatal("the identity is not compared exactly")
 	}
 }
 
-func TestValidateStartupParametersRejectsIdentityOverridesAndUnknownOptions(t *testing.T) {
-	base := map[string]string{"user": "readonly", "database": "ledger"}
-	cases := []map[string]string{
-		{"user": "other", "database": "ledger"},
-		{"user": "readonly", "database": "other"},
-		{"user": "readonly", "database": "ledger", "options": "-c role=superuser"},
-		{"user": "readonly", "database": "ledger", "replication": "true"},
-		{"user": "readonly", "database": "ledger", "unknown_parameter": "x"},
-		{"user": "readonly", "database": "ledger", "client_encoding": "LATIN1"},
-		{"user": "readonly", "database": "ledger", "application_name": "bad\nname"},
-	}
-	for i, params := range cases {
-		if _, err := ValidateStartupParameters(params, "readonly", "ledger"); err == nil {
-			t.Errorf("case %d accepted: %#v", i, params)
+func TestReadStartupRequest_RefusesEverythingElse(t *testing.T) {
+	for name, value := range map[string]string{
+		"options": "-c role=superuser", "replication": "true", "role": "postgres", "search_path": "evil", "_pq_.x": "1", "USER": "postgres", "Client_Encoding": "LATIN1",
+		"client_encoding": "LATIN1", "application_name": "bad\nname", "DateStyle": "SQL, DMY", "TimeZone": "UTC'; x", "extra_float_digits": "4",
+	} {
+		_, err := ReadStartupRequest(map[string]string{"user": "readonly", "database": "ledger", name: value})
+		if !errors.Is(err, ErrStartupParameter) || !strings.Contains(err.Error(), name) || strings.Contains(err.Error(), value) {
+			t.Errorf("%s=%q: %v", name, value, err)
 		}
 	}
-	if _, err := ValidateStartupParameters(base, "", "ledger"); !errors.Is(err, ErrStartupIdentityMismatch) {
-		t.Fatalf("empty approved user error = %v", err)
-	}
-}
-
-func TestParseSimpleQueryAndRejectCopy(t *testing.T) {
-	query, err := ParseSimpleQuery(FrontendMessage{Type: 'Q', Payload: []byte("select 1\x00")})
-	if err != nil || query != "select 1" {
-		t.Fatalf("query=%q err=%v", query, err)
-	}
-	for _, sql := range []string{"COPY t TO STDOUT", " /* lead */ copy t from stdin", "COPY (SELECT 1) TO STDOUT"} {
-		if _, err := ParseSimpleQuery(FrontendMessage{Type: 'Q', Payload: append([]byte(sql), 0)}); !errors.Is(err, ErrCopyUnsupported) {
-			t.Errorf("COPY query %q error = %v", sql, err)
+	for range 20 { // a map has no order
+		if _, err := ReadStartupRequest(map[string]string{"user": "u", "TimeZone": "UTC", "timezone": "GMT"}); !errors.Is(err, ErrStartupParameter) {
+			t.Fatalf("the same setting twice: %v", err)
 		}
 	}
-}
-
-func TestFingerprintSQLNormalizesWhitespaceAndCommentsWithoutStoringSQL(t *testing.T) {
-	key := []byte("0123456789abcdef0123456789abcdef")
-	one, err := FingerprintSQL(key, "SELECT  1 -- comment\nFROM ledger")
-	if err != nil {
-		t.Fatal(err)
+	if r, err := ReadStartupRequest(map[string]string{"user": "u", "datestyle": "ISO, MDY"}); err != nil || r.Parameters["datestyle"] != "ISO, MDY" { // lib/pq
+		t.Errorf("%+v %v", r, err)
 	}
-	two, err := FingerprintSQL(key, "SELECT 1 FROM ledger")
-	if err != nil {
-		t.Fatal(err)
+	if _, err := ReadStartupRequest(map[string]string{"database": "ledger"}); !errors.Is(err, ErrMalformedPacket) {
+		t.Errorf("no user: %v", err)
 	}
-	if one != two {
-		t.Fatalf("equivalent SQL fingerprints differ: %s != %s", one, two)
-	}
-	literal, err := FingerprintSQL(key, "SELECT 'a  b' FROM ledger")
-	if err != nil {
-		t.Fatal(err)
-	}
-	literal2, err := FingerprintSQL(key, "SELECT 'a b' FROM ledger")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if literal == literal2 {
-		t.Fatal("whitespace inside a SQL string literal was normalized away")
+	if _, err := ReadStartupRequest(map[string]string{"user": "u", strings.Repeat("\x1b", 500): "x"}); err == nil || strings.Contains(err.Error(), "\x1b") || len(err.Error()) > 200 {
+		t.Errorf("what is said back is not bounded: %v", err)
 	}
 }

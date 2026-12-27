@@ -1,0 +1,18 @@
+# Native database clients (ADR-0139, ADR-0237 f): psql, DBeaver and drivers connect to the Database Proxy with a
+# one-time ticket. Added to docker-compose.yml, with --profile database; see README.md, "Native clients".
+services:
+  database-proxy:
+    environment:
+      DATABASE_NATIVE_LISTEN: postgresql=0.0.0.0:5432
+      DATABASE_NATIVE_PUBLIC_ENDPOINT: postgresql=${DATABASE_NATIVE_HOST:?the name people connect to, which the certificate must hold}:${DATABASE_NATIVE_PORT:-15432}
+      DATABASE_NATIVE_TLS_CERT_FILE: /run/secrets/database-native-cert
+      DATABASE_NATIVE_TLS_KEY_FILE: /run/secrets/database-native-key
+    secrets: [database-native-cert, database-native-key]
+    ports:
+      - "${OB_BIND:-127.0.0.1}:${DATABASE_NATIVE_PORT:-15432}:5432"
+
+secrets:
+  database-native-cert:
+    file: ${DATABASE_NATIVE_CERT_FILE:?the PEM certificate shown to native clients, with its chain}
+  database-native-key:
+    file: ${DATABASE_NATIVE_KEY_FILE:?the private key of DATABASE_NATIVE_CERT_FILE}

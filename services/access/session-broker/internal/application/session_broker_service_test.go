@@ -108,6 +108,9 @@ type fakeAccountLookup struct {
 	commandPolicyErr     error
 }
 
+func (f *fakeAccountLookup) GetDatabaseIdentity(context.Context, string) (string, string, error) {
+	return "app", "shop", nil
+}
 func (f *fakeAccountLookup) GetCommandPolicy(context.Context, string) (cmdpolicy.Policy, error) {
 	return f.commandPolicy, f.commandPolicyErr
 }

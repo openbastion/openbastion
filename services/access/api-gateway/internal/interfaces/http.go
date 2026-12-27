@@ -1827,6 +1827,18 @@ type brokerConnectionTicket struct {
 	Protocol             string             `json:"protocol"`
 	ExpiresAt            time.Time          `json:"expiresAt"`
 	BrowserSFTPPolicy    *browserSFTPPolicy `json:"browserSftpPolicy,omitempty"`
+	DatabaseUser         string             `json:"databaseUser,omitempty"`
+	DatabaseName         string             `json:"databaseName,omitempty"`
+}
+
+// nativeDatabaseResponse is what a person's own PostgreSQL client needs (ADR-0139).
+type nativeDatabaseResponse struct {
+	Protocol      string    `json:"protocol"`
+	ProxyEndpoint string    `json:"proxyEndpoint"`
+	Ticket        string    `json:"ticket"`
+	ExpiresAt     time.Time `json:"expiresAt"`
+	DatabaseUser  string    `json:"databaseUser"`
+	DatabaseName  string    `json:"databaseName"`
 }
 
 type secretInjectionProofRequest struct {
@@ -2040,11 +2052,19 @@ func (g *GatewayServer) handleConnectAction(w http.ResponseWriter, r *http.Reque
 		g.attachWorkbench(w, r, sessionID, callerID, ticket)
 		return
 	}
+	// Asked for, and only then: the Broker says who to connect as when the ticket is one of the proxy's
+	// native listener, and never otherwise. Nothing else of its answer is passed on.
+	if choice.Transport == "native" && ticket.Protocol == "postgresql" && ticket.DatabaseUser != "" && ticket.DatabaseName != "" && ticket.Ticket != "" && ticket.ProxyEndpoint != "" && ticket.ExpiresAt.After(time.Now()) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(nativeDatabaseResponse{Protocol: ticket.Protocol, ProxyEndpoint: ticket.ProxyEndpoint, Ticket: ticket.Ticket, ExpiresAt: ticket.ExpiresAt, DatabaseUser: ticket.DatabaseUser, DatabaseName: ticket.DatabaseName})
+		return
+	}
 	// The internal proxy-control endpoint is never returned to a native client. A native SSH
 	// client receives only its public TCP endpoint and one-use SSH ticket.
 	if ticket.Protocol != "vnc" && ticket.Protocol != "rdp" {
 		if ticket.Protocol != "" && ticket.Protocol != "ssh" {
-			// Only an SSH client is given the proxy's own ticket.
+			// No other client is given the proxy's own ticket.
 			http.Error(w, "invalid connection response", http.StatusBadGateway)
 			return
 		}
