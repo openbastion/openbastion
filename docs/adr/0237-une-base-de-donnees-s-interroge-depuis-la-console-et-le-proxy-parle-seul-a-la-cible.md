@@ -1,6 +1,6 @@
 # ADR-0237 — Une base de données s'interroge depuis la console : le navigateur envoie une requête, et seul le Database Proxy parle à la cible
 
-**Statut** `Accepté` · proposé et accepté le 26 décembre 2026 par le propriétaire du projet (« Accepter ADR-0237 »), avec les cinq propositions de fin de document ; incréments (a) à (d) mis en œuvre le même jour, (e) à (i) le 27 décembre 2026 ; étendu ce jour-là aux clients natifs des autres moteurs, (g) à (j), à la demande du propriétaire. Demande d'origine : (« rédige l'ADR du Database Proxy avec : SQL workbench in the console, Redis Workbench in the console, Mongo workbench, etc. ») · catégorie : Proxy base de données
+**Statut** `Accepté` · proposé et accepté le 26 décembre 2026 par le propriétaire du projet (« Accepter ADR-0237 »), avec les cinq propositions de fin de document ; incréments (a) à (d) mis en œuvre le même jour, (e) à (j) le 27 décembre 2026 ; étendu ce jour-là aux clients natifs des autres moteurs, (g) à (j), à la demande du propriétaire. Demande d'origine : (« rédige l'ADR du Database Proxy avec : SQL workbench in the console, Redis Workbench in the console, Mongo workbench, etc. ») · catégorie : Proxy base de données
 
 **Contexte** — GAP-002 : aucune session ne peut s'ouvrir vers une base de données. ADR-0139 (accepté) cadre un proxy pour les clients PostgreSQL natifs, ADR-0140 (jamais accepté) ses contrats. Relevé dans le code le 26 décembre 2026 :
 
@@ -343,3 +343,19 @@ Essayés : `mysql` 8.0.46, `mariadb` 10.11.14, `go-sql-driver` 1.11.0, `PyMySQL`
 - **Une commande qui n'attend pas de réponse** (`w: 0`) est enregistrée et exécutée comme les autres ; seule sa réponse est omise, un refus compris.
 
 Essayés, limités à une connexion, contre MongoDB 7.0 et 8.0 : `mongosh` 2.14.4, le pilote Go 2.11.0, PyMongo 4.20.3, Node.js 6.22.0 et Java 5.2.1. Tous ces choix sont renversables, sauf l'enregistrement avant l'envoi.
+
+**Précisions apportées par la mise en œuvre de l'incrément (j)** (27 décembre 2026) — clients natifs SQL Server
+
+- **Le ticket est le mot de passe de l'authentification SQL Server**, demandé une fois dans TLS. Les deux façons d'y entrer sont servies : TDS 7.4, qui annonce puis chiffre, et TDS 8.0 (« strict »), où TLS vient au premier octet. Un client plus ancien, l'authentification Windows, un jeton, un fichier à attacher et un changement de mot de passe sont refusés avant que le ticket soit regardé.
+- **L'accueil est celui de la cible**, relu : version, langue, réglages. Un pilote s'y adapte. Le bastion n'accorde aucune des options que le client propose (reprise de session, chiffrement de colonnes…).
+- **Une requête préparée ne devient jamais un numéro de la cible.** Un lot peut, par `sp_prepare`, faire prendre ce numéro à un autre texte, qui tournerait sous le nom du premier. Le proxy garde donc le texte (1 000 au plus, 4 Mio en tout) et le renvoie en entier par `sp_executesql` à chaque exécution : ce qui tourne est ce qui vient d'être enregistré. Préparer n'exécute rien ; un texte faux n'échoue donc qu'à l'exécution.
+- **Plusieurs appels dans un message** sont enregistrés, exécutés et répondus un par un.
+- **Les valeurs des paramètres ne sont pas enregistrées**, comme en (f) et (h). L'appel d'une procédure l'est par son nom et ses paramètres. Une valeur qui est elle-même du SQL échappe donc à l'enregistrement : c'est écrit dans les limites connues. Le texte et la déclaration des paramètres, eux, ne peuvent pas en cacher un autre (essayé sur les deux serveurs).
+- **Une transaction demandée par un message du protocole** est enregistrée par son équivalent en T-SQL. L'identifiant de transaction que le client joint à chaque message est ignoré : il n'y en a qu'une, celle de la connexion.
+- **Une connexion remise à neuf par un pilote** l'est aussi sur la cible ; la transaction que cela annule l'est par un `ROLLBACK` enregistré. De même pour une transaction laissée ouverte trop longtemps.
+- **`read_only`** : compte contrôlé à l'ouverture comme dans l'atelier. Les réglages, la base courante et les tables temporaires durent, sinon aucun pilote ne fonctionne ; une transaction, non : elle est annulée après chaque requête, même si le client a posé `SET NOEXEC ON`. Le `BEGIN`, le `COMMIT` et le `ROLLBACK` qu'un pilote envoie seuls reçoivent leur réponse du proxy, et rien n'en part.
+- **Une demande d'arrêt** arrive sur la même connexion et prend effet aussitôt. Le client reçoit deux réponses, celle de sa requête puis celle de l'arrêt : avec une seule, `tedious` et le pilote Java attendent sans fin (mesuré).
+- **Un résultat de plus de 16 Mio** arrête le lot et devient une erreur, qui dit si le lot s'est terminé quand même.
+- **Refusés** : curseurs du protocole, chargement en masse, paramètres de type table ou chiffrés, transactions distribuées, notifications.
+
+Essayés contre SQL Server 2019 et 2025 : `sqlcmd` 18.4 et 18.7, `go-mssqldb` 1.12.0, `pymssql` 2.5.0, `python-tds` 1.17.1, `tedious` 20.6.0 et mssql-jdbc 12.8.1 ; les pilotes Go et Java aussi en « strict ». Tous ces choix sont renversables, sauf l'enregistrement avant l'envoi et le refus des numéros de la cible, qui tiennent l'invariant.

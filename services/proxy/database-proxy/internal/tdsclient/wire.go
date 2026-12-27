@@ -12,14 +12,17 @@ import (
 
 // The messages of MS-TDS 7.4 this client sends and reads.
 const (
-	packetBatch     = 1
-	packetReply     = 4
-	packetAttention = 6
-	packetLogin     = 16
-	packetPrelogin  = 18
+	packetBatch       = 1
+	packetCall        = 3
+	packetReply       = 4
+	packetAttention   = 6
+	packetTransaction = 14
+	packetLogin       = 16
+	packetPrelogin    = 18
 
-	statusEnd   = 1
-	statusReset = 8
+	statusEnd          = 1
+	statusReset        = 8
+	statusResetKeeping = 16 // all but the transaction
 
 	headerBytes = 8
 	// firstPacket is the size of a packet until the target says another.
@@ -66,6 +69,8 @@ type reader struct {
 	r    *bufio.Reader
 	left int
 	last bool // the packet being read ends its message
+	// copied, when not nil, keeps what is read.
+	copied *copied
 }
 
 func newReader(r io.Reader) *reader { return &reader{r: bufio.NewReaderSize(r, 16<<10), last: true} }
@@ -126,12 +131,24 @@ func (r *reader) each(n int, do func(part int) error) error {
 func (r *reader) read(p []byte) error {
 	return r.each(len(p), func(part int) error {
 		_, err := io.ReadFull(r.r, p[:part])
+		r.copied.add(p[:part])
 		p = p[part:]
 		return err
 	})
 }
 
 func (r *reader) skip(n int) error {
+	if r.copied.wanted() {
+		var part [4 << 10]byte
+		for n > 0 {
+			p := part[:min(n, len(part))]
+			if err := r.read(p); err != nil {
+				return err
+			}
+			n -= len(p)
+		}
+		return nil
+	}
 	return r.each(n, func(part int) error { _, err := r.r.Discard(part); return err })
 }
 
@@ -292,7 +309,9 @@ func loginRequest(cfg Config, password []byte) []byte {
 	le.PutUint32(b[4:], 0x74000004)
 	le.PutUint32(b[8:], 16<<10) // the packets this client would like
 	b[24] = 0xe0                // says when the database or the language changes; without the database, no login
-	b[25] = 0x02                // the ANSI settings of ODBC
+	if !cfg.Bare {
+		b[25] = 0x02 // the ANSI settings of ODBC
+	}
 	field := func(at int, write func([]byte) []byte) {
 		from := len(b)
 		b = write(b)
@@ -314,7 +333,7 @@ func loginRequest(cfg Config, password []byte) []byte {
 	field(52, text(""))
 	field(56, text(""))
 	field(60, text("OpenBastion"))
-	field(64, text(""))
+	field(64, text(cfg.Language))
 	field(68, text(cfg.Database))
 	for _, at := range []int{78, 82, 86} {
 		field(at, text(""))
@@ -323,32 +342,35 @@ func loginRequest(cfg Config, password []byte) []byte {
 	return b
 }
 
-// batchRequest is a batch, as written, in the transaction the target said was open.
-func batchRequest(statement string, transaction [8]byte) []byte {
-	b := make([]byte, 0, 22+2*len(statement))
+// request is what the target is asked, in the transaction that it said was open.
+func request(payload []byte, transaction [8]byte) []byte {
+	b := make([]byte, 0, 22+len(payload))
 	b = binary.LittleEndian.AppendUint32(b, 22)
 	b = binary.LittleEndian.AppendUint32(b, 18)
-	b = binary.LittleEndian.AppendUint16(b, 2)
+	b = binary.LittleEndian.AppendUint16(b, headerTransaction)
 	b = append(b, transaction[:]...)
 	b = binary.LittleEndian.AppendUint32(b, 1)
-	return appendUTF16(b, statement)
+	return append(b, payload...)
 }
 
-// tunnel carries a TLS handshake inside packets, as TDS 7.4 wants, then nothing of its own.
-type tunnel struct {
+// Tunnel carries a TLS handshake inside packets, as TDS 7.4 wants, then nothing of its own.
+type Tunnel struct {
 	net.Conn
 	left int
 	open bool
 }
 
-func (t *tunnel) Write(p []byte) (int, error) {
+// Open says that the handshake is over.
+func (t *Tunnel) Open() { t.open = true }
+
+func (t *Tunnel) Write(p []byte) (int, error) {
 	if t.open {
 		return t.Conn.Write(p)
 	}
 	return len(p), writeMessage(t.Conn, packetPrelogin, 0, firstPacket, p)
 }
 
-func (t *tunnel) Read(p []byte) (int, error) {
+func (t *Tunnel) Read(p []byte) (int, error) {
 	if t.open {
 		return t.Conn.Read(p)
 	}

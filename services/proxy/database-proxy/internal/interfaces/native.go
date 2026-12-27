@@ -18,8 +18,8 @@ import (
 	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/pgwire"
 )
 
-// NativeEngines are the ones whose native clients can be served (ADR-0139, ADR-0237 f to i).
-var NativeEngines = []string{"postgresql", "mysql", "redis", "mongodb"}
+// NativeEngines are the ones whose native clients can be served (ADR-0139, ADR-0237 f to j).
+var NativeEngines = []string{"postgresql", "mysql", "redis", "mongodb", "sqlserver"}
 
 const (
 	nativeClient       = "native" // as the audit names it
@@ -35,7 +35,7 @@ type PostgreSQLOpener interface {
 	OpenNative(ctx context.Context, cred *proxycore.Credential, application string, parameters map[string]string) (*engine.NativePostgreSQL, error)
 }
 
-// NativeServer takes the database clients of people: psql, mysql, redis-cli, mongosh, DBeaver, drivers
+// NativeServer takes the database clients of people: psql, mysql, redis-cli, mongosh, sqlcmd, DBeaver, drivers
 // (ADR-0139). Each engine has a listener of its own; what one address may hold open counts for all of
 // them. It ends their TLS; what goes to the target goes over another connection, that the proxy opened
 // itself.
@@ -62,7 +62,7 @@ func NewNativeServer(pending *domain.TicketStore, databases *Databases, certific
 
 // Serve accepts the clients of an engine until ctx ends.
 func (s *NativeServer) Serve(ctx context.Context, protocol string, listener net.Listener) error {
-	handle := map[string]nativeDoor{"postgresql": s.postgresql, "mysql": s.mysql, "redis": s.redis, "mongodb": s.mongodb}[protocol]
+	handle := map[string]nativeDoor{"postgresql": s.postgresql, "mysql": s.mysql, "redis": s.redis, "mongodb": s.mongodb, "sqlserver": s.sqlserver}[protocol]
 	if handle == nil {
 		return errors.New("no native client of " + protocol + " is served")
 	}

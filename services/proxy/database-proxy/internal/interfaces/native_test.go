@@ -21,6 +21,7 @@ import (
 
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/pkg/workbench/mongotest"
+	"github.com/openbastion/openbastion/pkg/workbench/mssqltest"
 	"github.com/openbastion/openbastion/pkg/workbench/mytest"
 	"github.com/openbastion/openbastion/pkg/workbench/pgtest"
 	"github.com/openbastion/openbastion/pkg/workbench/redistest"
@@ -34,7 +35,11 @@ var target *pgtest.Server
 
 var redisServers []*redistest.Server
 
-func TestMain(m *testing.M) { os.Exit(redistest.Main(withMongoDB{m}, &redisServers)) }
+func TestMain(m *testing.M) { os.Exit(redistest.Main(withSQLServer{m}, &redisServers)) }
+
+type withSQLServer struct{ m *testing.M }
+
+func (w withSQLServer) Run() int { return mssqltest.Main(withMongoDB{w.m}, &sqlServers) }
 
 type withMongoDB struct{ m *testing.M }
 
@@ -72,6 +77,7 @@ type nativeRig struct {
 	control   *HTTPServer
 	addr      string
 	authority string // a file
+	hangUp    func() // ends the last connection to the target, for SQL Server
 	settings  *application.Settings
 	budgets   *domain.Budgets
 	memory    *domain.Memory
