@@ -161,6 +161,7 @@ func runService() {
 	go targetPolicy.Announce(ctx, audit.AuditTargetPolicy, func(format string, args ...any) { log.Printf("database-proxy: "+format, args...) })
 	serveErr := make(chan error, 2)
 	endpoints := map[string]string{}
+	people := interfaces.NewNativeServer(pending, databases, native.certificate)
 	for _, door := range native.doors {
 		if _, ok := engines[door.engine]; !ok {
 			log.Fatalf("database-proxy: DATABASE_NATIVE_LISTEN names %s, and DATABASE_ENGINES does not", door.engine)
@@ -171,7 +172,7 @@ func runService() {
 		}
 		endpoints[door.engine] = door.endpoint
 		go func() {
-			if err := interfaces.NewNativeServer(pending, databases, native.certificate).Serve(ctx, clients); err != nil {
+			if err := people.Serve(ctx, door.engine, clients); err != nil {
 				serveErr <- err
 			}
 		}()

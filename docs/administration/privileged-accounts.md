@@ -259,7 +259,7 @@ curl -X PUT https://bastion.example.com/api/v1/vault/accounts/{accountId}/tls-pi
 
 ### Se connecter à PostgreSQL avec `psql` ou DBeaver
 
-L'installation doit servir les clients natifs ([configuration](../deployment/configuration.md)). Sur la page d'une session PostgreSQL active, **Utiliser mon client PostgreSQL** montre l'adresse, le rôle, la base et un ticket. Le ticket sert de mot de passe, une seule fois et pendant cinq minutes : demandez-en un autre à chaque connexion.
+L'installation doit servir les clients natifs ([configuration](../deployment/configuration.md)). Sur la page d'une session PostgreSQL active, **Utiliser mon client de base de données** montre l'adresse, le rôle, la base et un ticket. Le ticket sert de mot de passe, une seule fois et pendant cinq minutes : demandez-en un autre à chaque connexion.
 
 ```sh
 psql "host=db.bastion.example.com port=15432 user=shop_ro dbname=shop sslmode=verify-full"
@@ -271,6 +271,20 @@ psql "host=db.bastion.example.com port=15432 user=shop_ro dbname=shop sslmode=ve
 - **Refusés** : `COPY` depuis ou vers le client (donc `\copy` et `pg_dump`), plusieurs requêtes dans un même message, un autre rôle ou une autre base que ceux du compte, et la réplication.
 - **En `read_only`**, chaque requête a sa propre transaction, annulée ensuite : `BEGIN`, `SET`, un curseur ou une lecture par paquets (*fetch size*) ne durent pas d'une requête à la suivante.
 - **Un résultat de plus de 16 Mio est une erreur**, et ce que la requête a fait est annulé.
+
+### Se connecter à Redis ou Valkey avec `redis-cli`
+
+Même bouton, même ticket. `redis-cli` le demande à l'ouverture :
+
+```sh
+redis-cli --tls -h db.bastion.example.com -p 16379 --sni db.bastion.example.com --user cache_ro --askpass --cacert autorite-du-bastion.pem
+```
+
+- **`--cacert` avec l'autorité du bastion, et elle seule** : `redis-cli` vérifie qui a signé le certificat, mais pas le nom du serveur.
+- **Un pilote** doit être limité à une connexion (`PoolSize: 1`, `max_connections=1`). La version 3 du protocole est refusée ; les pilotes essayés reviennent seuls à la 2.
+- **Refusés** : les abonnements, les commandes qui attendent (`BLPOP`…), `MONITOR`, le changement de compte ; en `read_only`, tout ce qui n'est pas une lecture.
+- **Chaque commande est enregistrée avec ses valeurs.** N'y écrivez pas de secret.
+- **Une réponse de plus de 16 Mio est une erreur, mais la commande a été exécutée** : lisez par morceaux (`GETRANGE`, `HSCAN`…).
 
 ### MySQL et MariaDB
 

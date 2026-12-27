@@ -1074,7 +1074,7 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 	if err != nil {
 		return "", "", "", time.Time{}, err
 	}
-	if (database != nil) != (proxyServiceID == databaseProxy) || (database != nil && database.native && sess.Protocol != "postgresql") {
+	if (database != nil) != (proxyServiceID == databaseProxy) {
 		return "", "", "", time.Time{}, domain.ErrConnectTransport
 	}
 	// The right that opened the session may be gone since (ADR-0223 §2).

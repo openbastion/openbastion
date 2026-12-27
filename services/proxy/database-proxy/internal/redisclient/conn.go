@@ -173,6 +173,13 @@ func wantsCertificate(err error) bool {
 
 // exchange sends a command and reads its reply.
 func (c *Conn) exchange(args [][]byte, limits Limits) (*Reply, error) {
+	if err := c.send(args); err != nil {
+		return nil, err
+	}
+	return c.in.reply(limits)
+}
+
+func (c *Conn) send(args [][]byte) error {
 	length := 16
 	for _, arg := range args {
 		length += len(arg) + 16
@@ -187,42 +194,53 @@ func (c *Conn) exchange(args [][]byte, limits Limits) (*Reply, error) {
 	_, err := c.conn.Write(command.Bytes())
 	clear(command.Bytes())
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w: %w", errRead, errWrite, err)
+		return fmt.Errorf("%w: %w: %w", errRead, errWrite, err)
 	}
-	return c.in.reply(limits)
+	return nil
 }
 
 // Do sends one command, once. An error of the target is a *ServerError. The target has no way to stop
 // a command: when ctx ends first, the connection is closed, and the command may have run.
-func (c *Conn) Do(ctx context.Context, args [][]byte, limits Limits) (*Reply, error) {
+func (c *Conn) Do(ctx context.Context, args [][]byte, limits Limits) (r *Reply, err error) {
+	if err = c.once(ctx, args, func() (err error) { r, err = c.in.reply(limits); return err }); err != nil {
+		return nil, err
+	}
+	if r.Kind == Error {
+		return nil, NewServerError(r.Text)
+	}
+	return r, nil
+}
+
+// once sends one command, and has read take its reply. Whatever ends it early ends the connection.
+func (c *Conn) once(ctx context.Context, args [][]byte, read func() error) error {
 	if c.broken {
-		return nil, ErrClosed
+		return ErrClosed
 	}
 	if ctx.Err() != nil || len(args) == 0 {
-		return nil, ErrNotSent
+		return ErrNotSent
 	}
 	if c.in.in.Buffered() > 0 { // more than one reply came: the next would be taken for another's
 		c.Close()
-		return nil, ErrClosed
+		return ErrClosed
 	}
 	late := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() {
 		_ = c.conn.SetDeadline(time.Unix(1, 0))
 		close(late)
 	})
-	r, err := c.exchange(args, limits)
+	err := c.send(args)
+	if err == nil {
+		err = read()
+	}
 	if !stop() {
 		<-late
 		_ = c.conn.SetDeadline(time.Time{})
 	}
 	if err != nil {
 		c.Close()
-		return nil, fmt.Errorf("%w: %w", ErrConnectionLost, err)
+		return fmt.Errorf("%w: %w", ErrConnectionLost, err)
 	}
-	if r.Kind == Error {
-		return nil, NewServerError(r.Text)
-	}
-	return r, nil
+	return nil
 }
 
 // ServerVersion is what the target says it is. Valkey 7 says it is Redis.

@@ -166,19 +166,19 @@ func TestTicketStore_ANativeTicketOpensOneDoorAndReplacesTheLast(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.ConsumeNative(old); !errors.Is(err, ErrInvalidTicket) {
+	if _, err := store.ConsumeNative(old, "postgresql"); !errors.Is(err, ErrInvalidTicket) {
 		t.Fatalf("the replaced ticket: %v", err)
 	}
-	if got, err := store.ConsumeNative(fresh); err != nil || !got.Native || string(got.ScopeToken) != "scope" {
+	if got, err := store.ConsumeNative(fresh, "postgresql"); err != nil || !got.Native || string(got.ScopeToken) != "scope" {
 		t.Fatal(got, err)
 	}
-	if _, err := store.ConsumeNative(fresh); !errors.Is(err, ErrInvalidTicket) {
+	if _, err := store.ConsumeNative(fresh, "postgresql"); !errors.Is(err, ErrInvalidTicket) {
 		t.Fatalf("a replay: %v", err)
 	}
 
 	workbench, _ := store.Register(session)
 	fresh, _ = store.Register(native)
-	if _, err := store.ConsumeNative(workbench); !errors.Is(err, ErrInvalidTicket) {
+	if _, err := store.ConsumeNative(workbench, "postgresql"); !errors.Is(err, ErrInvalidTicket) {
 		t.Fatalf("the Gateway's ticket opened the native listener: %v", err)
 	}
 	if _, err := store.Consume(fresh); !errors.Is(err, ErrInvalidTicket) {
@@ -190,7 +190,7 @@ func TestTicketStore_ANativeTicketOpensOneDoorAndReplacesTheLast(t *testing.T) {
 
 	fresh, _ = store.Register(native)
 	now = now.Add(NativeTicketLifetime)
-	if _, err := store.ConsumeNative(fresh); !errors.Is(err, ErrInvalidTicket) {
+	if _, err := store.ConsumeNative(fresh, "postgresql"); !errors.Is(err, ErrInvalidTicket) {
 		t.Fatalf("an expired ticket: %v", err)
 	}
 	native.ExpiresAt = now.Add(time.Minute)

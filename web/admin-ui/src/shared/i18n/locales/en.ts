@@ -1043,11 +1043,11 @@ export default {
     refused: "The connection was refused.",
     requesterOnly: "Only the person the session is for can open its workbench.",
     native: {
-      open: "Use my PostgreSQL client",
+      open: "Use my database client",
       opening: "Asking for the ticket…",
-      title: "Connect with your PostgreSQL client",
-      intro: "Run the command, or enter these values in your software (DBeaver, for example), and give the ticket when the password is asked for. Every statement is recorded.",
-      command: "psql command",
+      title: "Connect with your database client",
+      intro: "Run the command, or enter these values in your software, and give the ticket when the password is asked for. Everything you run is recorded.",
+      command: "Command",
       host: "Server",
       port: "Port",
       user: "User",
@@ -1055,11 +1055,19 @@ export default {
       password: "Ticket (password)",
       until: "Valid until",
       once: "The ticket opens one connection, for this session only: do not save it in your software. The password of the target account never leaves OpenBastion.",
-      certificate: "Verify the server's certificate (sslmode=verify-full). If your client does not know the authority that signed it, ask your administrator for it; do not lower the check.",
-      graphical: "Software that opens several connections must use a single one. In DBeaver: “Connection” then “Metadata”, separate connection “Never”.",
       invalid: "The server's answer is not a valid database ticket.",
-      disabled: "This installation takes no PostgreSQL client: use the workbench.",
+      disabled: "This installation takes no client of this engine: use the workbench.",
       hide: "Hide the ticket",
+      engines: {
+        postgresql: {
+          certificate: "Verify the server's certificate (sslmode=verify-full). If your client does not know the authority that signed it, ask your administrator for it; do not lower the check.",
+          software: "Software that opens several connections must use a single one. In DBeaver: “Connection” then “Metadata”, separate connection “Never”.",
+        },
+        redis: {
+          certificate: "redis-cli checks who signed the server's certificate, but not its name. With --cacert, give it your bastion's authority alone; ask your administrator for it.",
+          software: "Software that opens several connections must use a single one, with version 2 of the protocol. Subscriptions and commands that wait are refused.",
+        },
+      },
     },
   },
   recording: {

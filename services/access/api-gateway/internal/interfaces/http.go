@@ -23,6 +23,7 @@ import (
 	"math"
 	"net/http"
 	neturl "net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -1831,7 +1832,10 @@ type brokerConnectionTicket struct {
 	DatabaseName         string             `json:"databaseName,omitempty"`
 }
 
-// nativeDatabaseResponse is what a person's own PostgreSQL client needs (ADR-0139).
+// databaseProtocols are the ones the Database Proxy opens (ADR-0237).
+var databaseProtocols = []string{"postgresql", "mysql", "redis", "mongodb", "sqlserver"}
+
+// nativeDatabaseResponse is what a person's own database client needs (ADR-0139).
 type nativeDatabaseResponse struct {
 	Protocol      string    `json:"protocol"`
 	ProxyEndpoint string    `json:"proxyEndpoint"`
@@ -2054,7 +2058,7 @@ func (g *GatewayServer) handleConnectAction(w http.ResponseWriter, r *http.Reque
 	}
 	// Asked for, and only then: the Broker says who to connect as when the ticket is one of the proxy's
 	// native listener, and never otherwise. Nothing else of its answer is passed on.
-	if choice.Transport == "native" && ticket.Protocol == "postgresql" && ticket.DatabaseUser != "" && ticket.DatabaseName != "" && ticket.Ticket != "" && ticket.ProxyEndpoint != "" && ticket.ExpiresAt.After(time.Now()) {
+	if choice.Transport == "native" && slices.Contains(databaseProtocols, ticket.Protocol) && ticket.DatabaseUser != "" && ticket.DatabaseName != "" && ticket.Ticket != "" && ticket.ProxyEndpoint != "" && ticket.ExpiresAt.After(time.Now()) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(nativeDatabaseResponse{Protocol: ticket.Protocol, ProxyEndpoint: ticket.ProxyEndpoint, Ticket: ticket.Ticket, ExpiresAt: ticket.ExpiresAt, DatabaseUser: ticket.DatabaseUser, DatabaseName: ticket.DatabaseName})

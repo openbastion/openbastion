@@ -207,6 +207,9 @@ func (s *Server) run(args ...string) (string, error) {
 	return strings.TrimSuffix(string(out), "\n"), nil
 }
 
+// Client is the server's own client, as a person runs it: its environment is the caller's to complete.
+func (s *Server) Client(args ...string) *exec.Cmd { return s.command("cli", args...) }
+
 // Admin runs one command through the socket, by the server's own client.
 func (s *Server) Admin(t testing.TB, args ...string) string {
 	t.Helper()

@@ -97,7 +97,7 @@ type native struct {
 	target    NativeTarget
 	sessionID string
 	interrupt *Interrupt
-	messages  chan pgwire.FrontendMessage
+	messages  <-chan pgwire.FrontendMessage
 	held      *pgwire.FrontendMessage // read ahead of its turn
 	idle      *time.Timer
 	// skipping says that a message failed: the rest is ignored until the client says Sync.
@@ -112,39 +112,17 @@ type native struct {
 func (w *Workbench) ServeNative(ctx context.Context, stream NativeStream, target NativeTarget, sessionID string, interrupt *Interrupt) error {
 	ctx, leave := context.WithCancelCause(ctx)
 	defer leave(nil)
-	n := &native{Workbench: w, stream: stream, target: target, sessionID: sessionID, interrupt: interrupt, messages: make(chan pgwire.FrontendMessage), idle: time.NewTimer(time.Hour), bound: map[string]int64{}}
+	n := &native{Workbench: w, stream: stream, target: target, sessionID: sessionID, interrupt: interrupt, idle: time.NewTimer(time.Hour), bound: map[string]int64{}}
 	n.idle.Stop()
 	defer n.idle.Stop()
-	go func() {
-		for {
-			message, err := stream.Read()
-			if err != nil {
-				if errors.Is(err, pgwire.ErrMalformedPacket) || errors.Is(err, pgwire.ErrPacketTooLarge) {
-					err = errNativeProtocol
-				} else {
-					err = errClientGone
-				}
-				leave(err) // what runs is stopped too: nobody waits for it
-				return
-			}
-			select {
-			case n.messages <- message:
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
+	n.messages = incoming(ctx, leave, stream.Read, func(err error) bool {
+		return errors.Is(err, pgwire.ErrMalformedPacket) || errors.Is(err, pgwire.ErrPacketTooLarge)
+	})
 	err := n.serve(ctx)
 	if unsaid := n.unexecuted(ctx, nil); unsaid != nil && !errors.Is(err, proxycore.ErrRecordingUnavailable) {
 		err = unsaid
 	}
-	if cause := context.Cause(ctx); cause != nil && !errors.Is(err, proxycore.ErrRecordingUnavailable) {
-		err = cause
-	}
-	if errors.Is(err, errClientGone) {
-		return nil
-	}
-	return err
+	return ending(ctx, err)
 }
 
 func (n *native) serve(ctx context.Context) error {
@@ -447,18 +425,31 @@ func (n *native) begun(ctx context.Context, text string) (int64, *engine.NativeE
 	if strings.TrimSpace(text) == "" {
 		return 0, nil, nil
 	}
-	if !n.Budgets.Spend(n.sessionID, len(text)) {
+	number, refused, err := n.begin(ctx, n.sessionID, text)
+	if refused {
 		return 0, &engine.NativeError{Code: "53400", Message: "the session has recorded as many statements as it may: open another one"}, nil
 	}
-	number, err := statementNumber()
-	if err != nil {
-		return 0, nil, err
-	}
-	return number, nil, n.record(ctx, Entry{SessionID: n.sessionID, At: time.Now().UTC(), Number: number, Statement: text})
+	return number, nil, err
 }
 
 func (n *native) ended(ctx context.Context, number int64, a engine.Answer) error {
-	return n.record(ctx, Entry{SessionID: n.sessionID, At: time.Now().UTC(), Number: number, Outcome: &Outcome{State: a.State, Took: a.Took, Rows: a.Affected, Code: a.Code}})
+	return n.finish(ctx, n.sessionID, number, a)
+}
+
+// begin records what a native client is about to run, unless its session has recorded all it may.
+func (w *Workbench) begin(ctx context.Context, sessionID, text string) (number int64, refused bool, err error) {
+	if !w.Budgets.Spend(sessionID, len(text)) {
+		return 0, true, nil
+	}
+	if number, err = statementNumber(); err != nil {
+		return 0, false, err
+	}
+	return number, false, w.record(ctx, Entry{SessionID: sessionID, At: time.Now().UTC(), Number: number, Statement: text})
+}
+
+// finish records how it ended.
+func (w *Workbench) finish(ctx context.Context, sessionID string, number int64, a engine.Answer) error {
+	return w.record(ctx, Entry{SessionID: sessionID, At: time.Now().UTC(), Number: number, Outcome: &Outcome{State: a.State, Took: a.Took, Rows: a.Affected, Code: a.Code}})
 }
 
 // recorded records text, unless it is entry number already, runs it, records how it ended, and only then

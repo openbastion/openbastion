@@ -1,6 +1,6 @@
 # ADR-0237 — Une base de données s'interroge depuis la console : le navigateur envoie une requête, et seul le Database Proxy parle à la cible
 
-**Statut** `Accepté` · proposé et accepté le 26 décembre 2026 par le propriétaire du projet (« Accepter ADR-0237 »), avec les cinq propositions de fin de document ; incréments (a) à (d) mis en œuvre le même jour, (e) et (f) le 27 décembre 2026 ; étendu ce jour-là aux clients natifs des autres moteurs, (g) à (j), à la demande du propriétaire. Demande d'origine : (« rédige l'ADR du Database Proxy avec : SQL workbench in the console, Redis Workbench in the console, Mongo workbench, etc. ») · catégorie : Proxy base de données
+**Statut** `Accepté` · proposé et accepté le 26 décembre 2026 par le propriétaire du projet (« Accepter ADR-0237 »), avec les cinq propositions de fin de document ; incréments (a) à (d) mis en œuvre le même jour, (e), (f) et (g) le 27 décembre 2026 ; étendu ce jour-là aux clients natifs des autres moteurs, (g) à (j), à la demande du propriétaire. Demande d'origine : (« rédige l'ADR du Database Proxy avec : SQL workbench in the console, Redis Workbench in the console, Mongo workbench, etc. ») · catégorie : Proxy base de données
 
 **Contexte** — GAP-002 : aucune session ne peut s'ouvrir vers une base de données. ADR-0139 (accepté) cadre un proxy pour les clients PostgreSQL natifs, ADR-0140 (jamais accepté) ses contrats. Relevé dans le code le 26 décembre 2026 :
 
@@ -299,3 +299,17 @@ Demandé par le propriétaire du projet (« Les autres clients natifs des autres
 | (j) | SQL Server | `sqlcmd` et un pilote courant |
 
 Les règles de (f) valent pour tous, et aucune n'est à rediscuter : ticket natif à usage unique demandé après TLS, identité du compte seulement, messages lus et réécrits, commande enregistrée avant son effet et issue avant la réponse, mêmes modes, mêmes bornes, éteint par défaut. Chaque incrément mesure sur de vrais serveurs et consigne ici ce que son protocole a de propre : la façon dont le client présente le ticket, les commandes refusées, ce que `read_only` lui interdit.
+
+**Précisions apportées par la mise en œuvre de l'incrément (g)** (27 décembre 2026) — clients natifs Redis et Valkey
+
+- **Le ticket est le mot de passe d'`AUTH`**, ou d'`AUTH` dans `HELLO`, et l'utilisateur est celui du compte. TLS vient d'abord : il n'y a pas de passage de clair à TLS dans ce protocole. Avant le ticket, seules des commandes courtes sont lues, huit au plus.
+- **Un ticket nomme son moteur** : montré à la porte d'un autre moteur, il est refusé et reste utilisable à la sienne.
+- **Version 2 du protocole seulement.** Un client qui demande la 3 est refusé (`NOPROTO`) avant que son ticket soit regardé : les pilotes essayés le remontrent alors en version 2. Les messages que la version 3 pousse sans qu'on les demande n'auraient pas de place dans l'enregistrement.
+- **Chaque commande est enregistrée comme elle s'écrit dans `redis-cli`**, avec ses valeurs, puis envoyée ; son issue est enregistrée avant sa réponse. Une série envoyée d'un coup est traitée dans l'ordre, une commande à la fois. Au-delà de 256 Kio une fois écrite, une commande n'est pas envoyée.
+- **Les mêmes listes que l'atelier** : en `read_only`, les commandes qui lisent et aucune autre ; dans les deux modes, ni abonnement, ni commande qui attend, ni `MONITOR`, ni changement de compte.
+- **Répondues par le proxy sans être enregistrées**, parce que rien n'en part vers la cible : `QUIT`, `CLIENT SETINFO`, `CLIENT SETNAME`, un second `AUTH` ou `HELLO` (il pourrait contenir un ticket), et en `read_only` le `SELECT` de la base du compte.
+- **Une réponse de plus de 16 Mio est remplacée par une erreur qui dit que la commande a été exécutée** : Redis n'annule pas une commande.
+- **Une transaction laissée ouverte** plus longtemps que la borne : `DISCARD` enregistré et envoyé, connexion fermée.
+- **`redis-cli` ne vérifie pas le nom du serveur**, seulement l'autorité qui a signé son certificat (mesuré avec `redis-cli` 7.0.15 et `valkey-cli` 7.2.4). La console le dit : `--cacert` avec la seule autorité du bastion.
+
+Essayés : `redis-cli`, `valkey-cli`, `go-redis` 9.24.1 et `redis-py` 8.2.1, ces deux pilotes limités à une connexion. Tous ces choix sont renversables.
