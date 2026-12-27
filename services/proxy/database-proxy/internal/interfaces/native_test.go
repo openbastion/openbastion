@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/openbastion/openbastion/pkg/proxycore"
+	"github.com/openbastion/openbastion/pkg/workbench/mongotest"
 	"github.com/openbastion/openbastion/pkg/workbench/mytest"
 	"github.com/openbastion/openbastion/pkg/workbench/pgtest"
 	"github.com/openbastion/openbastion/pkg/workbench/redistest"
@@ -33,7 +34,11 @@ var target *pgtest.Server
 
 var redisServers []*redistest.Server
 
-func TestMain(m *testing.M) { os.Exit(redistest.Main(withMySQL{m}, &redisServers)) }
+func TestMain(m *testing.M) { os.Exit(redistest.Main(withMongoDB{m}, &redisServers)) }
+
+type withMongoDB struct{ m *testing.M }
+
+func (w withMongoDB) Run() int { return mongotest.Main(withMySQL{w.m}, &mongoServers) }
 
 type withMySQL struct{ m *testing.M }
 

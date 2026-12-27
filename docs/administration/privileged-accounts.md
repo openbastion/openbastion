@@ -301,6 +301,21 @@ redis-cli --tls -h db.bastion.example.com -p 16379 --sni db.bastion.example.com 
 - **Chaque commande est enregistrée avec ses valeurs.** N'y écrivez pas de secret.
 - **Une réponse de plus de 16 Mio est une erreur, mais la commande a été exécutée** : lisez par morceaux (`GETRANGE`, `HSCAN`…).
 
+### Se connecter à MongoDB avec `mongosh`
+
+Même bouton, même ticket. `mongosh` le demande à l'ouverture :
+
+```sh
+mongosh "mongodb://db.bastion.example.com:37017/shop?tls=true&maxPoolSize=1" --username=shop_ro --authenticationMechanism=PLAIN --tlsCAFile autorite-du-bastion.pem
+```
+
+- **Le certificat et son nom sont vérifiés par défaut.** `--tlsCAFile` n'est utile que si le poste ne connaît pas l'autorité. N'ajoutez jamais `--tlsAllowInvalidCertificates` : le ticket pourrait partir vers un autre serveur.
+- **Un pilote** prend les mêmes réglages : `tls=true`, `authMechanism=PLAIN`, `maxPoolSize=1`.
+- **Refusés** : les sessions et les transactions, une autre base que celle du compte, `noCursorTimeout` ; en `read_only`, tout ce qui n'est pas une lecture.
+- **Au démarrage**, `mongosh` pose lui-même quelques questions (`buildInfo`, `getParameter`…). Elles apparaissent dans l'enregistrement sans que vous les ayez tapées ; celles qui visent la base `admin` y sont dites refusées.
+- **Chaque commande est enregistrée avec ses valeurs.** N'y écrivez pas de secret.
+- **Arrêter une commande** : fermez le client, ou terminez la session. Une écriture arrêtée peut avoir été faite en partie.
+
 ### MySQL et MariaDB
 
 Les deux ont le même protocole, `mysql`. L'instance du proxy doit le servir : `DATABASE_ENGINES=postgresql,mysql`.

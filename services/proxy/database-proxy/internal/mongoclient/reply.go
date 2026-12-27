@@ -57,6 +57,11 @@ func (r *reader) reply(request int32, limits Limits) (*Reply, error) {
 	if err := r.begin(request, maxReplyBytes); err != nil {
 		return nil, err
 	}
+	return r.decode(limits)
+}
+
+// decode reads the document of an answer, which is all that is left.
+func (r *reader) decode(limits Limits) (*Reply, error) {
 	d := &decoder{reader: r, limits: limits, reply: &Reply{}, out: writer{most: limits.CellBytes}}
 	if err := d.document(false, "", 0); err != nil {
 		return nil, err
@@ -208,7 +213,7 @@ func (d *decoder) document(array bool, place string, depth int) error {
 				continue
 			}
 		}
-		if place == "cursor" && string(name) == "firstBatch" && kind == tArray {
+		if place == "cursor" && (string(name) == "firstBatch" || string(name) == "nextBatch") && kind == tArray {
 			if err := d.list(depth + 1); err != nil {
 				return err
 			}

@@ -20,6 +20,7 @@ on:
       - services/proxy/database-proxy/internal/mywire/**
       - services/proxy/database-proxy/internal/redisclient/**
       - services/proxy/database-proxy/internal/mongoclient/**
+      - services/proxy/database-proxy/internal/mongowire/**
       - services/proxy/database-proxy/internal/tdsclient/**
       - services/proxy/database-proxy/internal/engine/**
       - .github/workflows/fuzz.yml
@@ -39,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [./pkg/rdp, ./pkg/vnc, ./pkg/screenstream, ./pkg/cmdpolicy/judge, ./pkg/workbench, ./services/proxy/database-proxy/internal/pgclient, ./services/proxy/database-proxy/internal/pgwire, ./services/proxy/database-proxy/internal/respwire, ./services/proxy/database-proxy/internal/mysqlclient, ./services/proxy/database-proxy/internal/mywire, ./services/proxy/database-proxy/internal/redisclient, ./services/proxy/database-proxy/internal/mongoclient, ./services/proxy/database-proxy/internal/tdsclient, ./services/proxy/database-proxy/internal/engine]
+        package: [./pkg/rdp, ./pkg/vnc, ./pkg/screenstream, ./pkg/cmdpolicy/judge, ./pkg/workbench, ./services/proxy/database-proxy/internal/pgclient, ./services/proxy/database-proxy/internal/pgwire, ./services/proxy/database-proxy/internal/respwire, ./services/proxy/database-proxy/internal/mysqlclient, ./services/proxy/database-proxy/internal/mywire, ./services/proxy/database-proxy/internal/redisclient, ./services/proxy/database-proxy/internal/mongoclient, ./services/proxy/database-proxy/internal/mongowire, ./services/proxy/database-proxy/internal/tdsclient, ./services/proxy/database-proxy/internal/engine]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

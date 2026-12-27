@@ -18,8 +18,8 @@ import (
 	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/pgwire"
 )
 
-// NativeEngines are the ones whose native clients can be served (ADR-0139, ADR-0237 g).
-var NativeEngines = []string{"postgresql", "mysql", "redis"}
+// NativeEngines are the ones whose native clients can be served (ADR-0139, ADR-0237 f to i).
+var NativeEngines = []string{"postgresql", "mysql", "redis", "mongodb"}
 
 const (
 	nativeClient       = "native" // as the audit names it
@@ -35,7 +35,7 @@ type PostgreSQLOpener interface {
 	OpenNative(ctx context.Context, cred *proxycore.Credential, application string, parameters map[string]string) (*engine.NativePostgreSQL, error)
 }
 
-// NativeServer takes the database clients of people: psql, mysql, redis-cli, DBeaver, drivers
+// NativeServer takes the database clients of people: psql, mysql, redis-cli, mongosh, DBeaver, drivers
 // (ADR-0139). Each engine has a listener of its own; what one address may hold open counts for all of
 // them. It ends their TLS; what goes to the target goes over another connection, that the proxy opened
 // itself.
@@ -50,16 +50,19 @@ type NativeServer struct {
 	mu      sync.Mutex
 	entries map[netip.Addr]int
 	total   int
+	// The connections of MongoDB's clients, by address: those that showed a ticket, and those that watch.
+	mongoClients, mongoWatches map[netip.Addr]int
 }
 
 func NewNativeServer(pending *domain.TicketStore, databases *Databases, certificate tls.Certificate) *NativeServer {
 	return &NativeServer{Pending: pending, Databases: databases, TLS: &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{certificate}},
-		EntryTime: nativeEntryTime, cancels: domain.NewCancelRegistry(), entries: map[netip.Addr]int{}}
+		EntryTime: nativeEntryTime, cancels: domain.NewCancelRegistry(), entries: map[netip.Addr]int{},
+		mongoClients: map[netip.Addr]int{}, mongoWatches: map[netip.Addr]int{}}
 }
 
 // Serve accepts the clients of an engine until ctx ends.
 func (s *NativeServer) Serve(ctx context.Context, protocol string, listener net.Listener) error {
-	handle := map[string]nativeDoor{"postgresql": s.postgresql, "mysql": s.mysql, "redis": s.redis}[protocol]
+	handle := map[string]nativeDoor{"postgresql": s.postgresql, "mysql": s.mysql, "redis": s.redis, "mongodb": s.mongodb}[protocol]
 	if handle == nil {
 		return errors.New("no native client of " + protocol + " is served")
 	}

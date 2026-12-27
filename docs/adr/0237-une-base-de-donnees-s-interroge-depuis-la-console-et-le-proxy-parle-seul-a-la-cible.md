@@ -1,6 +1,6 @@
 # ADR-0237 — Une base de données s'interroge depuis la console : le navigateur envoie une requête, et seul le Database Proxy parle à la cible
 
-**Statut** `Accepté` · proposé et accepté le 26 décembre 2026 par le propriétaire du projet (« Accepter ADR-0237 »), avec les cinq propositions de fin de document ; incréments (a) à (d) mis en œuvre le même jour, (e) à (h) le 27 décembre 2026 ; étendu ce jour-là aux clients natifs des autres moteurs, (g) à (j), à la demande du propriétaire. Demande d'origine : (« rédige l'ADR du Database Proxy avec : SQL workbench in the console, Redis Workbench in the console, Mongo workbench, etc. ») · catégorie : Proxy base de données
+**Statut** `Accepté` · proposé et accepté le 26 décembre 2026 par le propriétaire du projet (« Accepter ADR-0237 »), avec les cinq propositions de fin de document ; incréments (a) à (d) mis en œuvre le même jour, (e) à (i) le 27 décembre 2026 ; étendu ce jour-là aux clients natifs des autres moteurs, (g) à (j), à la demande du propriétaire. Demande d'origine : (« rédige l'ADR du Database Proxy avec : SQL workbench in the console, Redis Workbench in the console, Mongo workbench, etc. ») · catégorie : Proxy base de données
 
 **Contexte** — GAP-002 : aucune session ne peut s'ouvrir vers une base de données. ADR-0139 (accepté) cadre un proxy pour les clients PostgreSQL natifs, ADR-0140 (jamais accepté) ses contrats. Relevé dans le code le 26 décembre 2026 :
 
@@ -328,3 +328,18 @@ Essayés : `redis-cli`, `valkey-cli`, `go-redis` 9.24.1 et `redis-py` 8.2.1, ces
 - **Vérifier le serveur est au client** : ni `mysql` ni `mariadb` ne le font si on ne le demande pas. La console donne la commande avec `VERIFY_IDENTITY`.
 
 Essayés : `mysql` 8.0.46, `mariadb` 10.11.14, `go-sql-driver` 1.11.0, `PyMySQL` 1.2.4 et MariaDB Connector/J 3.5.1 sur les deux serveurs ; `mysql-connector-python` 26.10.0 et Connector/J 9.1.0 sur MySQL seulement : sur MariaDB, ils demandent des réglages qu'elle n'a pas. Tous ces choix sont renversables, sauf l'enregistrement avant l'envoi et la remise en UTF-8, qui tiennent l'invariant.
+
+**Précisions apportées par la mise en œuvre de l'incrément (i)** (27 décembre 2026) — clients natifs MongoDB
+
+- **Le ticket est demandé par le mécanisme `PLAIN`**, dans TLS, qui commence au premier octet. `SCRAM`, que les clients prennent sinon, ne donne pas le mot de passe au serveur : un ticket ne pourrait pas y être vérifié sans être gardé. Un client qui l'essaie reçoit une erreur qui nomme l'option à ajouter.
+- **Une connexion de surveillance est servie sans ticket.** Un pilote en ouvre une seconde, qui ne s'authentifie jamais, et abandonne toutes les autres s'il la perd (mesuré avec `mongosh` et quatre pilotes). Elle n'obtient que l'accueil du bastion, identique pour tous, jamais rien de la cible. Au-delà des 15 secondes données à toute connexion pour montrer son ticket, elle ne reste ouverte que si la même adresse a une connexion authentifiée, quatre au plus pour chacune.
+- **Écarté : `loadBalanced=true`**, qui supprime cette surveillance. Un curseur y occupe la connexion : avec une seule, le client se bloque.
+- **L'accueil est celui d'un serveur seul**, d'une version fixe du protocole (21). Il n'annonce ni sessions, ni autres membres, ni compression, et demande des messages de 128 Kio au plus : un pilote découpe de lui-même une grosse écriture en commandes assez courtes pour être enregistrées.
+- **Une commande est redécodée, et c'est ce document qui est inspecté, enregistré en JSON étendu, puis envoyé.** Un champ en double, une somme de contrôle, un message compressé ou trop profond ferment la connexion : la cible pourrait y lire autre chose. Les valeurs écrites sont enregistrées.
+- **Les mêmes listes que l'atelier**, avec en plus `getMore` et `killCursors`, pour les seuls curseurs ouverts sur cette connexion : la cible, elle, laisserait lire ceux d'une autre connexion du même compte. 256 curseurs au plus, fermés au départ du client.
+- **Une seule base**, celle du compte. `admin` n'est servie que pour `ping`, `buildInfo` et `connectionStatus`, que les clients y envoient d'eux-mêmes. Une commande pour une autre base est refusée, et enregistrée avec le nom de cette base : c'est une tentative qu'un auditeur doit voir.
+- **Ni session, ni transaction, ni réessai automatique** des écritures.
+- **Répondues par le proxy sans être enregistrées**, parce que rien n'en part vers la cible : `hello`, `endSessions`, une nouvelle authentification (elle pourrait contenir un ticket).
+- **Une commande qui n'attend pas de réponse** (`w: 0`) est enregistrée et exécutée comme les autres ; seule sa réponse est omise, un refus compris.
+
+Essayés, limités à une connexion, contre MongoDB 7.0 et 8.0 : `mongosh` 2.14.4, le pilote Go 2.11.0, PyMongo 4.20.3, Node.js 6.22.0 et Java 5.2.1. Tous ces choix sont renversables, sauf l'enregistrement avant l'envoi.

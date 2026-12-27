@@ -19,6 +19,7 @@ navigateur ──► Gateway ──► Database Proxy ──► base cible (TLS 
 - **Clients natifs PostgreSQL** (ADR-0139, éteints par défaut) : `psql`, DBeaver ou un pilote se connecte avec un ticket. Le proxy lit et réécrit chaque message du protocole ; aucun n'est relayé tel quel. Une requête préparée est enregistrée avant `Bind`.
 - **Clients natifs MySQL et MariaDB** (ADR-0237 h, éteints par défaut) : `mysql`, `mariadb` ou un pilote limité à une connexion. Le ticket est demandé par `caching_sha2_password`, dans TLS. Les paquets de réponse de la cible sont lus, bornés, puis rendus tels quels ; ceux du client sont réécrits.
 - **Clients natifs Redis et Valkey** (ADR-0237 g, éteints par défaut) : `redis-cli` ou un pilote limité à une connexion, en version 2 du protocole. Le proxy lit chaque commande, applique la liste de l'atelier, enregistre, envoie, puis rend la réponse.
+- **Clients natifs MongoDB** (ADR-0237 i, éteints par défaut) : `mongosh` ou un pilote limité à une connexion, ticket par le mécanisme `PLAIN`. La commande est redécodée, inspectée avec la liste de l'atelier, enregistrée, puis envoyée ; la réponse de la cible est lue, bornée, puis rendue telle quelle. La connexion de surveillance d'un pilote est servie sans ticket et ne dit rien de la cible.
 - **Aucun nouvel essai** : une connexion perdue après l'envoi donne l'issue `unknown`.
 
 ## Les paquets
@@ -26,13 +27,14 @@ navigateur ──► Gateway ──► Database Proxy ──► base cible (TLS 
 | Paquet | Rôle |
 |---|---|
 | `cmd/database-proxy` | configuration et démarrage |
-| `internal/interfaces` | établissement et révocation d'une session, WebSocket de l'atelier, écouteur des clients natifs (`native.go`, `native_mysql.go`, `native_redis.go`) |
-| `internal/application` | l'atelier : enregistrer, exécuter, enregistrer l'issue, rendre ; le même ordre pour un client natif (`native.go`, `native_mysql.go`, `native_redis.go`) |
+| `internal/interfaces` | établissement et révocation d'une session, WebSocket de l'atelier, écouteur des clients natifs (`native.go`, `native_mysql.go`, `native_redis.go`, `native_mongodb.go`) |
+| `internal/application` | l'atelier : enregistrer, exécuter, enregistrer l'issue, rendre ; le même ordre pour un client natif (`native.go`, `native_mysql.go`, `native_redis.go`, `native_mongodb.go`) |
 | `internal/domain` | tickets, limites de connexions, budgets de session, clés d'annulation données aux clients natifs |
 | `internal/engine` | un moteur : ouverture, mode, explorateur |
 | `internal/pgclient`, `internal/pgwire` | client PostgreSQL et ses messages, sans pilote externe : rien n'est lu dans l'environnement |
 | `internal/mysqlclient` | client MySQL et MariaDB, écrit ici aussi : réponses bornées à la lecture, aucun fichier local jamais ouvert |
 | `internal/mywire` | le côté serveur du protocole MySQL, pour les clients natifs : accueil, connexion par ticket, paquets bornés |
+| `internal/mongowire` | le côté serveur du protocole MongoDB, pour les clients natifs : lecture stricte d'une commande, accueil, connexion par ticket, refus |
 | `internal/celltext` | couper et compter une valeur montrée, commun aux deux clients |
 | `internal/infrastructure` | clients mTLS du Vault, de l'Audit et du Command Recorder |
 
