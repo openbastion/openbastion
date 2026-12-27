@@ -97,6 +97,9 @@ type AccountLookup interface {
 	// GetCommandPolicy returns the command policy of an SSH account (ADR-0228). A Vault that does
 	// not say is an error, never "no policy".
 	GetCommandPolicy(ctx context.Context, accountID string) (cmdpolicy.Policy, error)
+	// GetDatabaseIdentity returns the role and the database of a database account: a native client has
+	// to name them (ADR-0139).
+	GetDatabaseIdentity(ctx context.Context, accountID string) (role, database string, err error)
 }
 
 // ProxyClient is the port to a single proxy's ProxyControl.EstablishSession
@@ -132,6 +135,12 @@ type ScreenActorProxyClient interface {
 // bound what one person holds, and nothing of the target: it learns that from the Vault (ADR-0237 §18).
 type DatabaseProxyClient interface {
 	EstablishDatabaseSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration) (proxyEndpoint, connectionTicket string, err error)
+}
+
+// NativeDatabaseProxyClient gives the ticket of a native client, for the public address of the proxy
+// (ADR-0139). expiresAt is the ticket's end, not the session's.
+type NativeDatabaseProxyClient interface {
+	EstablishNativeDatabaseSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration) (proxyEndpoint, connectionTicket string, expiresAt time.Time, err error)
 }
 
 type ProxyClient interface {
@@ -984,7 +993,7 @@ func (s *SessionBrokerService) connectDetailsWithProxyControl(ctx context.Contex
 			}
 		}
 	}
-	proxyEndpoint, connectionTicket, protocol, expiresAt, err = s.connectDetails(ctx, sessionID, callerID, choice, policy, checked, false)
+	proxyEndpoint, connectionTicket, protocol, expiresAt, err = s.connectDetails(ctx, sessionID, callerID, choice, policy, checked, nil)
 	return
 }
 
@@ -997,18 +1006,50 @@ func (s *SessionBrokerService) connectDetailsWithProxyControl(ctx context.Contex
 // carried to the proxy and written to the audit with the connection. Any other protocol takes no
 // choice.
 func (s *SessionBrokerService) ConnectDetails(ctx context.Context, sessionID, callerID string, choice domain.ScreenChoice) (proxyEndpoint, connectionTicket, protocol string, expiresAt time.Time, err error) {
-	return s.connectDetails(ctx, sessionID, callerID, choice, domain.BrowserSFTPPolicy{}, nil, false)
+	return s.connectDetails(ctx, sessionID, callerID, choice, domain.BrowserSFTPPolicy{}, nil, nil)
 }
 
 // ConnectWorkbench opens one connection of a database session (ADR-0237). A session may have several:
 // each has its own Vault scope and its own ticket.
 func (s *SessionBrokerService) ConnectWorkbench(ctx context.Context, sessionID, callerID string) (proxyEndpoint, connectionTicket, protocol string, expiresAt time.Time, err error) {
-	return s.connectDetails(ctx, sessionID, callerID, domain.ScreenChoice{}, domain.BrowserSFTPPolicy{}, nil, true)
+	return s.connectDetails(ctx, sessionID, callerID, domain.ScreenChoice{}, domain.BrowserSFTPPolicy{}, nil, &databaseConnection{})
+}
+
+// NativeDatabaseAccess is what a native client needs to connect: every field goes to the person.
+type NativeDatabaseAccess struct {
+	Endpoint, Ticket, Protocol string
+	ExpiresAt                  time.Time // of the ticket
+	Role, Database             string
+}
+
+// ConnectNativeDatabase gives the ticket of a native client of the session's engine (ADR-0139). A session
+// that is not a database's is domain.ErrNotADatabase: its native clients have another door.
+func (s *SessionBrokerService) ConnectNativeDatabase(ctx context.Context, sessionID, callerID string) (NativeDatabaseAccess, error) {
+	sess, err := s.sessions.Get(ctx, sessionID)
+	if err != nil {
+		return NativeDatabaseAccess{}, err
+	}
+	if service, err := s.proxies.Select(sess.Protocol); err != nil || service != databaseProxy {
+		return NativeDatabaseAccess{}, domain.ErrNotADatabase
+	}
+	connection := &databaseConnection{native: true}
+	endpoint, ticket, protocol, expiresAt, err := s.connectDetails(ctx, sessionID, callerID, domain.ScreenChoice{}, domain.BrowserSFTPPolicy{}, nil, connection)
+	if err != nil {
+		return NativeDatabaseAccess{}, err
+	}
+	return NativeDatabaseAccess{Endpoint: endpoint, Ticket: ticket, Protocol: protocol, ExpiresAt: expiresAt, Role: connection.role, Database: connection.database}, nil
+}
+
+// databaseConnection is a connection to a database: of the workbench, or of a native client, whose
+// account is then read into it.
+type databaseConnection struct {
+	native         bool
+	role, database string
 }
 
 // connectDetails opens the session. right is what the caller has just asked for the holder's right; nil,
-// it is asked here.
-func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, callerID string, choice domain.ScreenChoice, browserSFTPPolicy domain.BrowserSFTPPolicy, right *ruling, workbench bool) (proxyEndpoint, connectionTicket, protocol string, expiresAt time.Time, err error) {
+// it is asked here. database is nil unless the connection is one to a database.
+func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, callerID string, choice domain.ScreenChoice, browserSFTPPolicy domain.BrowserSFTPPolicy, right *ruling, database *databaseConnection) (proxyEndpoint, connectionTicket, protocol string, expiresAt time.Time, err error) {
 	sess, err := s.sessions.Get(ctx, sessionID)
 	if err != nil {
 		return "", "", "", time.Time{}, err
@@ -1033,7 +1074,7 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 	if err != nil {
 		return "", "", "", time.Time{}, err
 	}
-	if workbench != (proxyServiceID == databaseProxy) {
+	if (database != nil) != (proxyServiceID == databaseProxy) || (database != nil && database.native && sess.Protocol != "postgresql") {
 		return "", "", "", time.Time{}, domain.ErrConnectTransport
 	}
 	// The right that opened the session may be gone since (ADR-0223 §2).
@@ -1057,7 +1098,12 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 	}
 
 	var targetHost, targetUser string
-	if !workbench {
+	if database != nil && database.native {
+		if database.role, database.database, err = s.accounts.GetDatabaseIdentity(ctx, sess.PrivilegedAccountID); err != nil {
+			return "", "", "", time.Time{}, fmt.Errorf("resolving account: %w", err)
+		}
+	}
+	if database == nil {
 		if targetHost, targetUser, err = s.accounts.GetAccount(ctx, sess.PrivilegedAccountID); err != nil {
 			return "", "", "", time.Time{}, fmt.Errorf("resolving account: %w", err)
 		}
@@ -1132,7 +1178,14 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 	approved := !s.approvalRequired() || sess.DecidedBy != ""
 	waiver := sess.BreakGlass && s.breakGlassMaxMinutes > 0 && approved
 	clipboard := domain.ClipboardRights{ToTarget: sess.ClipboardToTarget, FromTarget: sess.ClipboardFromTarget}
-	if workbench {
+	expiresAt = s.clock().Add(ttl)
+	if database != nil && database.native {
+		proxy, ok := s.proxy.(NativeDatabaseProxyClient)
+		if !ok {
+			return "", "", "", time.Time{}, fmt.Errorf("%w: no database proxy", domain.ErrUnavailable)
+		}
+		proxyEndpoint, connectionTicket, expiresAt, err = proxy.EstablishNativeDatabaseSession(ctx, sess.ID, sess.Holder(), sess.Protocol, scopeToken, ttl)
+	} else if database != nil {
 		proxy, ok := s.proxy.(DatabaseProxyClient)
 		if !ok {
 			return "", "", "", time.Time{}, fmt.Errorf("%w: no database proxy", domain.ErrUnavailable)
@@ -1157,7 +1210,6 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 		return "", "", "", time.Time{}, fmt.Errorf("establishing session on proxy: %w", err)
 	}
 
-	expiresAt = s.clock().Add(ttl)
 	// The screen the session was opened with is on the record (ADR-0132).
 	details := right.explain(sess, protocolDetail(sess.Protocol))
 	if sess.Protocol == "ssh" {
@@ -1167,6 +1219,9 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 		details["ssh_tunnel_policy_sha256"] = sshTunnelPolicyDigest
 		details["command_rule_count"] = strconv.Itoa(len(commandPolicy.Rules))
 		details["command_policy_sha256"] = commandPolicyDigest
+	}
+	if database != nil && database.native {
+		details["transport"] = "native"
 	}
 	if screen != (domain.ScreenChoice{}) {
 		details["screen_channel"], details["color_depth"] = screen.Channel, strconv.Itoa(screen.ColorDepth)

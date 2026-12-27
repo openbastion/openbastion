@@ -33,8 +33,14 @@ var (
 	// ErrDatabaseEngineDisabled: no Database Proxy serves the engine of the account.
 	ErrDatabaseEngineDisabled = errors.New("this database engine is not served by the platform")
 
-	// ErrConnectTransport: a database opens in the workbench only, and the workbench only opens
-	// databases (ADR-0237 §1).
+	// ErrNativeClientsDisabled: the Database Proxy takes no native client (ADR-0139).
+	ErrNativeClientsDisabled = errors.New("native database clients are not served by the platform")
+
+	// ErrNotADatabase: the session is of another kind.
+	ErrNotADatabase = errors.New("the session is not a database's")
+
+	// ErrConnectTransport: a database opens in the workbench (ADR-0237 §1), or a PostgreSQL one with a
+	// native client that is asked for as such (ADR-0139); neither opens anything else.
 	ErrConnectTransport = errors.New("this session does not open with this transport")
 
 	// ErrBreakGlassNotForScreens: a graphical session's recording cannot be waived (ADR-0069

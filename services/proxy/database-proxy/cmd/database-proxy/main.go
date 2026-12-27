@@ -4,11 +4,15 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"crypto/x509"
 	"fmt"
 	"log"
+	"maps"
+	"net"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -147,17 +151,42 @@ func runService() {
 		Workbench: &application.Workbench{Settings: settings, Recorder: recorder, Budgets: domain.NewBudgets(nil),
 			Memory: domain.NewMemory(int64(boundedInt("DATABASE_RESULT_MEMORY_MIB", 512, 16, 16384)) << 20)}}
 	server := interfaces.NewHTTPServer(pending, listener.Live, endpoint, listener.Admit).WithDatabases(databases)
+	native, err := nativeFrom(os.Getenv)
+	if err != nil {
+		log.Fatalf("database-proxy: %v", err)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	go targetPolicy.Announce(ctx, audit.AuditTargetPolicy, func(format string, args ...any) { log.Printf("database-proxy: "+format, args...) })
-	serveErr := make(chan error, 1)
-	go func() { serveErr <- rt.ListenAndServe(listen, server.Routes(), interfaces.CallerRules()) }()
+	serveErr := make(chan error, 2)
+	endpoints := map[string]string{}
+	for _, door := range native.doors {
+		if _, ok := engines[door.engine]; !ok {
+			log.Fatalf("database-proxy: DATABASE_NATIVE_LISTEN names %s, and DATABASE_ENGINES does not", door.engine)
+		}
+		clients, err := net.Listen("tcp", door.listen)
+		if err != nil {
+			log.Fatalf("database-proxy: DATABASE_NATIVE_LISTEN: %v", err)
+		}
+		endpoints[door.engine] = door.endpoint
+		go func() {
+			if err := interfaces.NewNativeServer(pending, databases, native.certificate).Serve(ctx, clients); err != nil {
+				serveErr <- err
+			}
+		}()
+		log.Printf("database-proxy: native %s clients on %s, sent to %s (DATABASE_NATIVE_PUBLIC_ENDPOINT)", door.engine, clients.Addr(), door.endpoint)
+	}
+	server.WithNativeClients(endpoints)
+	if len(native.doors) == 0 {
+		log.Print("database-proxy: no native client is served (DATABASE_NATIVE_LISTEN is empty)")
+	}
 	names := "none"
 	if len(engines) > 0 {
 		names = os.Getenv("DATABASE_ENGINES")
 	}
 	log.Printf("database-proxy: control and workbench on %s; engines served: %s (DATABASE_ENGINES)", listen, names)
+	go func() { serveErr <- rt.ListenAndServe(listen, server.Routes(), interfaces.CallerRules()) }()
 	select {
 	case <-ctx.Done():
 		// What runs is stopped, and its outcome recorded, before the process leaves.
@@ -169,6 +198,71 @@ func runService() {
 			log.Fatalf("database-proxy: server stopped: %v", err)
 		}
 	}
+}
+
+// nativeDoor is where the native clients of an engine connect: listen here, endpoint for them.
+type nativeDoor struct{ engine, listen, endpoint string }
+
+type nativeSettings struct {
+	doors       []nativeDoor
+	certificate tls.Certificate
+}
+
+// nativeFrom reads where native clients connect, engine by engine, and the certificate that proves this
+// proxy to them. It is not the internal one: their software knows other authorities.
+func nativeFrom(get func(string) string) (nativeSettings, error) {
+	var s nativeSettings
+	listens, err := byEngine("DATABASE_NATIVE_LISTEN", get("DATABASE_NATIVE_LISTEN"))
+	if err != nil {
+		return s, err
+	}
+	endpoints, err := byEngine("DATABASE_NATIVE_PUBLIC_ENDPOINT", get("DATABASE_NATIVE_PUBLIC_ENDPOINT"))
+	if err != nil {
+		return s, err
+	}
+	for name := range endpoints {
+		if listens[name] == "" {
+			return s, fmt.Errorf("DATABASE_NATIVE_PUBLIC_ENDPOINT names %s, and DATABASE_NATIVE_LISTEN does not", name)
+		}
+	}
+	if len(listens) == 0 {
+		return s, nil
+	}
+	if s.certificate, err = tls.LoadX509KeyPair(get("DATABASE_NATIVE_TLS_CERT_FILE"), get("DATABASE_NATIVE_TLS_KEY_FILE")); err != nil {
+		return s, fmt.Errorf("DATABASE_NATIVE_TLS_CERT_FILE and DATABASE_NATIVE_TLS_KEY_FILE: %w", err)
+	}
+	for _, name := range slices.Sorted(maps.Keys(listens)) {
+		host, _, err := net.SplitHostPort(endpoints[name])
+		if err != nil || host == "" {
+			return s, fmt.Errorf("DATABASE_NATIVE_PUBLIC_ENDPOINT must give %s=host:port, the address people's clients connect to", name)
+		}
+		// A client that verifies the name, as it should, would refuse another one at every connection.
+		if err := s.certificate.Leaf.VerifyHostname(host); err != nil {
+			return s, fmt.Errorf("DATABASE_NATIVE_TLS_CERT_FILE is not for the host of DATABASE_NATIVE_PUBLIC_ENDPOINT: %w", err)
+		}
+		s.doors = append(s.doors, nativeDoor{name, listens[name], endpoints[name]})
+	}
+	return s, nil
+}
+
+// byEngine reads "engine=host:port", separated by commas.
+func byEngine(variable, value string) (map[string]string, error) {
+	out := map[string]string{}
+	if strings.TrimSpace(value) == "" {
+		return out, nil
+	}
+	for item := range strings.SplitSeq(value, ",") {
+		name, address, _ := strings.Cut(strings.TrimSpace(item), "=")
+		_, port, err := net.SplitHostPort(address)
+		if n, portErr := strconv.Atoi(port); err != nil || portErr != nil || n < 1 || n > 65535 || out[name] != "" {
+			return nil, fmt.Errorf("%s must be engine=host:port, once for each engine and separated by commas, got %q", variable, value)
+		}
+		if !slices.Contains(interfaces.NativeEngines, name) {
+			return nil, fmt.Errorf("%s: native clients of %q are not served (%s are)", variable, name, strings.Join(interfaces.NativeEngines, ", "))
+		}
+		out[name] = address
+	}
+	return out, nil
 }
 
 // targetRoots reads the authorities a database's certificate may come from: the system's are never used.

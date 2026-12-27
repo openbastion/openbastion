@@ -1,6 +1,6 @@
 # ADR-0237 — Une base de données s'interroge depuis la console : le navigateur envoie une requête, et seul le Database Proxy parle à la cible
 
-**Statut** `Accepté` · proposé et accepté le 26 décembre 2026 par le propriétaire du projet (« Accepter ADR-0237 »), avec les cinq propositions de fin de document ; incréments (a) à (d) mis en œuvre le même jour, (e) le 27 décembre 2026. Demande d'origine : (« rédige l'ADR du Database Proxy avec : SQL workbench in the console, Redis Workbench in the console, Mongo workbench, etc. ») · catégorie : Proxy base de données
+**Statut** `Accepté` · proposé et accepté le 26 décembre 2026 par le propriétaire du projet (« Accepter ADR-0237 »), avec les cinq propositions de fin de document ; incréments (a) à (d) mis en œuvre le même jour, (e) et (f) le 27 décembre 2026 ; étendu ce jour-là aux clients natifs des autres moteurs, (g) à (j), à la demande du propriétaire. Demande d'origine : (« rédige l'ADR du Database Proxy avec : SQL workbench in the console, Redis Workbench in the console, Mongo workbench, etc. ») · catégorie : Proxy base de données
 
 **Contexte** — GAP-002 : aucune session ne peut s'ouvrir vers une base de données. ADR-0139 (accepté) cadre un proxy pour les clients PostgreSQL natifs, ADR-0140 (jamais accepté) ses contrats. Relevé dans le code le 26 décembre 2026 :
 
@@ -270,3 +270,32 @@ Mesuré sur SQL Server 2019 et 2025 (images Linux de Microsoft) :
 - **`GO`** est un mot des outils, pas du serveur : l'éditeur découpe le texte sur ces lignes et envoie un lot à la fois.
 - **Le plan** est demandé sous la forme `SET SHOWPLAN_ALL ON`, `GO`, puis le lot ; le proxy reconnaît ce début exact, demande le plan sans exécuter, puis remet le réglage.
 - **SQL Server 2017 au moins** pour les index et les contraintes de l'explorateur (`STRING_AGG`).
+
+**Précisions apportées par la mise en œuvre de l'incrément (f)** (27 décembre 2026)
+
+Relevé en l'écrivant : PostgreSQL peut appeler une fonction `IMMUTABLE` dès `Bind`, pour préparer son plan, avant tout `Execute`. Enregistrer à l'exécution seulement laisserait donc un effet sans trace.
+
+- **Une requête préparée est enregistrée avant `Bind`**, et son issue après `Execute`. Si elle n'est jamais exécutée, l'issue le dit (`not_executed`). Une requête seulement préparée (`Parse`) n'est pas enregistrée. Les valeurs des paramètres ne le sont jamais ; le texte l'est, selon le point 9.
+- **Rien n'est relayé tel quel** : le proxy lit chaque message du client et écrit les siens vers la cible, sous des noms qu'il tire. Une requête simple passe par le protocole étendu : une seule par message.
+- **Le ticket natif** dure cinq minutes et ne sert qu'une fois ; une session n'en a qu'un en attente. Il n'ouvre pas l'atelier, et celui de l'atelier n'ouvre pas cette porte. Il n'est demandé qu'après TLS 1.2 au moins.
+- **Rôle et base** du client doivent être ceux du compte. Sinon, refus avant de joindre la cible, et audit (`session.database_identity_refused`). Au démarrage, seuls l'application, l'encodage UTF-8, le style de date ISO, le fuseau et `extra_float_digits` sont acceptés, une fois chacun et quelle que soit la casse ; `options`, `replication` et tout le reste sont refusés.
+- **`read_only`** : chaque exécution a sa transaction en lecture seule, toujours annulée, et le client se voit toujours hors transaction. Une lecture par paquets, un curseur ou un `SET` ne durent donc pas.
+- **`read_write`** : les transactions sont celles du client. Laissée ouverte plus longtemps que la borne, une transaction est annulée, le `ROLLBACK` est enregistré et la connexion fermée.
+- **Bornes** : un résultat de 16 Mio au plus, qui n'est pas coupé mais refusé, car un pilote ne peut pas être prévenu d'un résultat partiel ; 1 000 requêtes préparées, 4 Mio de leur texte et 256 portails par connexion ; message du client de 1 Mio ; quatre connexions par session, atelier compris. Cela remplace les limites du profil d'ADR-0139.
+- **`COPY` avec le client, l'appel de fonction par le protocole et la réplication** sont refusés.
+- **Éteint par défaut** : `DATABASE_NATIVE_LISTEN` et `DATABASE_NATIVE_PUBLIC_ENDPOINT` nomment chaque moteur (`moteur=hôte:port`), pour que les suivants s'ajoutent sans rien renommer. Le certificat n'est pas celui de la PKI interne : les postes ne la connaissent pas.
+
+Tous ces choix sont renversables, sauf l'enregistrement avant `Bind`, qui tient l'invariant.
+
+**Complément du 27 décembre 2026 — clients natifs des autres moteurs**
+
+Demandé par le propriétaire du projet (« Les autres clients natifs des autres protocoles doivent aussi être supportés »). L'incrément (f) n'en couvrait qu'un ; quatre s'ajoutent, un moteur à la fois :
+
+| Incrément | Clients | Preuve attendue |
+|---|---|---|
+| (g) | Redis et Valkey | `redis-cli`, `valkey-cli` et un pilote courant |
+| (h) | MySQL et MariaDB | `mysql`, `mariadb` et un pilote courant |
+| (i) | MongoDB | `mongosh` et un pilote courant |
+| (j) | SQL Server | `sqlcmd` et un pilote courant |
+
+Les règles de (f) valent pour tous, et aucune n'est à rediscuter : ticket natif à usage unique demandé après TLS, identité du compte seulement, messages lus et réécrits, commande enregistrée avant son effet et issue avant la réponse, mêmes modes, mêmes bornes, éteint par défaut. Chaque incrément mesure sur de vrais serveurs et consigne ici ce que son protocole a de propre : la façon dont le client présente le ticket, les commandes refusées, ce que `read_only` lui interdit.

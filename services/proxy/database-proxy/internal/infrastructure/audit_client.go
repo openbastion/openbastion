@@ -32,9 +32,20 @@ func (c *AuditClient) AuditTargetRefused(ctx context.Context, sessionID string, 
 	return c.emit(ctx, "session.target_refused", "session", sessionID, false, details)
 }
 
-// AuditOpened writes session.database_opened: the engine and the mode of a connection that opened.
-func (c *AuditClient) AuditOpened(ctx context.Context, sessionID, protocol, mode string) error {
-	return c.emit(ctx, "session.database_opened", "session", sessionID, true, map[string]string{"protocol": protocol, "mode": mode})
+// AuditOpened writes session.database_opened: the engine and the mode of a connection that opened, and
+// "native" as its client when it is not the workbench.
+func (c *AuditClient) AuditOpened(ctx context.Context, sessionID, protocol, mode, client string) error {
+	details := map[string]string{"protocol": protocol, "mode": mode}
+	if client != "" {
+		details["client"] = client
+	}
+	return c.emit(ctx, "session.database_opened", "session", sessionID, true, details)
+}
+
+// AuditIdentityRefused writes session.database_identity_refused: a native client asked for another role
+// or another database than those of the account (ADR-0139).
+func (c *AuditClient) AuditIdentityRefused(ctx context.Context, sessionID string) error {
+	return c.emit(ctx, "session.database_identity_refused", "session", sessionID, false, nil)
 }
 
 // AuditTargetPolicy writes proxy.target_policy_loaded: the exceptions and denials in force.

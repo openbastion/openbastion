@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Button, FormField, Select, detailListClass, formActionsClass, hintClass } from "@openbastion/ui";
-import { ScreenChannel, ScreenChoice, ScreenColorDepth, Session, SshTicket, isSessionParty, sessionHolder } from "../../shared/api";
-import { SessionTicketPanel } from "@openbastion/ui";
+import { ScreenChannel, ScreenChoice, ScreenColorDepth, Session, SshTicket, ApiError, isSessionParty, sessionHolder } from "../../shared/api";
+import { NativeDatabaseClient, SessionTicketPanel } from "@openbastion/ui";
 import { useAppTranslation } from "../../shared/i18n";
 import { SecretInjection } from "./SecretInjection";
 import { ShadowObservation } from "./ShadowObservation";
@@ -51,7 +51,7 @@ export function SessionDetail({
   actionsClassName?: string;
 }) {
   const { t, i18n } = useAppTranslation();
-  const { who } = useSignedIn();
+  const { who, api } = useSignedIn();
   // People by name where the directory allows it (ADR-0214), else by their stable ID.
   const person = useDirectoryDisplayNames([session.requestedBy, session.onBehalfOf ?? "", session.decidedBy ?? ""], session.id);
   // The Broker gives the screen to the holder only (POST /connect), and lets the holder and whoever
@@ -161,6 +161,36 @@ export function SessionDetail({
             </GatedButton>
           </div>
         </>
+      ) : null}
+      {session.status === "active" && session.protocol === "postgresql" && mayOpen ? (
+        <NativeDatabaseClient
+          key={session.id}
+          request={() => api.connectNativeDatabase(session.id)}
+          describe={(problem) => {
+            if (!(problem instanceof ApiError)) return t("workbench.refused");
+            return problem.status === 409 && problem.message.includes("native database clients") ? t("workbench.native.disabled") : `${problem.status} — ${problem.message}`;
+          }}
+          labels={{
+            open: t("workbench.native.open"),
+            opening: t("workbench.native.opening"),
+            title: t("workbench.native.title"),
+            intro: t("workbench.native.intro"),
+            command: t("workbench.native.command"),
+            host: t("workbench.native.host"),
+            port: t("workbench.native.port"),
+            user: t("workbench.native.user"),
+            database: t("workbench.native.database"),
+            password: t("workbench.native.password"),
+            until: t("workbench.native.until"),
+            once: t("workbench.native.once"),
+            certificate: t("workbench.native.certificate"),
+            graphical: t("workbench.native.graphical"),
+            invalid: t("workbench.native.invalid"),
+            hide: t("workbench.native.hide"),
+          }}
+          locale={i18n.language}
+          detailsClassName={detailListClass}
+        />
       ) : null}
       {session.status === "active" && sshTicket?.sessionId === session.id ? (
         <SessionTicketPanel

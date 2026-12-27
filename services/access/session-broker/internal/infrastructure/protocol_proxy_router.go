@@ -77,6 +77,15 @@ func (r *ProtocolProxyRouter) EstablishDatabaseSession(ctx context.Context, sess
 	return pool.EstablishDatabaseSession(ctx, sessionID, holderID, protocol, scopeToken, ttl)
 }
 
+// EstablishNativeDatabaseSession routes to PostgreSQL's pool: no other engine has native clients.
+func (r *ProtocolProxyRouter) EstablishNativeDatabaseSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration) (string, string, time.Time, error) {
+	pool := r.pools["postgresql"]
+	if pool == nil || protocol != "postgresql" {
+		return "", "", time.Time{}, fmt.Errorf("no proxy takes native clients of protocol %q", protocol)
+	}
+	return pool.EstablishNativeDatabaseSession(ctx, sessionID, holderID, protocol, scopeToken, ttl)
+}
+
 // SupportsBrowserSFTPPolicy checks the SSH pool's deterministic owner.
 func (r *ProtocolProxyRouter) SupportsBrowserSFTPPolicy(sessionID string) bool {
 	pool := r.pools["ssh"]

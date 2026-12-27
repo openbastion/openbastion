@@ -81,8 +81,19 @@ func (c *Conn) Execute(ctx context.Context, statement string, limits Limits) (*R
 	if statement == "" || !utf8.ValidString(statement) || hasNUL(statement) || limits.Rows < 1 || limits.Bytes < 1 || limits.CellBytes < 1 {
 		return nil, ErrStatement
 	}
+	var result *Result
+	err := c.guard(ctx, func() (err error) {
+		result, err = c.run(statement, limits)
+		return err
+	})
+	return result, err
+}
+
+// guard runs an exchange with the target, which is asked to stop when ctx ends. An exchange that ends
+// neither in an answer nor in a refusal leaves the connection where nobody knows: it is closed.
+func (c *Conn) guard(ctx context.Context, exchange func() error) error {
 	if err := ctx.Err(); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrStatement, err)
+		return fmt.Errorf("%w: %w", ErrStatement, err)
 	}
 
 	// Asked to stop, the target has a moment to say how the statement ended; then the connection is
@@ -95,7 +106,7 @@ func (c *Conn) Execute(ctx context.Context, statement string, limits Limits) (*R
 		defer done()
 		_ = c.cancel(cancelCtx)
 	})
-	result, err := c.run(statement, limits)
+	err := exchange()
 	if !stop() {
 		// The request to stop is delivered, or given up, before anything else is run: it must not
 		// fall on the next statement.
@@ -103,11 +114,11 @@ func (c *Conn) Execute(ctx context.Context, statement string, limits Limits) (*R
 		_ = c.conn.SetDeadline(time.Time{})
 	}
 	var server *ServerError
-	if err != nil && !errors.As(err, &server) && !errors.Is(err, ErrCopyRefused) {
+	if err != nil && !errors.As(err, &server) && !errors.Is(err, ErrCopyRefused) && !errors.Is(err, ErrResultTooLarge) {
 		c.hangUp()
-		return nil, fmt.Errorf("%w: %w", ErrConnectionLost, err)
+		return fmt.Errorf("%w: %w", ErrConnectionLost, err)
 	}
-	return result, err
+	return err
 }
 
 // run drives the extended protocol. The statement is followed by Flush, and Sync comes only once it

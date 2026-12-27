@@ -257,6 +257,21 @@ curl -X PUT https://bastion.example.com/api/v1/vault/accounts/{accountId}/tls-pi
 - **En `read_only`**, chaque requête s'exécute dans une transaction en lecture seule, puis est annulée. Un réglage fait par `SET` ne dure donc pas d'une requête à l'autre.
 - **En `read_write`, OpenBastion ne filtre rien.** La limite est celle des droits du compte sur la base : donnez-lui seulement ce qu'il faut.
 
+### Se connecter à PostgreSQL avec `psql` ou DBeaver
+
+L'installation doit servir les clients natifs ([configuration](../deployment/configuration.md)). Sur la page d'une session PostgreSQL active, **Utiliser mon client PostgreSQL** montre l'adresse, le rôle, la base et un ticket. Le ticket sert de mot de passe, une seule fois et pendant cinq minutes : demandez-en un autre à chaque connexion.
+
+```sh
+psql "host=db.bastion.example.com port=15432 user=shop_ro dbname=shop sslmode=verify-full"
+```
+
+- **`sslmode=verify-full`** : sans lui, votre client ne vérifie pas qu'il parle au bastion. L'autorité du certificat doit être connue du poste (`sslrootcert`).
+- **DBeaver** ouvre plusieurs connexions, et un ticket n'en ouvre qu'une. Dans les réglages de la connexion, *Metadata*, mettez *Open separate connection for metadata* à *Never*, et de même pour l'éditeur SQL.
+- **Quatre connexions par session**, atelier de la console compris.
+- **Refusés** : `COPY` depuis ou vers le client (donc `\copy` et `pg_dump`), plusieurs requêtes dans un même message, un autre rôle ou une autre base que ceux du compte, et la réplication.
+- **En `read_only`**, chaque requête a sa propre transaction, annulée ensuite : `BEGIN`, `SET`, un curseur ou une lecture par paquets (*fetch size*) ne durent pas d'une requête à la suivante.
+- **Un résultat de plus de 16 Mio est une erreur**, et ce que la requête a fait est annulé.
+
 ### MySQL et MariaDB
 
 Les deux ont le même protocole, `mysql`. L'instance du proxy doit le servir : `DATABASE_ENGINES=postgresql,mysql`.

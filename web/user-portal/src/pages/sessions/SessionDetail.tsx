@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router";
-import { Alert, Badge, Button, mutedTextClass } from "@openbastion/ui";
+import { Alert, Badge, Button, NativeDatabaseClient, mutedTextClass } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
@@ -8,7 +8,8 @@ import { loadActivity, type ActivityEvent } from "../activity/activity";
 import { loadOwnSession, remainingMinutes, statusTone, type MySession } from "./sessions";
 import { timelineOf } from "../requests/timeline";
 import { ResumeSessionAction } from "./ResumeSessionAction";
-import { portalCardClass, portalActionsClass, portalIdentityClass, portalResourcesClass, portalSectionHeadClass, portalTimelineClass } from "../../app/portal-classes";
+import { connectionProblem } from "./connectionProblem";
+import { portalCardClass, portalActionsClass, portalIdentityClass, portalResourcesClass, portalSectionHeadClass, portalTicketPanelClass, portalTimelineClass } from "../../app/portal-classes";
 
 // One session of the caller, at its own address (ADR-0137, ADR-0183). It reads GET /sessions/{id}
 // — the requester may always read their own — and their own audit events on that session
@@ -26,6 +27,9 @@ type Events =
   | { phase: "loading" }
   | { phase: "ready"; events: ActivityEvent[] }
   | { phase: "unavailable" };
+
+// The server's own code for an installation that takes no native client (ADR-0139).
+const isNativeDisabled = (problem: unknown): boolean => problem instanceof ApiError && problem.status === 409 && problem.message.includes("native database clients");
 
 const when = () => new Intl.DateTimeFormat(localeCode(), { dateStyle: "short", timeStyle: "short" });
 
@@ -121,6 +125,17 @@ export function SessionDetail({ api, requester, accountNames, onSignOut, onBack,
             {view.session.status === "active" ? <ResumeSessionAction api={api} session={view.session} accountName={name} /> : null}
             <Button type="button" variant="secondary" onClick={onSessions}>{t.toSessions}</Button>
           </div>
+          {view.session.status === "active" && view.session.protocol === "postgresql" ? (
+            <NativeDatabaseClient
+              key={view.session.id}
+              request={() => api.connectNativeDatabase<unknown>(view.session.id)}
+              describe={(problem) => (isNativeDisabled(problem) ? text.workbench.native.disabled : connectionProblem(problem).message)}
+              labels={text.workbench.native}
+              locale={localeCode()}
+              detailsClassName={portalIdentityClass}
+              className={portalTicketPanelClass}
+            />
+          ) : null}
         </>
       ) : null}
     </section>

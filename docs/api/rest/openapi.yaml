@@ -2022,6 +2022,12 @@ paths:
         le moteur n'est pas servi par l'installation (`DATABASE_ENGINES`) : `409`, avant qu'aucun
         scope Vault ne soit émis pour les deux premiers cas.
 
+        **Client natif d'une base PostgreSQL (ADR-0139).** Avec `transport: native`, écrit en toutes
+        lettres, une session `postgresql` reçoit l'adresse du Database Proxy, un ticket valable cinq
+        minutes et une seule fois, qui sert de mot de passe, et le rôle et la base à demander. Un nouveau
+        ticket remplace celui qui n'a pas servi. Un corps vide ne vaut pas `native` ici. Un autre moteur,
+        ou une installation qui ne sert pas les clients natifs (`DATABASE_NATIVE_LISTEN`) : `409`.
+
         Une session dont l'enregistrement n'est pas possible n'est pas
         établie (ADR-0008) : si le Command Recorder n'est pas prêt, le SSH
         Proxy refuse et la requête répond `503`. Aucune commande n'a été
@@ -2069,6 +2075,7 @@ paths:
               schema:
                 oneOf:
                   - { $ref: "#/components/schemas/ConnectionTicket" }
+                  - { $ref: "#/components/schemas/NativeDatabaseTicket" }
                   - { $ref: "#/components/schemas/ScreenAttach" }
                   - { $ref: "#/components/schemas/TerminalAttach" }
                   - { $ref: "#/components/schemas/SFTPAttach" }
@@ -6065,6 +6072,19 @@ components:
         ticket: { type: string, description: "Jeton à usage unique, consommé par le SSH Proxy" }
         expiresAt: { type: string, format: date-time }
 
+    NativeDatabaseTicket:
+      type: object
+      additionalProperties: false
+      description: Connexion d'un client PostgreSQL à travers le Database Proxy (ADR-0139). Jamais le secret de la cible. Réponse `Cache-Control no-store`.
+      required: [protocol, proxyEndpoint, ticket, expiresAt, databaseUser, databaseName]
+      properties:
+        protocol: { type: string, const: postgresql }
+        proxyEndpoint: { type: string, example: "db.bastion.example.com:15432", description: "À joindre en TLS, nom vérifié (sslmode=verify-full)" }
+        ticket: { type: string, description: "À usage unique, à donner comme mot de passe" }
+        expiresAt: { type: string, format: date-time, description: "Fin du ticket, pas de la session" }
+        databaseUser: { type: string, description: "Le rôle du compte ; un autre est refusé" }
+        databaseName: { type: string, description: "La base du compte ; une autre est refusée" }
+
     ScreenAttach:
       type: object
       required: [protocol, attach, attachId, expiresAt]
@@ -6460,7 +6480,7 @@ components:
           type: string
           enum: [native, web_terminal, web_sftp, workbench]
           default: native
-          description: "web_terminal et web_sftp sont réservés au SSH dans le navigateur ; web_sftp exige les opt-ins de déploiement et du compte cible ; workbench ouvre une base de données, et elle seule (ADR-0237). La Gateway ne retourne jamais le ticket proxy."
+          description: "web_terminal et web_sftp sont réservés au SSH dans le navigateur ; web_sftp exige les opt-ins de déploiement et du compte cible ; workbench ouvre une base de données, et elle seule (ADR-0237). Pour ces trois-là, la Gateway ne retourne jamais le ticket proxy. native sert SSH, et PostgreSQL s'il est écrit (ADR-0139)."
         screen:
           type: object
           description: Choix d'écran de l'opérateur, RDP seulement ; un champ absent prend le défaut du compte.

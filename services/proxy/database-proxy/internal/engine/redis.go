@@ -163,7 +163,7 @@ func (c *redis) Execute(ctx context.Context, statement string, limits Limits) An
 	case errors.As(err, &server):
 		answer = Answer{State: StateError, Code: server.Code, Failure: &Failure{Message: server.Message}}
 	case errors.Is(err, redisclient.ErrNotSent):
-		return Answer{State: StateRefused, Code: codeNotSent}
+		return Answer{State: StateRefused, Code: CodeNotSent}
 	case errors.Is(err, redisclient.ErrClosed):
 		return Answer{State: StateRefused, Code: codeConnectionLost}
 	case reads && ctx.Err() != nil:
