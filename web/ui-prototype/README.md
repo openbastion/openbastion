@@ -139,3 +139,7 @@ Le Lot 3 ajoute des transitions explicites et des retours vérifiables aux parco
 - **Audit** : sélection cohérente avec les filtres, masquage du détail hors filtre, copie avec fallback explicite et export annoncé comme simulé sans fichier.
 
 Le rapport [`phase-5-lot-3-interactions.md`](../../docs/ui/proposition-ui-ux/phase-5-lot-3-interactions.md) décrit les états, garde-fous et vérifications automatisées Chromium.
+
+## Accessibilité et UX de sécurité — Phase 5, Lot 4
+
+La navigation mobile est modale au clavier : focus initial, boucle `Tab` / `Maj+Tab`, fermeture `Échap` et restitution du focus. Le titre du document suit la route ; les commandes de prise en main restent désactivées et leur motif ADR-0206 est annoncé aux technologies d'assistance. Les états désactivés sont plus lisibles et `prefers-reduced-motion` reste pris en charge. La validation Chromium a réussi 20 assertions, dont les dialogues natifs. Voir [`phase-5-lot-4-accessibilite-securite.md`](../../docs/ui/proposition-ui-ux/phase-5-lot-4-accessibilite-securite.md) pour les résultats et limites.

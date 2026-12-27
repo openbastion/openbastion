@@ -51,6 +51,7 @@ export function App() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const railClose = useRef<HTMLButtonElement>(null);
+  const railRef = useRef<HTMLElement>(null);
   const mainRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -74,8 +75,28 @@ export function App() {
     railClose.current?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        event.preventDefault();
         setMobileOpen(false);
         menuButton.current?.focus();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const focusable = railRef.current?.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      );
+      if (!focusable?.length) {
+        event.preventDefault();
+        railClose.current?.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && (document.activeElement === first || !railRef.current?.contains(document.activeElement))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !railRef.current?.contains(document.activeElement))) {
+        event.preventDefault();
+        first.focus();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -84,12 +105,13 @@ export function App() {
 
   const navigate = useCallback((id: RouteId) => {
     setMobileOpen(false);
+    if (mobileOpen) menuButton.current?.focus();
     if (routeFromHash(window.location.hash) === id) {
       setRoute(id);
       return;
     }
     window.location.hash = hashFor(id);
-  }, []);
+  }, [mobileOpen]);
 
   // Le repère principal prend le focus après une navigation, comme dans l'Admin UI.
   useEffect(() => {
@@ -97,6 +119,10 @@ export function App() {
   }, [route]);
 
   const current = routeOf(route);
+  useEffect(() => {
+    document.title = `${current.label} · OpenBastion — Atelier`;
+  }, [current.label]);
+
   const index = ROUTES.findIndex((item) => item.id === route);
   const previous = ROUTES[index - 1];
   const next = ROUTES[index + 1];
@@ -164,7 +190,14 @@ export function App() {
       ) : null}
 
       <div className="app">
-        <aside id="prototype-navigation" className={cx("rail", mobileOpen && "is-open")} aria-label="Navigation de la maquette">
+        <aside
+          ref={railRef}
+          id="prototype-navigation"
+          className={cx("rail", mobileOpen && "is-open")}
+          role={mobileOpen ? "dialog" : undefined}
+          aria-modal={mobileOpen ? true : undefined}
+          aria-label="Navigation de la maquette"
+        >
           <div className="rail-brand">
             <span className="rail-brand__mark">
               <Logo size={20} />
@@ -273,7 +306,7 @@ export function App() {
             </div>
           </header>
 
-          <main id="main-content" ref={mainRef} tabIndex={-1} className="content">
+          <main id="main-content" ref={mainRef} tabIndex={-1} className="content" aria-label="Contenu principal">
             <SimulatedBanner />
             <div key={route}>{renderScreen()}</div>
 

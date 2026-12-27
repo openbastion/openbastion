@@ -233,3 +233,17 @@ kbd {
     scroll-behavior: auto !important;
   }
 }
+
+
+/* États désactivés : le contrôle reste lisible et son état ne repose pas sur la couleur seule. */
+button:disabled,
+input:disabled,
+select:disabled,
+textarea:disabled {
+  cursor: not-allowed;
+  opacity: 0.62;
+}
+
+[aria-disabled="true"] {
+  cursor: not-allowed;
+}

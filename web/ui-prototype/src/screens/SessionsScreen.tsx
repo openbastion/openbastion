@@ -245,6 +245,9 @@ export function SessionsScreen({
 
   return (
     <div className="screen">
+      <p id="adr-0206-takeover-disabled" className="sr-only">
+        Prise de contrôle désactivée : canal d'entrée RDP/VNC, attribution des entrées et enregistrements aux identités réelles, bandeau et consentement persistants, restitution de session et preuves de tests de bout en bout ADR-0206 non validés.
+      </p>
       <PageHeader
         eyebrow="Chapitre 01 · Sessions"
         title="Sessions actives que vous pouvez consulter"
@@ -467,7 +470,7 @@ export function SessionsScreen({
                               variant="ghost"
                               onClick={() => onNavigate("shadowing")}
                               disabled
-                              title="Désactivée : canal d'entrée, attribution des entrées/enregistrements aux identités réelles, bandeau/consentement persistant et restitution E2E (ADR-0206)."
+                              title="Désactivée : prérequis ADR-0206 non validés." aria-describedby="adr-0206-takeover-disabled"
                             >
                               Prise en main indisponible
                             </Button>
@@ -529,7 +532,7 @@ export function SessionsScreen({
                     <Button size="sm" variant="ghost" onClick={() => onNavigate("shadowing")} disabled={terminated}>
                       Observer
                     </Button>
-                    <Button size="sm" variant="ghost" disabled title="Désactivée : prérequis ADR-0206 non validés." onClick={() => onNavigate("shadowing")}>
+                    <Button size="sm" variant="ghost" disabled title="Désactivée : prérequis ADR-0206 non validés." aria-describedby="adr-0206-takeover-disabled" onClick={() => onNavigate("shadowing")}>
                       Prise en main indisponible
                     </Button>
                     <Button size="sm" onClick={() => inspect(session.id)}>
@@ -560,7 +563,7 @@ export function SessionsScreen({
             <Button onClick={() => onNavigate("shadowing")} disabled={isTerminated}>
               Observer
             </Button>
-            <Button onClick={() => onNavigate("shadowing")} disabled title="Désactivée : prérequis ADR-0206 non validés.">
+            <Button onClick={() => onNavigate("shadowing")} disabled title="Désactivée : prérequis ADR-0206 non validés." aria-describedby="adr-0206-takeover-disabled">
               Prise en main indisponible
             </Button>
             <Button variant="danger" onClick={() => setConfirmOpen(true)} disabled={isTerminated}>
@@ -755,7 +758,7 @@ export function SessionsScreen({
                   <Button onClick={() => onNavigate("shadowing")} disabled={isTerminated}>
                     Observer (Shadow)
                   </Button>
-                  <Button onClick={() => onNavigate("shadowing")} disabled title="Désactivée : prérequis ADR-0206 non validés.">
+                  <Button onClick={() => onNavigate("shadowing")} disabled title="Désactivée : prérequis ADR-0206 non validés." aria-describedby="adr-0206-takeover-disabled">
                     Prise en main indisponible
                   </Button>
                   <Button onClick={toggleLock} disabled={isTerminated}>
