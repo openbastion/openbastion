@@ -1064,6 +1064,10 @@ export default {
           certificate: "Vérifiez le certificat du serveur (sslmode=verify-full). Si votre client ne connaît pas l'autorité qui l'a signé, demandez-la à votre administrateur ; n'abaissez pas la vérification.",
           software: "Un logiciel qui ouvre plusieurs connexions doit en utiliser une seule. Dans DBeaver : « Connexion » puis « Métadonnées », connexion séparée « Jamais ».",
         },
+        mysql: {
+          certificate: "La vérification exige l'autorité qui a signé le certificat du serveur : ajoutez --ssl-ca avec son fichier, à demander à votre administrateur. N'abaissez pas la vérification : sans elle, le ticket peut partir vers un autre serveur. Le client mariadb s'utilise de même, avec --ssl-verify-server-cert à la place de --ssl-mode.",
+          software: "Un logiciel qui ouvre plusieurs connexions doit en utiliser une seule. Dans DBeaver : « Connexion » puis « Métadonnées », connexion séparée « Jamais ». Pour une base MariaDB, choisissez le pilote MariaDB.",
+        },
         redis: {
           certificate: "redis-cli vérifie qui a signé le certificat du serveur, mais pas son nom. Avec --cacert, donnez-lui la seule autorité de votre bastion, à demander à votre administrateur.",
           software: "Un logiciel qui ouvre plusieurs connexions doit en utiliser une seule, en version 2 du protocole. Les abonnements et les commandes qui attendent sont refusés.",

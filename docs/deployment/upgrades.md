@@ -196,3 +196,7 @@ Rien ne change tant que vous ne les allumez pas. Pour les allumer, mettez à jou
 ## ADR-0237 (g) — clients natifs Redis et Valkey
 
 Même ordre : `database-proxy`, `session-broker`, `api-gateway` et les consoles. Ajoutez ensuite `redis=…` à `DATABASE_NATIVE_LISTEN` et à `DATABASE_NATIVE_PUBLIC_ENDPOINT` ; sans cela, rien ne change. Le fichier Compose `docker-compose.native-database.yml` publie aussi ce port (`16379`) : gardez votre propre copie si vous ne voulez que PostgreSQL.
+
+## ADR-0237 (h) — clients natifs MySQL et MariaDB
+
+Même ordre, et `mysql=…` à ajouter aux deux mêmes variables ; sans cela, rien ne change. Le fichier Compose `docker-compose.native-database.yml` publie aussi ce port (`13306`).

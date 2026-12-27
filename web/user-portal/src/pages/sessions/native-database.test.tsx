@@ -48,6 +48,13 @@ describe("a database session, with the person's own client", () => {
     screen.getByText(labels().engines.redis.certificate);
   });
 
+  it("offers it for MySQL and MariaDB too", async () => {
+    show({ ...session, protocol: "mysql" }, { body: { ...ticket, protocol: "mysql", databaseName: "shop" } });
+    fireEvent.click(await screen.findByRole("button", { name: labels().open }));
+    await screen.findByText("mysql --host=bastion.example.org --port=5433 --user=app --database=shop --ssl-mode=VERIFY_IDENTITY --password");
+    screen.getByText(labels().engines.mysql.certificate);
+  });
+
   it("says that the installation takes no such client", async () => {
     show(session, { status: 409, body: "native database clients are not served by the platform" });
     fireEvent.click(await screen.findByRole("button", { name: labels().open }));
@@ -55,7 +62,7 @@ describe("a database session, with the person's own client", () => {
   });
 
   it("offers it for no other engine, nor for a session that is over", async () => {
-    for (const other of [{ ...session, protocol: "mysql" }, { ...session, status: "terminated" }]) {
+    for (const other of [{ ...session, protocol: "mongodb" }, { ...session, status: "terminated" }]) {
       show(other);
       await screen.findByText(text.sessionDetail.recording);
       expect(screen.queryByRole("button", { name: labels().open })).toBeNull();

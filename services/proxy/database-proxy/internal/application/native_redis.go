@@ -184,28 +184,13 @@ func (n *nativeRedis) recorded(ctx context.Context, args [][]byte) ([]byte, erro
 	if text == "" || len(text) > workbench.MaxStatementBytes {
 		return respwire.Error("ERR", "the command is longer than what the bastion records"), nil
 	}
-	waitCtx, cancel := context.WithTimeout(ctx, n.Settings.MemoryWait)
-	release, err := n.Memory.Acquire(waitCtx, NativeResultBytes)
-	cancel()
-	if err != nil {
-		return respwire.Error("ERR", "the bastion has no memory left for a reply: try again"), nil
-	}
-	defer release()
-	number, refused, err := n.begin(ctx, n.sessionID, text)
-	if err != nil {
+	answer, reply, late, err := n.through(ctx, n.sessionID, text, func(ctx context.Context) (engine.Answer, []byte) { return n.target.Run(ctx, args, NativeResultBytes) })
+	switch {
+	case errors.Is(err, errNoMemory), errors.Is(err, errSpent):
+		return respwire.Error("ERR", err.Error()), nil
+	case err != nil:
 		return nil, err
-	}
-	if refused {
-		return respwire.Error("ERR", "the session has recorded as many commands as it may: open another one"), nil
-	}
-	ctxRun, cancel := context.WithTimeout(ctx, n.Settings.MaxTimeout)
-	answer, reply := n.target.Run(ctxRun, args, NativeResultBytes)
-	late := errors.Is(ctxRun.Err(), context.DeadlineExceeded)
-	cancel()
-	if err := n.finish(ctx, n.sessionID, number, answer); err != nil {
-		return nil, err
-	}
-	if n.target.Lost() {
+	case n.target.Lost():
 		if late { // the target closed nothing: say what happened
 			_ = n.stream.Write(respwire.Error("ERR", "the command lasted longer than the bastion allows: it was given up, and may have run"))
 		}

@@ -24,6 +24,7 @@ const (
 // the server refuses LOAD DATA LOCAL and a second statement in a message by itself.
 const (
 	capLongPassword  = 1 << 0
+	capFoundRows     = 1 << 1
 	capLongFlag      = 1 << 2
 	capWithDatabase  = 1 << 3
 	capProtocol41    = 1 << 9
@@ -37,7 +38,9 @@ const (
 	offered          = capLongPassword | capLongFlag | capWithDatabase | capProtocol41 | capTLS | capTransactions | capSecure | capMultiResults | capPluginAuth | capConnectAttrs
 	charsetUTF8MB4   = 45
 	statusInTrans    = 1 << 0
+	statusAutocommit = 1 << 1
 	statusMore       = 1 << 3
+	statusInReadOnly = 1 << 13
 	maxChunk         = 1<<24 - 1
 	maxGreetingBytes = 4 << 10
 	// maxControlPacket bounds every packet but a row.
@@ -58,6 +61,8 @@ type ServerError struct {
 	Code    string // the number of the error, which says more than its SQLSTATE
 	State   string
 	Message string
+
+	number uint16
 }
 
 func (e *ServerError) Error() string { return "mysql: the target answered " + e.Code }
@@ -67,7 +72,8 @@ func parseServerError(body []byte) *ServerError {
 	if len(body) < 3 {
 		return e
 	}
-	e.Code = strconv.Itoa(int(binary.LittleEndian.Uint16(body[1:])))
+	e.number = binary.LittleEndian.Uint16(body[1:])
+	e.Code = strconv.Itoa(int(e.number))
 	body = body[3:]
 	if len(body) >= 6 && body[0] == '#' {
 		e.State, body = celltext.Valid(body[1:6]), body[6:]
@@ -119,14 +125,18 @@ func parseGreeting(body []byte) (greeting, error) {
 }
 
 // opening is what a login and the request for TLS before it have in common.
-func opening(capabilities uint32) []byte {
-	p := binary.LittleEndian.AppendUint32(nil, offered&capabilities)
+func opening(cfg Config) []byte {
+	wanted := uint32(offered)
+	if cfg.FoundRows {
+		wanted |= capFoundRows
+	}
+	p := binary.LittleEndian.AppendUint32(nil, wanted&cfg.capabilities)
 	p = binary.LittleEndian.AppendUint32(p, maxChunk)
 	return append(append(p, charsetUTF8MB4), make([]byte, 23)...)
 }
 
 func loginPacket(cfg Config, method string, proof []byte) []byte {
-	p := opening(cfg.capabilities)
+	p := opening(cfg)
 	p = append(append(p, cfg.User...), 0)
 	p = append(append(p, byte(len(proof))), proof...)
 	p = append(append(p, cfg.Database...), 0)

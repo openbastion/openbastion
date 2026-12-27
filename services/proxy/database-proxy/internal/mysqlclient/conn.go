@@ -50,6 +50,8 @@ type Config struct {
 	Database string
 	TLS      *tls.Config
 	Dial     func(ctx context.Context, network, address string) (net.Conn, error)
+	// FoundRows counts the rows an UPDATE found, and not those it changed, as some drivers want.
+	FoundRows bool
 
 	capabilities uint32
 }
@@ -60,6 +62,7 @@ type link struct {
 	in     *reader
 	remote string
 	inTx   bool
+	auto   bool // each statement commits by itself
 }
 
 // Conn runs the statements of an operator on one connection. A second one, opened with it, only asks
@@ -166,7 +169,7 @@ func login(ctx context.Context, raw net.Conn, cfg Config, password []byte) (*lin
 		return nil, err
 	}
 	cfg.capabilities = hello.capabilities
-	if _, err := raw.Write(frame(1, opening(cfg.capabilities))); err != nil {
+	if _, err := raw.Write(frame(1, opening(cfg))); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
 	conn := tls.Client(raw, cfg.TLS)
@@ -203,6 +206,9 @@ func (c *Conn) ServerVersion() string { return c.version }
 
 // InTransaction says whether a transaction was open after the last statement.
 func (c *Conn) InTransaction() bool { return c.inTx }
+
+// Commits says whether each statement committed by itself after the last one.
+func (c *Conn) Commits() bool { return c.auto }
 
 // Broken says that the connection can no longer run anything.
 func (c *Conn) Broken() bool { return c.broken }
