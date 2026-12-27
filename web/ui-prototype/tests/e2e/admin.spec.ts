@@ -1,0 +1,94 @@
+import { test, expect } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+
+test("Admin UI : créer un asset et retrouver un module avec la recherche globale", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/overview");
+  await expect(page.getByRole("heading", { name: "Vue d'ensemble" })).toBeVisible();
+  await page.getByRole("button", { name: /Ajouter un asset/ }).click();
+  await expect(page.getByRole("heading", { name: "Assets" })).toBeVisible();
+  await page.getByRole("button", { name: "Ajouter une ressource" }).click();
+  await page.getByLabel("Nom de la ressource *").fill("demo-app-03");
+  await page.getByLabel("Adresse / hostname *").fill("192.0.2.33");
+  await page.getByRole("button", { name: "Ajouter à la démo" }).click();
+  await expect(page.getByText("demo-app-03", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: /Rechercher dans OpenBastion/ }).click();
+  await page.getByLabel("Rechercher un module").fill("Audit");
+  await expect(page.getByRole("link", { name: "Audit explorer" })).toBeVisible();
+  await page.getByRole("link", { name: "Audit explorer" }).click();
+  await expect(page.getByRole("heading", { name: "Audit explorer" })).toBeVisible();
+});
+
+test("Admin UI : navigation mobile sans débordement horizontal", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("apps/admin-ui/#/overview");
+  await expect(page.getByRole("heading", { name: "Vue d'ensemble" })).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  expect(overflow).toBe(false);
+  await page.getByRole("button", { name: "Ouvrir la navigation" }).click();
+  await expect(page.getByRole("link", { name: "Users" })).toBeVisible();
+});
+
+test("Admin UI : contrôles d'accessibilité du dashboard", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/overview");
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(results.violations, JSON.stringify(results.violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.length })), null, 2)).toEqual([]);
+});
+
+test("Admin UI : créer un utilisateur et configurer un connecteur", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/identity/users");
+  await page.getByRole("button", { name: "Inviter un utilisateur" }).click();
+  await page.getByLabel("Nom complet *").fill("Morgan Test");
+  await page.getByLabel("Adresse e-mail *").fill("morgan.test@example.test");
+  await page.getByRole("button", { name: "Créer l'invitation" }).click();
+  await expect(page.getByText("morgan.test@example.test", { exact: true })).toBeVisible();
+
+  await page.goto("apps/admin-ui/#/infrastructure/connectors");
+  await page.getByRole("button", { name: "Ajouter un connecteur" }).click();
+  await page.getByLabel("Nom *").fill("OIDC Demo Provider");
+  await page.getByLabel("Endpoint *").fill("https://idp.example.test");
+  await page.getByRole("button", { name: "Enregistrer le connecteur" }).click();
+  await expect(page.getByText("OIDC Demo Provider", { exact: true })).toBeVisible();
+});
+
+test("Admin UI : examiner une demande, inspecter une session et diagnostiquer", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/governance/requests");
+  await page.getByRole("button", { name: "Examiner" }).first().click();
+  await page.getByRole("button", { name: "Approuver temporairement" }).click();
+  await expect(page.getByText(/décision approuvée/)).toBeVisible();
+
+  await page.goto("apps/admin-ui/#/sessions/active");
+  await page.getByRole("button", { name: "Inspecter" }).first().click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByRole("button", { name: "Terminer la session" }).click();
+  await expect(page.getByText(/terminaison simulée/)).toBeVisible();
+
+  await page.goto("apps/admin-ui/#/operations/diagnostics");
+  await page.getByRole("button", { name: "Diagnostiquer" }).click();
+  await expect(page.getByText("Authentication", { exact: true })).toBeVisible();
+});
+
+test("Admin UI : IdP, policy simulator et drill-down du dashboard", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/identity/providers");
+  await page.getByRole("button", { name: "Ajouter un IdP" }).click();
+  await page.getByLabel("Nom *").fill("Workforce OIDC");
+  await page.getByLabel("Issuer / metadata URL *").fill("https://idp.example.test/.well-known/openid-configuration");
+  await page.getByRole("button", { name: "Enregistrer en brouillon" }).click();
+  await expect(page.getByText(/Workforce OIDC configuré en brouillon/)).toBeVisible();
+
+  await page.goto("apps/admin-ui/#/identity/policies");
+  await page.getByLabel("Principal").selectOption("Security Operator");
+  await page.getByRole("button", { name: "Évaluer la décision" }).click();
+  await expect(page.getByText("ALLOW · simulé")).toBeVisible();
+
+  await page.goto("apps/admin-ui/#/overview");
+  await page.getByRole("button", { name: "Voir les sessions du lundi" }).click();
+  await expect(page.getByRole("heading", { name: "Active sessions" })).toBeVisible();
+});
+
+test("Admin UI : petit écran 320 px sans débordement horizontal", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto("apps/admin-ui/#/overview");
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  expect(overflow).toBe(false);
+});

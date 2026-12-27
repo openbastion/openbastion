@@ -1,0 +1,92 @@
+import { test, expect } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+
+test("User Portal : démarrer et terminer une session SSH de démonstration", async ({ page }) => {
+  await page.goto("apps/user-portal/#/resources");
+  const resource = page.locator("article.resource-card").filter({ hasText: "api-prod-01" });
+  await resource.getByRole("button", { name: "Se connecter" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByRole("button", { name: "Démarrer la session" }).click();
+  await expect(page.getByRole("heading", { name: "Mes sessions" })).toBeVisible();
+  await expect(page.getByText("api-prod-01").first()).toBeVisible();
+  const terminalInput = page.getByLabel("Commande de démonstration");
+  await terminalInput.fill("whoami");
+  await terminalInput.press("Enter");
+  await expect(page.getByText(/Commande simulée/)).toBeVisible();
+  await page.getByRole("button", { name: "Terminer la session" }).click();
+  await expect(page.getByText(/Aucune session ouverte/)).toBeVisible();
+});
+
+test("User Portal : demander un accès avec justification obligatoire", async ({ page }) => {
+  await page.goto("apps/user-portal/#/resources");
+  const resource = page.locator("article.resource-card").filter({ hasText: "postgres-primary" });
+  await resource.getByRole("button", { name: "Demander l'accès" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  const submit = page.getByRole("button", { name: "Envoyer la demande" });
+  await expect(submit).toBeDisabled();
+  await page.getByLabel("Justification *").fill("Diagnostic incident transactionnel INC-2841");
+  await expect(submit).toBeEnabled();
+  await submit.click();
+  await expect(page.getByRole("heading", { name: "Mes demandes" })).toBeVisible();
+  await expect(page.getByText("REQ-DEMO-4")).toBeVisible();
+});
+
+test("User Portal : responsive et accessibilité de l'accueil", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("apps/user-portal/#/");
+  await expect(page.getByRole("heading", { name: "Bienvenue dans votre espace" })).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  expect(overflow).toBe(false);
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(results.violations, JSON.stringify(results.violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.length })), null, 2)).toEqual([]);
+});
+
+test("User Portal : workspace multi-session SSH + RDP et reprise contrôlée", async ({ page }) => {
+  await page.goto("apps/user-portal/#/resources");
+  const ssh = page.locator("article.resource-card").filter({ hasText: "api-prod-01" });
+  await ssh.getByRole("button", { name: "Se connecter" }).click();
+  await page.getByRole("button", { name: "Démarrer la session" }).click();
+
+  await page.goto("apps/user-portal/#/resources");
+  const rdp = page.locator("article.resource-card").filter({ hasText: "win-finance-02" });
+  await rdp.getByRole("button", { name: "Se connecter" }).click();
+  await page.getByRole("button", { name: "Démarrer la session" }).click();
+
+  const tabs = page.getByRole("tablist", { name: "Sessions ouvertes" }).getByRole("tab");
+  await expect(tabs).toHaveCount(2);
+  await tabs.filter({ hasText: "api-prod-01" }).click();
+  await expect(page.getByLabel("Commande de démonstration")).toBeVisible();
+  await tabs.filter({ hasText: "win-finance-02" }).click();
+  await expect(page.getByText("Bureau distant simulé")).toBeVisible();
+  await page.getByRole("button", { name: "Terminer la session" }).click();
+  await expect(page.getByRole("tablist", { name: "Sessions ouvertes" }).getByRole("tab")).toHaveCount(1);
+  await page.getByRole("button", { name: "Terminer la session" }).click();
+  await expect(page.getByText(/Aucune session ouverte/)).toBeVisible();
+  await page.getByRole("button", { name: "Reprendre \(démo\)" }).first().click();
+  await expect(page.getByRole("tablist", { name: "Sessions ouvertes" }).getByRole("tab")).toHaveCount(1);
+});
+
+test("User Portal : fiche ressource, notifications, langue et thème", async ({ page }) => {
+  await page.goto("apps/user-portal/#/resources");
+  await page.getByRole("link", { name: "api-prod-01" }).click();
+  await expect(page.getByRole("heading", { name: "api-prod-01" })).toBeVisible();
+  await expect(page.getByText("10.24.8.11")).toBeVisible();
+
+  await page.getByRole("link", { name: "Notifications" }).click();
+  await expect(page.getByRole("heading", { name: "Notifications" })).toBeVisible();
+  await page.getByRole("button", { name: "Tout marquer comme lu" }).click();
+  await expect(page.getByText("Lu").first()).toBeVisible();
+
+  await page.getByRole("button", { name: "Changer de langue" }).click();
+  await expect(page.getByRole("link", { name: "Home" })).toBeVisible();
+  await page.getByRole("button", { name: "Changer de thème" }).click();
+  await expect.poll(() => page.locator("html").getAttribute("data-theme")).toBe("dark");
+});
+
+test("User Portal : contraste automatisé en thème sombre", async ({ page }) => {
+  await page.goto("apps/user-portal/#/");
+  await page.getByRole("button", { name: "Changer de thème" }).click();
+  await expect.poll(() => page.locator("html").getAttribute("data-theme")).toBe("dark");
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(results.violations, JSON.stringify(results.violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.length })), null, 2)).toEqual([]);
+});
