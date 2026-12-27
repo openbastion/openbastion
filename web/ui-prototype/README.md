@@ -111,3 +111,7 @@ confortable, 0 erreur console.
 Supprimé, ou conservé hors des images de production, une fois les parcours validés par le
 propriétaire (ADR-0195). Il ne fait partie ni de `make ui-test`, ni de `make ui-build`, ni des
 contrats publics.
+
+## Validation UX — Phase 5, Lot 1
+
+Les cinq parcours issus de la revue Phase 4 (sessions, inspection, audit, demandes d'accès et approbations) ont été contrôlés dans Chromium aux largeurs 1440, 1280, 768, 375 et 320 px. Les 25 combinaisons ne présentent pas de débordement horizontal. Le détail de l'Audit Explorer a également été testé avec un identifiant de corrélation non segmentable de 160 caractères. Voir [`docs/ui/proposition-ui-ux/phase-5-lot-1-validation.md`](../../docs/ui/proposition-ui-ux/phase-5-lot-1-validation.md) pour le protocole et les résultats détaillés.

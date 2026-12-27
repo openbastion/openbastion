@@ -938,3 +938,44 @@
   .audit-detail { grid-template-columns: minmax(0, 1fr); gap: 0.25rem 0; }
   .audit-detail dd { margin: 0 0 0.65rem; }
 }
+
+/* Très petits écrans : empêcher les enfants flex de réintroduire une largeur
+   intrinsèque supérieure au viewport (notamment les actions de l'en-tête Audit). */
+.content,
+.screen,
+.page-head,
+.page-head__top,
+.page-head__top > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.page-head__top .row {
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 340px) {
+  .page-head__top {
+    align-items: flex-start;
+  }
+
+  .page-head__top .row {
+    width: 100%;
+  }
+
+  .page-head__top .row .btn {
+    white-space: normal;
+  }
+
+  .audit-detail + .row {
+    min-width: 0;
+  }
+
+  .audit-detail + .row .btn {
+    max-width: 100%;
+    white-space: normal;
+    text-align: left;
+  }
+}
