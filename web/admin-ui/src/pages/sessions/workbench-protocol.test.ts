@@ -160,7 +160,7 @@ describe("the statements the workbench writes", () => {
 
   it("takes the statement at the cursor, not a semicolon inside a string", () => {
     const doc = "SELECT 'a;b';\nSELECT 2;\n";
-    const at = (anchor: number, head = anchor) => statementAt(EditorState.create({ doc, selection: { anchor, head }, extensions: [sql({ dialect: pg.editor })] }));
+    const at = (anchor: number, head = anchor) => statementAt(EditorState.create({ doc, selection: { anchor, head }, extensions: [sql({ dialect: pg.editor })] }), pg);
     expect(at(3)).toBe("SELECT 'a;b';");
     expect(at(16)).toBe("SELECT 2;");
     expect(at(doc.length)).toBe("SELECT 2;");

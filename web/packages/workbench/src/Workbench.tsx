@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger, mutedTextClass } from "@openbastion/ui";
 import { WorkbenchConnection, type Connect, type OpenSocket } from "./connection";
 import { MAX_CONNECTIONS } from "./protocol";
+import { MONGODB } from "./mongo";
+import { MongoWorkbench } from "./MongoWorkbench";
 import { REDIS } from "./redis";
 import { RedisWorkbench } from "./RedisWorkbench";
 import { SqlWorkbench } from "./SqlWorkbench";
-import { redisText, workbenchText, type WorkbenchLanguage } from "./text";
+import { mongoText, redisText, sqlserverText, workbenchText, type WorkbenchLanguage } from "./text";
 
 interface Tab { id: number; connection: WorkbenchConnection }
 
@@ -71,8 +73,9 @@ export function Workbench({ connect, language, describe, openSocket }: {
 /** The workbench its target calls for, which the proxy says once it is open. */
 function OneConnection({ connection, language, describe, onReopen }: { connection: WorkbenchConnection; language: WorkbenchLanguage; describe: (problem: unknown) => ReactNode; onReopen: () => void }) {
   const { protocol } = useSyncExternalStore(connection.subscribe, connection.snapshot);
-  const texts = useMemo(() => ({ sql: workbenchText(language), redis: redisText(language) }), [language]);
+  const texts = useMemo(() => ({ sql: workbenchText(language), redis: redisText(language), mongo: mongoText(language), sqlserver: sqlserverText(language) }), [language]);
+  if (protocol === MONGODB) return <MongoWorkbench connection={connection} text={texts.mongo} describe={describe} onReopen={onReopen} />;
   return protocol === REDIS
     ? <RedisWorkbench connection={connection} text={texts.redis} describe={describe} onReopen={onReopen} />
-    : <SqlWorkbench connection={connection} text={texts.sql} describe={describe} onReopen={onReopen} />;
+    : <SqlWorkbench connection={connection} text={protocol === "sqlserver" ? texts.sqlserver : texts.sql} describe={describe} onReopen={onReopen} />;
 }

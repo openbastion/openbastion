@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Alert, AppConfirmDialog, Badge, Button, Select, mutedTextClass } from "@openbastion/ui";
+import { Alert, AppConfirmDialog, Badge, Button, Dialog, DialogContent, DialogDescription, DialogTitle, Input, Select, Textarea, formActionsClass, mutedTextClass } from "@openbastion/ui";
 import { tooLong, type ConnectionState, type WorkbenchConnection } from "./connection";
 import type { Mode, Result } from "./protocol";
 import { codeClass } from "./ResultView";
@@ -114,4 +114,29 @@ function Elapsed({ since, text }: { since: number; text: WorkbenchText }) {
     return () => window.clearInterval(timer);
   }, []);
   return <span className={mutedTextClass}>{text.running(Math.max(0, Math.floor((now - since) / 1000)))}</span>;
+}
+
+/** What a change needs said, beside the words of every workbench. */
+export type WriteText = WorkbenchText & { willRun: string; runThis: string };
+
+// A change is a command: written, shown, and run only once confirmed (ADR-0237 §6).
+export function WriteDialog({ title, label, initial = "", long = false, text, write, onRun, onClose }: { title: string; label?: string; initial?: string; long?: boolean; text: WriteText; write: (value: string) => string | null; onRun: (command: string) => void; onClose: () => void }) {
+  const [value, setValue] = useState(initial);
+  const command = write(value);
+  return (
+    <Frame title={title} description={text.willRun} onClose={onClose}>
+      {label ? <label className="grid gap-1">{label}{long
+        ? <Textarea value={value} spellCheck={false} onChange={(e) => setValue(e.target.value)} />
+        : <Input value={value} inputMode="numeric" autoComplete="off" onChange={(e) => setValue(e.target.value)} />}</label> : null}
+      <pre className={codeClass} tabIndex={0} aria-label={text.willRun}><code>{command ?? "…"}</code></pre>
+      <div className={formActionsClass}>
+        <Button type="button" variant="danger" disabled={command === null} onClick={() => { if (command !== null) onRun(command); onClose(); }}>{text.runThis}</Button>
+        <Button type="button" variant="ghost" onClick={onClose}>{text.close}</Button>
+      </div>
+    </Frame>
+  );
+}
+
+export function Frame({ title, description, onClose, children }: { title: string; description: string; onClose: () => void; children: ReactNode }) {
+  return <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}><DialogContent><DialogTitle>{title}</DialogTitle><DialogDescription>{description}</DialogDescription>{children}</DialogContent></Dialog>;
 }

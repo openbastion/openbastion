@@ -228,7 +228,7 @@ func (s *VaultService) AuthorizeScope(ctx context.Context, sessionID, accountID,
 		expectedProxy = "ssh-proxy"
 	case "vnc", "rdp":
 		expectedProxy = "rdp-vnc-proxy"
-	case domain.ProtocolPostgreSQL, domain.ProtocolMySQL, domain.ProtocolRedis:
+	case domain.ProtocolPostgreSQL, domain.ProtocolMySQL, domain.ProtocolRedis, domain.ProtocolMongoDB, domain.ProtocolSQLServer:
 		expectedProxy = "database-proxy"
 	}
 	if expectedProxy == "" {
@@ -243,7 +243,7 @@ func (s *VaultService) AuthorizeScope(ctx context.Context, sessionID, accountID,
 		if account.HostKey == "" {
 			return "", time.Time{}, ErrNoHostKey
 		}
-	case "vnc", "rdp", domain.ProtocolPostgreSQL, domain.ProtocolMySQL, domain.ProtocolRedis:
+	case "vnc", "rdp", domain.ProtocolPostgreSQL, domain.ProtocolMySQL, domain.ProtocolRedis, domain.ProtocolMongoDB, domain.ProtocolSQLServer:
 		if account.TLSCertificateSHA256 == "" || account.TargetDomain == "" {
 			return "", time.Time{}, ErrNoTLSPin
 		}
@@ -279,7 +279,7 @@ func (s *VaultService) FetchCredential(ctx context.Context, scopeToken, callingP
 		if account.HostKey == "" {
 			return Delivered{}, ErrNoHostKey
 		}
-	case "vnc", "rdp", domain.ProtocolPostgreSQL, domain.ProtocolMySQL, domain.ProtocolRedis:
+	case "vnc", "rdp", domain.ProtocolPostgreSQL, domain.ProtocolMySQL, domain.ProtocolRedis, domain.ProtocolMongoDB, domain.ProtocolSQLServer:
 		if account.TLSCertificateSHA256 == "" || account.TargetDomain == "" {
 			return Delivered{}, ErrNoTLSPin
 		}

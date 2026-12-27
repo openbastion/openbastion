@@ -8,6 +8,7 @@ import (
 	"net"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -221,7 +222,9 @@ func TestRedis_AStoppedCommand(t *testing.T) {
 		slow := func(c Connection, command string) Answer {
 			// The server does nothing else meanwhile: a read waits as a write does.
 			busy := connectRedis(t, s, "app", writes)
-			go busy.Execute(context.Background(), "DEBUG SLEEP 0.6", limits)
+			var wait sync.WaitGroup
+			wait.Go(func() { busy.Execute(context.Background(), "DEBUG SLEEP 0.6", limits) })
+			t.Cleanup(wait.Wait) // before its connection is closed
 			time.Sleep(100 * time.Millisecond)
 			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 			defer cancel()

@@ -3,6 +3,7 @@ package application_test
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -52,6 +53,30 @@ func TestOnboardDatabase_NamesOneDatabase_AndStartsReadOnly(t *testing.T) {
 		t.Fatalf("stored: %q %q", a.DatabaseName, a.DatabaseMode)
 	}
 
+	for _, name := range []string{"", "a b", "a.b", "a/b", `a\b`, `a"b`, "$a", "a*", "a<", "a>", "a:b", "a|b", "a?", "a\x00", "a\n", strings.Repeat("a", 64), "a\xff"} {
+		refused("the MongoDB database "+name, domain.ErrInvalidDatabaseName, func(in *application.OnboardInput) {
+			in.Protocol, in.DatabaseName = domain.ProtocolMongoDB, name
+		})
+	}
+	for _, name := range []string{"sales-2026_é", strings.Repeat("a", 63)} {
+		mongo := databaseInput()
+		mongo.ID, mongo.Name, mongo.Protocol, mongo.DatabaseName = "m"+name, "m"+name, domain.ProtocolMongoDB, name
+		if err := svc.OnboardPinned(ctx, adminRoles, mongo); err != nil {
+			t.Fatalf("the MongoDB database %s: %v", name, err)
+		}
+	}
+	for _, name := range []string{"", "a\n", "a\xff", strings.Repeat("a", 129), strings.Repeat("𝄞", 65)} {
+		refused("the SQL Server database "+name, domain.ErrInvalidDatabaseName, func(in *application.OnboardInput) {
+			in.Protocol, in.DatabaseName = domain.ProtocolSQLServer, name
+		})
+	}
+	for i, name := range []string{"it's a [base]", strings.Repeat("é", 128), strings.Repeat("𝄞", 64)} {
+		sqlserver := databaseInput()
+		sqlserver.ID, sqlserver.Name, sqlserver.Protocol, sqlserver.DatabaseName = "s"+strconv.Itoa(i), "s"+strconv.Itoa(i), domain.ProtocolSQLServer, name
+		if err := svc.OnboardPinned(ctx, adminRoles, sqlserver); err != nil {
+			t.Fatalf("the SQL Server database %s: %v", name, err)
+		}
+	}
 	// Redis numbers its databases.
 	for _, name := range []string{"", "sales", "-1", "+1", "01", "00", " 1", "1\n", "1000000000", "٣"} {
 		refused("the Redis database "+name, domain.ErrInvalidDatabaseName, func(in *application.OnboardInput) {
@@ -78,7 +103,7 @@ func TestOnboardDatabase_NamesOneDatabase_AndStartsReadOnly(t *testing.T) {
 
 // The secret of a database goes to the Database Proxy alone, and only for a pinned server.
 func TestDatabaseScope_OnlyForItsProxy_AndAPinnedServer(t *testing.T) {
-	for _, protocol := range []string{domain.ProtocolPostgreSQL, domain.ProtocolMySQL, domain.ProtocolRedis} {
+	for _, protocol := range []string{domain.ProtocolPostgreSQL, domain.ProtocolMySQL, domain.ProtocolRedis, domain.ProtocolMongoDB, domain.ProtocolSQLServer} {
 		t.Run(protocol, func(t *testing.T) { databaseScope(t, protocol) })
 	}
 }
@@ -90,6 +115,9 @@ func databaseScope(t *testing.T, protocol string) {
 	in.Protocol = protocol
 	if protocol == domain.ProtocolRedis {
 		in.DatabaseName = "2"
+	}
+	if protocol == domain.ProtocolMongoDB {
+		in.DatabaseName = "sales"
 	}
 	if err := svc.OnboardPinned(ctx, adminRoles, in); err != nil {
 		t.Fatal(err)

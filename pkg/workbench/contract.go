@@ -41,6 +41,8 @@ const (
 	maxIDBytes   = 64
 	maxNameBytes = 63 // of an identifier of PostgreSQL
 	maxKeyBytes  = 4 << 10
+	// maxCollectionBytes is the bound of MongoDB, its database included.
+	maxCollectionBytes = 255
 )
 
 // ErrMalformed is a message that is not one of the contract's.
@@ -66,6 +68,10 @@ const (
 	ExploreKeyType   = "key_type"
 	ExploreKeyExpiry = "key_expiry"
 	ExploreKeyValue  = "key_value"
+
+	// Of a target of documents.
+	ExploreCollections       = "collections"
+	ExploreCollectionIndexes = "collection_indexes"
 )
 
 // Request is one message of the browser. ID is the browser's own, given back with the answer.
@@ -85,6 +91,8 @@ type Request struct {
 	Key    string `json:"key,omitempty"`
 	Kind   string `json:"kind,omitempty"`
 	Cursor string `json:"cursor,omitempty"`
+	// Of the explorer of collections.
+	Collection string `json:"collection,omitempty"`
 }
 
 // The types of key the explorer reads.
@@ -99,7 +107,7 @@ func DecodeRequest(data []byte) (Request, error) {
 	}
 	query := r.Text != "" || r.TimeoutSeconds != 0
 	relations, keys := r.Schema != "" || r.Relation != "", r.Prefix != "" || r.Key != "" || r.Kind != "" || r.Cursor != ""
-	explore := r.What != "" || relations || keys
+	explore := r.What != "" || relations || keys || r.Collection != ""
 	ok := false
 	switch r.Type {
 	case TypeQuery:
@@ -107,16 +115,20 @@ func DecodeRequest(data []byte) (Request, error) {
 	case TypeCancel:
 		ok = !explore && !query
 	case TypeExplore:
-		if query || len(r.Schema) > maxNameBytes || len(r.Relation) > maxNameBytes || len(r.Prefix) > maxKeyBytes || len(r.Key) > maxKeyBytes || !validCursor(r.Cursor) {
+		if query || len(r.Schema) > maxNameBytes || len(r.Relation) > maxNameBytes || len(r.Prefix) > maxKeyBytes || len(r.Key) > maxKeyBytes || !validCursor(r.Cursor) || len(r.Collection) > maxCollectionBytes {
 			break
 		}
 		switch r.What {
 		case ExploreKeys, ExploreKeyType, ExploreKeyExpiry, ExploreKeyValue:
-			if relations {
+			if relations || r.Collection != "" {
+				return Request{}, ErrMalformed
+			}
+		case ExploreCollections, ExploreCollectionIndexes:
+			if relations || keys {
 				return Request{}, ErrMalformed
 			}
 		default:
-			if keys {
+			if keys || r.Collection != "" {
 				return Request{}, ErrMalformed
 			}
 		}
@@ -133,6 +145,10 @@ func DecodeRequest(data []byte) (Request, error) {
 			ok = r.Key != "" && r.Prefix == "" && r.Kind == "" && r.Cursor == ""
 		case ExploreKeyValue:
 			ok = r.Key != "" && r.Prefix == "" && slices.Contains(keyKinds, r.Kind)
+		case ExploreCollections:
+			ok = r.Collection == ""
+		case ExploreCollectionIndexes:
+			ok = r.Collection != ""
 		}
 	}
 	if !ok {

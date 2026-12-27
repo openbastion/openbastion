@@ -6,10 +6,12 @@ import { useAppTranslation } from "../../shared/i18n";
 import { isDatabase, protocols } from "../../shared/protocols";
 
 // What each engine calls a database, and what it asks of its account.
-const databases: Record<string, { maxLength: number; pattern?: string; hint: "accounts.onboard.databaseHint" | "accounts.onboard.mysqlHint" | "accounts.onboard.redisHint" }> = {
+const databases: Record<string, { maxLength: number; pattern?: string; hint: "accounts.onboard.databaseHint" | "accounts.onboard.mysqlHint" | "accounts.onboard.redisHint" | "accounts.onboard.mongoHint" | "accounts.onboard.sqlserverHint" }> = {
   postgresql: { maxLength: 63, hint: "accounts.onboard.databaseHint" },
   mysql: { maxLength: 64, hint: "accounts.onboard.mysqlHint" },
   redis: { maxLength: 9, pattern: "0|[1-9][0-9]*", hint: "accounts.onboard.redisHint" },
+  mongodb: { maxLength: 63, pattern: String.raw`[^\/\\. "$*<>:\|?]+`, hint: "accounts.onboard.mongoHint" },
+  sqlserver: { maxLength: 128, hint: "accounts.onboard.sqlserverHint" },
 };
 
 // Onboarding one privileged account: the target, how its secret rotates, the identity its target

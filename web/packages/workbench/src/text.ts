@@ -79,6 +79,40 @@ const redisFr = {
   willRun: "Commande qui sera exécutée", runThis: "Exécuter cette commande", notChanged: "Une valeur tronquée ou binaire ne se modifie pas ici.",
 };
 
+// What SQL Server does its own way: it has no read-only transaction, and runs batches.
+const sqlserverFr = {
+  modeHint: { read_only: "Les droits de ce compte ont été contrôlés à l'ouverture : il ne peut que lire. Ce qu'un lot laisse ouvert est annulé.", read_write: fr.modeHint.read_write },
+  runHint: "Ctrl+Entrée ou ⌘+Entrée exécute le lot où se trouve le curseur, ou la sélection. Une ligne GO sépare deux lots. Seul le premier résultat d'un lot est montré. Ce qu'un lot a fait avant une erreur ou un arrêt est gardé, sauf dans une transaction.",
+  truncated: "Résultat incomplet : le lot a rendu plus que ce qui est montré.",
+};
+
+// What the workbench of MongoDB says its own way, and what it alone says.
+const mongoFr = {
+  modeHint: { read_only: "Seules des commandes de lecture sont envoyées, sans JavaScript.", read_write: fr.modeHint.read_write },
+  recorded: "Chaque commande est enregistrée, y compris celles de l'explorateur. Les résultats ne le sont pas. Quitter cette page ferme les connexions.",
+  editor: "Commande", runHint: "Ctrl+Entrée ou ⌘+Entrée exécute. Tout s'écrit en JSON étendu, par exemple {\"_id\": {\"$oid\": \"…\"}} : ce n'est ni du JavaScript, ni mongosh.",
+  nothing: "Écrivez une commande avant de l'exécuter.", tooLong: "Cette commande dépasse 256 Kio.", confirmTitle: "Exécuter cette commande ?", confirmText: "Elle retire ou modifie une collection entière, ou touche le serveur lui-même.",
+  statement: "Commande exécutée", noResult: "Le résultat s'affichera ici.",
+  unknownHint: "La connexion s'est perdue après l'envoi : la commande a pu s'exécuter, en tout ou en partie. Vérifiez avant de la refaire.",
+  rows: (n: number) => `${n.toLocaleString("fr-FR")} document${n > 1 ? "s" : ""}`, grid: "Documents du résultat", cell: (_: string, row: number) => `Document ${row}`, cellTitle: "Document", cellCut: "Ce document est plus long : seul son début est montré. Il ne se modifie pas ici.", cellLossy: "Ce document contient des octets qui ne sont pas du texte, montrés par « � ». Il ne se modifie pas ici.",
+  refused: {
+    ...fr.refused,
+    busy: "Une autre commande est en cours sur cette connexion.", statement_too_long: "Cette commande est trop longue pour être enregistrée.",
+    invalid_statement: "Cette commande ne peut pas être lue : un seul document en JSON étendu, dont aucun champ n'est écrit deux fois.", session_statement_limit: "Cette session a atteint son nombre maximal de commandes. Demandez-en une autre.",
+    not_a_read: "Ce compte est en lecture seule : cette commande écrit, exécute du JavaScript, ou n'est pas de celles qui ne font que lire.",
+    command_refused: "Cette commande n'est pas permise ici : elle nomme une autre base, ou change la connexion, une session ou une transaction.", not_sent: "La commande n'est pas partie.",
+    connection_lost: "La connexion est fermée : la commande n'est pas partie.",
+  } as Record<string, string>,
+  collections: "Collections", noCollection: "Aucune collection visible pour ce compte.", someCollections: "Toutes les collections ne sont pas montrées.", collection: "Collection", chooseCollection: "Choisissez une collection dans la liste.",
+  ways: "Ce que vous écrivez", way: { find: "Recherche", aggregate: "Agrégation", command: "Commande" },
+  filter: "Filtre", projection: "Projection", sort: "Tri", limitTo: "Nombre au plus", skip: "Nombre à passer", pipeline: "Étapes",
+  wrong: { collection: "Nommez une collection.", filter: "Le filtre n'est pas un objet JSON.", projection: "La projection n'est pas un objet JSON.", sort: "Le tri n'est pas un objet JSON.", limit: "Le nombre de documents est un entier.", skip: "Le nombre à passer est un entier.", pipeline: "Les étapes ne sont pas une liste JSON." },
+  type: (type: string) => (type === "view" ? "vue" : type), insert: "Ajouter un document", document: "Document", remove: "Supprimer", notReplaced: "Pour modifier un document, montrez-le par une recherche sans projection.",
+  willRun: "Commande qui sera exécutée", runThis: "Exécuter cette commande",
+};
+
+export type MongoText = WorkbenchText & typeof mongoFr;
+
 export type RedisText = WorkbenchText & typeof redisFr;
 
 const en: WorkbenchText = {
@@ -153,6 +187,38 @@ const redisEn: typeof redisFr = {
   willRun: "Command that will run", runThis: "Run this command", notChanged: "A value that is cut or binary is not changed here.",
 };
 
+const sqlserverEn: typeof sqlserverFr = {
+  modeHint: { read_only: "The rights of this account were checked on opening: it can only read. What a batch leaves open is rolled back.", read_write: en.modeHint.read_write },
+  runHint: "Ctrl+Enter or ⌘+Enter runs the batch at the cursor, or the selection. A line that says GO parts two batches. Only the first result of a batch is shown. What a batch did before an error or a stop is kept, unless in a transaction.",
+  truncated: "Incomplete result: the batch gave more than what is shown.",
+};
+
+const mongoEn: typeof mongoFr = {
+  modeHint: { read_only: "Only commands that read are sent, without JavaScript.", read_write: en.modeHint.read_write },
+  recorded: "Every command is recorded, the explorer's included. Results are not. Leaving this page closes the connections.",
+  editor: "Command", runHint: "Ctrl+Enter or ⌘+Enter runs it. Everything is written in Extended JSON, such as {\"_id\": {\"$oid\": \"…\"}}: neither JavaScript nor mongosh.",
+  nothing: "Write a command before running it.", tooLong: "This command is over 256 KiB.", confirmTitle: "Run this command?", confirmText: "It removes or changes a whole collection, or touches the server itself.",
+  statement: "Command run", noResult: "The result will show here.",
+  unknownHint: "The connection was lost after sending: the command may have run, in whole or in part. Check before running it again.",
+  rows: (n) => `${n.toLocaleString("en-GB")} document${n === 1 ? "" : "s"}`, grid: "Documents of the result", cell: (_, row) => `Document ${row}`, cellTitle: "Document", cellCut: "This document is longer: only its beginning is shown. It is not changed here.", cellLossy: "This document holds bytes that are not text, shown as “�”. It is not changed here.",
+  refused: {
+    ...en.refused,
+    busy: "Another command is running on this connection.", statement_too_long: "This command is too long to be recorded.",
+    invalid_statement: "This command cannot be read: one document of Extended JSON, with no field written twice.", session_statement_limit: "This session has reached its number of commands. Ask for another one.",
+    not_a_read: "This account is read only: this command writes, runs JavaScript, or is not one of those that only read.",
+    command_refused: "This command is not allowed here: it names another database, or changes the connection, a session or a transaction.", not_sent: "The command was not sent.",
+    connection_lost: "The connection is closed: the command was not sent.",
+  },
+  collections: "Collections", noCollection: "No collection this account can see.", someCollections: "Not every collection is shown.", collection: "Collection", chooseCollection: "Choose a collection in the list.",
+  ways: "What you write", way: { find: "Search", aggregate: "Aggregation", command: "Command" },
+  filter: "Filter", projection: "Projection", sort: "Sort", limitTo: "At most", skip: "Skip", pipeline: "Stages",
+  wrong: { collection: "Name a collection.", filter: "The filter is not a JSON object.", projection: "The projection is not a JSON object.", sort: "The sort is not a JSON object.", limit: "The number of documents is a whole number.", skip: "The number to skip is a whole number.", pipeline: "The stages are not a JSON list." },
+  type: (type) => type, insert: "Add a document", document: "Document", remove: "Delete", notReplaced: "To change a document, show it by a search without a projection.",
+  willRun: "Command that will run", runThis: "Run this command",
+};
+
+export const sqlserverText = (language: WorkbenchLanguage): WorkbenchText => (language === "en" ? { ...en, ...sqlserverEn } : { ...fr, ...sqlserverFr });
+export const mongoText = (language: WorkbenchLanguage): MongoText => (language === "en" ? { ...en, ...mongoEn } : { ...fr, ...mongoFr });
 export const redisText = (language: WorkbenchLanguage): RedisText => (language === "en" ? { ...en, ...redisEn } : { ...fr, ...redisFr });
 export const workbenchText = (language: WorkbenchLanguage): WorkbenchText => (language === "en" ? en : fr);
 export const endText = (text: WorkbenchText, code: string | null): string => text.end[code ?? ""] ?? text.end.closed;
