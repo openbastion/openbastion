@@ -31,6 +31,7 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 | 17 | [Posture de sécurité](#17-posture-de-sécurité) | 3 |
 | 18 | [Alignement UI, contrats et roadmap](#18-alignement-ui-contrats-et-roadmap) | 22 |
 | 19 | [Gouvernance et workflows](#19-gouvernance-et-workflows) | 1 |
+| 20 | [Multi-Tenant et isolation](#20-multi-tenant-et-isolation) | 1 |
 
 ### 1. Fondations du code
 
@@ -402,6 +403,14 @@ Hiérarchie des approbateurs, définition et exécution des processus de validat
 |---|---|---|---|
 | 1 | [ADR-0138](0138-hierarchie-des-approbateurs-administree-dans-openbastion.md) | La hiérarchie des approbateurs est administrée dans OpenBastion | Accepté |
 
+### 20. Multi-Tenant et isolation
+
+Identité globale, memberships, contexte d'autorisation et cloisonnement des données entre organisations.
+
+| Ordre | ID | Titre | Statut |
+|---|---|---|---|
+| 1 | [ADR-0238](0238-le-contexte-d-autorisation-porte-un-tenant-verifie-et-chaque-objet-metier-lui-appartient.md) | Le contexte d'autorisation porte un tenant vérifié, et chaque objet métier lui appartient | Proposé |
+
 ## Index numérique
 
 Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été prises.
@@ -645,3 +654,5 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0235](0235-les-services-d-une-meme-machine-se-parlent-par-sockets-unix-sous-mtls.md) | Sur une même machine, les services se parlent par sockets Unix sous mTLS ; le port TCP se demande par son nom | Accepté | Communication entre services |
 | [ADR-0236](0236-une-politique-qui-donne-un-acces-peut-porter-des-conditions.md) | Une politique qui donne un accès peut porter des conditions : horaire, réseau, second facteur | Accepté, mis en œuvre | Invariants de sécurité transverses |
 | [ADR-0237](0237-une-base-de-donnees-s-interroge-depuis-la-console-et-le-proxy-parle-seul-a-la-cible.md) | Une base de données s'interroge depuis la console : le navigateur envoie une requête, et seul le Database Proxy parle à la cible | Accepté | Proxy base de données |
+
+| [ADR-0238](0238-le-contexte-d-autorisation-porte-un-tenant-verifie-et-chaque-objet-metier-lui-appartient.md) | Le contexte d'autorisation porte un tenant vérifié, et chaque objet métier lui appartient | Proposé | Multi-Tenant et isolation |
