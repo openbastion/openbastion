@@ -358,3 +358,17 @@ func TestSQLServer_WhatARefusalSays(t *testing.T) {
 		}
 	}
 }
+
+// A result that is too large says whether everything had run by then.
+func TestNativeSQLServer_ALargeResultSaysWhatRan(t *testing.T) {
+	eachSQLServer(t, func(t *testing.T, s *mssqltest.Server) {
+		c := &NativeSQLServer{c: connectSQLServer(t, s, asWriter).(*sqlServer)}
+		const large = "SELECT REPLICATE(CAST('a' AS varchar(max)), "
+		for statement, want := range map[string]string{large + "9000)": StateOK, large + "90000); WAITFOR DELAY '00:00:20'": StateCancelled} {
+			a, reply := c.Run(t.Context(), tdsclient.Batch(statement), SQLServerRun{Room: 4096})
+			if a.State != want || a.Code != codeResultTooLarge || reply.Tokens != nil || strings.Contains(SQLServerRefusal(a, false).Message, "stopped") != (want == StateCancelled) {
+				t.Errorf("%s: %+v %+v", statement, a, reply)
+			}
+		}
+	})
+}

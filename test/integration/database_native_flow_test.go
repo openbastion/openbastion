@@ -38,7 +38,7 @@ func (rig *workbenchRig) nativeTicketOf(t *testing.T, session, protocol, address
 		t.Fatal(err)
 	}
 	_, port, _ := net.SplitHostPort(address)
-	if ticket.ProxyEndpoint != pgtest.ServerName+":"+port || ticket.Protocol != protocol || ticket.DatabaseUser != "app" || ticket.DatabaseName != database ||
+	if ticket.ProxyEndpoint != pgtest.ServerName+":"+port || ticket.Protocol != protocol || (ticket.DatabaseUser != "app" && protocol != "sqlserver") || ticket.DatabaseName != database ||
 		time.Until(ticket.ExpiresAt) > 5*time.Minute || strings.Contains(out, "canary") || strings.Contains(out, ".sock") {
 		t.Fatalf("%s", out)
 	}

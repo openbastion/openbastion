@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -54,6 +55,9 @@ type Server struct {
 // Main runs the tests of a package around both servers. Without their images the tests that ask for
 // them are skipped, unless REQUIRE_SQLSERVER_SERVERS is set: CI sets it. m is a *testing.M, or what wraps it.
 func Main(m interface{ Run() int }, servers *[]*Server) int {
+	if fuzzing() {
+		return m.Run()
+	}
 	started, err := StartBoth()
 	for _, s := range started {
 		defer s.Stop()
@@ -66,6 +70,14 @@ func Main(m interface{ Run() int }, servers *[]*Server) int {
 	}
 	*servers = started
 	return m.Run()
+}
+
+// fuzzing says that this is a fuzzer or one of its workers. They need no server, and a worker would wait
+// for its turn until the end, and try nothing.
+func fuzzing() bool {
+	return slices.ContainsFunc(os.Args[1:], func(a string) bool {
+		return strings.HasPrefix(a, "-test.fuzz=") || strings.HasPrefix(a, "-test.fuzzworker")
+	})
 }
 
 // Required says that a missing server is a failure.
@@ -203,7 +215,7 @@ func (s *Server) start() error {
 		return err
 	}
 	name := filepath.Base(s.dir)
-	run := exec.Command("docker", "run", "--detach", "--rm", "--name", name, "--network", "host", "--env", "ACCEPT_EULA=Y", "--env", "MSSQL_PID=Developer", "--env", "MSSQL_SA_PASSWORD="+adminSecret,
+	run := exec.Command("docker", "run", "--detach", "--rm", "--name", name, "--network", "host", "--add-host", ServerName+":127.0.0.1", "--env", "ACCEPT_EULA=Y", "--env", "MSSQL_PID=Developer", "--env", "MSSQL_SA_PASSWORD="+adminSecret,
 		"--env", "MSSQL_MEMORY_LIMIT_MB=1536", "--volume", s.dir+":/certs:ro", "--volume", filepath.Join(s.dir, "mssql.conf")+":/var/opt/mssql/mssql.conf:ro", image+s.Flavour)
 	s.container = name
 	if out, err := run.CombinedOutput(); err != nil {
@@ -236,6 +248,25 @@ func (s *Server) run(script string) (string, error) {
 		}
 	}
 	return strings.Join(lines, "\n"), nil
+}
+
+// Client is sqlcmd, the client that comes with the server, on this machine's network, where
+// ServerName is this machine. It trusts the authority of a file; its secret is in SQLCMDPASSWORD.
+func (s *Server) Client(t testing.TB, authority string, arguments ...string) *exec.Cmd {
+	t.Helper()
+	content, err := os.ReadFile(authority)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trusted, err := os.CreateTemp(s.dir, "client")
+	if err == nil {
+		_, err = trusted.Write(content)
+		err = errors.Join(err, trusted.Chmod(0o644), trusted.Close())
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return exec.Command("docker", append([]string{"exec", "--interactive", "--env", "SQLCMDPASSWORD", "--env", "SSL_CERT_FILE=/certs/" + filepath.Base(trusted.Name()), s.container, "sh", "-c", sqlcmd, "sh"}, arguments...)...)
 }
 
 // Admin runs a script of sqlcmd as the administrator of the server, and returns what it answers.

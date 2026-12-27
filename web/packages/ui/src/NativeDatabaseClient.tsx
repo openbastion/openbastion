@@ -3,7 +3,7 @@ import { Alert } from "./components/Alert";
 import { Button } from "./components/Button";
 
 // The engines whose native clients the Database Proxy serves (ADR-0139, ADR-0237).
-const engines = ["postgresql", "mysql", "redis", "mongodb"] as const;
+const engines = ["postgresql", "mysql", "redis", "mongodb", "sqlserver"] as const;
 export type NativeDatabaseEngine = (typeof engines)[number];
 
 export const hasNativeDatabaseClient = (protocol: string): protocol is NativeDatabaseEngine => (engines as readonly string[]).includes(protocol);
@@ -59,7 +59,7 @@ export function readNativeDatabaseTicket(value: unknown): NativeDatabaseTicket |
 // nativeDatabaseCommand never holds the ticket: a command line is kept in a history, and seen by other
 // processes.
 export function nativeDatabaseCommand(t: NativeDatabaseTicket): string {
-  return { postgresql: psql, mysql, redis: redisCli, mongodb: mongosh }[t.engine](t);
+  return { postgresql: psql, mysql, redis: redisCli, mongodb: mongosh, sqlserver: sqlcmd }[t.engine](t);
 }
 
 const plain = /^[A-Za-z0-9_.-]+$/;
@@ -82,6 +82,12 @@ function mongosh(t: NativeDatabaseTicket): string {
   const host = t.host.includes(":") ? `[${t.host}]` : t.host;
   const url = `mongodb://${host}:${t.port}/${encodeURIComponent(t.database)}?tls=true&maxPoolSize=1`;
   return `mongosh ${plain.test(t.database) ? `"${url}"` : posix(url)} --username=${plain.test(t.user) ? t.user : posix(t.user)} --authenticationMechanism=PLAIN`;
+}
+
+// PowerShell reads a comma as the start of a list, unless it is quoted.
+function sqlcmd(t: NativeDatabaseTicket): string {
+  const value = (v: string) => (plain.test(v) ? v : posix(v));
+  return `sqlcmd -S "tcp:${t.host},${t.port}" -U ${value(t.user)} -d ${value(t.database)} -N`;
 }
 
 function psql(t: NativeDatabaseTicket): string {

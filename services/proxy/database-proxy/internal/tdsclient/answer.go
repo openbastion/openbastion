@@ -16,6 +16,7 @@ const (
 	tokenOrder        = 0xa9
 	tokenError        = 0xaa
 	tokenInfo         = 0xab
+	tokenReturnValue  = 0xac
 	tokenLoginAck     = 0xad
 	tokenRow          = 0xd1
 	tokenRowNulls     = 0xd2
@@ -89,6 +90,7 @@ func (c *Conn) answer(a *answering) error {
 			}
 			return nil
 		}
+		c.in.copied.start()
 		token, err := c.in.u8()
 		if err != nil {
 			return err
@@ -120,7 +122,10 @@ func (c *Conn) token(a *answering, token byte) error {
 			return err
 		}
 		a.done(status, command, rows)
+		r.copied.done()
 		return nil
+	case tokenReturnValue:
+		return r.returned()
 	case tokenReturnStatus:
 		return r.skip(4)
 	case tokenSSPI, tokenFedAuth:
@@ -149,9 +154,13 @@ func (c *Conn) token(a *answering, token byte) error {
 		if f.bad || !a.login {
 			return ErrProtocol
 		}
+		r.copied.login()
 		a.accepted, c.version = true, celltext.Cut(versionText(name, version), 128)
 	case tokenChange:
-		return c.changed(&f)
+		if err := c.changed(&f); err != nil {
+			return err
+		}
+		r.copied.changed(body)
 	default:
 		return a.said(&f, token == tokenError)
 	}

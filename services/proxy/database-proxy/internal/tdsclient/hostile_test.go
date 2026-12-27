@@ -136,7 +136,7 @@ func serve(t testing.TB, first []byte, answers ...[]byte) *hostile {
 			h.mu.Unlock()
 			go func() {
 				defer raw.Close()
-				through := &tunnel{Conn: tap{raw, h}}
+				through := &Tunnel{Conn: tap{raw, h}}
 				if _, _, err := readMessage(through.Conn); err != nil {
 					return
 				}
@@ -145,7 +145,7 @@ func serve(t testing.TB, first []byte, answers ...[]byte) *hostile {
 				if conn.Handshake() != nil {
 					return
 				}
-				through.open = true
+				through.Open()
 				for _, answer := range answers {
 					_, body, err := readMessage(conn)
 					if err != nil {
@@ -241,6 +241,7 @@ func TestHostile_TheLoginThatIsSent(t *testing.T) {
 }
 
 func TestHostile_ALoginThatIsNotAccepted(t *testing.T) {
+	long := failed(5701, strings.Repeat("a", 20000))[3:]
 	for name, c := range map[string]struct {
 		answer []byte
 		want   error
@@ -256,6 +257,7 @@ func TestHostile_ALoginThatIsNotAccepted(t *testing.T) {
 		"no end":                       {reply(accepted), ErrProtocol},
 		"a packet size of nothing":     {reply(accepted, token(tokenChange, append([]byte{changePacketSize}, append(short("9"), 0)...)), done(0)), ErrProtocol},
 		"a packet size beyond any":     {reply(accepted, token(tokenChange, append([]byte{changePacketSize}, append(short("99999"), 0)...)), done(0)), ErrProtocol},
+		"more than a greeting":         {reply(token(tokenInfo, long), token(tokenInfo, long), accepted, done(0)), ErrProtocol},
 		"a word that is not of an end": {reply([]byte{0x42}), ErrProtocol},
 	} {
 		h := serve(t, prelogin(encryptOn), c.answer)

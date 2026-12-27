@@ -316,6 +316,21 @@ mongosh "mongodb://db.bastion.example.com:37017/shop?tls=true&maxPoolSize=1" --u
 - **Chaque commande est enregistrée avec ses valeurs.** N'y écrivez pas de secret.
 - **Arrêter une commande** : fermez le client, ou terminez la session. Une écriture arrêtée peut avoir été faite en partie.
 
+### Se connecter à SQL Server avec `sqlcmd`
+
+Même bouton, même ticket. `sqlcmd` le demande à l'ouverture :
+
+```sh
+sqlcmd -S "tcp:db.bastion.example.com,11433" -U shop_ro -d shop -N
+```
+
+- **Le certificat et son nom sont vérifiés** : par défaut depuis la version 18, grâce à `-N` avant. Si le poste ne connaît pas l'autorité, installez-la. N'ajoutez jamais `-C` : le ticket pourrait partir vers un autre serveur.
+- **Un pilote** demande l'authentification SQL Server, le chiffrement (`encrypt=true` ou `strict`) et la vérification du certificat (`trustServerCertificate=false`). Un ticket n'ouvre qu'une connexion.
+- **Refusés** : `bcp` et les chargements en masse, les curseurs du protocole, les paramètres de type table, l'authentification Windows ou Entra.
+- **En `read_only`**, chaque requête est seule : une transaction ne dure pas jusqu'à la suivante.
+- **Les valeurs des paramètres ne sont pas enregistrées**, seulement le texte de la requête.
+- **Arrêter une requête** : Ctrl-C ou l'annulation du pilote. Un arrêt n'annule pas ce que le lot a déjà fait.
+
 ### MySQL et MariaDB
 
 Les deux ont le même protocole, `mysql`. L'instance du proxy doit le servir : `DATABASE_ENGINES=postgresql,mysql`.

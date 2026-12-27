@@ -1067,6 +1067,10 @@ export default {
           certificate: "mongosh checks the server's certificate and its name. If your computer does not know the authority that signed it, add --tlsCAFile with its file, which your administrator has. Add no option that accepts an invalid certificate: the ticket could go to another server.",
           software: "Software must use the PLAIN mechanism and a single connection (maxPoolSize=1). There are no sessions nor transactions, and a read-only account only runs commands that read.",
         },
+        sqlserver: {
+          certificate: "sqlcmd checks the server's certificate and its name; -N makes the versions that do not do so on their own. If your computer does not know the authority that signed it, ask your administrator to install it there. Never add -C: the ticket could go to another server.",
+          software: "Software must use SQL Server authentication, encrypt the connection and check the certificate. A ticket opens a single connection. With a read-only account, no transaction lasts from one statement to the next.",
+        },
         mysql: {
           certificate: "The check needs the authority that signed the server's certificate: add --ssl-ca with its file, which your administrator has. Do not lower the check: without it, the ticket may go to another server. The mariadb client is used the same way, with --ssl-verify-server-cert instead of --ssl-mode.",
           software: "Software that opens several connections must use a single one. In DBeaver: “Connection” then “Metadata”, separate connection “Never”. For a MariaDB database, choose the MariaDB driver.",
