@@ -322,11 +322,11 @@ const fr = {
     loading: "Ouverture de l'atelier…",
     notActive: "Cette session n'est plus active : son atelier ne s'ouvre pas.",
     native: {
-      open: "Utiliser mon client PostgreSQL",
+      open: "Utiliser mon client de base de données",
       opening: "Demande du ticket…",
-      title: "Connexion avec votre client PostgreSQL",
-      intro: "Lancez la commande, ou reportez ces valeurs dans votre logiciel (DBeaver, par exemple), et donnez le ticket quand le mot de passe est demandé. Chaque requête est enregistrée.",
-      command: "Commande psql",
+      title: "Connexion avec votre client de base de données",
+      intro: "Lancez la commande, ou reportez ces valeurs dans votre logiciel, et donnez le ticket quand le mot de passe est demandé. Tout ce que vous exécutez est enregistré.",
+      command: "Commande",
       host: "Serveur",
       port: "Port",
       user: "Utilisateur",
@@ -334,11 +334,19 @@ const fr = {
       password: "Ticket (mot de passe)",
       until: "Valable jusqu'à",
       once: "Le ticket n'ouvre qu'une connexion, et seulement pour cette session : ne l'enregistrez pas dans votre logiciel. Le mot de passe du compte cible ne quitte jamais OpenBastion.",
-      certificate: "Vérifiez le certificat du serveur (sslmode=verify-full). Si votre client ne connaît pas l'autorité qui l'a signé, demandez-la à votre administrateur ; n'abaissez pas la vérification.",
-      graphical: "Un logiciel qui ouvre plusieurs connexions doit en utiliser une seule. Dans DBeaver : « Connexion » puis « Métadonnées », connexion séparée « Jamais ».",
       invalid: "La réponse du serveur n'est pas un ticket de base de données valide.",
-      disabled: "Cette installation n'accepte pas les clients PostgreSQL : utilisez l'atelier.",
+      disabled: "Cette installation n'accepte pas les clients de ce moteur : utilisez l'atelier.",
       hide: "Masquer le ticket",
+      engines: {
+        postgresql: {
+          certificate: "Vérifiez le certificat du serveur (sslmode=verify-full). Si votre client ne connaît pas l'autorité qui l'a signé, demandez-la à votre administrateur ; n'abaissez pas la vérification.",
+          software: "Un logiciel qui ouvre plusieurs connexions doit en utiliser une seule. Dans DBeaver : « Connexion » puis « Métadonnées », connexion séparée « Jamais ».",
+        },
+        redis: {
+          certificate: "redis-cli vérifie qui a signé le certificat du serveur, mais pas son nom. Avec --cacert, donnez-lui la seule autorité de votre bastion, à demander à votre administrateur.",
+          software: "Un logiciel qui ouvre plusieurs connexions doit en utiliser une seule, en version 2 du protocole. Les abonnements et les commandes qui attendent sont refusés.",
+        },
+      },
     },
   },
   terminal: {

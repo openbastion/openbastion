@@ -89,6 +89,6 @@ export { useAppShortcuts, isTextEntry, type AppShortcutsOptions } from "./hooks/
 export { AppMobileNavigation, navigationBackdropClass, AppUserMenu, AppCommandPalette, type AppMobileNavigationProps, type AppUserMenuProps, type AppCommand, type AppCommandPaletteProps } from "./shell";
 export { useAppDismissable, type AppDismissableOptions } from "./hooks/use-app-dismissable";
 export * from "./feedback";
-export { NativeDatabaseClient, psqlCommand, readNativeDatabaseTicket, type NativeDatabaseLabels, type NativeDatabaseTicket } from "./NativeDatabaseClient";
+export { NativeDatabaseClient, hasNativeDatabaseClient, nativeDatabaseCommand, readNativeDatabaseTicket, type NativeDatabaseLabels, type NativeDatabaseTicket } from "./NativeDatabaseClient";
 export { SessionTicketPanel, type SessionConnectionTicket, type SessionTicketLabels } from "./SessionTicketPanel";
 export { CommandReviews, commandReviewPollMs, reviewedLines, validCommandReviews, type CommandReview, type CommandReviewApi, type CommandReviewLabels } from "./CommandReviews";

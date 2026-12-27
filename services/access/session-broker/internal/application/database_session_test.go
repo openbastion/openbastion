@@ -28,7 +28,7 @@ func (p *databaseProxy) EstablishNativeDatabaseSession(_ context.Context, sessio
 	return "bastion.example.org:5433", "native-ticket", time.Unix(1700000300, 0), p.err
 }
 
-func TestConnectNativeDatabase_IsForItsHolderAndForPostgreSQL(t *testing.T) {
+func TestConnectNativeDatabase_IsForItsHolderAndForADatabase(t *testing.T) {
 	broker, proxy, vault, sess := databaseBroker(t, "postgresql")
 	access, err := broker.ConnectNativeDatabase(context.Background(), sess.ID, "alice")
 	if err != nil || access != (application.NativeDatabaseAccess{Endpoint: "bastion.example.org:5433", Ticket: "native-ticket", Protocol: "postgresql", ExpiresAt: time.Unix(1700000300, 0), Role: "app", Database: "shop"}) {
@@ -41,10 +41,15 @@ func TestConnectNativeDatabase_IsForItsHolderAndForPostgreSQL(t *testing.T) {
 	if _, err := broker.ConnectNativeDatabase(context.Background(), sess.ID, "mallory"); !errors.Is(err, domain.ErrForbidden) {
 		t.Fatalf("somebody else: %v", err)
 	}
+	// Which engines have native clients is the proxy's to say.
 	for _, protocol := range []string{"mysql", "redis", "mongodb", "sqlserver"} {
 		other, otherProxy, _, s := databaseBroker(t, protocol)
-		if _, err := other.ConnectNativeDatabase(context.Background(), s.ID, "alice"); !errors.Is(err, domain.ErrConnectTransport) || len(otherProxy.told) != 0 {
-			t.Errorf("%s: %v", protocol, err)
+		if access, err := other.ConnectNativeDatabase(context.Background(), s.ID, "alice"); err != nil || access.Protocol != protocol || otherProxy.told[3] != protocol {
+			t.Errorf("%s: %+v %v", protocol, access, err)
+		}
+		otherProxy.err = domain.ErrNativeClientsDisabled
+		if _, err := other.ConnectNativeDatabase(context.Background(), s.ID, "alice"); !errors.Is(err, domain.ErrNativeClientsDisabled) {
+			t.Errorf("%s, not served: %v", protocol, err)
 		}
 	}
 	ssh := newDefaultTestBroker(&fakeAuthz{allowed: true}, &fakeVaultAuthorizer{}, &fakeAudit{})

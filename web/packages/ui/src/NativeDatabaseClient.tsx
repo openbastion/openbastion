@@ -2,8 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { Alert } from "./components/Alert";
 import { Button } from "./components/Button";
 
-// What POST /sessions/{id}/connect answers for a person's own PostgreSQL client (ADR-0139).
+// The engines whose native clients the Database Proxy serves (ADR-0139, ADR-0237).
+const engines = ["postgresql", "redis"] as const;
+export type NativeDatabaseEngine = (typeof engines)[number];
+
+export const hasNativeDatabaseClient = (protocol: string): protocol is NativeDatabaseEngine => (engines as readonly string[]).includes(protocol);
+
+// What POST /sessions/{id}/connect answers for a person's own database client.
 export interface NativeDatabaseTicket {
+  engine: NativeDatabaseEngine;
   host: string;
   port: number;
   ticket: string;
@@ -25,40 +32,52 @@ export interface NativeDatabaseLabels {
   password: string;
   until: string;
   once: string;
-  certificate: string;
-  graphical: string;
+  // How a client of the engine checks the server, and what its software has to be told.
+  engines: Record<NativeDatabaseEngine, { certificate: string; software: string }>;
   invalid: string;
   hide: string;
 }
 
-// A name PostgreSQL may have, and no character that a page or a terminal would not show.
-const isName = (v: unknown): v is string => typeof v === "string" && v !== "" && v.length <= 63 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(v);
+// A name an account may have, and no character that a page or a terminal would not show.
+const isName = (v: unknown): v is string => typeof v === "string" && v !== "" && v.length <= 128 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(v);
 
 // readNativeDatabaseTicket holds the answer to its contract: anything else is never shown as a
 // credential, nor put in a command that a person will paste in a terminal.
 export function readNativeDatabaseTicket(value: unknown): NativeDatabaseTicket | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const t = value as Record<string, unknown>;
-  if (t.protocol !== "postgresql" || !isName(t.databaseUser) || !isName(t.databaseName)) return null;
+  if (typeof t.protocol !== "string" || !hasNativeDatabaseClient(t.protocol) || !isName(t.databaseUser) || !isName(t.databaseName)) return null;
   if (typeof t.ticket !== "string" || !/^[A-Za-z0-9_-]{20,512}$/.test(t.ticket)) return null;
   if (typeof t.expiresAt !== "string" || Number.isNaN(Date.parse(t.expiresAt)) || typeof t.proxyEndpoint !== "string") return null;
   const endpoint = /^(?:\[([0-9A-Fa-f:.]+)\]|([A-Za-z0-9.-]+)):(\d{1,5})$/.exec(t.proxyEndpoint);
   if (!endpoint) return null;
   const port = Number(endpoint[3]);
   if (port < 1 || port > 65535) return null;
-  return { host: endpoint[1] ?? endpoint[2], port, ticket: t.ticket, expiresAt: t.expiresAt, user: t.databaseUser, database: t.databaseName };
+  return { engine: t.protocol, host: endpoint[1] ?? endpoint[2], port, ticket: t.ticket, expiresAt: t.expiresAt, user: t.databaseUser, database: t.databaseName };
 }
 
-// psqlCommand never holds the ticket: a command line is kept in a history, and seen by other processes.
-export function psqlCommand(t: NativeDatabaseTicket): string {
-  const plain = /^[A-Za-z0-9_.-]+$/;
+// nativeDatabaseCommand never holds the ticket: a command line is kept in a history, and seen by other
+// processes.
+export function nativeDatabaseCommand(t: NativeDatabaseTicket): string {
+  return { postgresql: psql, redis: redisCli }[t.engine](t);
+}
+
+const plain = /^[A-Za-z0-9_.-]+$/;
+// In double quotes every terminal reads it; a name with anything else in it is for a POSIX shell.
+const posix = (v: string) => `'${v.replace(/'/g, `'\\''`)}'`;
+
+function redisCli(t: NativeDatabaseTicket): string {
+  const user = plain.test(t.user) && !t.user.startsWith("-") ? t.user : posix(t.user);
+  return `redis-cli --tls -h ${t.host} -p ${t.port} --sni ${t.host} --user ${user} --askpass${/^[1-9]\d*$/.test(t.database) ? ` -n ${t.database}` : ""}`;
+}
+
+function psql(t: NativeDatabaseTicket): string {
   const value = (v: string) => (plain.test(v) ? v : `'${v.replace(/[\\']/g, "\\$&")}'`);
   const parameters = `host=${t.host} port=${t.port} user=${value(t.user)} dbname=${value(t.database)} sslmode=verify-full`;
-  // In double quotes every terminal reads it; a name with anything else in it is for a POSIX shell.
-  return plain.test(t.user) && plain.test(t.database) ? `psql "${parameters}"` : `psql '${parameters.replace(/'/g, `'\\''`)}'`;
+  return plain.test(t.user) && plain.test(t.database) ? `psql "${parameters}"` : `psql ${posix(parameters)}`;
 }
 
-// The way into a PostgreSQL session with the person's own software. The ticket is asked for on a
+// The way into a database session with the person's own software. The ticket is asked for on a
 // click, shown until it ends, and never kept: not in storage, a URL, the clipboard or a log.
 export function NativeDatabaseClient({ request, describe, labels, locale, detailsClassName, className, disabled }: {
   request: () => Promise<unknown>;
@@ -106,7 +125,7 @@ export function NativeDatabaseClient({ request, describe, labels, locale, detail
             <p>{labels.intro}</p>
             <dl className={detailsClassName}>
               <dt>{labels.command}</dt>
-              <dd><code>{psqlCommand(ticket)}</code></dd>
+              <dd><code>{nativeDatabaseCommand(ticket)}</code></dd>
               <dt>{labels.host}</dt>
               <dd><code>{ticket.host}</code></dd>
               <dt>{labels.port}</dt>
@@ -121,8 +140,8 @@ export function NativeDatabaseClient({ request, describe, labels, locale, detail
               <dd><time dateTime={ticket.expiresAt}>{new Date(ticket.expiresAt).toLocaleTimeString(locale)}</time></dd>
             </dl>
             <p>{labels.once}</p>
-            <p>{labels.certificate}</p>
-            <p>{labels.graphical}</p>
+            <p>{labels.engines[ticket.engine].certificate}</p>
+            <p>{labels.engines[ticket.engine].software}</p>
             <Button type="button" variant="secondary" className="justify-self-start" onClick={() => setTicket(null)}>{labels.hide}</Button>
           </div>
         </Alert>

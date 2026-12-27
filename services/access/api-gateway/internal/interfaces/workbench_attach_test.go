@@ -261,7 +261,7 @@ func TestWorkbench_TheEndOfTheSessionVoidsItsTickets(t *testing.T) {
 	}
 }
 
-func TestConnect_ANativePostgreSQLClientIsGivenItsOwnTicketAndNothingInternal(t *testing.T) {
+func TestConnect_ANativeDatabaseClientIsGivenItsOwnTicketAndNothingInternal(t *testing.T) {
 	c := newWorkbenchClient(t, newTestDatabaseProxy(t))
 	answer := map[string]any{"protocol": "postgresql", "proxyEndpoint": "bastion.example.org:5433", "proxyControlEndpoint": "internal:8092", "ticket": "native-ticket", "expiresAt": time.Now().Add(time.Minute), "databaseUser": "app", "databaseName": "shop", "other": "unknown"}
 	c.broker = func(map[string]any) (int, map[string]any) { return http.StatusOK, answer }
@@ -271,12 +271,18 @@ func TestConnect_ANativePostgreSQLClientIsGivenItsOwnTicketAndNothingInternal(t 
 		strings.Contains(w.Body.String(), "internal") || w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
+	for _, protocol := range databaseProtocols {
+		answer["protocol"] = protocol
+		if w := c.call(http.MethodPost, "/sessions/s1/connect", `{"transport":"native"}`); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"protocol":"`+protocol+`"`) {
+			t.Errorf("%s: %d %s", protocol, w.Code, w.Body)
+		}
+	}
 	for _, body := range []string{`{}`, `{"transport":"web_terminal"}`} { // it has to be asked for
 		if w := c.call(http.MethodPost, "/sessions/s1/connect", body); w.Code == http.StatusOK || strings.Contains(w.Body.String(), "native-ticket") {
 			t.Errorf("%s: %d %s", body, w.Code, w.Body)
 		}
 	}
-	for field, value := range map[string]any{"protocol": "mysql", "databaseUser": "", "databaseName": "", "proxyEndpoint": "", "expiresAt": time.Now().Add(-time.Second)} {
+	for field, value := range map[string]any{"protocol": "oracle", "databaseUser": "", "databaseName": "", "proxyEndpoint": "", "expiresAt": time.Now().Add(-time.Second)} {
 		right := answer[field]
 		answer[field] = value
 		if w := c.call(http.MethodPost, "/sessions/s1/connect", `{"transport":"native"}`); w.Code == http.StatusOK || strings.Contains(w.Body.String(), "native-ticket") {

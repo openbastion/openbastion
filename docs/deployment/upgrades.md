@@ -192,3 +192,7 @@ Un service à qui il manque les deux refuse de démarrer et le dit dans son jour
 ## ADR-0237 (f) — clients natifs PostgreSQL
 
 Rien ne change tant que vous ne les allumez pas. Pour les allumer, mettez à jour `database-proxy`, puis `session-broker`, puis `api-gateway` et les consoles, et donnez ensuite les variables `DATABASE_NATIVE_*` ([configuration](configuration.md)). Dans un autre ordre, la demande de ticket est refusée : aucune connexion ne s'ouvre à moitié.
+
+## ADR-0237 (g) — clients natifs Redis et Valkey
+
+Même ordre : `database-proxy`, `session-broker`, `api-gateway` et les consoles. Ajoutez ensuite `redis=…` à `DATABASE_NATIVE_LISTEN` et à `DATABASE_NATIVE_PUBLIC_ENDPOINT` ; sans cela, rien ne change. Le fichier Compose `docker-compose.native-database.yml` publie aussi ce port (`16379`) : gardez votre propre copie si vous ne voulez que PostgreSQL.

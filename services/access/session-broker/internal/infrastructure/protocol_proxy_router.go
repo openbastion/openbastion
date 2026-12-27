@@ -77,11 +77,12 @@ func (r *ProtocolProxyRouter) EstablishDatabaseSession(ctx context.Context, sess
 	return pool.EstablishDatabaseSession(ctx, sessionID, holderID, protocol, scopeToken, ttl)
 }
 
-// EstablishNativeDatabaseSession routes to PostgreSQL's pool: no other engine has native clients.
+// EstablishNativeDatabaseSession routes to the pool of the protocol, whose proxy knows which engines
+// have native clients.
 func (r *ProtocolProxyRouter) EstablishNativeDatabaseSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration) (string, string, time.Time, error) {
-	pool := r.pools["postgresql"]
-	if pool == nil || protocol != "postgresql" {
-		return "", "", time.Time{}, fmt.Errorf("no proxy takes native clients of protocol %q", protocol)
+	pool := r.pools[protocol]
+	if pool == nil {
+		return "", "", time.Time{}, fmt.Errorf("no proxy available for protocol %q", protocol)
 	}
 	return pool.EstablishNativeDatabaseSession(ctx, sessionID, holderID, protocol, scopeToken, ttl)
 }

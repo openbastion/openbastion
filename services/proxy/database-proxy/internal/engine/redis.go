@@ -134,42 +134,64 @@ func waits(args []string) bool {
 	return false
 }
 
-// Execute runs one command, or says why it does not leave. The target cannot be asked to stop one: the
-// connection is closed, and only a read is then known to have changed nothing.
-func (c *redis) Execute(ctx context.Context, statement string, limits Limits) Answer {
-	args, err := redisclient.Split(statement)
-	if err != nil {
-		return Answer{State: StateRefused, Code: codeStatementNotOK}
+// judge says whether a command may leave, and whether it only reads.
+func (c *redis) judge(args [][]byte) (command []string, reads bool, refused *Answer) {
+	if len(args) == 0 {
+		return nil, false, &Answer{State: StateRefused, Code: codeStatementNotOK}
 	}
-	command := make([]string, len(args))
+	command = make([]string, len(args))
 	for i, arg := range args {
 		command[i] = strings.ToUpper(string(arg))
 	}
-	reads := listed(redisReads, command)
+	reads = listed(redisReads, command)
 	if listed(redisRefused, command) || waits(command) {
-		return Answer{State: StateRefused, Code: codeCommandRefused}
+		return nil, false, &Answer{State: StateRefused, Code: codeCommandRefused}
 	}
 	if c.readOnly && !reads {
-		return Answer{State: StateRefused, Code: codeNotARead}
+		return nil, false, &Answer{State: StateRefused, Code: codeNotARead}
 	}
-	started := time.Now()
-	r, err := c.conn.Do(ctx, args, redisclient.Limits{Values: 4*limits.Rows + 8, Bytes: limits.Bytes, CellBytes: limits.CellBytes})
-	c.follow(command[0], r, err)
-	var answer Answer
+	return command, reads, nil
+}
+
+// failed is how a command ended that has no reply. The target cannot be asked to stop one: the
+// connection is closed, and only a read is then known to have changed nothing.
+func failed(ctx context.Context, reads bool, err error) Answer {
 	var server *redisclient.ServerError
 	switch {
-	case err == nil:
-		answer = describeRedis(command, r, limits)
 	case errors.As(err, &server):
-		answer = Answer{State: StateError, Code: server.Code, Failure: &Failure{Message: server.Message}}
+		return Answer{State: StateError, Code: server.Code, Failure: &Failure{Message: server.Message}}
 	case errors.Is(err, redisclient.ErrNotSent):
 		return Answer{State: StateRefused, Code: CodeNotSent}
 	case errors.Is(err, redisclient.ErrClosed):
 		return Answer{State: StateRefused, Code: codeConnectionLost}
 	case reads && ctx.Err() != nil:
-		answer = Answer{State: StateCancelled, Code: codeConnectionClosed}
-	default:
-		answer = Answer{State: StateUnknown, Code: codeConnectionLost}
+		return Answer{State: StateCancelled, Code: codeConnectionClosed}
+	}
+	return Answer{State: StateUnknown, Code: codeConnectionLost}
+}
+
+// Execute runs one command, or says why it does not leave.
+func (c *redis) Execute(ctx context.Context, statement string, limits Limits) Answer {
+	args, err := redisclient.Split(statement)
+	if err != nil {
+		return Answer{State: StateRefused, Code: codeStatementNotOK}
+	}
+	command, reads, refused := c.judge(args)
+	if refused != nil {
+		return *refused
+	}
+	started := time.Now()
+	r, err := c.conn.Do(ctx, args, redisclient.Limits{Values: 4*limits.Rows + 8, Bytes: limits.Bytes, CellBytes: limits.CellBytes})
+	text := ""
+	if r != nil {
+		text = r.Text
+	}
+	c.follow(command[0], text, err)
+	var answer Answer
+	if err == nil {
+		answer = describeRedis(command, r, limits)
+	} else {
+		answer = failed(ctx, reads, err)
 	}
 	answer.Took = time.Since(started)
 	return answer
@@ -177,13 +199,13 @@ func (c *redis) Execute(ctx context.Context, statement string, limits Limits) An
 
 // follow keeps the state of the transaction. A command refused while it is queued dooms it; the target
 // measured, a second MULTI or a WATCH does not.
-func (c *redis) follow(command string, r *redisclient.Reply, err error) {
+func (c *redis) follow(command, reply string, err error) {
 	var server *redisclient.ServerError
 	refused := errors.As(err, &server)
 	switch {
 	case c.conn.Broken():
 		c.transaction = TransactionIdle
-	case command == "MULTI" && err == nil && r.Text == "OK":
+	case command == "MULTI" && err == nil && reply == "OK":
 		c.transaction = TransactionOpen
 	case command == "EXEC", command == "DISCARD" && (err == nil || !slices.Contains([]string{"NOPERM", "LOADING"}, server.Code)):
 		c.transaction = TransactionIdle

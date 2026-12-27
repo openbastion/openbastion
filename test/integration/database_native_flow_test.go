@@ -26,13 +26,19 @@ type nativeTicket struct {
 
 func (rig *workbenchRig) nativeTicket(t *testing.T, session string) nativeTicket {
 	t.Helper()
+	return rig.nativeTicketOf(t, session, "postgresql", rig.native, "postgres")
+}
+
+// nativeTicketOf asks for the ticket of an engine, whose clients connect to that address.
+func (rig *workbenchRig) nativeTicketOf(t *testing.T, session, protocol, address, database string) nativeTicket {
+	t.Helper()
 	out := rig.gateway.must(rig.alice, http.MethodPost, "/sessions/"+session+"/connect", map[string]any{"transport": "native"}, http.StatusOK)
 	var ticket nativeTicket
 	if err := json.Unmarshal([]byte(out), &ticket); err != nil {
 		t.Fatal(err)
 	}
-	_, port, _ := net.SplitHostPort(rig.native)
-	if ticket.ProxyEndpoint != pgtest.ServerName+":"+port || ticket.Protocol != "postgresql" || ticket.DatabaseUser != "app" || ticket.DatabaseName != "postgres" ||
+	_, port, _ := net.SplitHostPort(address)
+	if ticket.ProxyEndpoint != pgtest.ServerName+":"+port || ticket.Protocol != protocol || ticket.DatabaseUser != "app" || ticket.DatabaseName != database ||
 		time.Until(ticket.ExpiresAt) > 5*time.Minute || strings.Contains(out, "canary") || strings.Contains(out, ".sock") {
 		t.Fatalf("%s", out)
 	}

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Button, FormField, Select, detailListClass, formActionsClass, hintClass } from "@openbastion/ui";
 import { ScreenChannel, ScreenChoice, ScreenColorDepth, Session, SshTicket, ApiError, isSessionParty, sessionHolder } from "../../shared/api";
-import { NativeDatabaseClient, SessionTicketPanel } from "@openbastion/ui";
+import { NativeDatabaseClient, SessionTicketPanel, hasNativeDatabaseClient } from "@openbastion/ui";
 import { useAppTranslation } from "../../shared/i18n";
 import { SecretInjection } from "./SecretInjection";
 import { ShadowObservation } from "./ShadowObservation";
@@ -162,7 +162,7 @@ export function SessionDetail({
           </div>
         </>
       ) : null}
-      {session.status === "active" && session.protocol === "postgresql" && mayOpen ? (
+      {session.status === "active" && hasNativeDatabaseClient(session.protocol) && mayOpen ? (
         <NativeDatabaseClient
           key={session.id}
           request={() => api.connectNativeDatabase(session.id)}
@@ -183,8 +183,10 @@ export function SessionDetail({
             password: t("workbench.native.password"),
             until: t("workbench.native.until"),
             once: t("workbench.native.once"),
-            certificate: t("workbench.native.certificate"),
-            graphical: t("workbench.native.graphical"),
+            engines: {
+              postgresql: { certificate: t("workbench.native.engines.postgresql.certificate"), software: t("workbench.native.engines.postgresql.software") },
+              redis: { certificate: t("workbench.native.engines.redis.certificate"), software: t("workbench.native.engines.redis.software") },
+            },
             invalid: t("workbench.native.invalid"),
             hide: t("workbench.native.hide"),
           }}
