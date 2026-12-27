@@ -1,6 +1,6 @@
 # ADR-0237 — Une base de données s'interroge depuis la console : le navigateur envoie une requête, et seul le Database Proxy parle à la cible
 
-**Statut** `Accepté` · proposé et accepté le 26 décembre 2026 par le propriétaire du projet (« Accepter ADR-0237 »), avec les cinq propositions de fin de document ; incréments (a) à (d) mis en œuvre le même jour, (e), (f) et (g) le 27 décembre 2026 ; étendu ce jour-là aux clients natifs des autres moteurs, (g) à (j), à la demande du propriétaire. Demande d'origine : (« rédige l'ADR du Database Proxy avec : SQL workbench in the console, Redis Workbench in the console, Mongo workbench, etc. ») · catégorie : Proxy base de données
+**Statut** `Accepté` · proposé et accepté le 26 décembre 2026 par le propriétaire du projet (« Accepter ADR-0237 »), avec les cinq propositions de fin de document ; incréments (a) à (d) mis en œuvre le même jour, (e) à (h) le 27 décembre 2026 ; étendu ce jour-là aux clients natifs des autres moteurs, (g) à (j), à la demande du propriétaire. Demande d'origine : (« rédige l'ADR du Database Proxy avec : SQL workbench in the console, Redis Workbench in the console, Mongo workbench, etc. ») · catégorie : Proxy base de données
 
 **Contexte** — GAP-002 : aucune session ne peut s'ouvrir vers une base de données. ADR-0139 (accepté) cadre un proxy pour les clients PostgreSQL natifs, ADR-0140 (jamais accepté) ses contrats. Relevé dans le code le 26 décembre 2026 :
 
@@ -313,3 +313,18 @@ Les règles de (f) valent pour tous, et aucune n'est à rediscuter : ticket nati
 - **`redis-cli` ne vérifie pas le nom du serveur**, seulement l'autorité qui a signé son certificat (mesuré avec `redis-cli` 7.0.15 et `valkey-cli` 7.2.4). La console le dit : `--cacert` avec la seule autorité du bastion.
 
 Essayés : `redis-cli`, `valkey-cli`, `go-redis` 9.24.1 et `redis-py` 8.2.1, ces deux pilotes limités à une connexion. Tous ces choix sont renversables.
+
+**Précisions apportées par la mise en œuvre de l'incrément (h)** (27 décembre 2026) — clients natifs MySQL et MariaDB
+
+- **Le ticket est demandé par `caching_sha2_password`** : une fois dans TLS, le proxy demande au client le mot de passe entier. Un client qui commence par une autre méthode est invité à prendre celle-ci. Ce qu'il répond au sel ne prouve rien ici et n'est pas regardé.
+- **Le serveur parle le premier, en clair** : son accueil dit une version fixe (`8.0.40-openbastion`), et un numéro de connexion qu'aucun serveur n'a donné. Un client qui continue sans TLS est refusé avant qu'on lui demande le ticket.
+- **La base peut être tue à la connexion**, pas être une autre que celle du compte. Ensuite `USE` est permis : les droits du compte sur la cible sont la limite, comme dans l'atelier.
+- **La réponse de la cible est rendue dans ses propres paquets**, après lecture complète et enregistrement de l'issue. Le proxy n'annonce au client que ce qu'il demande aussi à la cible ; plusieurs instructions par message et `LOAD DATA LOCAL` n'en sont pas.
+- **Une instruction préparée est enregistrée à chaque exécution**, avec son texte et sans ses valeurs. La préparer n'exécute rien (prouvé avec des fonctions qui écrivent). Les curseurs sont ignorés : les lignes viennent d'un coup.
+- **Le texte s'exécute tel qu'il est enregistré** : avant tout texte qui n'est pas de l'ASCII, la cible est remise en UTF-8. Sans cela, un client passé en GBK ferait lire à la cible autre chose que ce qui est enregistré ; une instruction préparée aussi, que la cible relit quand une table change.
+- **`read_only`** : compte contrôlé et transaction en lecture seule comme dans l'atelier, mais les réglages du client durent, sinon aucun pilote ne fonctionne. Sur MariaDB, qui accepte des blocs, ce qui ne rend pas de lignes est refusé, sauf une liste fermée : `SET` (jamais `SET STATEMENT`, ni avec un commentaire), `USE`, `BEGIN`, `START TRANSACTION`, `COMMIT`, `ROLLBACK`.
+- **Un résultat de plus de 16 Mio** arrête l'instruction (`KILL QUERY`) et devient une erreur, qui dit si l'instruction s'est terminée quand même.
+- **`COM_RESET_CONNECTION`** est servi ; la transaction qu'il annulerait l'est par un `ROLLBACK` enregistré. Les autres commandes binaires (changement de compte, arrêt d'une connexion, liste de colonnes, réplication) sont refusées : elles n'ont pas de texte à enregistrer.
+- **Vérifier le serveur est au client** : ni `mysql` ni `mariadb` ne le font si on ne le demande pas. La console donne la commande avec `VERIFY_IDENTITY`.
+
+Essayés : `mysql` 8.0.46, `mariadb` 10.11.14, `go-sql-driver` 1.11.0, `PyMySQL` 1.2.4 et MariaDB Connector/J 3.5.1 sur les deux serveurs ; `mysql-connector-python` 26.10.0 et Connector/J 9.1.0 sur MySQL seulement : sur MariaDB, ils demandent des réglages qu'elle n'a pas. Tous ces choix sont renversables, sauf l'enregistrement avant l'envoi et la remise en UTF-8, qui tiennent l'invariant.

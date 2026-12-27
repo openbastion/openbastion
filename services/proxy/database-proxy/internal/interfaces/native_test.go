@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/openbastion/openbastion/pkg/proxycore"
+	"github.com/openbastion/openbastion/pkg/workbench/mytest"
 	"github.com/openbastion/openbastion/pkg/workbench/pgtest"
 	"github.com/openbastion/openbastion/pkg/workbench/redistest"
 	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/application"
@@ -32,7 +33,11 @@ var target *pgtest.Server
 
 var redisServers []*redistest.Server
 
-func TestMain(m *testing.M) { os.Exit(redistest.Main(withPostgreSQL{m}, &redisServers)) }
+func TestMain(m *testing.M) { os.Exit(redistest.Main(withMySQL{m}, &redisServers)) }
+
+type withMySQL struct{ m *testing.M }
+
+func (w withMySQL) Run() int { return mytest.Main(withPostgreSQL{w.m}, &mysqlServers) }
 
 type withPostgreSQL struct{ m *testing.M }
 
@@ -64,6 +69,7 @@ type nativeRig struct {
 	authority string // a file
 	settings  *application.Settings
 	budgets   *domain.Budgets
+	memory    *domain.Memory
 	pending   *domain.TicketStore
 }
 
@@ -125,7 +131,7 @@ func startNativeRig(t *testing.T, protocol string, opener engine.Engine, p *nati
 		t.Fatal(err)
 	}
 	control := NewHTTPServer(pending, listener.Live, "db-proxy:8092", listener.Admit).WithDatabases(databases).WithNativeClients(map[string]string{protocol: "bastion.example.test:5433"})
-	return &nativeRig{t: t, p: p, protocol: protocol, control: control, addr: clients.Addr().String(), authority: file, settings: &workbench.Settings, budgets: workbench.Budgets, pending: pending}
+	return &nativeRig{t: t, p: p, protocol: protocol, control: control, addr: clients.Addr().String(), authority: file, settings: &workbench.Settings, budgets: workbench.Budgets, memory: workbench.Memory, pending: pending}
 }
 
 // set stops the recorder, or starts it again.

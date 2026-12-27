@@ -60,11 +60,12 @@ describe("a database client of the person's own (ADR-0139)", () => {
   it("writes a name with anything in it as one argument, that no shell reads", () => {
     const t = { ...readNativeDatabaseTicket(answer())!, user: "o'neil", database: "$(id) \\x" };
     expect(nativeDatabaseCommand(t)).toBe(String.raw`psql 'host=bastion.example.org port=5433 user='\''o\'\''neil'\'' dbname='\''$(id) \\x'\'' sslmode=verify-full'`);
+    expect(nativeDatabaseCommand({ ...t, engine: "mysql" })).toBe(String.raw`mysql --host=bastion.example.org --port=5433 --user='o'\''neil' --database='$(id) \x' --ssl-mode=VERIFY_IDENTITY --password`);
     expect(nativeDatabaseCommand({ ...t, engine: "redis" })).toBe(String.raw`redis-cli --tls -h bastion.example.org -p 5433 --sni bastion.example.org --user 'o'\''neil' --askpass`);
   });
 
   it("writes the command of each engine, and says how its client checks the server", async () => {
-    expect([hasNativeDatabaseClient("postgresql"), hasNativeDatabaseClient("redis"), hasNativeDatabaseClient("ssh")]).toEqual([true, true, false]);
+    expect(["postgresql", "mysql", "redis", "mongodb", "ssh"].map(hasNativeDatabaseClient)).toEqual([true, true, true, false, false]);
     show(async () => ({ ...answer(), protocol: "redis", databaseName: "3" }));
     fireEvent.click(button());
     await screen.findByText("redis-cli --tls -h bastion.example.org -p 5433 --sni bastion.example.org --user app --askpass -n 3");

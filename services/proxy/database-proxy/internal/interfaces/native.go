@@ -19,7 +19,7 @@ import (
 )
 
 // NativeEngines are the ones whose native clients can be served (ADR-0139, ADR-0237 g).
-var NativeEngines = []string{"postgresql", "redis"}
+var NativeEngines = []string{"postgresql", "mysql", "redis"}
 
 const (
 	nativeClient       = "native" // as the audit names it
@@ -30,14 +30,15 @@ const (
 	maxNativeEntriesBy = 16  // of them, those of one address
 )
 
-// PostgreSQLOpener and RedisOpener are the engines that native clients may drive.
+// PostgreSQLOpener opens PostgreSQL targets.
 type PostgreSQLOpener interface {
 	OpenNative(ctx context.Context, cred *proxycore.Credential, application string, parameters map[string]string) (*engine.NativePostgreSQL, error)
 }
 
-// NativeServer takes the database clients of people: psql, redis-cli, DBeaver, drivers (ADR-0139). Each
-// engine has a listener of its own; what one address may hold open counts for all of them. It ends their TLS; what goes to the target goes over another connection, that the proxy
-// opened itself.
+// NativeServer takes the database clients of people: psql, mysql, redis-cli, DBeaver, drivers
+// (ADR-0139). Each engine has a listener of its own; what one address may hold open counts for all of
+// them. It ends their TLS; what goes to the target goes over another connection, that the proxy opened
+// itself.
 type NativeServer struct {
 	Pending   *domain.TicketStore
 	Databases *Databases
@@ -58,7 +59,7 @@ func NewNativeServer(pending *domain.TicketStore, databases *Databases, certific
 
 // Serve accepts the clients of an engine until ctx ends.
 func (s *NativeServer) Serve(ctx context.Context, protocol string, listener net.Listener) error {
-	handle := map[string]nativeDoor{"postgresql": s.postgresql, "redis": s.redis}[protocol]
+	handle := map[string]nativeDoor{"postgresql": s.postgresql, "mysql": s.mysql, "redis": s.redis}[protocol]
 	if handle == nil {
 		return errors.New("no native client of " + protocol + " is served")
 	}

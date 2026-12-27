@@ -25,6 +25,14 @@ type MySQL struct {
 }
 
 func (e *MySQL) Open(ctx context.Context, cred *proxycore.Credential) (Connection, error) {
+	c, err := e.open(ctx, cred, false)
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func (e *MySQL) open(ctx context.Context, cred *proxycore.Credential, foundRows bool) (*mySQL, error) {
 	if e == nil || e.Roots == nil || e.Dial == nil || cred == nil || cred.Type != "password" || cred.TargetHost == "" || cred.TargetUser == "" || cred.TargetDatabase == "" ||
 		(cred.DatabaseMode != ReadOnly && cred.DatabaseMode != ReadWrite) {
 		return nil, failure(CodeConfiguration, errors.New("the Vault did not deliver a whole database account"))
@@ -39,7 +47,7 @@ func (e *MySQL) Open(ctx context.Context, cred *proxycore.Credential) (Connectio
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	conn, err := mysqlclient.Open(ctx, mysqlclient.Config{Address: cred.TargetHost, User: cred.TargetUser, Database: cred.TargetDatabase, TLS: config, Dial: e.Dial}, cred.Material())
+	conn, err := mysqlclient.Open(ctx, mysqlclient.Config{Address: cred.TargetHost, User: cred.TargetUser, Database: cred.TargetDatabase, TLS: config, Dial: e.Dial, FoundRows: foundRows}, cred.Material())
 	if err != nil {
 		return nil, failure(mysqlOpenCode(err), err)
 	}
@@ -163,6 +171,8 @@ func unquoted(s string) (string, bool) {
 	return out.String(), quote == 0
 }
 
+var beginReadOnly = []string{"SET SESSION TRANSACTION READ ONLY", "START TRANSACTION READ ONLY"}
+
 var housekeepingLimits = mysqlclient.Limits{Rows: 1, Bytes: 1024, CellBytes: 64}
 
 // Execute runs, in read_only, a statement in a transaction of its own that cannot write; the session is
@@ -176,7 +186,7 @@ func (c *mySQL) Execute(ctx context.Context, statement string, limits Limits) An
 			run = c.conn.ExecuteRead
 		}
 		defer c.undo()
-		for _, begin := range []string{"SET SESSION TRANSACTION READ ONLY", "START TRANSACTION READ ONLY"} {
+		for _, begin := range beginReadOnly {
 			if _, err := c.conn.Execute(ctx, begin, housekeepingLimits); err != nil || c.conn.Broken() {
 				if c.conn.Broken() {
 					return Answer{State: StateRefused, Code: codeConnectionLost}

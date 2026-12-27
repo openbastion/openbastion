@@ -97,28 +97,41 @@ func (c *Conn) execute(ctx context.Context, statement string, limits Limits, run
 		return nil, fmt.Errorf("%w: %w", ErrStatement, err)
 	}
 
-	// Asked to stop, the target has a moment to say how the statement ended; then the connection is cut.
+	var result *Result
+	asked, err := c.stoppable(ctx, func() (err error) {
+		result, err = run(statement, limits)
+		return err
+	})
+	if !c.broken {
+		c.settle(result, err != nil || asked)
+	}
+	return result, err
+}
+
+var nothing = Limits{Rows: 1, Bytes: 1, CellBytes: 1}
+
+// stoppable runs what ctx may stop, and says whether the target was asked to. Asked, it has a moment to
+// say how the statement ended; then the connection is cut.
+func (c *Conn) stoppable(ctx context.Context, run func() error) (asked bool, err error) {
 	stopped := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() {
 		defer close(stopped)
 		_ = c.conn.SetDeadline(time.Now().Add(cancelGrace))
 		_ = c.stopper.conn.SetDeadline(time.Now().Add(cancelGrace))
-		_, _ = c.stopper.query("KILL QUERY "+c.id, limits)
+		_, _ = c.stopper.query("KILL QUERY "+c.id, nothing)
 		_ = c.stopper.conn.SetDeadline(time.Time{})
 	})
-	result, err := run(statement, limits)
-	asked := !stop()
-	if asked {
+	err = run()
+	if asked = !stop(); asked {
 		<-stopped
 		_ = c.conn.SetDeadline(time.Time{})
 	}
 	var server *ServerError
 	if err != nil && !errors.As(err, &server) && !errors.Is(err, ErrNotARead) {
 		c.hangUp()
-		return nil, fmt.Errorf("%w: %w", ErrConnectionLost, err)
+		err = fmt.Errorf("%w: %w", ErrConnectionLost, err)
 	}
-	c.settle(result, err != nil || asked)
-	return result, err
+	return asked, err
 }
 
 // settle reads what the answer did not say. An error does not tell whether the transaction is still
@@ -142,7 +155,7 @@ func (c *Conn) settle(result *Result, unsure bool) {
 		if !unsure || c.broken {
 			return
 		}
-		err := c.aside(func() error { _, err := c.query("DO 0", Limits{Rows: 1, Bytes: 1, CellBytes: 1}); return err })
+		err := c.aside(func() error { _, err := c.query("DO 0", nothing); return err })
 		var server *ServerError
 		unsure = errors.As(err, &server) && server.Code == Interrupted
 	}
@@ -159,7 +172,7 @@ func (c *Conn) RunsBlocks() (bool, error) {
 	}
 	blocks := true
 	err := c.aside(func() error {
-		if _, err := c.query("SET SESSION sql_mode = ''", Limits{Rows: 1, Bytes: 1, CellBytes: 1}); err != nil {
+		if _, err := c.query("SET SESSION sql_mode = ''", nothing); err != nil {
 			return err
 		}
 		err := c.prepare("BEGIN NOT ATOMIC SELECT 1; END")
@@ -419,7 +432,7 @@ func (l *link) done(body []byte, result *Result, keep bool) (more bool, err erro
 }
 
 func (l *link) status(flags uint16) (more bool) {
-	l.inTx = flags&statusInTrans != 0
+	l.inTx, l.auto = flags&statusInTrans != 0, flags&statusAutocommit != 0
 	return flags&statusMore != 0
 }
 

@@ -1063,6 +1063,10 @@ export default {
           certificate: "Verify the server's certificate (sslmode=verify-full). If your client does not know the authority that signed it, ask your administrator for it; do not lower the check.",
           software: "Software that opens several connections must use a single one. In DBeaver: “Connection” then “Metadata”, separate connection “Never”.",
         },
+        mysql: {
+          certificate: "The check needs the authority that signed the server's certificate: add --ssl-ca with its file, which your administrator has. Do not lower the check: without it, the ticket may go to another server. The mariadb client is used the same way, with --ssl-verify-server-cert instead of --ssl-mode.",
+          software: "Software that opens several connections must use a single one. In DBeaver: “Connection” then “Metadata”, separate connection “Never”. For a MariaDB database, choose the MariaDB driver.",
+        },
         redis: {
           certificate: "redis-cli checks who signed the server's certificate, but not its name. With --cacert, give it your bastion's authority alone; ask your administrator for it.",
           software: "Software that opens several connections must use a single one, with version 2 of the protocol. Subscriptions and commands that wait are refused.",
