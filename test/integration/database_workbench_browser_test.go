@@ -45,7 +45,8 @@ func TestDatabaseWorkbench_InAHeadlessBrowser_AcrossRealProcesses(t *testing.T) 
 	servers := startMySQLTargets(t)
 	keys := startRedisTargets(t)
 	documents := startMongoDBTargets(t)
-	rig := startWorkbenchRig(t, 20680, admin, portal, servers[0].Authority, servers[1].Authority, keys[0].Authority, keys[1].Authority, documents[0].Authority, documents[1].Authority)
+	batches := startSQLServerTargets(t)
+	rig := startWorkbenchRig(t, 20680, admin, portal, servers[0].Authority, servers[1].Authority, keys[0].Authority, keys[1].Authority, documents[0].Authority, documents[1].Authority, batches[0].Authority, batches[1].Authority)
 	const hostile = `<img src=x onerror="window.hacked=1">`
 	rig.target.Psql(t, `CREATE TABLE public.notes (id int PRIMARY KEY, body text); INSERT INTO public.notes VALUES (7, '`+hostile+`'); GRANT ALL ON public.notes TO app;`)
 	connections := func() string {
@@ -276,6 +277,48 @@ func TestDatabaseWorkbench_InAHeadlessBrowser_AcrossRealProcesses(t *testing.T) 
 			waitUntil(t, 10*time.Second, "the change", func() bool {
 				return target.Shop(t, `[db.notes.findOne({_id: 7}).body, String(db.notes.findOne({_id: 7}).n), db.notes.countDocuments()]`) == `["l'atelier é","9007199254740993",1]`
 			})
+		})
+	}
+
+	for _, target := range batches {
+		t.Run("a cell changed on SQL Server "+target.Flavour, func(t *testing.T) {
+			target.Shop(t, "CREATE TABLE [a]]b] ([x]]y] nvarchar(20) NOT NULL PRIMARY KEY, body nvarchar(max), raw varbinary(8))\nINSERT INTO [a]]b] VALUES (N'l''é', N'"+hostile+"', 0x00ff), (N'other', N'kept', 0x01)")
+			_, session := rig.sqlserverAccount(t, target, "app", target.Fingerprint, "read_write")
+			page.call("Page.navigate", map[string]any{"url": rig.gateway.url + "/ui/"})
+			page.signIn("alice"+rig.run, "a-long-password")
+			page.showSession(session)
+			page.waitTrue("the session", `[...document.querySelectorAll("button")].some((b) => b.innerText.trim() === "Ouvrir l'atelier" && !b.disabled)`, 15*time.Second)
+			page.clickButton("Ouvrir l'atelier")
+			page.waitTrue("the tables", `[...document.querySelectorAll('nav button')].some((b) => b.innerText.startsWith("a]b"))`, 30*time.Second)
+			page.eval(`[...document.querySelectorAll('nav button')].find((b) => b.innerText.startsWith("a]b")).click(), true`)
+			page.waitTrue("its key", shows("PRIMARY KEY ([x]]y])"), 15*time.Second)
+			page.clickButton("Voir les lignes")
+			page.waitTrue("the rows", shows("onerror"), 15*time.Second)
+			if got := string(page.eval(`window.hacked === undefined && !document.querySelector('[role="tabpanel"] img')`)); got != "true" {
+				t.Error("a value of the target became part of the page")
+			}
+			injectPortalAxe(t, page, root)
+			for _, width := range []int{390, 1400} {
+				page.viewport(width, 1000)
+				time.Sleep(300 * time.Millisecond)
+				page.eval(`document.querySelector('[data-slot="workbench-editor"]').scrollIntoView(), true`)
+				if found := evalString(t, page, `(async () => { const found = await axe.run(document.querySelector('[data-slot="workbench-editor"]').parentElement.parentElement); return JSON.stringify(found.violations.map((v) => [v.id, v.nodes[0].html])) })()`); found != "[]" {
+					t.Errorf("%d px: %s", width, found)
+				}
+				page.screenshot(page.dump, fmt.Sprintf("workbench-sqlserver-%s-%d.png", target.Flavour, width))
+			}
+			page.eval(`[...document.querySelectorAll('[role="tabpanel"] table button')].find((b) => b.innerText.includes("<img")).click(), true`)
+			page.waitTrue("the value", `!!document.querySelector('[role="dialog"]')`, 5*time.Second)
+			page.clickButton("Modifier")
+			page.waitTrue("the new value's field", `!!document.querySelector('[role="dialog"] textarea')`, 5*time.Second)
+			page.fill(`[role="dialog"] textarea`, `l'atelier \ é 你`)
+			page.clickButton("Exécuter cette requête")
+			waitUntil(t, 10*time.Second, "the change", func() bool {
+				return target.Shop(t, "SELECT CONCAT(body, '|', CONVERT(varchar(20), raw, 1)) FROM [a]]b] ORDER BY [x]]y]") == "l'atelier \\ é 你|0x00FF\nkept|0x01"
+			})
+			page.clickButton("Plan d'exécution")
+			page.waitTrue("the plan", `[...document.querySelectorAll("pre")].some((p) => p.textContent.includes("|--Clustered Index Scan"))`, 15*time.Second)
+			page.screenshot(page.dump, "workbench-sqlserver-"+target.Flavour+"-plan.png")
 		})
 	}
 

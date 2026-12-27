@@ -6,7 +6,7 @@ import { HighlightStyle, bracketMatching, ensureSyntaxTree, syntaxHighlighting }
 import { Compartment, EditorState, Prec, type Extension } from "@codemirror/state";
 import { EditorView, drawSelection, highlightActiveLine, keymap, lineNumbers } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
-import type { Dialect } from "./sql";
+import { batchAt, endsBatch, type Dialect } from "./sql";
 
 // The editor of the SQL workbench. It lives in a shadow root: the page's policy refuses the <style>
 // CodeMirror adds to a document, and allows the style sheets a shadow root adopts (ADR-0237,
@@ -45,9 +45,10 @@ const colours = HighlightStyle.define([
 ]);
 
 /** The statement at the cursor, as the grammar of the dialect cuts the text; the whole selection first. */
-export function statementAt(state: EditorState): string {
+export function statementAt(state: EditorState, dialect: Dialect): string {
   const { from, to, head } = state.selection.main;
   if (from !== to) return state.sliceDoc(from, to).trim();
+  if (dialect.batches) return batchAt(state.doc.toString(), head);
   const tree = ensureSyntaxTree(state, state.doc.length, 500);
   let found = "";
   for (let node = tree?.topNode.firstChild ?? null; node; node = node.nextSibling) {
@@ -96,16 +97,17 @@ export function SqlEditor({ ref, dialect, known, label, onRun }: { ref: Ref<SqlE
   useEffect(() => { view.current?.dispatch({ effects: compartments.current.label.reconfigure(EditorView.contentAttributes.of({ "aria-label": label })) }); }, [label]);
 
   useImperativeHandle(ref, () => ({
-    statement: () => (view.current ? statementAt(view.current.state) : ""),
+    statement: () => (view.current ? statementAt(view.current.state, dialect) : ""),
     add: (statement) => {
       const editor = view.current;
       if (!editor) return;
       const before = editor.state.doc.toString().trimEnd();
-      const insert = `${before === "" ? "" : before.endsWith(";") ? "\n" : ";\n"}${statement};`;
+      const [apart, end] = dialect.batches ? [endsBatch(before) ? "\n" : "\nGO\n", ""] : [before.endsWith(";") ? "\n" : ";\n", ";"];
+      const insert = `${before === "" ? "" : apart}${statement}${end}`;
       editor.dispatch({ changes: { from: before.length, to: editor.state.doc.length, insert }, selection: { anchor: before.length + insert.length }, scrollIntoView: true });
     },
     focus: () => view.current?.focus(),
-  }), []);
+  }), [dialect]);
 
   return <div ref={host} data-slot="workbench-editor" className="[height:12rem] min-w-0 overflow-hidden border border-edge-control rounded-md" />;
 }

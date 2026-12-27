@@ -6,6 +6,7 @@ require (
 	github.com/openbastion/openbastion/pkg/mtls v0.0.0
 	github.com/openbastion/openbastion/pkg/proxycore v0.0.0
 	go.mongodb.org/mongo-driver/v2 v2.11.0
+	golang.org/x/text v0.45.0
 )
 
 require (

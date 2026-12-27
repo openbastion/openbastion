@@ -15,7 +15,7 @@ const account = { id: "acc_db", name: "sales", username: "app", targetHost: "db.
 const field = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 describe("ADR-0237 a database account", () => {
-  it.each([["postgresql", "63", /SCRAM-SHA-256/], ["mysql", "64", /SHOW VIEW/], ["redis", "9", /utilisateur ACL/], ["mongodb", "63", /base « admin »/]])("is onboarded as %s with its database, and no host key nor rotation", async (protocol, longest, hint) => {
+  it.each([["postgresql", "63", /SCRAM-SHA-256/], ["mysql", "64", /SHOW VIEW/], ["redis", "9", /utilisateur ACL/], ["mongodb", "63", /base « admin »/], ["sqlserver", "128", /db_datareader/]])("is onboarded as %s with its database, and no host key nor rotation", async (protocol, longest, hint) => {
     const databaseName = protocol === "redis" ? "0" : "sales";
     const { api, calls } = fakeApi({ "GET /vault/accounts": page([]), "POST /vault/accounts": { status: 201 } });
     signedIn(api, <Accounts />);
@@ -44,7 +44,7 @@ describe("ADR-0237 a database account", () => {
     await waitFor(() => expect(calls.find((c) => c.method === "PUT")).toMatchObject({ path: "/vault/accounts/acc_db/database-mode", body: { databaseMode: "read_write" } }));
   });
 
-  it.each(["postgresql", "mysql", "redis", "mongodb"])("of %s is reported while no certificate is pinned", (protocol) => {
+  it.each(["postgresql", "mysql", "redis", "mongodb", "sqlserver"])("of %s is reported while no certificate is pinned", (protocol) => {
     const mine = { ...account, protocol };
     const t = ((key: string) => key) as never;
     expect(findingsFor([mine], 0, t)[0].reasons.map((r) => r.text)).toEqual(["security.reasons.tls"]);
@@ -55,7 +55,7 @@ describe("ADR-0237 a database account", () => {
 describe("ADR-0237 a database session", () => {
   const session: Session = { id: "sess_1", status: "active", protocol: "postgresql", requestedBy: "alice", privilegedAccountId: "acc_db", justification: "j", breakGlass: false, createdAt: "2026-12-26T10:00:00Z", expiresAt: "2030-01-01T00:00:00Z" };
 
-  it.each(["postgresql", "mysql", "redis", "mongodb"])("of %s opens its workbench for its holder alone", (protocol) => {
+  it.each(["postgresql", "mysql", "redis", "mongodb", "sqlserver"])("of %s opens its workbench for its holder alone", (protocol) => {
     const open = vi.fn();
     const detail = (open: () => void) => <SessionDetail session={{ ...session, protocol }} onOpenScreen={vi.fn()} onOpenWorkbench={open} onTerminate={vi.fn()} />;
     const button = () => screen.getByRole("button", { name: "Ouvrir l'atelier" }) as HTMLButtonElement;

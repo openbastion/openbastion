@@ -1,6 +1,6 @@
 # ADR-0237 — Une base de données s'interroge depuis la console : le navigateur envoie une requête, et seul le Database Proxy parle à la cible
 
-**Statut** `Accepté` · proposé et accepté le 26 décembre 2026 par le propriétaire du projet (« Accepter ADR-0237 »), avec les cinq propositions de fin de document ; incréments (a) à (d) mis en œuvre le même jour. Demande d'origine : (« rédige l'ADR du Database Proxy avec : SQL workbench in the console, Redis Workbench in the console, Mongo workbench, etc. ») · catégorie : Proxy base de données
+**Statut** `Accepté` · proposé et accepté le 26 décembre 2026 par le propriétaire du projet (« Accepter ADR-0237 »), avec les cinq propositions de fin de document ; incréments (a) à (d) mis en œuvre le même jour, (e) le 27 décembre 2026. Demande d'origine : (« rédige l'ADR du Database Proxy avec : SQL workbench in the console, Redis Workbench in the console, Mongo workbench, etc. ») · catégorie : Proxy base de données
 
 **Contexte** — GAP-002 : aucune session ne peut s'ouvrir vers une base de données. ADR-0139 (accepté) cadre un proxy pour les clients PostgreSQL natifs, ADR-0140 (jamais accepté) ses contrats. Relevé dans le code le 26 décembre 2026 :
 
@@ -248,3 +248,25 @@ Mesuré sur MongoDB 7.0.50 (serveur seul) et 8.0.40 (membre d'un replica set) :
 - **Une commande arrêtée** ferme la connexion : `cancelled` pour une lecture, `unknown` pour le reste. Le proxy ajoute `maxTimeMS` un peu avant sa propre échéance, pour que la cible s'arrête d'elle-même.
 - **Modifier depuis l'écran** remplace un document entier, montré par une recherche sans projection. Un document coupé, ou dont une chaîne n'est pas du texte, ne se modifie pas : le réécrire en perdrait une partie.
 - **Sur un membre d'un replica set**, les lectures sont permises même s'il n'est pas primaire (`primaryPreferred`).
+
+**Précisions apportées par la mise en œuvre de l'incrément (e)** (27 décembre 2026)
+
+Mesuré sur SQL Server 2019 et 2025 (images Linux de Microsoft) :
+
+| Question | Constat |
+|---|---|
+| Un compte de lecture peut-il agir par un serveur lié ? | Oui, par `OPENQUERY`, alors que `sys.linked_logins` ne lui montre rien |
+| Que peut exécuter tout compte, sans qu'on lui donne rien ? | 1743 objets livrés dans `master`, 15 dans `msdb` |
+| Que laisse un lot arrêté ? | Sa transaction ouverte et ses verrous, jusqu'à la remise à neuf de la connexion |
+| TLS en enregistrements de taille variable (réglage par défaut de Go) | le serveur coupe un lot de plusieurs paquets |
+| `SHOWPLAN` | n'est pas donné par `db_datareader` |
+
+- **Le client est écrit ici** (`internal/tdsclient`, TDS 7.4), au lieu de `go-mssqldb`, accepté avec l'ADR. Ce pilote charge une cellule entière en mémoire, jusqu'à 2 Go, et suit une redirection. Une seule dépendance s'ajoute au proxy, `golang.org/x/text` v0.45.0, déjà utilisée par d'autres services, pour les pages de codes.
+- **Une redirection demandée par le serveur est refusée**, à l'ouverture comme pendant un lot : le proxy n'ouvre jamais une seconde connexion.
+- **TLS avant tout** : sans chiffrement complet, la connexion est refusée avant que le nom du compte parte. TLS 1.2, car TDS 7.4 n'en connaît pas d'autre ; TDS 8 strict n'est pas pris en charge.
+- **`read_only`** : le proxy lit les droits du compte sur le serveur et dans chaque base accessible, et n'admet qu'une liste fermée de lectures. Ce qu'il ne connaît pas compte comme une écriture. À cause du premier constat, un serveur lié utilisable, ou `Ad Hoc Distributed Queries` actif, fait refuser le compte. Les objets livrés et ouverts à `public` sont admis, sauf une liste de procédures dangereuses.
+- **Après chaque lot de `read_only`**, la connexion est remise à neuf : ni transaction, ni verrou, ni table temporaire, ni réglage, ni base choisie ne reste. Quand l'écran a tout ce qu'il peut montrer, le proxy demande l'arrêt du lot. En `read_write`, le lot va à son terme.
+- **Un lot est une seule entrée de l'enregistrement.** Seul son premier résultat est montré. Une erreur ou un arrêt n'annule pas ce qu'il a déjà fait, sauf dans une transaction ; l'écran le dit.
+- **`GO`** est un mot des outils, pas du serveur : l'éditeur découpe le texte sur ces lignes et envoie un lot à la fois.
+- **Le plan** est demandé sous la forme `SET SHOWPLAN_ALL ON`, `GO`, puis le lot ; le proxy reconnaît ce début exact, demande le plan sans exécuter, puis remet le réglage.
+- **SQL Server 2017 au moins** pour les index et les contraintes de l'explorateur (`STRING_AGG`).

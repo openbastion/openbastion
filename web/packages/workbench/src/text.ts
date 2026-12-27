@@ -79,6 +79,13 @@ const redisFr = {
   willRun: "Commande qui sera exécutée", runThis: "Exécuter cette commande", notChanged: "Une valeur tronquée ou binaire ne se modifie pas ici.",
 };
 
+// What SQL Server does its own way: it has no read-only transaction, and runs batches.
+const sqlserverFr = {
+  modeHint: { read_only: "Les droits de ce compte ont été contrôlés à l'ouverture : il ne peut que lire. Ce qu'un lot laisse ouvert est annulé.", read_write: fr.modeHint.read_write },
+  runHint: "Ctrl+Entrée ou ⌘+Entrée exécute le lot où se trouve le curseur, ou la sélection. Une ligne GO sépare deux lots. Seul le premier résultat d'un lot est montré. Ce qu'un lot a fait avant une erreur ou un arrêt est gardé, sauf dans une transaction.",
+  truncated: "Résultat incomplet : le lot a rendu plus que ce qui est montré.",
+};
+
 // What the workbench of MongoDB says its own way, and what it alone says.
 const mongoFr = {
   modeHint: { read_only: "Seules des commandes de lecture sont envoyées, sans JavaScript.", read_write: fr.modeHint.read_write },
@@ -180,6 +187,12 @@ const redisEn: typeof redisFr = {
   willRun: "Command that will run", runThis: "Run this command", notChanged: "A value that is cut or binary is not changed here.",
 };
 
+const sqlserverEn: typeof sqlserverFr = {
+  modeHint: { read_only: "The rights of this account were checked on opening: it can only read. What a batch leaves open is rolled back.", read_write: en.modeHint.read_write },
+  runHint: "Ctrl+Enter or ⌘+Enter runs the batch at the cursor, or the selection. A line that says GO parts two batches. Only the first result of a batch is shown. What a batch did before an error or a stop is kept, unless in a transaction.",
+  truncated: "Incomplete result: the batch gave more than what is shown.",
+};
+
 const mongoEn: typeof mongoFr = {
   modeHint: { read_only: "Only commands that read are sent, without JavaScript.", read_write: en.modeHint.read_write },
   recorded: "Every command is recorded, the explorer's included. Results are not. Leaving this page closes the connections.",
@@ -204,6 +217,7 @@ const mongoEn: typeof mongoFr = {
   willRun: "Command that will run", runThis: "Run this command",
 };
 
+export const sqlserverText = (language: WorkbenchLanguage): WorkbenchText => (language === "en" ? { ...en, ...sqlserverEn } : { ...fr, ...sqlserverFr });
 export const mongoText = (language: WorkbenchLanguage): MongoText => (language === "en" ? { ...en, ...mongoEn } : { ...fr, ...mongoFr });
 export const redisText = (language: WorkbenchLanguage): RedisText => (language === "en" ? { ...en, ...redisEn } : { ...fr, ...redisFr });
 export const workbenchText = (language: WorkbenchLanguage): WorkbenchText => (language === "en" ? en : fr);
