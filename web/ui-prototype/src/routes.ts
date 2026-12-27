@@ -37,6 +37,7 @@ export type RouteId =
   | "policies"
   | "audit"
   | "portal"
+  | "requests"
   | "profile"
   | "nexus-ssh"
   | "nexus-rdp";
@@ -70,6 +71,7 @@ export const ROUTES: PrototypeRoute[] = [
   { id: "policies", path: "/politiques", label: "Politiques & sécurité", description: "MFA, DLP, shadowing, horaires", group: "pilotage", icon: Sliders },
   { id: "audit", path: "/journal-audit", label: "Journal d'audit", description: "Événements et corrélation", group: "pilotage", icon: List },
   { id: "portal", path: "/portail", label: "Portail — Mes accès", description: "Reprise rapide et cibles", group: "portail", icon: Home },
+  { id: "requests", path: "/demandes-acces", label: "Demandes d’accès", description: "Créer et suivre ses demandes", group: "portail", icon: Key },
   { id: "profile", path: "/profil", label: "Profil & WebAuthn", description: "Préférences et enrôlement", group: "portail", icon: User },
   { id: "nexus-ssh", path: "/nexus-ssh", label: "Nexus SSH", description: "Terminal & SFTP (maquette portée)", group: "sessions", icon: Terminal },
   { id: "nexus-rdp", path: "/nexus-rdp", label: "Nexus RDP", description: "Bureau distant (maquette portée)", group: "sessions", icon: Monitor },

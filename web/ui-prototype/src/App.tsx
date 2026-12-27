@@ -26,6 +26,7 @@ import { IdentitiesScreen } from "./screens/IdentitiesScreen";
 import { PoliciesScreen } from "./screens/PoliciesScreen";
 import { AuditScreen } from "./screens/AuditScreen";
 import { PortalScreen } from "./screens/PortalScreen";
+import { AccessRequestsScreen } from "./screens/AccessRequestsScreen";
 import { ProfileScreen } from "./screens/ProfileScreen";
 import { NexusSshScreen } from "./screens/NexusSshScreen";
 import { NexusRdpScreen } from "./screens/NexusRdpScreen";
@@ -132,6 +133,8 @@ export function App() {
         return <AuditScreen />;
       case "portal":
         return <PortalScreen />;
+      case "requests":
+        return <AccessRequestsScreen />;
       case "profile":
         return <ProfileScreen />;
       case "nexus-ssh":

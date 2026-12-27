@@ -881,3 +881,60 @@
   font-family: var(--font-mono);
   font-size: 0.68rem;
 }
+
+/* ---------- 19 · Portail : demandes d'accès ---------- */
+.access-request-form,
+.access-request-list {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.access-request-form__row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.access-request-form__footer {
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.access-request-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-width: 0;
+  padding: 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.access-request-item__main { min-width: 0; }
+.access-request-item__title { flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.access-request-item__main .hint { overflow-wrap: anywhere; }
+
+/* Audit Explorer : identifiants longs et valeurs arbitraires ne doivent jamais
+   élargir la grille de détail ; le tableau garde son défilement horizontal dédié. */
+.audit-detail {
+  grid-template-columns: minmax(7.5rem, 0.32fr) minmax(0, 1fr);
+  min-width: 0;
+}
+.audit-detail dt,
+.audit-detail dd { min-width: 0; }
+.audit-detail dd,
+.audit-detail dd.mono {
+  overflow-wrap: anywhere;
+  word-break: normal;
+  white-space: normal;
+}
+
+@media (max-width: 560px) {
+  .access-request-form__row { grid-template-columns: minmax(0, 1fr); }
+  .access-request-item { align-items: flex-start; flex-direction: column; }
+  .audit-detail { grid-template-columns: minmax(0, 1fr); gap: 0.25rem 0; }
+  .audit-detail dd { margin: 0 0 0.65rem; }
+}

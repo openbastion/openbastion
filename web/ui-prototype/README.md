@@ -16,7 +16,7 @@ transferts, replay, step-up MFA, approbation de connexion.
 - Aucune action simulée ne déclenche de fausse opération backend ; l'interface n'annonce jamais un
   succès avant une confirmation serveur (transfert : résultat inconnu sans accusé).
 
-## Écrans (18)
+## Écrans (19)
 
 | # | Écran | Route | Ce qui est pilotable |
 | --- | --- | --- | --- |
@@ -38,6 +38,7 @@ transferts, replay, step-up MFA, approbation de connexion.
 | 16 | Compte : profil & WebAuthn | `#/profil` | Identité, disponibilité, déconnexion SSO confirmée, préférences RDP, clés MFA, assistant WebAuthn en 4 étapes |
 | 17 | Sessions : Nexus SSH | `#/nexus-ssh` | Hub SSH (dossiers, épinglés, recherche, grille/liste, connexion rapide, nouvel hôte, trousseau de clés, ssh-agent), terminal multiplexé (onglets, split, broadcast, snippets, tunnels), SFTP et commandes simulées |
 | 18 | Sessions : Nexus RDP | `#/nexus-rdp` | Hub RDP (dossiers, épinglés, recherche, adresse ad hoc, tunnels, réveil, identifiants), session avec HUD (télémétrie, plein écran, clavier, presse-papiers, fichiers distants, redirections, reconnexion) |
+| 19 | Portail : demandes d’accès | `#/demandes-acces` | Formulaire avec ressource du catalogue, durée, ticket, justification obligatoire, validation locale et historique de demandes simulé ; aucune soumission backend |
 
 Les écrans 17 et 18 sont les maquettes Nexus SSH et Nexus RDP, portées depuis les prototypes
 autonomes `web/nexus-ssh-prototype` et `web/nexus-rdp-prototype` (supprimés du dépôt) vers le design
