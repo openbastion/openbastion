@@ -35,11 +35,7 @@ const MODE_BANNER: Record<InterventionMode, string> = {
   exclusive: "Contrôle exclusif — vos entrées sont suspendues (simulé)",
 };
 
-const MODE_DESCRIPTION: Record<InterventionMode, string> = {
-  shadow: "lecture seule du flux, aucune entrée n'est transmise à la cible",
-  shared: "l'administrateur et l'utilisateur partagent le contrôle",
-  exclusive: "les entrées de l'utilisateur sont suspendues pendant l'intervention",
-};
+
 
 const OBSERVATION_LINES = [
   "production=# select pid, state from pg_stat_activity where state <> 'idle';",
@@ -70,6 +66,10 @@ export function ShadowingScreen({ onNavigate }: { onNavigate: (id: RouteId) => v
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const missing: string[] = [];
+    if (mode !== "shadow") {
+      setFormError("Prise en main désactivée : les prérequis ADR-0206 ne sont pas validés. Seule l'observation en lecture seule est disponible.");
+      return;
+    }
     if (!justification.trim()) missing.push("motif");
     if (!ticket.trim()) missing.push("ticket");
     if (missing.length > 0) {
@@ -83,8 +83,8 @@ export function ShadowingScreen({ onNavigate }: { onNavigate: (id: RouteId) => v
   function afterStepUp() {
     setStepUpOpen(false);
     setStatus("pending_consent");
-    record(`Second facteur vérifié (simulé) — ${MODE_LABEL[mode]}`);
-    record("Demande envoyée — en attente du consentement de l'utilisateur");
+    record(`Step-up de démonstration terminé — ${MODE_LABEL[mode]}`);
+    record("Étape locale de consentement affichée — aucune requête réseau envoyée");
   }
 
   function reset() {
@@ -93,6 +93,7 @@ export function ShadowingScreen({ onNavigate }: { onNavigate: (id: RouteId) => v
     setJustification("");
     setTicket("");
     setFormError(undefined);
+    setStepUpOpen(false);
     setHistory([]);
   }
 
@@ -101,11 +102,10 @@ export function ShadowingScreen({ onNavigate }: { onNavigate: (id: RouteId) => v
       <PageHeader
         eyebrow="Chapitre 04 · Sessions"
         title="Supervision et shadowing"
-        subtitle="Observation en lecture seule et prise en main partagée ou exclusive — données simulées."
+        subtitle="Observation en lecture seule — les modes de prise en main restent indisponibles tant que les garde-fous ADR-0206 ne sont pas validés."
         hints={[
-          "L'observation (ADR-0205) est en lecture seule : aucune entrée n'est injectée.",
-          "La prise en main (ADR-0206) est partagée ou exclusive : motif et ticket obligatoires, Step-Up MFA, durée maximale, notification ou consentement de l'utilisateur.",
-          "Une bannière persistante informe l'utilisateur du mode et de l'identité de l'administrateur ; le serveur réévalue chaque autorisation.",
+          "L'observation (ADR-0205) est strictement en lecture seule ; cette maquette ne transmet aucune entrée à la cible.",
+          "Les modes partagés et exclusifs restent désactivés : canal d'entrée RDP/VNC, attribution des entrées et enregistrements au demandeur réel et à l'administrateur opérateur, bandeau persistant visible avec consentement explicite, et restitution E2E doivent être livrés et testés (ADR-0206).",
         ]}
       />
 
@@ -149,30 +149,32 @@ export function ShadowingScreen({ onNavigate }: { onNavigate: (id: RouteId) => v
                   <Badge tone="ok">ADR-0205</Badge>
                 </span>
               </label>
-              <label className="radio-card">
+              <label className="radio-card radio-card--disabled">
                 <input
                   type="radio"
                   name="shadow-mode"
                   value="shared"
+                  disabled
                   checked={mode === "shared"}
                   onChange={() => setMode("shared")}
                 />
                 <span>
-                  <strong>Contrôle partagé (Shared Take-Over)</strong> — administrateur et utilisateur agissent.{" "}
-                  <Badge tone="info">ADR-0206</Badge>
+                  <strong>Contrôle partagé (Shared Take-Over)</strong> — non disponible tant que les prérequis ne sont pas validés.{" "}
+                  <Badge tone="warn">Désactivé · ADR-0206</Badge>
                 </span>
               </label>
-              <label className="radio-card">
+              <label className="radio-card radio-card--disabled">
                 <input
                   type="radio"
                   name="shadow-mode"
                   value="exclusive"
+                  disabled
                   checked={mode === "exclusive"}
                   onChange={() => setMode("exclusive")}
                 />
                 <span>
-                  <strong>Contrôle exclusif (Exclusive Take-Over)</strong> — entrées de l'utilisateur suspendues.{" "}
-                  <Badge tone="warn">ADR-0206</Badge>
+                  <strong>Contrôle exclusif (Exclusive Take-Over)</strong> — non disponible tant que les prérequis ne sont pas validés.{" "}
+                  <Badge tone="warn">Désactivé · ADR-0206</Badge>
                 </span>
               </label>
             </fieldset>
@@ -214,54 +216,53 @@ export function ShadowingScreen({ onNavigate }: { onNavigate: (id: RouteId) => v
               </div>
             </div>
 
-            {formError ? <Callout tone="danger">{formError}</Callout> : null}
+            <Callout tone="warning">Les modes de contrôle partagé et exclusif sont volontairement indisponibles. Ils ne seront réactivés qu'après validation du canal d'entrée RDP/VNC, de l'attribution des entrées/enregistrements aux identités réelles, du bandeau persistant avec consentement explicite et de la restitution E2E (ADR-0206).</Callout>
+            {formError ? <Callout tone="danger" role="alert">{formError}</Callout> : null}
 
             <div className="row">
               <Button type="submit" variant="primary">
-                <Eye size={15} /> Demander — {MODE_LABEL[mode]}
+                <Eye size={15} /> Préparer l'observation (maquette)
               </Button>
             </div>
             <p className="hint">
-              Un second facteur (step-up MFA) est demandé avant l'envoi. L'interface n'annonce jamais « contrôle
-              obtenu » avant la confirmation du serveur et le consentement ou la notification de l'utilisateur.
+              Un défi step-up de démonstration est affiché avant le parcours local. Aucun facteur réel n'est vérifié et aucune demande n'est envoyée au serveur.
             </p>
           </form>
         </Surface>
       ) : null}
 
       {status === "pending_consent" ? (
-        <Surface aria-label="Demande envoyée">
+        <Surface aria-label="Étape locale de consentement">
           <div className="stack-sm">
             <Callout tone="info">
-              Demande envoyée — <strong>en attente du consentement de l'utilisateur</strong> (mode explicite) pour{" "}
-              {MODE_LABEL[mode]}. Aucune image n'est affichée tant que l'accord n'est pas donné.
+              Étape de démonstration — <strong>choix de consentement simulé</strong> pour l'observation de {session.requester}. Aucune demande réseau n'a été envoyée et aucune image réelle n'est ouverte.
             </Callout>
             <p className="hint">
-              Dans la maquette, choisissez la réponse de l'utilisateur pour parcourir les états :
+              Choisissez un état local pour parcourir les écrans de démonstration :
             </p>
             <div className="row">
               <Button
                 variant="primary"
                 onClick={() => {
                   setStatus("active");
-                  record(`Consentement donné — ${MODE_LABEL[mode]} actif`);
+                  record("État local : consentement de démonstration sélectionné pour l'observation");
                 }}
               >
-                L'utilisateur consent (simulé)
+                Consentement de démonstration
               </Button>
               <Button
                 variant="danger"
                 onClick={() => {
                   setStatus("rejected");
-                  record("Refusée par l'utilisateur");
+                  record("État local : refus de démonstration sélectionné");
                 }}
               >
-                L'utilisateur refuse (simulé)
+                Refus de démonstration
               </Button>
               <Button
                 onClick={() => {
                   setStatus("expired");
-                  record("Expirée sans réponse");
+                  record("État local : expiration de démonstration sélectionnée");
                 }}
               >
                 Laisser expirer (simulé)
@@ -269,7 +270,7 @@ export function ShadowingScreen({ onNavigate }: { onNavigate: (id: RouteId) => v
               <Button
                 onClick={() => {
                   setStatus("ended");
-                  record("Demande retirée avant réponse");
+                  record("État local : parcours retiré avant la réponse de démonstration");
                 }}
               >
                 Retirer la demande (simulé)
@@ -280,10 +281,10 @@ export function ShadowingScreen({ onNavigate }: { onNavigate: (id: RouteId) => v
       ) : null}
 
       {status === "active" ? (
-        <Surface aria-label="Intervention active">
+        <Surface aria-label="Observation en lecture seule simulée">
           <div className="stack-sm">
             <Callout tone={mode === "shadow" ? "success" : "warning"}>
-              {MODE_LABEL[mode]} actif — {MODE_DESCRIPTION[mode]} (simulé).
+              Observation de démonstration — lecture seule du contenu fictif. Aucune entrée n'est transmise à une cible et aucune session réelle n'est ouverte.
             </Callout>
             <MockScreen
               title={`${MODE_LABEL[mode]} — ${session.account}`}
@@ -305,14 +306,14 @@ export function ShadowingScreen({ onNavigate }: { onNavigate: (id: RouteId) => v
                 background: "var(--surface-2)",
               }}
             >
-              <strong style={{ fontSize: "0.84rem" }}>Côté utilisateur — bannière persistante (simulé)</strong>
+              <strong style={{ fontSize: "0.84rem" }}>Aperçu de notification — illustration locale uniquement</strong>
               <p className="secondary small">
                 « {session.requester} : {MODE_LABEL[mode]} par <strong>@{ADMIN_NAME}</strong> — mode{" "}
                 <strong>{mode === "shadow" ? "Observation" : mode === "shared" ? "Partagé" : "Exclusif"}</strong> —
                 motif : {justification.trim()} — ticket {ticket.trim()} — durée maximale {duration} min. »
               </p>
               <p className="hint">
-                Selon la politique locale, l'utilisateur peut reprendre le contrôle ou signaler l'intervention.
+                Illustration statique uniquement : aucun bandeau n'est envoyé à un poste utilisateur et aucune reprise de contrôle n'est exécutée.
               </p>
             </div>
 
@@ -324,7 +325,7 @@ export function ShadowingScreen({ onNavigate }: { onNavigate: (id: RouteId) => v
                   record(`${MODE_LABEL[mode]} terminé`);
                 }}
               >
-                Mettre fin à l'intervention
+                Terminer le parcours local
               </Button>
               {mode !== "shadow" ? (
                 <Button
@@ -340,15 +341,14 @@ export function ShadowingScreen({ onNavigate }: { onNavigate: (id: RouteId) => v
                 variant="ghost"
                 onClick={() => record("Signalement utilisateur enregistré (simulé)")}
               >
-                Signaler l'intervention (utilisateur)
+                Ajouter un signalement fictif
               </Button>
               <Button variant="ghost" onClick={() => onNavigate("clipboard")}>
                 Voir les politiques presse-papiers
               </Button>
             </div>
             <p className="hint">
-              En production, chaque transition (début, refus, reprise, fin, expiration) est décidée par le serveur et
-              inscrite à l'audit ; rien n'est accordé sans confirmation.
+              En production, chaque transition est décidée et auditée par le serveur. Cette maquette ne démarre aucun flux réel et n'écrit aucun événement d'audit.
             </p>
           </div>
         </Surface>
@@ -356,18 +356,17 @@ export function ShadowingScreen({ onNavigate }: { onNavigate: (id: RouteId) => v
 
       {status === "rejected" ? (
         <Callout tone="danger" role="status">
-          Demande refusée — l'utilisateur a refusé l'intervention (simulé). Aucune image n'a été affichée.
+          Refus de démonstration sélectionné — aucun consentement réel n'a été demandé et aucune image n'a été affichée.
         </Callout>
       ) : null}
       {status === "expired" ? (
         <Callout tone="warning" role="status">
-          Demande expirée sans réponse — aucune intervention n'a eu lieu (simulé).
+          État « expiré » sélectionné dans la maquette — aucune demande réelle ni intervention n'a eu lieu.
         </Callout>
       ) : null}
       {status === "ended" ? (
         <Callout tone="info" role="status">
-          Intervention terminée — la session continue. Le début, la fin et la reprise éventuelle sont inscrits à
-          l'audit (simulé).
+          Parcours d'observation terminé dans la maquette — aucune session réelle n'a été modifiée et aucun événement d'audit n'a été écrit.
         </Callout>
       ) : null}
 
@@ -380,7 +379,7 @@ export function ShadowingScreen({ onNavigate }: { onNavigate: (id: RouteId) => v
       {history.length > 0 ? (
         <Surface aria-label="Journal des états">
           <div className="stack-sm">
-            <h2 className="surface__title">Journal des états (simulé)</h2>
+            <h2 className="surface__title">Historique local de démonstration</h2>
             <ol className="history-list">
               {history.map((entry, index) => (
                 <li key={`${index}-${entry}`}>{entry}</li>

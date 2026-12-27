@@ -127,3 +127,15 @@ Le prototype distingue désormais les familles de viewport au-delà du simple co
 - **Très petit mobile (≤ 380 px)** : marges et modales resserrées, pied de modale et navigation de chapitre en colonne.
 
 L'Audit Explorer présente un tableau sur desktop/tablette et des cartes d'événements sélectionnables sur mobile. Les deux vues partagent les mêmes filtres, sélection et détail ; le tableau n'est pas simplement réduit à une largeur illisible. Le rapport [`phase-5-lot-2-responsive.md`](../../docs/ui/proposition-ui-ux/phase-5-lot-2-responsive.md) décrit les choix et la matrice de vérification.
+
+## Interactions et workflows — Phase 5, Lot 3
+
+Le Lot 3 ajoute des transitions explicites et des retours vérifiables aux parcours du prototype :
+
+- **Sessions** : états de relecture locale, confirmation de fin de session, feedback global après fermeture du tiroir ; les états de verrouillage/fin sont locaux et ne prétendent pas interrompre un flux réel.
+- **Inspection / shadowing** : observation uniquement en lecture seule. La prise en main partagée/exclusive reste désactivée tant que les prérequis ADR-0206 (canal d'entrée RDP/VNC, attribution des entrées/enregistrements aux identités réelles, bandeau persistant et consentement explicite, restitution E2E) ne sont pas validés. Le step-up et les choix de consentement sont explicitement simulés.
+- **Demandes d'accès** : saisie, revue, confirmation d'un brouillon local, modification/réinitialisation et détail de l'historique fictif.
+- **Approbations** : confirmation obligatoire, motif de rejet, historique local, et scénarios 403/409/429/503 sans mutation trompeuse de l'état serveur.
+- **Audit** : sélection cohérente avec les filtres, masquage du détail hors filtre, copie avec fallback explicite et export annoncé comme simulé sans fichier.
+
+Le rapport [`phase-5-lot-3-interactions.md`](../../docs/ui/proposition-ui-ux/phase-5-lot-3-interactions.md) décrit les états, garde-fous et vérifications automatisées Chromium.

@@ -119,7 +119,7 @@ export function StepUpChallenge({
               />
               <p id="step-up-help" className="hint">
                 Maquette : le code {MFA_DEMO_SUCCESS_CODE} est accepté ; tout autre code consomme un essai (
-                {MFA_MAX_ATTEMPTS} au total).
+                {MFA_MAX_ATTEMPTS} au total). Aucun appel WebAuthn, challenge cryptographique ou contrôle d'identité réel n'est exécuté.
               </p>
             </div>
             {error ? <Callout tone="danger">{error}</Callout> : null}
@@ -128,7 +128,7 @@ export function StepUpChallenge({
               <Button onClick={() => setRemaining(0)} variant="ghost">
                 Simuler l'expiration
               </Button>
-              <Button onClick={verify}>Utiliser une clé de sécurité (WebAuthn)</Button>
+              <Button onClick={verify}>Simuler une clé de sécurité (WebAuthn)</Button>
               <Button type="submit" variant="primary">
                 Valider le code
               </Button>

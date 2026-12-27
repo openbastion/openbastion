@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Badge, Button, Callout, EmptyState, Input, Label, Select, Surface } from "../design/ui";
 import { Copy } from "../design/icons";
 import { PageHeader } from "../components/PageHeader";
@@ -46,19 +46,27 @@ export function AuditScreen() {
     });
   }, [period, type, actor, resultFilter, target, correlationFilter]);
 
-  const selected = AUDIT_EVENTS.find((event) => event.id === selectedId) ?? filtered[0] ?? AUDIT_EVENTS[0];
+  const selected = filtered.find((event) => event.id === selectedId) ?? filtered[0] ?? null;
+
+  useEffect(() => {
+    if (selected && selected.id !== selectedId) setSelectedId(selected.id);
+  }, [selected, selectedId]);
 
   function exportEvents(format: "json" | "csv") {
     setNotice(`Export ${format.toUpperCase()} (simulé) — ${filtered.length} événement(s) filtré(s). Aucun fichier n'est produit.`);
   }
 
   async function copyCorrelation() {
+    if (!selected) return;
     try {
-      await navigator.clipboard?.writeText(selected.correlationId);
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard API unavailable");
+      await navigator.clipboard.writeText(selected.correlationId);
       setCopied(true);
+      setNotice("Identifiant de corrélation copié dans le presse-papiers.");
       window.setTimeout(() => setCopied(false), 1600);
     } catch {
       setCopied(false);
+      setNotice("Copie indisponible dans ce contexte. Sélectionnez manuellement l'identifiant dans le détail.");
     }
   }
 
@@ -192,7 +200,7 @@ export function AuditScreen() {
                     <tr
                       key={event.id}
                       tabIndex={0}
-                      aria-selected={selected.id === event.id}
+                      aria-selected={selected?.id === event.id}
                       onClick={() => setSelectedId(event.id)}
                       onKeyDown={(keyEvent) => {
                         if (keyEvent.key === "Enter" || keyEvent.key === " ") {
@@ -233,7 +241,7 @@ export function AuditScreen() {
                   key={event.id}
                   type="button"
                   className="audit-event-card"
-                  aria-pressed={selected.id === event.id}
+                  aria-pressed={selected?.id === event.id}
                   onClick={() => setSelectedId(event.id)}
                 >
                   <span className="audit-event-card__top">
@@ -252,47 +260,49 @@ export function AuditScreen() {
         </>
       )}
 
-      <Surface
-        title="Détail de l'événement"
-        sub={
-          <>
-            <span className="mono">{selected.id}</span> · {selected.type}
-          </>
-        }
-        actions={
-          <Button size="sm" variant="ghost" onClick={copyCorrelation}>
-            <Copy size={14} /> {copied ? "Copié" : "Copier la corrélation"}
-          </Button>
-        }
-      >
-        <dl className="detail-list audit-detail">
-          <dt>Horodatage</dt>
-          <dd className="mono">{selected.at}</dd>
-          <dt>Acteur</dt>
-          <dd>{selected.actor}</dd>
-          <dt>Cible</dt>
-          <dd className="mono">{selected.target}</dd>
-          <dt>Résultat</dt>
-          <dd>
-            <Badge tone={AUDIT_RESULT_TONE[selected.result]}>{AUDIT_RESULT_LABEL[selected.result]}</Badge>
-          </dd>
-          <dt>Session</dt>
-          <dd className="mono">{selected.sessionId ?? "—"}</dd>
-          <dt>Corrélation</dt>
-          <dd className="mono">{selected.correlationId}</dd>
-          {Object.entries(selected.details).map(([key, value]) => (
-            <div key={key} style={{ display: "contents" }}>
-              <dt>{key}</dt>
-              <dd className="mono">{value}</dd>
-            </div>
-          ))}
-        </dl>
-        <div className="row" style={{ marginTop: "0.8rem" }}>
-          <Button size="sm" variant="primary" onClick={() => setCorrelationFilter(selected.correlationId)}>
-            Voir tous les événements de cette corrélation
-          </Button>
-        </div>
-      </Surface>
+      {selected ? (
+        <Surface
+          title="Détail de l'événement"
+          sub={
+            <>
+              <span className="mono">{selected.id}</span> · {selected.type}
+            </>
+          }
+          actions={
+            <Button size="sm" variant="ghost" onClick={copyCorrelation}>
+              <Copy size={14} /> {copied ? "Copié" : "Copier la corrélation"}
+            </Button>
+          }
+        >
+          <dl className="detail-list audit-detail">
+            <dt>Horodatage</dt>
+            <dd className="mono">{selected.at}</dd>
+            <dt>Acteur</dt>
+            <dd>{selected.actor}</dd>
+            <dt>Cible</dt>
+            <dd className="mono">{selected.target}</dd>
+            <dt>Résultat</dt>
+            <dd>
+              <Badge tone={AUDIT_RESULT_TONE[selected.result]}>{AUDIT_RESULT_LABEL[selected.result]}</Badge>
+            </dd>
+            <dt>Session</dt>
+            <dd className="mono">{selected.sessionId ?? "—"}</dd>
+            <dt>Corrélation</dt>
+            <dd className="mono">{selected.correlationId}</dd>
+            {Object.entries(selected.details).map(([key, value]) => (
+              <div key={key} style={{ display: "contents" }}>
+                <dt>{key}</dt>
+                <dd className="mono">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="row" style={{ marginTop: "0.8rem" }}>
+            <Button size="sm" variant="primary" onClick={() => setCorrelationFilter(selected.correlationId)}>
+              Voir tous les événements de cette corrélation
+            </Button>
+          </div>
+        </Surface>
+      ) : null}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Badge,
   Button,
@@ -105,6 +105,8 @@ export function SessionsScreen({
   const [text, setText] = useState("");
   const [windowFilter, setWindowFilter] = useState<WindowFilter>("24h");
   const [readCount, setReadCount] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshTimer = useRef<number | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(initialDrawerOpen);
   const [selectedId, setSelectedId] = useState<string>(SESSIONS[0].id);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>("summary");
@@ -113,6 +115,20 @@ export function SessionsScreen({
   const [lockedIds, setLockedIds] = useState<string[]>([]);
   const [actionNotice, setActionNotice] = useState<string>();
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => () => {
+    if (refreshTimer.current !== null) window.clearTimeout(refreshTimer.current);
+  }, []);
+
+  function refreshSnapshot() {
+    if (refreshing) return;
+    setRefreshing(true);
+    refreshTimer.current = window.setTimeout(() => {
+      setReadCount((count) => count + 1);
+      setRefreshing(false);
+      refreshTimer.current = null;
+    }, 350);
+  }
 
   const gateways = useMemo(() => Array.from(new Set(SESSIONS.map((session) => session.gateway))), []);
   const trimmed = text.trim();
@@ -203,18 +219,18 @@ export function SessionsScreen({
   function terminateSelected() {
     setTerminatedIds((ids) => (ids.includes(selected.id) ? ids : [...ids, selected.id]));
     setConfirmOpen(false);
-    setActionNotice("Session terminée (simulé) — le serveur confirmerait la coupure avant tout succès.");
+    setActionNotice("État local de la maquette : session marquée terminée. Aucun appel réseau n'a été émis et aucune session réelle n'a été interrompue.");
   }
 
   function toggleLock() {
     const canRestore = isLocked || underIntervention;
     if (canRestore) {
       setLockedIds((ids) => ids.filter((id) => id !== selected.id));
-      setActionNotice("Contrôle restitué à l'utilisateur (simulé).");
+      setActionNotice("État local de la maquette : indicateur de contrôle réinitialisé. Aucune commande n'a été envoyée au proxy.");
       return;
     }
     setLockedIds((ids) => [...ids, selected.id]);
-    setActionNotice("Session verrouillée (simulé) — l'utilisateur est informé et l'action est auditée.");
+    setActionNotice("État local de la maquette : session marquée verrouillée. Aucun verrouillage réel, notification utilisateur ou événement d'audit n'a été déclenché.");
   }
 
   async function copySessionId() {
@@ -239,8 +255,8 @@ export function SessionsScreen({
           "Les actions d'intervention ne sont proposées que selon les permissions renvoyées par l'API ; le serveur réévalue chaque demande.",
         ]}
         actions={
-          <Button variant="primary" onClick={() => setReadCount((count) => count + 1)}>
-            <Refresh size={15} /> Actualiser (simulé)
+          <Button variant="primary" disabled={refreshing} onClick={refreshSnapshot}>
+            <Refresh size={15} /> {refreshing ? "Actualisation locale…" : "Actualiser (simulé)"}
           </Button>
         }
       />
@@ -249,6 +265,10 @@ export function SessionsScreen({
         <span className="pulse-dot" style={{ color: "var(--ok)" }} aria-hidden="true" />
         Dernière lecture : {SIMULATED_READ_LABEL} (simulée). Actualisée {readCount} fois dans cette maquette.
       </p>
+
+      {actionNotice ? (
+        <Callout tone="info" role="status">{actionNotice}</Callout>
+      ) : null}
 
       <Surface aria-label="Filtres de la liste">
         <div className="filter-grid">
@@ -446,9 +466,10 @@ export function SessionsScreen({
                               size="sm"
                               variant="ghost"
                               onClick={() => onNavigate("shadowing")}
-                              disabled={terminated}
+                              disabled
+                              title="Désactivée : canal d'entrée, attribution des entrées/enregistrements aux identités réelles, bandeau/consentement persistant et restitution E2E (ADR-0206)."
                             >
-                              Prendre la main
+                              Prise en main indisponible
                             </Button>
                             <Button size="sm" onClick={() => inspect(session.id)}>
                               Inspecter
@@ -508,8 +529,8 @@ export function SessionsScreen({
                     <Button size="sm" variant="ghost" onClick={() => onNavigate("shadowing")} disabled={terminated}>
                       Observer
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={() => onNavigate("shadowing")} disabled={terminated}>
-                      Prendre la main
+                    <Button size="sm" variant="ghost" disabled title="Désactivée : prérequis ADR-0206 non validés." onClick={() => onNavigate("shadowing")}>
+                      Prise en main indisponible
                     </Button>
                     <Button size="sm" onClick={() => inspect(session.id)}>
                       Inspecter
@@ -535,15 +556,15 @@ export function SessionsScreen({
         }
         footer={
           <>
-            <span className="inspect-foot-note">Capacités simulées — le serveur réévalue chaque action.</span>
+            <span className="inspect-foot-note">Maquette locale — aucune commande proxy ni action d'audit réelle.</span>
             <Button onClick={() => onNavigate("shadowing")} disabled={isTerminated}>
               Observer
             </Button>
-            <Button onClick={() => onNavigate("shadowing")} disabled={isTerminated}>
-              Prendre la main
+            <Button onClick={() => onNavigate("shadowing")} disabled title="Désactivée : prérequis ADR-0206 non validés.">
+              Prise en main indisponible
             </Button>
             <Button variant="danger" onClick={() => setConfirmOpen(true)} disabled={isTerminated}>
-              Terminer la session
+              Simuler la fin de session
             </Button>
           </>
         }
@@ -710,8 +731,8 @@ export function SessionsScreen({
                 </div>
 
                 <div>
-                  <Button onClick={() => setReadCount((count) => count + 1)}>
-                    <Refresh size={15} /> Rafraîchir le détail (simulé)
+                  <Button onClick={refreshSnapshot} disabled={refreshing}>
+                    <Refresh size={15} /> {refreshing ? "Actualisation locale…" : "Rafraîchir le détail (simulé)"}
                   </Button>
                 </div>
               </>
@@ -720,29 +741,25 @@ export function SessionsScreen({
             {drawerTab === "control" ? (
               <>
                 <Callout tone="info">
-                  Actions d'intervention proposées selon les permissions renvoyées par l'API ; le serveur réévalue
-                  toujours l'autorisation au moment de l'action. Dans cette maquette, elles sont simulées.
+                  Les actions d'observation et de contrôle réel exigent une autorisation serveur réévaluée au moment
+                  de l'action. La prise en main reste désactivée tant que le canal d'entrée RDP/VNC, l'attribution des
+                  entrées/enregistrements aux identités réelles, le bandeau persistant avec consentement explicite et
+                  la restitution E2E ne sont pas livrés et validés (ADR-0206).
                 </Callout>
-                {actionNotice ? (
-                  <Callout tone="info" role="status">
-                    {actionNotice}
-                  </Callout>
-                ) : null}
                 {isTerminated ? (
                   <Callout tone="warning">
-                    Session terminée (simulation). Aucun appel n'a été envoyé : dans le produit, la session serait coupée
-                    immédiatement et l'action inscrite à l'audit.
+                    État terminé simulé dans l'interface. Aucun appel n'a été envoyé, aucune connexion réelle n'a été coupée et aucun événement d'audit n'a été écrit.
                   </Callout>
                 ) : null}
                 <div className="row">
                   <Button onClick={() => onNavigate("shadowing")} disabled={isTerminated}>
                     Observer (Shadow)
                   </Button>
-                  <Button onClick={() => onNavigate("shadowing")} disabled={isTerminated}>
-                    Prendre la main
+                  <Button onClick={() => onNavigate("shadowing")} disabled title="Désactivée : prérequis ADR-0206 non validés.">
+                    Prise en main indisponible
                   </Button>
                   <Button onClick={toggleLock} disabled={isTerminated}>
-                    {isLocked || underIntervention ? "Restituer le contrôle" : "Verrouiller la session"}
+                    {isLocked || underIntervention ? "Effacer l'état local" : "Marquer verrouillée (maquette)"}
                   </Button>
                   <Button onClick={() => onNavigate("toolbar")} disabled={isTerminated}>
                     Ouvrir son écran
@@ -751,7 +768,7 @@ export function SessionsScreen({
                     Saisir un secret
                   </Button>
                   <Button variant="danger" onClick={() => setConfirmOpen(true)} disabled={isTerminated}>
-                    Terminer la session
+                    Simuler la fin de session
                   </Button>
                 </div>
                 <p className="hint">
@@ -790,7 +807,7 @@ export function SessionsScreen({
                 <dt>Shadowing</dt>
                 <dd>Autorisé avec consentement explicite de l'utilisateur (simulé).</dd>
                 <dt>Prise en main</dt>
-                <dd>Partagée ou exclusive, avec motif, ticket et step-up MFA (simulé).</dd>
+                <dd>Désactivée jusqu'à validation des prérequis canal d'entrée, attribution des entrées/enregistrements aux identités réelles, bandeau persistant et consentement explicite, restitution E2E (ADR-0206).</dd>
                 <dt>Isolation</dt>
                 <dd>Isolée — aucun accès direct à la cible depuis le navigateur (simulé).</dd>
                 <dt>Approbation</dt>
@@ -836,11 +853,6 @@ export function SessionsScreen({
                   </Button>
                   <Button onClick={() => onNavigate("replay")}>Ouvrir le replay</Button>
                 </div>
-                {actionNotice ? (
-                  <Callout tone="info" role="status">
-                    {actionNotice}
-                  </Callout>
-                ) : null}
               </>
             ) : null}
 
@@ -854,20 +866,20 @@ export function SessionsScreen({
         onClose={() => setConfirmOpen(false)}
         variant="narrow"
         alert
-        title="Terminer la session ?"
-        description={`La session de ${selected.requester} sur ${selected.account} (${selected.target}) sera coupée immédiatement.`}
+        title="Simuler la fin de session ?"
+        description={`La maquette va marquer la session de ${selected.requester} sur ${selected.account} (${selected.target}) comme terminée. Aucune connexion réelle ne sera interrompue.`}
         footer={
           <>
             <Button onClick={() => setConfirmOpen(false)}>Annuler</Button>
             <Button variant="danger" onClick={terminateSelected}>
-              Terminer la session
+              Confirmer l'état simulé
             </Button>
           </>
         }
       >
         <p className="secondary small">
-          Les commandes en cours ne seront pas reprises et l'action sera inscrite à l'audit. Le succès n'est affiché
-          qu'après confirmation du serveur.
+          Cette confirmation modifie uniquement l'état visuel local de la maquette. Elle ne coupe aucun flux,
+          n'écrit aucun événement d'audit et ne préjuge pas du résultat d'une future commande serveur.
         </p>
       </Modal>
     </div>
