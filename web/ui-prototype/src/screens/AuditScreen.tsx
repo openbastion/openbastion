@@ -172,59 +172,84 @@ export function AuditScreen() {
           <Button onClick={resetFilters}>Réinitialiser les filtres</Button>
         </EmptyState>
       ) : (
-        <Surface className="surface--flush">
-          <div className="table-wrap">
-            <table className="table table--wide">
-              <thead>
-                <tr>
-                  <th>Horodatage (UTC)</th>
-                  <th>Type d'événement</th>
-                  <th>Acteur</th>
-                  <th>Cible</th>
-                  <th>IP source</th>
-                  <th>Résultat</th>
-                  <th>Corrélation</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((event) => (
-                  <tr
-                    key={event.id}
-                    tabIndex={0}
-                    aria-selected={selected.id === event.id}
-                    onClick={() => setSelectedId(event.id)}
-                    onKeyDown={(keyEvent) => {
-                      if (keyEvent.key === "Enter" || keyEvent.key === " ") {
-                        keyEvent.preventDefault();
-                        setSelectedId(event.id);
-                      }
-                    }}
-                  >
-                    <td className="mono" style={{ fontSize: "0.76rem" }}>
-                      {event.at}
-                    </td>
-                    <td className="mono" style={{ fontSize: "0.78rem" }}>
-                      {event.type}
-                    </td>
-                    <td>{event.actor}</td>
-                    <td className="mono" style={{ fontSize: "0.78rem" }}>
-                      {event.target}
-                    </td>
-                    <td className="mono" style={{ fontSize: "0.76rem" }}>
-                      {event.sourceIp}
-                    </td>
-                    <td>
-                      <Badge tone={AUDIT_RESULT_TONE[event.result]}>{AUDIT_RESULT_LABEL[event.result]}</Badge>
-                    </td>
-                    <td className="mono" style={{ fontSize: "0.76rem" }}>
-                      {event.correlationId}
-                    </td>
+        <>
+          <Surface className="surface--flush audit-table-surface">
+            <div className="table-wrap">
+              <table className="table table--wide">
+                <thead>
+                  <tr>
+                    <th>Horodatage (UTC)</th>
+                    <th>Type d'événement</th>
+                    <th>Acteur</th>
+                    <th>Cible</th>
+                    <th>IP source</th>
+                    <th>Résultat</th>
+                    <th>Corrélation</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Surface>
+                </thead>
+                <tbody>
+                  {filtered.map((event) => (
+                    <tr
+                      key={event.id}
+                      tabIndex={0}
+                      aria-selected={selected.id === event.id}
+                      onClick={() => setSelectedId(event.id)}
+                      onKeyDown={(keyEvent) => {
+                        if (keyEvent.key === "Enter" || keyEvent.key === " ") {
+                          keyEvent.preventDefault();
+                          setSelectedId(event.id);
+                        }
+                      }}
+                    >
+                      <td className="mono" style={{ fontSize: "0.76rem" }}>
+                        {event.at}
+                      </td>
+                      <td className="mono" style={{ fontSize: "0.78rem" }}>
+                        {event.type}
+                      </td>
+                      <td>{event.actor}</td>
+                      <td className="mono" style={{ fontSize: "0.78rem" }}>
+                        {event.target}
+                      </td>
+                      <td className="mono" style={{ fontSize: "0.76rem" }}>
+                        {event.sourceIp}
+                      </td>
+                      <td>
+                        <Badge tone={AUDIT_RESULT_TONE[event.result]}>{AUDIT_RESULT_LABEL[event.result]}</Badge>
+                      </td>
+                      <td className="mono" style={{ fontSize: "0.76rem" }}>
+                        {event.correlationId}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Surface>
+          <Surface className="audit-event-list" aria-label="Événements d'audit — vue compacte">
+            <div className="audit-event-cards">
+              {filtered.map((event) => (
+                <button
+                  key={event.id}
+                  type="button"
+                  className="audit-event-card"
+                  aria-pressed={selected.id === event.id}
+                  onClick={() => setSelectedId(event.id)}
+                >
+                  <span className="audit-event-card__top">
+                    <span className="mono">{event.at}</span>
+                    <Badge tone={AUDIT_RESULT_TONE[event.result]}>{AUDIT_RESULT_LABEL[event.result]}</Badge>
+                  </span>
+                  <strong>{event.type}</strong>
+                  <span className="audit-event-card__meta">Acteur · {event.actor}</span>
+                  <span className="audit-event-card__target mono">{event.target}</span>
+                  <span className="audit-event-card__meta">IP source · {event.sourceIp}</span>
+                  <span className="audit-event-card__meta">Corrélation · {event.correlationId}</span>
+                </button>
+              ))}
+            </div>
+          </Surface>
+        </>
       )}
 
       <Surface

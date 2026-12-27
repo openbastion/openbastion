@@ -115,3 +115,15 @@ contrats publics.
 ## Validation UX — Phase 5, Lot 1
 
 Les cinq parcours issus de la revue Phase 4 (sessions, inspection, audit, demandes d'accès et approbations) ont été contrôlés dans Chromium aux largeurs 1440, 1280, 768, 375 et 320 px. Les 25 combinaisons ne présentent pas de débordement horizontal. Le détail de l'Audit Explorer a également été testé avec un identifiant de corrélation non segmentable de 160 caractères. Voir [`docs/ui/proposition-ui-ux/phase-5-lot-1-validation.md`](../../docs/ui/proposition-ui-ux/phase-5-lot-1-validation.md) pour le protocole et les résultats détaillés.
+
+## Variantes responsive — Phase 5, Lot 2
+
+Le prototype distingue désormais les familles de viewport au-delà du simple contrôle de débordement :
+
+- **Desktop (≥ 1100 px)** : rail de navigation persistant, tableaux détaillés et surfaces larges.
+- **Tablette (760–1099 px)** : navigation en tiroir, contenu resserré et filtres sur deux colonnes.
+- **Mobile large / petite tablette (521–759 px)** : navigation en tiroir, cartes de sessions et d'audit, formulaires et décisions réorganisés.
+- **Mobile (≤ 520 px)** : filtres en une colonne, actions empilées, onglets d'inspection sur une rangée défilante localement.
+- **Très petit mobile (≤ 380 px)** : marges et modales resserrées, pied de modale et navigation de chapitre en colonne.
+
+L'Audit Explorer présente un tableau sur desktop/tablette et des cartes d'événements sélectionnables sur mobile. Les deux vues partagent les mêmes filtres, sélection et détail ; le tableau n'est pas simplement réduit à une largeur illisible. Le rapport [`phase-5-lot-2-responsive.md`](../../docs/ui/proposition-ui-ux/phase-5-lot-2-responsive.md) décrit les choix et la matrice de vérification.

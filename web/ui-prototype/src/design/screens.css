@@ -130,13 +130,17 @@
 
 /* Onglet « API réelle » du tiroir d'inspection */
 @media (max-width: 520px) {
+  /* Les onglets d'inspection restent sur une seule rangée et défilent localement. */
   .tabs__list {
-    flex-wrap: wrap;
-    overflow-x: visible;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scroll-snap-type: x proximity;
   }
 
   .tabs__trigger {
-    flex: 1 1 auto;
+    flex: 0 0 auto;
+    scroll-snap-align: start;
   }
 }
 
@@ -977,5 +981,196 @@
     max-width: 100%;
     white-space: normal;
     text-align: left;
+  }
+}
+
+
+/* ---------- Phase 5 · Lot 2 : variantes par famille de viewport ---------- */
+.audit-event-list {
+  display: none;
+}
+
+.audit-event-cards {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.audit-event-card {
+  display: grid;
+  gap: 0.38rem;
+  width: 100%;
+  min-width: 0;
+  padding: 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--ink);
+  text-align: left;
+}
+
+.audit-event-card[aria-pressed="true"] {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.audit-event-card__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+
+.audit-event-card__meta {
+  color: var(--muted);
+  font-size: 0.76rem;
+  overflow-wrap: anywhere;
+}
+
+.audit-event-card__target {
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 760px) and (max-width: 1099px) {
+  .content {
+    padding-inline: clamp(1.25rem, 3vw, 2rem);
+  }
+
+  .filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 759px) {
+  .filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .audit-table-surface {
+    display: none;
+  }
+
+  .audit-event-list {
+    display: block;
+  }
+
+  .request-card__head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .request-card__head > .row {
+    align-items: flex-start;
+  }
+
+  .request-card .confirm-box .row-end {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .request-card .confirm-box .row-end .btn {
+    white-space: normal;
+  }
+
+  .access-request-form__footer {
+    align-items: stretch;
+  }
+
+  .access-request-form__footer .btn {
+    width: 100%;
+  }
+}
+
+@media (max-width: 520px) {
+  :root {
+    --pad-card: 1rem;
+    --gap-section: 0.9rem;
+  }
+
+  .filter-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .session-card__actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .session-card__actions .btn:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .request-card .row-end {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .request-card .row-end .btn {
+    width: 100%;
+    white-space: normal;
+  }
+
+  .access-request-item > .btn {
+    width: 100%;
+  }
+
+  .inspect-copy {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .inspect-head > .row {
+    min-width: 0;
+  }
+}
+
+@media (max-width: 380px) {
+  .content {
+    padding-inline: 0.75rem;
+  }
+
+  .topbar {
+    gap: 0.35rem;
+    padding-inline: 0.55rem;
+  }
+
+  .topbar__actions {
+    gap: 0.1rem;
+  }
+
+  .topbar__actions .btn {
+    padding-inline: 0.48rem;
+  }
+
+  .modal__head,
+  .modal__body {
+    padding-inline: 0.85rem;
+  }
+
+  .modal__foot {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: 0.85rem;
+  }
+
+  .modal__foot .btn {
+    width: 100%;
+    white-space: normal;
+  }
+
+  .chapter-nav {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chapter-link--next {
+    text-align: left;
+  }
+
+  .chapter-link--next .chapter-link__label {
+    justify-content: flex-start;
   }
 }
