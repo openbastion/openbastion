@@ -2022,8 +2022,8 @@ paths:
         le moteur n'est pas servi par l'installation (`DATABASE_ENGINES`) : `409`, avant qu'aucun
         scope Vault ne soit émis pour les deux premiers cas.
 
-        **Client natif d'une base (ADR-0139) : PostgreSQL, Redis et Valkey.** Avec `transport: native`, écrit en toutes
-        lettres, une session `postgresql` ou `redis` reçoit l'adresse du Database Proxy, un ticket valable cinq
+        **Client natif d'une base (ADR-0139) : PostgreSQL, MySQL, MariaDB, Redis et Valkey.** Avec `transport: native`, écrit en toutes
+        lettres, une session `postgresql`, `mysql` ou `redis` reçoit l'adresse du Database Proxy, un ticket valable cinq
         minutes et une seule fois, qui sert de mot de passe, et le rôle et la base à demander. Un nouveau
         ticket remplace celui qui n'a pas servi. Un corps vide ne vaut pas `native` ici. Un autre moteur,
         ou une installation qui ne sert pas les clients natifs (`DATABASE_NATIVE_LISTEN`) : `409`.
@@ -6078,8 +6078,8 @@ components:
       description: Connexion d'un client natif à travers le Database Proxy (ADR-0139). Jamais le secret de la cible. Réponse `Cache-Control no-store`.
       required: [protocol, proxyEndpoint, ticket, expiresAt, databaseUser, databaseName]
       properties:
-        protocol: { type: string, enum: [postgresql, redis] }
-        proxyEndpoint: { type: string, example: "db.bastion.example.com:15432", description: "À joindre en TLS, nom vérifié (sslmode=verify-full pour psql)" }
+        protocol: { type: string, enum: [postgresql, mysql, redis] }
+        proxyEndpoint: { type: string, example: "db.bastion.example.com:15432", description: "À joindre en TLS, nom vérifié (sslmode=verify-full pour psql, --ssl-mode=VERIFY_IDENTITY pour mysql)" }
         ticket: { type: string, description: "À usage unique, à donner comme mot de passe" }
         expiresAt: { type: string, format: date-time, description: "Fin du ticket, pas de la session" }
         databaseUser: { type: string, description: "Le rôle ou l'utilisateur du compte ; un autre est refusé" }
@@ -6480,7 +6480,7 @@ components:
           type: string
           enum: [native, web_terminal, web_sftp, workbench]
           default: native
-          description: "web_terminal et web_sftp sont réservés au SSH dans le navigateur ; web_sftp exige les opt-ins de déploiement et du compte cible ; workbench ouvre une base de données, et elle seule (ADR-0237). Pour ces trois-là, la Gateway ne retourne jamais le ticket proxy. native sert SSH, et PostgreSQL, Redis ou Valkey s'il est écrit (ADR-0139)."
+          description: "web_terminal et web_sftp sont réservés au SSH dans le navigateur ; web_sftp exige les opt-ins de déploiement et du compte cible ; workbench ouvre une base de données, et elle seule (ADR-0237). Pour ces trois-là, la Gateway ne retourne jamais le ticket proxy. native sert SSH, et PostgreSQL, MySQL, MariaDB, Redis ou Valkey s'il est écrit (ADR-0139)."
         screen:
           type: object
           description: Choix d'écran de l'opérateur, RDP seulement ; un champ absent prend le défaut du compte.

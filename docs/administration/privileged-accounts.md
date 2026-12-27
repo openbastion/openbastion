@@ -272,6 +272,21 @@ psql "host=db.bastion.example.com port=15432 user=shop_ro dbname=shop sslmode=ve
 - **En `read_only`**, chaque requête a sa propre transaction, annulée ensuite : `BEGIN`, `SET`, un curseur ou une lecture par paquets (*fetch size*) ne durent pas d'une requête à la suivante.
 - **Un résultat de plus de 16 Mio est une erreur**, et ce que la requête a fait est annulé.
 
+### Se connecter à MySQL ou MariaDB avec leur client
+
+Même bouton, même ticket, demandé par `--password` :
+
+```sh
+mysql --host=db.bastion.example.com --port=13306 --user=shop_ro --database=shop --ssl-mode=VERIFY_IDENTITY --ssl-ca=autorite-du-bastion.pem --password
+```
+
+- **Avec `mariadb`**, remplacez `--ssl-mode=VERIFY_IDENTITY` par `--ssl-verify-server-cert`. Sans l'une de ces options, votre client ne vérifie pas qu'il parle au bastion et peut donner le ticket à un autre serveur.
+- **Un logiciel** (DBeaver, un pilote) doit être limité à une connexion. Pour une cible MariaDB, prenez le pilote de MariaDB : ceux de MySQL demandent des réglages qu'elle n'a pas.
+- **Refusés** : `LOAD DATA LOCAL`, plusieurs instructions dans un même message, un autre utilisateur ou une autre base à la connexion.
+- **Arrêter une requête** : fermez le client, ou terminez la session. Ctrl-C demande une seconde connexion, que le ticket n'ouvre pas.
+- **En `read_only`**, chaque instruction a sa propre transaction, annulée ensuite. Les réglages faits par `SET` durent, `SHOW WARNINGS` ne dit rien de l'instruction précédente.
+- **Un résultat de plus de 16 Mio est une erreur** ; le message dit si l'instruction a été exécutée.
+
 ### Se connecter à Redis ou Valkey avec `redis-cli`
 
 Même bouton, même ticket. `redis-cli` le demande à l'ouverture :

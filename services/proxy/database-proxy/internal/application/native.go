@@ -452,6 +452,36 @@ func (w *Workbench) finish(ctx context.Context, sessionID string, number int64, 
 	return w.record(ctx, Entry{SessionID: sessionID, At: time.Now().UTC(), Number: number, Outcome: &Outcome{State: a.State, Took: a.Took, Rows: a.Affected, Code: a.Code}})
 }
 
+var (
+	errNoMemory = errors.New("the bastion has no memory left for a result: try again")
+	errSpent    = errors.New("the session has recorded as many commands as it may: open another one")
+)
+
+// through records text, runs it, and records how it ended: only then is there an answer to give. late
+// says that it was given no more time. errNoMemory and errSpent are for the client, and nothing ran; any
+// other error ends the connection.
+func (w *Workbench) through(ctx context.Context, sessionID, text string, run func(context.Context) (engine.Answer, []byte)) (answer engine.Answer, reply []byte, late bool, err error) {
+	waitCtx, cancel := context.WithTimeout(ctx, w.Settings.MemoryWait)
+	release, err := w.Memory.Acquire(waitCtx, NativeResultBytes)
+	cancel()
+	if err != nil {
+		return answer, nil, false, errNoMemory
+	}
+	defer release()
+	number, refused, err := w.begin(ctx, sessionID, text)
+	if err != nil {
+		return answer, nil, false, err
+	}
+	if refused {
+		return answer, nil, false, errSpent
+	}
+	runCtx, cancel := context.WithTimeout(ctx, w.Settings.MaxTimeout)
+	answer, reply = run(runCtx)
+	late = errors.Is(runCtx.Err(), context.DeadlineExceeded)
+	cancel()
+	return answer, reply, late, w.finish(ctx, sessionID, number, answer)
+}
+
 // recorded records text, unless it is entry number already, runs it, records how it ended, and only then
 // gives the client the answer. What it returns, it did not tell: what the client must still be told, or
 // the end of the connection.

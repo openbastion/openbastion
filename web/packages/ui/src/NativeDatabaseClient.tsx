@@ -3,7 +3,7 @@ import { Alert } from "./components/Alert";
 import { Button } from "./components/Button";
 
 // The engines whose native clients the Database Proxy serves (ADR-0139, ADR-0237).
-const engines = ["postgresql", "redis"] as const;
+const engines = ["postgresql", "mysql", "redis"] as const;
 export type NativeDatabaseEngine = (typeof engines)[number];
 
 export const hasNativeDatabaseClient = (protocol: string): protocol is NativeDatabaseEngine => (engines as readonly string[]).includes(protocol);
@@ -59,7 +59,7 @@ export function readNativeDatabaseTicket(value: unknown): NativeDatabaseTicket |
 // nativeDatabaseCommand never holds the ticket: a command line is kept in a history, and seen by other
 // processes.
 export function nativeDatabaseCommand(t: NativeDatabaseTicket): string {
-  return { postgresql: psql, redis: redisCli }[t.engine](t);
+  return { postgresql: psql, mysql, redis: redisCli }[t.engine](t);
 }
 
 const plain = /^[A-Za-z0-9_.-]+$/;
@@ -69,6 +69,12 @@ const posix = (v: string) => `'${v.replace(/'/g, `'\\''`)}'`;
 function redisCli(t: NativeDatabaseTicket): string {
   const user = plain.test(t.user) && !t.user.startsWith("-") ? t.user : posix(t.user);
   return `redis-cli --tls -h ${t.host} -p ${t.port} --sni ${t.host} --user ${user} --askpass${/^[1-9]\d*$/.test(t.database) ? ` -n ${t.database}` : ""}`;
+}
+
+// The options that take a value hold it, so that a name is never read as one of them.
+function mysql(t: NativeDatabaseTicket): string {
+  const value = (v: string) => (plain.test(v) ? v : posix(v));
+  return `mysql --host=${t.host} --port=${t.port} --user=${value(t.user)} --database=${value(t.database)} --ssl-mode=VERIFY_IDENTITY --password`;
 }
 
 function psql(t: NativeDatabaseTicket): string {

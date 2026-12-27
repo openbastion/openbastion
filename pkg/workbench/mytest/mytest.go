@@ -216,6 +216,17 @@ func (s *Server) Stop() {
 	_ = os.RemoveAll(s.dir)
 }
 
+// Client is the server's own client, as anybody runs it: against any address.
+func (s *Server) Client(args ...string) *exec.Cmd {
+	own := []string{"--no-defaults", "--character-sets-dir=" + filepath.Join(s.root, "usr/share/mysql/charsets")}
+	if s.Flavour == MariaDB {
+		own = append(own, "--plugin-dir="+filepath.Join(s.root, "usr/lib/x86_64-linux-gnu/libmariadb3/plugin"))
+	}
+	cmd := s.command(filepath.Join(s.root, "usr/bin", s.Flavour), append(own, args...)...)
+	cmd.SysProcAttr = nil
+	return cmd
+}
+
 func (s *Server) run(script string) (string, error) {
 	cmd := s.command(filepath.Join(s.root, "usr/bin", s.Flavour), "--no-defaults", "--user=root", "--socket="+s.socket(), "--batch", "--skip-column-names", "--default-character-set=utf8mb4",
 		"--character-sets-dir="+filepath.Join(s.root, "usr/share/mysql/charsets")) // not those of a server this machine has

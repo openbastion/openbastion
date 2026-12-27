@@ -453,3 +453,20 @@ func TestMySQLExplore_ANameIsNeverRead(t *testing.T) {
 		}
 	})
 }
+
+// What MariaDB is sent in read_only without returning rows.
+func TestMySQL_WhatOnlySaysSomethingOfItsSession(t *testing.T) {
+	for _, text := range []string{"BEGIN", "begin work;", " COMMIT ", "ROLLBACK", "START TRANSACTION", "start transaction read only", "START TRANSACTION WITH CONSISTENT SNAPSHOT", "USE db", "USE `a b`;",
+		"SET NAMES utf8mb4", "SET autocommit=0", "SET @@session.sql_mode = 'ANSI'", "SET @a = 'STATEMENT'", "SET `sql_mode` = ''", "SET\nautocommit = 1,\n@b = 2", "SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED"} {
+		if !plain(text) {
+			t.Errorf("refused: %q", text)
+		}
+	}
+	for _, text := range []string{"", "BEGIN NOT ATOMIC SET @a = 1; END", "BEGIN SET @a = 1; END", "COMMIT AND CHAIN", "START TRANSACTION; COMMIT", "USE db; COMMIT", "USE `db` COMMIT", "SET STATEMENT a=1 FOR SELECT 1", "set statement a=1 FOR SELECT 1",
+		"SET\nSTATEMENT a=1 FOR BEGIN NOT ATOMIC END", "SET \vSTATEMENT a=1 FOR SELECT 1", "SET /**/ STATEMENT a=1 FOR SELECT 1", "SET -- x\nSTATEMENT a=1 FOR SELECT 1", "SET # x\nSTATEMENT a=1 FOR SELECT 1", "/*!SET*/ @a = 1", "SET @a = 1 /*! */",
+		"SETUP", "IF 1 THEN COMMIT; END IF", "x: LOOP END LOOP", "CALL p()", "DO 1", "EXECUTE p", "PREPARE p FROM 'x'", "KILL 1", "FLUSH TABLES", "INSERT INTO t VALUES (1)"} {
+		if plain(text) {
+			t.Errorf("let through: %q", text)
+		}
+	}
+}
