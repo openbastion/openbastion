@@ -1,6 +1,6 @@
 # ADR-0237 — Une base de données s'interroge depuis la console : le navigateur envoie une requête, et seul le Database Proxy parle à la cible
 
-**Statut** `Accepté` · proposé et accepté le 26 décembre 2026 par le propriétaire du projet (« Accepter ADR-0237 »), avec les cinq propositions de fin de document ; incréments (a), (b) et (c) mis en œuvre le même jour. Demande d'origine : (« rédige l'ADR du Database Proxy avec : SQL workbench in the console, Redis Workbench in the console, Mongo workbench, etc. ») · catégorie : Proxy base de données
+**Statut** `Accepté` · proposé et accepté le 26 décembre 2026 par le propriétaire du projet (« Accepter ADR-0237 »), avec les cinq propositions de fin de document ; incréments (a) à (d) mis en œuvre le même jour. Demande d'origine : (« rédige l'ADR du Database Proxy avec : SQL workbench in the console, Redis Workbench in the console, Mongo workbench, etc. ») · catégorie : Proxy base de données
 
 **Contexte** — GAP-002 : aucune session ne peut s'ouvrir vers une base de données. ADR-0139 (accepté) cadre un proxy pour les clients PostgreSQL natifs, ADR-0140 (jamais accepté) ses contrats. Relevé dans le code le 26 décembre 2026 :
 
@@ -226,3 +226,25 @@ Mesuré sur Redis 7.0.15 et Valkey 7.2.14, qui répondent de la même façon :
 - **Une valeur qui n'est pas du texte** est écrite comme l'argument d'une commande (`"\xff"`). L'écran peut ainsi nommer n'importe quelle clé, mais ne modifie ni une valeur binaire, ni une valeur coupée.
 - **L'explorateur ne lit rien pendant une transaction** : la cible prendrait ses lectures pour des commandes de la transaction. Le proxy refuse aussi de les écrire.
 - **Modifier depuis l'écran** écrit une commande, montrée avant de partir : `SET … KEEPTTL`, `HSET`, `HDEL`, `LSET`, `ZADD … XX`, `ZREM`, `SREM`, `XDEL`, `EXPIRE`, `PERSIST`, `UNLINK`.
+
+**Précisions apportées par la mise en œuvre de l'incrément (d)** (26 décembre 2026)
+
+Mesuré sur MongoDB 7.0.50 (serveur seul) et 8.0.40 (membre d'un replica set) :
+
+| Question | Constat |
+|---|---|
+| Des étapes internes exécutent-elles du JavaScript ? | Oui : `$_internalJsEmit` et `$_internalJsReduce`, non documentées et ouvertes à tout compte |
+| `explain` d'une suppression, avec `executionStats` | ne supprime rien |
+| Une écriture multiple qui dépasse `maxTimeMS` | s'arrête, et garde ce qu'elle a déjà modifié |
+| Une vue dont la définition contient `$function` | l'exécute quand on la lit ; la commande ne le montre pas |
+| Un serveur qui exige un certificat client | ferme la connexion sans le dire |
+
+- **Du pilote Go officiel, seul le paquet `bson` est utilisé** (`go.mongodb.org/mongo-driver/v2` v2.11.0, Apache-2.0). Le reste du pilote découvre les membres, s'y connecte et rejoue des commandes. Le client est écrit ici (`internal/mongoclient`) : une adresse, une connexion, une commande envoyée une fois.
+- **`$_internal…` est refusé en `read_only`**, en plus de la liste du point 13, à cause du premier constat. Le refus porte sur le préfixe.
+- **Le document lu est celui qui part** : le proxy lit le JSON étendu une fois, contrôle ce document, puis l'envoie. Un champ écrit deux fois au premier niveau, ou un texte après le document, est refusé.
+- **Refusés dans les deux modes** : un champ de premier niveau qui commence par `$` (dont `$db`), les champs de session et de transaction, `hello`, `saslStart`, `logout`, `getMore`, `killCursors`. Il n'y a donc ni autre base, ni transaction sur plusieurs documents.
+- **Un compte de la base `admin`, par `SCRAM-SHA-256`.** Une base par compte : l'écran liste des collections, pas des bases.
+- **Un seul lot par résultat** : le curseur est fermé aussitôt. Pour la suite, l'opérateur change le nombre à passer.
+- **Une commande arrêtée** ferme la connexion : `cancelled` pour une lecture, `unknown` pour le reste. Le proxy ajoute `maxTimeMS` un peu avant sa propre échéance, pour que la cible s'arrête d'elle-même.
+- **Modifier depuis l'écran** remplace un document entier, montré par une recherche sans projection. Un document coupé, ou dont une chaîne n'est pas du texte, ne se modifie pas : le réécrire en perdrait une partie.
+- **Sur un membre d'un replica set**, les lectures sont permises même s'il n'est pas primaire (`primaryPreferred`).

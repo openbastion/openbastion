@@ -1,4 +1,5 @@
 import { MySQL, PostgreSQL, type SQLDialect } from "@codemirror/lang-sql";
+import { MONGODB } from "./mongo";
 import { REDIS } from "./redis";
 
 // What each engine of the SQL workbench writes its own way. The statements built here are shown to
@@ -51,8 +52,8 @@ const mysql: Dialect = {
 
 const dialects: Record<string, Dialect> = { postgresql, mysql };
 
-/** Whether a session of this protocol opens a workbench: one of SQL, or that of Redis. */
-export const isWorkbenchProtocol = (protocol: string): boolean => protocol === REDIS || Object.hasOwn(dialects, protocol);
+/** Whether a session of this protocol opens a workbench: one of SQL, or that of Redis or MongoDB. */
+export const isWorkbenchProtocol = (protocol: string): boolean => protocol === REDIS || protocol === MONGODB || Object.hasOwn(dialects, protocol);
 export const dialectOf = (protocol: string): Dialect => (Object.hasOwn(dialects, protocol) ? dialects[protocol] : postgresql);
 
 export interface Relation { schema: string; name: string }

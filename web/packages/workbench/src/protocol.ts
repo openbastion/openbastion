@@ -19,6 +19,9 @@ export type KeyRead =
   | { what: "key_type" | "key_expiry"; key: string }
   | { what: "key_value"; key: string; kind: KeyKind; cursor?: string };
 
+/** A read of the collections of a database of documents. */
+export type CollectionRead = { what: "collections" } | { what: "collection_indexes"; collection: string };
+
 export interface Ready { type: "ready"; protocol: string; mode: Mode; version: string }
 export interface End { type: "end"; code: string }
 export interface Column { name: string; type: string }
@@ -48,7 +51,7 @@ export interface Result {
 export type Request =
   | { type: "query"; id: string; text: string; timeoutSeconds?: number }
   | { type: "explore"; id: string; what: ExploreWhat; schema?: string; relation?: string }
-  | ({ type: "explore"; id: string } & KeyRead)
+  | ({ type: "explore"; id: string } & (KeyRead | CollectionRead))
   | { type: "cancel"; id: string };
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);

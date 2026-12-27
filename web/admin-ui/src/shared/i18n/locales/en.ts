@@ -2109,6 +2109,7 @@ export default {
       database: "Database",
       mysqlHint: "The account is created read only. The database must accept TLS, and the account must hold read rights alone: SELECT, SHOW VIEW, SHOW DATABASES, and no role.",
       redisHint: "The database is a number, most often 0. The account is created read only. The server must accept TLS without a client certificate, and the account is an ACL user (Redis 6 or later, Valkey); “default” for the server's own.",
+      mongoHint: "The account is created read only. It must exist in MongoDB's “admin” database, with SCRAM-SHA-256 and a printable ASCII password. The server must accept TLS without a client certificate. One member is reached, the one at the address.",
       databaseHint: "The account is created read only. The database must accept TLS and SCRAM-SHA-256, and the account must be neither a superuser nor a member of a role that reads, writes or runs programs on the server.",
       label: "Onboard an account",
       submit: "Onboard",

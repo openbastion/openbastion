@@ -3,6 +3,7 @@ package integration_test
 import (
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -43,7 +44,8 @@ func TestDatabaseWorkbench_InAHeadlessBrowser_AcrossRealProcesses(t *testing.T) 
 	}
 	servers := startMySQLTargets(t)
 	keys := startRedisTargets(t)
-	rig := startWorkbenchRig(t, 20680, admin, portal, servers[0].Authority, servers[1].Authority, keys[0].Authority, keys[1].Authority)
+	documents := startMongoDBTargets(t)
+	rig := startWorkbenchRig(t, 20680, admin, portal, servers[0].Authority, servers[1].Authority, keys[0].Authority, keys[1].Authority, documents[0].Authority, documents[1].Authority)
 	const hostile = `<img src=x onerror="window.hacked=1">`
 	rig.target.Psql(t, `CREATE TABLE public.notes (id int PRIMARY KEY, body text); INSERT INTO public.notes VALUES (7, '`+hostile+`'); GRANT ALL ON public.notes TO app;`)
 	connections := func() string {
@@ -230,6 +232,50 @@ func TestDatabaseWorkbench_InAHeadlessBrowser_AcrossRealProcesses(t *testing.T) 
 			page.call("Input.dispatchKeyEvent", map[string]any{"type": "keyUp", "code": "Enter", "key": "Enter", "windowsVirtualKeyCode": 13})
 			page.waitTrue("the command run with the keyboard", `[...document.querySelectorAll("pre")].some((p) => p.textContent.includes('HLEN "the key"'))`, 15*time.Second)
 			page.screenshot(page.dump, "workbench-"+target.Flavour+"-command.png")
+		})
+	}
+
+	for _, target := range documents {
+		t.Run("a document changed on "+target.Flavour, func(t *testing.T) {
+			target.Shop(t, `db.notes.insertOne({_id: 7, n: Long("9007199254740993"), body: '`+hostile+`'}).acknowledged`)
+			account, session := rig.mongoAccount(t, target, target.Flavour, target.Fingerprint)
+			rig.gateway.must(rig.admin, http.MethodPut, "/vault/accounts/"+account+"/database-mode", map[string]any{"databaseMode": "read_write"}, http.StatusOK)
+			page.call("Page.navigate", map[string]any{"url": rig.gateway.url + "/ui/"})
+			page.signIn("alice"+rig.run, "a-long-password")
+			page.showSession(session)
+			page.waitTrue("the session", `[...document.querySelectorAll("button")].some((b) => b.innerText.trim() === "Ouvrir l'atelier" && !b.disabled)`, 15*time.Second)
+			page.clickButton("Ouvrir l'atelier")
+			page.waitTrue("the collections", `[...document.querySelectorAll('nav button')].some((b) => b.innerText === "notes")`, 30*time.Second)
+			page.eval(`[...document.querySelectorAll('nav button')].find((b) => b.innerText === "notes").click(), true`)
+			page.clickButton("Exécuter")
+			page.waitTrue("the documents", shows("onerror"), 15*time.Second)
+			if got := string(page.eval(`window.hacked === undefined && !document.querySelector('[role="tabpanel"] img')`)); got != "true" {
+				t.Error("a value of the target became part of the page")
+			}
+			injectPortalAxe(t, page, root)
+			for _, width := range []int{390, 1400} {
+				page.viewport(width, 1000)
+				time.Sleep(300 * time.Millisecond)
+				page.eval(`document.querySelector("nav:has(+ div form)").scrollIntoView(), true`)
+				if found := evalString(t, page, `(async () => { const found = await axe.run(document.querySelector("nav:has(+ div form)").parentElement); return JSON.stringify(found.violations.map((v) => [v.id, v.nodes[0].html])) })()`); found != "[]" {
+					t.Errorf("%d px: %s", width, found)
+				}
+				page.screenshot(page.dump, fmt.Sprintf("workbench-%s-%d.png", target.Flavour, width))
+			}
+			page.eval(`[...document.querySelectorAll('[role="tabpanel"] table button')].find((b) => b.innerText.includes("<img")).click(), true`)
+			page.waitTrue("the document", `!!document.querySelector('[role="dialog"]')`, 5*time.Second)
+			page.clickButton("Modifier")
+			page.waitTrue("the new document's field", `!!document.querySelector('[role="dialog"] textarea')`, 5*time.Second)
+			page.eval(`(() => { const field = document.querySelector('[role="dialog"] textarea'); const changed = field.value.replace(/"body": .*/, '"body": "l\'atelier é"'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(field, changed); field.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`)
+			page.waitTrue("the command that will run", `document.querySelector('[role="dialog"] pre')?.textContent.includes("l'atelier é")`, 5*time.Second)
+			page.screenshot(page.dump, "workbench-"+target.Flavour+"-change.png")
+			if got := target.Shop(t, `db.notes.findOne({_id: 7}).body.startsWith("<img")`); got != "true" {
+				t.Fatal("the document changed before the confirmation")
+			}
+			page.clickButton("Exécuter cette commande")
+			waitUntil(t, 10*time.Second, "the change", func() bool {
+				return target.Shop(t, `[db.notes.findOne({_id: 7}).body, String(db.notes.findOne({_id: 7}).n), db.notes.countDocuments()]`) == `["l'atelier é","9007199254740993",1]`
+			})
 		})
 	}
 

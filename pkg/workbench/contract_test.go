@@ -19,6 +19,8 @@ func TestDecodeRequest_TakesTheContractAndNothingElse(t *testing.T) {
 		`{"type":"explore","id":"a","what":"key_type","key":"\"\\x00\""}`,
 		`{"type":"explore","id":"a","what":"key_expiry","key":"k"}`,
 		`{"type":"explore","id":"a","what":"key_value","key":"k","kind":"stream","cursor":"1700000000000-3"}`,
+		`{"type":"explore","id":"a","what":"collections"}`,
+		`{"type":"explore","id":"a","what":"collection_indexes","collection":"` + strings.Repeat("a", 255) + `"}`,
 	} {
 		if _, err := DecodeRequest([]byte(good)); err != nil {
 			t.Errorf("%s: %v", good, err)
@@ -63,6 +65,15 @@ func TestDecodeRequest_TakesTheContractAndNothingElse(t *testing.T) {
 		"a long prefix":               `{"type":"explore","id":"a","what":"keys","prefix":"` + strings.Repeat("a", 4097) + `"}`,
 		"a query with a key":          `{"type":"query","id":"a","text":"GET k","key":"k"}`,
 		"a cancel with a cursor":      `{"type":"cancel","id":"a","cursor":"1"}`,
+		"a collection for them all":   `{"type":"explore","id":"a","what":"collections","collection":"o"}`,
+		"no collection for its own":   `{"type":"explore","id":"a","what":"collection_indexes"}`,
+		"a long collection":           `{"type":"explore","id":"a","what":"collection_indexes","collection":"` + strings.Repeat("a", 256) + `"}`,
+		"a schema for a collection":   `{"type":"explore","id":"a","what":"collection_indexes","collection":"o","schema":"s"}`,
+		"a key for a collection":      `{"type":"explore","id":"a","what":"collection_indexes","collection":"o","key":"k"}`,
+		"a collection for the keys":   `{"type":"explore","id":"a","what":"keys","collection":"o"}`,
+		"a collection for schemas":    `{"type":"explore","id":"a","what":"schemas","collection":"o"}`,
+		"a query with a collection":   `{"type":"query","id":"a","text":"x","collection":"o"}`,
+		"a cancel with a collection":  `{"type":"cancel","id":"a","collection":"o"}`,
 		"not UTF-8":                   "{\"type\":\"query\",\"id\":\"a\",\"text\":\"\xff\"}",
 	} {
 		if _, err := DecodeRequest([]byte(bad)); err == nil {

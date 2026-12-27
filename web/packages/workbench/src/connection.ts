@@ -1,4 +1,4 @@
-import { MAX_STATEMENT_BYTES, SUBPROTOCOL, readMessage, workbenchUrl, type ExploreWhat, type KeyRead, type Mode, type Request, type Result, type Transaction } from "./protocol";
+import { MAX_STATEMENT_BYTES, SUBPROTOCOL, readMessage, workbenchUrl, type CollectionRead, type ExploreWhat, type KeyRead, type Mode, type Request, type Result, type Transaction } from "./protocol";
 
 // One tab of a workbench: one connection to the target (ADR-0237 §3). It is never opened again on its
 // own, and no statement is ever sent twice (§11).
@@ -61,8 +61,8 @@ export class WorkbenchConnection {
     return this.ask({ type: "explore", id: this.id(), what, ...(schema ? { schema } : {}), ...(relation ? { relation } : {}) });
   }
 
-  /** Reads keys, the same way. */
-  read(of: KeyRead): Promise<Result> {
+  /** Reads keys or collections, the same way. */
+  read(of: KeyRead | CollectionRead): Promise<Result> {
     return this.ask({ type: "explore", id: this.id(), ...of });
   }
 
