@@ -200,3 +200,7 @@ Même ordre : `database-proxy`, `session-broker`, `api-gateway` et les consoles.
 ## ADR-0237 (h) — clients natifs MySQL et MariaDB
 
 Même ordre, et `mysql=…` à ajouter aux deux mêmes variables ; sans cela, rien ne change. Le fichier Compose `docker-compose.native-database.yml` publie aussi ce port (`13306`).
+
+## ADR-0237 (i) — clients natifs MongoDB
+
+Même ordre, et `mongodb=…` à ajouter aux deux mêmes variables ; sans cela, rien ne change. Le fichier Compose `docker-compose.native-database.yml` publie aussi ce port (`37017`).

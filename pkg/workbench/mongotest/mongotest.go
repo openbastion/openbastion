@@ -266,6 +266,14 @@ func (s *Server) run(expression string) (string, error) {
 	}
 }
 
+// Client is the official shell, for an address and with options of its own. It reads its script on its
+// input.
+func (s *Server) Client(args ...string) *exec.Cmd {
+	cmd := exec.Command(s.program(Member, "mongosh"), append([]string{"--quiet", "--norc"}, args...)...)
+	cmd.Dir, cmd.Env = s.dir, []string{"PATH=" + os.Getenv("PATH"), "LC_ALL=C.UTF-8", "HOME=" + s.dir, "TERM=dumb"}
+	return cmd
+}
+
 // Admin evaluates one expression in the server's own client, and gives its value in Extended JSON. db is
 // the database of the shell, not the one of the tests.
 func (s *Server) Admin(t testing.TB, expression string) string {

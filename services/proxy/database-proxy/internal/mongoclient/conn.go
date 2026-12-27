@@ -274,6 +274,21 @@ func (c *Conn) wantsCertificate(err error) bool {
 // When ctx ends first the connection is closed, which the target takes for a request to stop, and the
 // command may have run. A cursor the reply leaves open is closed: no more is read.
 func (c *Conn) Do(ctx context.Context, command bson.D, limits Limits) (*Reply, error) {
+	r, err := c.do(ctx, command, func(request int32) (*Reply, error) { return c.in.reply(request, limits) })
+	if err != nil {
+		return nil, err
+	}
+	if r.cursor != 0 {
+		c.leave(r.collection, r.cursor)
+	}
+	if r.failed {
+		return nil, &ServerError{Code: r.code, Message: r.message}
+	}
+	return r, nil
+}
+
+// do sends one command, and has read take its answer.
+func (c *Conn) do(ctx context.Context, command bson.D, read func(request int32) (*Reply, error)) (*Reply, error) {
 	if c.broken {
 		return nil, ErrClosed
 	}
@@ -289,7 +304,7 @@ func (c *Conn) Do(ctx context.Context, command bson.D, limits Limits) (*Reply, e
 		_ = c.conn.SetDeadline(time.Unix(1, 0))
 		close(late)
 	})
-	r, err := c.exchange(command, limits)
+	r, err := c.exchange(command, read)
 	if !stop() {
 		<-late
 		_ = c.conn.SetDeadline(time.Time{})
@@ -301,16 +316,10 @@ func (c *Conn) Do(ctx context.Context, command bson.D, limits Limits) (*Reply, e
 		c.Close()
 		return nil, fmt.Errorf("%w: %w", ErrConnectionLost, err)
 	}
-	if r.cursor != 0 {
-		c.leave(r.collection, r.cursor)
-	}
-	if r.failed {
-		return nil, &ServerError{Code: r.code, Message: r.message}
-	}
 	return r, nil
 }
 
-func (c *Conn) exchange(command bson.D, limits Limits) (*Reply, error) {
+func (c *Conn) exchange(command bson.D, read func(request int32) (*Reply, error)) (*Reply, error) {
 	command = append(slices.Clone(command), bson.E{Key: "$db", Value: c.database})
 	if c.member {
 		command = append(command, bson.E{Key: "$readPreference", Value: bson.D{{Key: "mode", Value: "primaryPreferred"}}})
@@ -318,17 +327,19 @@ func (c *Conn) exchange(command bson.D, limits Limits) (*Reply, error) {
 	if err := c.write(command); err != nil {
 		return nil, err
 	}
-	return c.in.reply(c.request, limits)
+	return read(c.request)
 }
 
 const leaveTimeout = 5 * time.Second
 
-// leave closes a cursor. A connection that cannot say it did is closed, and its cursors with it.
-func (c *Conn) leave(namespace string, cursor int64) {
+// leave closes cursors of one collection. A connection that cannot say it did is closed, and its cursors with it.
+func (c *Conn) leave(namespace string, cursors ...int64) {
 	collection, ok := strings.CutPrefix(namespace, c.database+".")
 	if ok {
 		_ = c.conn.SetDeadline(time.Now().Add(leaveTimeout))
-		r, err := c.exchange(bson.D{{Key: "killCursors", Value: collection}, {Key: "cursors", Value: bson.A{cursor}}}, Limits{CellBytes: 1024, Bytes: 1024, Rows: 1})
+		r, err := c.exchange(bson.D{{Key: "killCursors", Value: collection}, {Key: "cursors", Value: cursors}}, func(request int32) (*Reply, error) {
+			return c.in.reply(request, Limits{CellBytes: 1024, Bytes: 1024, Rows: 1})
+		})
 		_ = c.conn.SetDeadline(time.Time{})
 		ok = err == nil && !r.failed
 	}

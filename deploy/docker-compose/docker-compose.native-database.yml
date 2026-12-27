@@ -1,10 +1,10 @@
-# Native database clients (ADR-0139, ADR-0237 f to h): psql, mysql, redis-cli, DBeaver and drivers connect to the Database Proxy with a
+# Native database clients (ADR-0139, ADR-0237 f to i): psql, mysql, redis-cli, mongosh, DBeaver and drivers connect to the Database Proxy with a
 # one-time ticket. Added to docker-compose.yml, with --profile database; see README.md, "Native clients".
 services:
   database-proxy:
     environment:
-      DATABASE_NATIVE_LISTEN: postgresql=0.0.0.0:5432,mysql=0.0.0.0:3306,redis=0.0.0.0:6379
-      DATABASE_NATIVE_PUBLIC_ENDPOINT: postgresql=${DATABASE_NATIVE_HOST:?the name people connect to, which the certificate must hold}:${DATABASE_NATIVE_PORT:-15432},mysql=${DATABASE_NATIVE_HOST}:${DATABASE_NATIVE_MYSQL_PORT:-13306},redis=${DATABASE_NATIVE_HOST}:${DATABASE_NATIVE_REDIS_PORT:-16379}
+      DATABASE_NATIVE_LISTEN: postgresql=0.0.0.0:5432,mysql=0.0.0.0:3306,redis=0.0.0.0:6379,mongodb=0.0.0.0:27017
+      DATABASE_NATIVE_PUBLIC_ENDPOINT: postgresql=${DATABASE_NATIVE_HOST:?the name people connect to, which the certificate must hold}:${DATABASE_NATIVE_PORT:-15432},mysql=${DATABASE_NATIVE_HOST}:${DATABASE_NATIVE_MYSQL_PORT:-13306},redis=${DATABASE_NATIVE_HOST}:${DATABASE_NATIVE_REDIS_PORT:-16379},mongodb=${DATABASE_NATIVE_HOST}:${DATABASE_NATIVE_MONGODB_PORT:-37017}
       DATABASE_NATIVE_TLS_CERT_FILE: /run/secrets/database-native-cert
       DATABASE_NATIVE_TLS_KEY_FILE: /run/secrets/database-native-key
     secrets: [database-native-cert, database-native-key]
@@ -12,6 +12,7 @@ services:
       - "${OB_BIND:-127.0.0.1}:${DATABASE_NATIVE_PORT:-15432}:5432"
       - "${OB_BIND:-127.0.0.1}:${DATABASE_NATIVE_MYSQL_PORT:-13306}:3306"
       - "${OB_BIND:-127.0.0.1}:${DATABASE_NATIVE_REDIS_PORT:-16379}:6379"
+      - "${OB_BIND:-127.0.0.1}:${DATABASE_NATIVE_MONGODB_PORT:-37017}:27017"
 
 secrets:
   database-native-cert:

@@ -186,6 +186,7 @@ export function SessionDetail({
             engines: {
               postgresql: { certificate: t("workbench.native.engines.postgresql.certificate"), software: t("workbench.native.engines.postgresql.software") },
               mysql: { certificate: t("workbench.native.engines.mysql.certificate"), software: t("workbench.native.engines.mysql.software") },
+              mongodb: { certificate: t("workbench.native.engines.mongodb.certificate"), software: t("workbench.native.engines.mongodb.software") },
               redis: { certificate: t("workbench.native.engines.redis.certificate"), software: t("workbench.native.engines.redis.software") },
             },
             invalid: t("workbench.native.invalid"),
