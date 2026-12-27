@@ -21,6 +21,7 @@ import (
 
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/pkg/workbench/pgtest"
+	"github.com/openbastion/openbastion/pkg/workbench/redistest"
 	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/application"
 	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/domain"
 	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/engine"
@@ -29,15 +30,27 @@ import (
 
 var target *pgtest.Server
 
-func TestMain(m *testing.M) { os.Exit(pgtest.Main(m, &target)) }
+var redisServers []*redistest.Server
+
+func TestMain(m *testing.M) { os.Exit(redistest.Main(withPostgreSQL{m}, &redisServers)) }
+
+type withPostgreSQL struct{ m *testing.M }
+
+func (w withPostgreSQL) Run() int { return pgtest.Main(w.m, &target) }
 
 // nativePlatform is platform, whose Vault names a real server.
 type nativePlatform struct {
 	*platform
 	user, mode, fingerprint string
+	other                   *proxycore.Fetched // an account of another engine
 }
 
 func (p *nativePlatform) FetchCredential(context.Context, string, string) (proxycore.Fetched, error) {
+	if p.other != nil {
+		fetched := *p.other
+		fetched.Material, fetched.DatabaseMode = bytes.Clone(fetched.Material), p.mode
+		return fetched, nil
+	}
 	return proxycore.Fetched{Type: "password", Material: []byte(canary), TargetHost: target.Addr, TargetUser: p.user, TargetDatabase: "postgres", DatabaseMode: p.mode,
 		TLSCertificateSHA256: p.fingerprint, TargetDomain: pgtest.ServerName}, nil
 }
@@ -45,11 +58,13 @@ func (p *nativePlatform) FetchCredential(context.Context, string, string) (proxy
 type nativeRig struct {
 	t         *testing.T
 	p         *nativePlatform
+	protocol  string
 	control   *HTTPServer
 	addr      string
 	authority string // a file
 	settings  *application.Settings
 	budgets   *domain.Budgets
+	pending   *domain.TicketStore
 }
 
 // newNativeRig is a proxy for native clients of a real PostgreSQL, where the account may read and write
@@ -61,6 +76,12 @@ func newNativeRig(t *testing.T, mode string, change ...func(*NativeServer)) *nat
 	target.Psql(t, fmt.Sprintf(`CREATE ROLE %[1]s LOGIN PASSWORD '%[2]s'; CREATE SCHEMA %[1]s AUTHORIZATION %[1]s; CREATE TABLE %[1]s.items (id int PRIMARY KEY DEFERRABLE INITIALLY DEFERRED, name text);
 		ALTER TABLE %[1]s.items OWNER TO %[1]s; INSERT INTO %[1]s.items VALUES (1, 'one'), (2, 'two');`, user, canary))
 	p := &nativePlatform{platform: &platform{}, user: user, mode: mode, fingerprint: target.Fingerprint}
+	return startNativeRig(t, "postgresql", &engine.PostgreSQL{Roots: target.Roots, Dial: (&net.Dialer{}).DialContext}, p, change...)
+}
+
+// startNativeRig is a proxy for the native clients of one engine, and the account of p.
+func startNativeRig(t *testing.T, protocol string, opener engine.Engine, p *nativePlatform, change ...func(*NativeServer)) *nativeRig {
+	t.Helper()
 	listener := proxycore.NewListener(proxycore.NewCredentialFetcher(p, "database-proxy"), proxycore.NewTerminator(p))
 	listener.Recording = proxycore.RecordingConfig{Policy: proxycore.RecordingRequired, Strict: p, Gate: p}
 	limits, err := domain.NewConnectionLimiter(domain.DefaultConnectionLimits())
@@ -72,7 +93,7 @@ func newNativeRig(t *testing.T, mode string, change ...func(*NativeServer)) *nat
 		t.Fatal(err)
 	}
 	workbench := &application.Workbench{Settings: application.DefaultSettings(), Recorder: p, Memory: domain.NewMemory(64 << 20), Budgets: domain.NewBudgets(nil)}
-	databases := &Databases{Listener: listener, Engines: map[string]engine.Engine{"postgresql": &engine.PostgreSQL{Roots: target.Roots, Dial: (&net.Dialer{}).DialContext}}, Limits: limits, Audit: p, Workbench: workbench}
+	databases := &Databases{Listener: listener, Engines: map[string]engine.Engine{protocol: opener}, Limits: limits, Audit: p, Workbench: workbench}
 	certificate, key, authority, _, _, err := pgtest.Issue()
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +112,7 @@ func newNativeRig(t *testing.T, mode string, change ...func(*NativeServer)) *nat
 	for _, c := range change {
 		c(native)
 	}
-	go func() { done <- native.Serve(ctx, clients) }()
+	go func() { done <- native.Serve(ctx, protocol, clients) }()
 	t.Cleanup(func() {
 		stop()
 		if err := <-done; err != nil {
@@ -103,8 +124,8 @@ func newNativeRig(t *testing.T, mode string, change ...func(*NativeServer)) *nat
 	if err := os.WriteFile(file, authority, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	control := NewHTTPServer(pending, listener.Live, "db-proxy:8092", listener.Admit).WithDatabases(databases).WithNativeClients(map[string]string{"postgresql": "bastion.example.test:5433"})
-	return &nativeRig{t: t, p: p, control: control, addr: clients.Addr().String(), authority: file, settings: &workbench.Settings, budgets: workbench.Budgets}
+	control := NewHTTPServer(pending, listener.Live, "db-proxy:8092", listener.Admit).WithDatabases(databases).WithNativeClients(map[string]string{protocol: "bastion.example.test:5433"})
+	return &nativeRig{t: t, p: p, protocol: protocol, control: control, addr: clients.Addr().String(), authority: file, settings: &workbench.Settings, budgets: workbench.Budgets, pending: pending}
 }
 
 // set stops the recorder, or starts it again.
@@ -123,7 +144,7 @@ func (r *nativeRig) establish(session, protocol string, native bool) (int, strin
 
 func (r *nativeRig) ticket(session string) string {
 	r.t.Helper()
-	status, body := r.establish(session, "postgresql", true)
+	status, body := r.establish(session, r.protocol, true)
 	var out establishSessionResponse
 	if status != http.StatusOK || json.Unmarshal([]byte(body), &out) != nil || out.ProxyEndpoint != "bastion.example.test:5433" {
 		r.t.Fatalf("establish: %d %s", status, body)
@@ -421,7 +442,7 @@ func TestNative_NothingBeforeTLSAndNothingUnknownAtStartup(t *testing.T) {
 	if status, body := r.establish("s1", "mysql", true); status != http.StatusConflict {
 		t.Errorf("a native ticket for MySQL: %d %s", status, body)
 	}
-	r.control.nativeEndpoints = nil
+	r.control.nativeEndpoints = nil // as WithNativeClients was never called
 	if status, body := r.establish("s1", "postgresql", true); status != http.StatusConflict || !strings.HasPrefix(body, NativeDisabled) {
 		t.Errorf("no listener: %d %s", status, body)
 	}

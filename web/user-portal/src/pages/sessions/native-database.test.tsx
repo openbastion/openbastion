@@ -6,7 +6,7 @@ import { text } from "../../shared/text";
 import { ScreenWorkspaceProvider } from "../../app/ScreenWorkspace";
 import { SessionDetail } from "./SessionDetail";
 
-// ADR-0139: the page of a PostgreSQL session gives the ticket of the person's own client.
+// ADR-0139: the page of a database session gives the ticket of the person's own client.
 
 const session = { id: "sess_1", status: "active", protocol: "postgresql", requestedBy: "alice", privilegedAccountId: "acc_db", justification: "j", breakGlass: false, createdAt: "2026-12-26T10:00:00Z", expiresAt: "2030-01-01T00:00:00Z" };
 const ticket = { protocol: "postgresql", proxyEndpoint: "bastion.example.org:5433", ticket: "T".repeat(43), expiresAt: "2029-01-01T00:00:00Z", databaseUser: "app", databaseName: "shop" };
@@ -33,12 +33,19 @@ function show(own: object, connect: { status?: number; body: unknown } = { body:
 }
 const labels = () => text.workbench.native;
 
-describe("a PostgreSQL session, with the person's own client", () => {
+describe("a database session, with the person's own client", () => {
   it("asks for its ticket on a click, by name, and without a cookie", async () => {
     const posted = show(session);
     fireEvent.click(await screen.findByRole("button", { name: labels().open }));
     expect((await screen.findByTestId("native-ticket")).textContent).toBe(ticket.ticket);
     expect(posted).toEqual([{ path: "/sessions/sess_1/connect", body: { transport: "native" }, credentials: "omit" }]);
+  });
+
+  it("offers it for Redis too", async () => {
+    show({ ...session, protocol: "redis" }, { body: { ...ticket, protocol: "redis", databaseName: "0" } });
+    fireEvent.click(await screen.findByRole("button", { name: labels().open }));
+    await screen.findByText("redis-cli --tls -h bastion.example.org -p 5433 --sni bastion.example.org --user app --askpass");
+    screen.getByText(labels().engines.redis.certificate);
   });
 
   it("says that the installation takes no such client", async () => {

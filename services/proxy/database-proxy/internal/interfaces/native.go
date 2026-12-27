@@ -18,8 +18,8 @@ import (
 	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/pgwire"
 )
 
-// NativeEngines are the ones whose native clients can be served (ADR-0139).
-var NativeEngines = []string{"postgresql"}
+// NativeEngines are the ones whose native clients can be served (ADR-0139, ADR-0237 g).
+var NativeEngines = []string{"postgresql", "redis"}
 
 const (
 	nativeClient       = "native" // as the audit names it
@@ -30,13 +30,13 @@ const (
 	maxNativeEntriesBy = 16  // of them, those of one address
 )
 
-// NativeOpener is an engine that native clients may drive.
-type NativeOpener interface {
+// PostgreSQLOpener and RedisOpener are the engines that native clients may drive.
+type PostgreSQLOpener interface {
 	OpenNative(ctx context.Context, cred *proxycore.Credential, application string, parameters map[string]string) (*engine.NativePostgreSQL, error)
 }
 
-// NativeServer takes the PostgreSQL clients of people: psql, DBeaver, and what speaks the same protocol
-// (ADR-0139). It ends their TLS; what goes to the target goes over another connection, that the proxy
+// NativeServer takes the database clients of people: psql, redis-cli, DBeaver, drivers (ADR-0139). Each
+// engine has a listener of its own; what one address may hold open counts for all of them. It ends their TLS; what goes to the target goes over another connection, that the proxy
 // opened itself.
 type NativeServer struct {
 	Pending   *domain.TicketStore
@@ -56,8 +56,12 @@ func NewNativeServer(pending *domain.TicketStore, databases *Databases, certific
 		EntryTime: nativeEntryTime, cancels: domain.NewCancelRegistry(), entries: map[netip.Addr]int{}}
 }
 
-// Serve accepts connections until ctx ends.
-func (s *NativeServer) Serve(ctx context.Context, listener net.Listener) error {
+// Serve accepts the clients of an engine until ctx ends.
+func (s *NativeServer) Serve(ctx context.Context, protocol string, listener net.Listener) error {
+	handle := map[string]nativeDoor{"postgresql": s.postgresql, "redis": s.redis}[protocol]
+	if handle == nil {
+		return errors.New("no native client of " + protocol + " is served")
+	}
 	defer context.AfterFunc(ctx, func() { _ = listener.Close() })()
 	for {
 		conn, err := listener.Accept()
@@ -73,7 +77,7 @@ func (s *NativeServer) Serve(ctx context.Context, listener net.Listener) error {
 			}
 			return err
 		}
-		go s.handle(ctx, conn)
+		go s.handle(ctx, conn, handle)
 	}
 }
 
@@ -96,7 +100,11 @@ func (s *NativeServer) enter(from netip.Addr) (leave func(), ok bool) {
 	}), true
 }
 
-func (s *NativeServer) handle(ctx context.Context, conn net.Conn) {
+// nativeDoor serves one connection, whose deadline is what is left to say who it is. authenticated is to
+// be called once it has.
+type nativeDoor func(ctx context.Context, conn net.Conn, from netip.Addr, authenticated func())
+
+func (s *NativeServer) handle(ctx context.Context, conn net.Conn, serve nativeDoor) {
 	defer conn.Close()
 	from, err := netip.ParseAddrPort(conn.RemoteAddr().String())
 	if err != nil {
@@ -109,6 +117,13 @@ func (s *NativeServer) handle(ctx context.Context, conn net.Conn) {
 	}
 	defer leave()
 	_ = conn.SetDeadline(time.Now().Add(s.EntryTime))
+	serve(ctx, conn, address, func() {
+		leave()
+		_ = conn.SetDeadline(time.Time{})
+	})
+}
+
+func (s *NativeServer) postgresql(ctx context.Context, conn net.Conn, address netip.Addr, authenticated func()) {
 	client, request := s.negotiate(ctx, conn, address)
 	if client == nil {
 		return
@@ -118,17 +133,18 @@ func (s *NativeServer) handle(ctx context.Context, conn net.Conn) {
 	if err != nil {
 		if errors.Is(err, domain.ErrInvalidTicket) {
 			log.Printf("database-proxy: a native client from %s showed no valid ticket", address)
-			stream.end("28P01", "the ticket is unknown, expired or already used: ask for a new one")
+			stream.end("28P01", noTicket)
 		}
 		return
 	}
-	leave()
-	_ = client.SetDeadline(time.Time{})
+	authenticated()
 	if err := s.serve(ctx, stream, request, pending, address); err != nil {
 		log.Printf("database-proxy: native connection of session %s ended: %v", pending.SessionID, err)
 		stream.end(application.NativeEnd(err))
 	}
 }
+
+const noTicket = "the ticket is unknown, expired or already used: ask for a new one"
 
 // negotiate reads what comes before the password. Everything but a request to cancel waits for TLS: a
 // client that goes on in clear is told so, and never asked for its ticket.
@@ -201,15 +217,35 @@ func (s *NativeServer) authenticate(stream *nativeStream) (domain.PendingSession
 	if err != nil {
 		return domain.PendingSession{}, err
 	}
-	return s.Pending.ConsumeNative(string(ticket))
+	return s.Pending.ConsumeNative(string(ticket), "postgresql")
 }
 
-// serve runs one connection, from the credential to the end of what it opened.
+// serve runs one connection of a PostgreSQL client, from the credential to the end of what it opened.
 func (s *NativeServer) serve(ctx context.Context, stream *nativeStream, request pgwire.StartupRequest, pending domain.PendingSession, from netip.Addr) error {
-	d := s.Databases
+	matches := func(cred *proxycore.Credential) bool { return request.Matches(cred.TargetUser, cred.TargetDatabase) }
+	return openNative(ctx, s.Databases, pending, matches, func(ctx context.Context, opener PostgreSQLOpener, cred *proxycore.Credential) (*engine.NativePostgreSQL, error) {
+		return opener.OpenNative(ctx, cred, request.ApplicationName, request.Parameters)
+	}, func(ctx context.Context, target *engine.NativePostgreSQL) error {
+		interrupt := &application.Interrupt{}
+		key, forget, err := s.cancels.Register(from, interrupt.Stop)
+		if err != nil {
+			return err
+		}
+		defer forget()
+		if err := stream.ready(target, key); err != nil {
+			return context.Cause(ctx)
+		}
+		return s.Databases.Workbench.ServeNative(ctx, stream, target, pending.SessionID, interrupt)
+	})
+}
+
+// openNative opens the target of a ticket, for a client that named the account's own identity, and has
+// serve run the connection. O is what the engine must be, T what it opens.
+func openNative[O any, T interface{ Close() }](ctx context.Context, d *Databases, pending domain.PendingSession, matches func(*proxycore.Credential) bool,
+	open func(context.Context, O, *proxycore.Credential) (T, error), serve func(context.Context, T) error) error {
 	meta := proxycore.SessionMetadata{SessionID: pending.SessionID, ActorID: pending.ActorID, ScopeToken: string(pending.ScopeToken), ExpiresAt: pending.ExpiresAt}
 	return d.Listener.ServeDatabase(ctx, meta, func(ctx context.Context, cred *proxycore.Credential) error {
-		if !request.Matches(cred.TargetUser, cred.TargetDatabase) {
+		if !matches(cred) {
 			_ = d.Audit.AuditIdentityRefused(context.WithoutCancel(ctx), pending.SessionID)
 			return errNativeIdentity
 		}
@@ -218,12 +254,12 @@ func (s *NativeServer) serve(ctx context.Context, stream *nativeStream, request 
 			return err
 		}
 		defer leave()
-		opener, ok := d.Engines[pending.Protocol].(NativeOpener)
+		opener, ok := d.Engines[pending.Protocol].(O)
 		if !ok {
 			return &proxycore.ScreenFailure{Code: engine.CodeConfiguration, Err: errors.New("no such engine")}
 		}
 		mode := cred.DatabaseMode
-		target, err := opener.OpenNative(ctx, cred, request.ApplicationName, request.Parameters)
+		target, err := open(ctx, opener, cred)
 		cred.Purge() // the target has taken it, or never will
 		if err != nil {
 			return d.notOpened(ctx, pending.SessionID, err)
@@ -232,17 +268,8 @@ func (s *NativeServer) serve(ctx context.Context, stream *nativeStream, request 
 		if err := d.Audit.AuditOpened(ctx, pending.SessionID, pending.Protocol, mode, nativeClient); err != nil {
 			return &proxycore.ScreenFailure{Code: codeAuditUnavailable, Err: err}
 		}
-		interrupt := &application.Interrupt{}
-		key, forget, err := s.cancels.Register(from, interrupt.Stop)
-		if err != nil {
-			return err
-		}
-		defer forget()
 		d.Workbench.Budgets.Open(pending.SessionID, pending.ExpiresAt)
-		if err := stream.ready(target, key); err != nil {
-			return context.Cause(ctx)
-		}
-		err = d.Workbench.ServeNative(ctx, stream, target, pending.SessionID, interrupt)
+		err = serve(ctx, target)
 		if errors.Is(err, proxycore.ErrRecordingUnavailable) {
 			d.cut(pending.SessionID, proxycore.ErrRecordingUnavailable)
 		}

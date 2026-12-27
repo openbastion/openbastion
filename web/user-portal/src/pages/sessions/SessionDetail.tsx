@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router";
-import { Alert, Badge, Button, NativeDatabaseClient, mutedTextClass } from "@openbastion/ui";
+import { Alert, Badge, Button, NativeDatabaseClient, hasNativeDatabaseClient, mutedTextClass } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
@@ -125,7 +125,7 @@ export function SessionDetail({ api, requester, accountNames, onSignOut, onBack,
             {view.session.status === "active" ? <ResumeSessionAction api={api} session={view.session} accountName={name} /> : null}
             <Button type="button" variant="secondary" onClick={onSessions}>{t.toSessions}</Button>
           </div>
-          {view.session.status === "active" && view.session.protocol === "postgresql" ? (
+          {view.session.status === "active" && hasNativeDatabaseClient(view.session.protocol) ? (
             <NativeDatabaseClient
               key={view.session.id}
               request={() => api.connectNativeDatabase<unknown>(view.session.id)}

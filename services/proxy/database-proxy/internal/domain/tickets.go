@@ -126,15 +126,17 @@ func (s *TicketStore) Issue(session PendingSession) (string, time.Time, error) {
 
 // Consume atomically validates and removes the ticket of a workbench. Only the digest is used
 // for lookup, so the bearer token is never retained after registration.
-func (s *TicketStore) Consume(ticket string) (PendingSession, error) { return s.consume(ticket, false) }
+func (s *TicketStore) Consume(ticket string) (PendingSession, error) {
+	return s.consume(ticket, func(session PendingSession) bool { return !session.Native })
+}
 
-// ConsumeNative is Consume, for the ticket of a native client.
-func (s *TicketStore) ConsumeNative(ticket string) (PendingSession, error) {
-	return s.consume(ticket, true)
+// ConsumeNative is Consume, for the ticket of a native client that speaks protocol.
+func (s *TicketStore) ConsumeNative(ticket, protocol string) (PendingSession, error) {
+	return s.consume(ticket, func(session PendingSession) bool { return session.Native && session.Protocol == protocol })
 }
 
 // consume removes the ticket even when it is shown at the wrong door: it has left the hands it was for.
-func (s *TicketStore) consume(ticket string, native bool) (PendingSession, error) {
+func (s *TicketStore) consume(ticket string, here func(PendingSession) bool) (PendingSession, error) {
 	raw, err := base64.RawURLEncoding.DecodeString(ticket)
 	if err != nil || len(raw) != TicketBytes {
 		return PendingSession{}, ErrInvalidTicket
@@ -153,7 +155,7 @@ func (s *TicketStore) consume(ticket string, native bool) (PendingSession, error
 		return PendingSession{}, ErrInvalidTicket
 	}
 	s.dropLocked(digest, session.SessionID)
-	if _, revoked := s.revoked[session.SessionID]; revoked || session.Native != native {
+	if _, revoked := s.revoked[session.SessionID]; revoked || !here(session) {
 		zero(session.ScopeToken)
 		return PendingSession{}, ErrInvalidTicket
 	}

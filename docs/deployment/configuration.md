@@ -196,9 +196,9 @@ Il sert l'atelier de bases de données de la console. Au Session Broker, `DATABA
 
 | Variable du Database Proxy | Rôle |
 |---|---|
-| `DATABASE_NATIVE_LISTEN` | Où il écoute, par moteur : `postgresql=0.0.0.0:5432`. Séparés par des virgules ; `postgresql` est le seul servi aujourd'hui, et `DATABASE_ENGINES` doit le nommer aussi. **Vide : aucun client natif.** |
+| `DATABASE_NATIVE_LISTEN` | Où il écoute, par moteur : `postgresql=0.0.0.0:5432,redis=0.0.0.0:6379`. Servis aujourd'hui : `postgresql` et `redis` (Redis et Valkey) ; `DATABASE_ENGINES` doit les nommer aussi. **Vide : aucun client natif.** |
 | `DATABASE_NATIVE_PUBLIC_ENDPOINT` | L'adresse que les personnes utilisent, sous la même forme : `postgresql=db.bastion.example.com:15432`. Un nom ou une adresse **propre à cette instance** : un ticket ne vaut que sur celle qui l'a émis. |
-| `DATABASE_NATIVE_TLS_CERT_FILE`, `DATABASE_NATIVE_TLS_KEY_FILE` | Le certificat présenté (avec sa chaîne) et sa clé, en PEM. Il doit porter le nom ci-dessus et venir d'une autorité que les postes connaissent, pas de la PKI interne. Renouvelé : redémarrez le proxy. |
+| `DATABASE_NATIVE_TLS_CERT_FILE`, `DATABASE_NATIVE_TLS_KEY_FILE` | Le certificat présenté (avec sa chaîne) et sa clé, en PEM. Il doit porter le nom ci-dessus et venir d'une autorité que les postes connaissent, pas de la PKI interne. Pour `redis-cli`, qui ne vérifie pas le nom, préférez une autorité à vous à une autorité publique. Renouvelé : redémarrez le proxy. |
 
 Un réglage incomplet ou faux arrête le service. Le proxy accepte 128 connexions pas encore authentifiées, 16 par adresse, et leur laisse 15 secondes.
 

@@ -8602,3 +8602,14 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : port et certificat à part ; une variable qui nomme chaque moteur ; ticket de cinq minutes ; résultat de 16 Mio au plus, refusé et non coupé ; `COPY` avec le client refusé.
 - **Demandé en cours de route par le propriétaire** : les clients natifs des autres moteurs. Consigné dans l'ADR, incréments (g) à (j) ; rien n'en est écrit.
 - **Limites** : elles sont dans `docs/security/known-limitations.md`. DBeaver lui-même n'a pas été essayé, ni le fichier Compose sous Docker, seulement validé par `docker compose config`. La démonstration Base44 laisse les clients natifs éteints.
+
+## 27 décembre 2026 — Redis et Valkey s'ouvrent aussi depuis `redis-cli` (ADR-0237 g)
+
+- **Livré**, incrément (g) : le Database Proxy accepte les clients natifs Redis et Valkey, sur un second port, avec le même ticket à usage unique. Les deux consoles montrent la commande `redis-cli`. Aucune dépendance de plus, aucune migration, éteint par défaut (`redis=…` dans `DATABASE_NATIVE_LISTEN`).
+- **Prouvé sur processus réels** (`TestDatabaseNativeRedis_*`) : services sous mTLS, vrais Redis 7.0.15 et Valkey 7.2.4 en TLS, leurs propres clients à travers l'API publique. Écriture refusée en `read_only` à un compte qui a tous les droits ; ticket rejoué, secret de la cible, autre utilisateur, autre personne refusés ; fin de session, connexion fermée et ticket en attente mort ; ni secret, ni ticket, ni donnée dans les journaux, l'audit ou l'enregistrement.
+- **Essayés à la main** : `go-redis` 9.24.1 et `redis-py` 8.2.1. Limités à une connexion, ils passent ; sans cette limite, `redis-py` en ouvre une seconde pour une série de commandes, et elle est refusée.
+- **Mesuré** : `redis-cli` et `valkey-cli` acceptent un certificat dont le nom n'est pas celui du serveur, pourvu que l'autorité soit connue. La console et la documentation demandent `--cacert` avec la seule autorité du bastion.
+- **Mutations** : 55 sur le proxy, 51 tuées. Les quatre restantes : la poignée de main TLS explicite, que la première lecture ferait de toute façon ; la valeur 8 du nombre de commandes avant le ticket, que le test lit dans la constante ; un contrôle de taille avant l'écriture du texte, refait après ; l'ordre de deux causes de fin quand le recorder est perdu. Une garde morte a été retirée, et trois tests ajoutés pour des gardes que rien n'éprouvait.
+- **Changement de fond pour la suite** : le Broker ne sait plus quels moteurs ont des clients natifs, c'est le proxy qui le dit. Les trois moteurs restants n'ont donc rien à changer au Broker ni à la Gateway.
+- **Choix renversables** : version 2 du protocole seulement ; port à part ; `QUIT`, `CLIENT SETINFO` et `CLIENT SETNAME` répondus par le proxy et non enregistrés.
+- **Limites** : dans `docs/security/known-limitations.md`. Aucun logiciel graphique (RedisInsight…) n'a été essayé, ni le fichier Compose sous Docker.
