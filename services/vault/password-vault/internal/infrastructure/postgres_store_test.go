@@ -1094,6 +1094,15 @@ func TestPostgresStore_DatabaseAccount_RoundTripsAndIsConstrained(t *testing.T) 
 	if err := store.SetTLSPin(ctx, mysql.ID, strings.Repeat("a", 64), "db.internal"); err != nil {
 		t.Fatalf("a MySQL server cannot be pinned: %v", err)
 	}
+	sqlserver := account(func(a *domain.PrivilegedAccount) {
+		a.Protocol, a.DatabaseName = domain.ProtocolSQLServer, strings.Repeat("é", 128)
+	})
+	if err := store.Create(ctx, sqlserver); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetTLSPin(ctx, sqlserver.ID, strings.Repeat("a", 64), "db.internal"); err != nil {
+		t.Fatalf("a SQL Server cannot be pinned: %v", err)
+	}
 	mongo := account(func(a *domain.PrivilegedAccount) { a.Protocol, a.DatabaseName = domain.ProtocolMongoDB, "sales-2026" })
 	if err := store.Create(ctx, mongo); err != nil {
 		t.Fatal(err)
@@ -1112,6 +1121,10 @@ func TestPostgresStore_DatabaseAccount_RoundTripsAndIsConstrained(t *testing.T) 
 		t.Fatal(err)
 	}
 	for name, change := range map[string]func(*domain.PrivilegedAccount){
+		"129 characters on SQL Server": func(a *domain.PrivilegedAccount) {
+			a.Protocol, a.DatabaseName = domain.ProtocolSQLServer, strings.Repeat("a", 129)
+		},
+		"nothing on SQL Server":  func(a *domain.PrivilegedAccount) { a.Protocol, a.DatabaseName = domain.ProtocolSQLServer, "" },
 		"a dot on MongoDB":       func(a *domain.PrivilegedAccount) { a.Protocol, a.DatabaseName = domain.ProtocolMongoDB, "a.b" },
 		"a backslash on MongoDB": func(a *domain.PrivilegedAccount) { a.Protocol, a.DatabaseName = domain.ProtocolMongoDB, `a\b` },
 		"two lines on MongoDB":   func(a *domain.PrivilegedAccount) { a.Protocol, a.DatabaseName = domain.ProtocolMongoDB, "a\n" },

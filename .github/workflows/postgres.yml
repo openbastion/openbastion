@@ -35,7 +35,7 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
       # The other targets of the workbench (ADR-0237): never skipped in this job.
-      - name: Fetch a real MySQL, MariaDB, Redis, Valkey and MongoDB
+      - name: Fetch a real MySQL, MariaDB, Redis, Valkey, MongoDB and SQL Server
         run: |
           sudo apt-get -o Acquire::Retries=5 update
           bash scripts/ci/fetch-mysql-test-servers.sh "$RUNNER_TEMP/dbtest"
@@ -47,6 +47,8 @@ jobs:
           bash scripts/ci/fetch-mongodb-test-servers.sh "$RUNNER_TEMP/dbtest"
           echo "MONGODB_TEST_SERVERS=$RUNNER_TEMP/dbtest" >> "$GITHUB_ENV"
           echo "REQUIRE_MONGODB_SERVERS=1" >> "$GITHUB_ENV"
+          bash scripts/ci/fetch-sqlserver-test-servers.sh
+          echo "REQUIRE_SQLSERVER_SERVERS=1" >> "$GITHUB_ENV"
       # The unit and dedicated database suites need no browser or VNC target.
       - name: unit tests with the database
         run: |
@@ -99,7 +101,7 @@ jobs:
       - name: Generate Protobuf contracts
         run: make proto-gen
       # A database workbench test may land in this part as well: its targets are never skipped here either (ADR-0237).
-      - name: Fetch a real MySQL, MariaDB, Redis, Valkey and MongoDB
+      - name: Fetch a real MySQL, MariaDB, Redis, Valkey, MongoDB and SQL Server
         run: |
           sudo apt-get -o Acquire::Retries=5 update
           bash scripts/ci/fetch-mysql-test-servers.sh "$RUNNER_TEMP/dbtest"
@@ -111,6 +113,8 @@ jobs:
           bash scripts/ci/fetch-mongodb-test-servers.sh "$RUNNER_TEMP/dbtest"
           echo "MONGODB_TEST_SERVERS=$RUNNER_TEMP/dbtest" >> "$GITHUB_ENV"
           echo "REQUIRE_MONGODB_SERVERS=1" >> "$GITHUB_ENV"
+          bash scripts/ci/fetch-sqlserver-test-servers.sh
+          echo "REQUIRE_SQLSERVER_SERVERS=1" >> "$GITHUB_ENV"
       - uses: ./.github/actions/setup-node
         with:
           node-version: "24.21.0"

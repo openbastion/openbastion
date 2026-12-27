@@ -199,7 +199,7 @@ func startWorkbenchRig(t *testing.T, base int, adminUI, portal string, others ..
 	}
 	recorder := startRecorder()
 	proxy := host.start(t, bin("./services/proxy/database-proxy/cmd/database-proxy", "database-proxy"), mtls.DatabaseProxy,
-		"VAULT_URL="+at(4), "AUDIT_URL="+at(1), "COMMAND_RECORDER_URL="+at(5), "DATABASE_ENGINES=postgresql,mysql,redis,mongodb",
+		"VAULT_URL="+at(4), "AUDIT_URL="+at(1), "COMMAND_RECORDER_URL="+at(5), "DATABASE_ENGINES=postgresql,mysql,redis,mongodb,sqlserver",
 		"TARGET_TLS_ROOTS_FILE="+authority, "TARGET_ALLOWED_CIDRS=127.0.0.0/8")
 	broker := startMTLSService(t, root, bin("./services/access/session-broker/cmd/session-broker", "session-broker"), port(8), p, mtls.SessionBroker,
 		"AUTHORIZATION_URL="+at(2), "AUTHENTICATION_URL="+at(3), "VAULT_URL="+at(4), "AUDIT_URL="+at(1),

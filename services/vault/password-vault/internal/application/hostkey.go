@@ -80,7 +80,7 @@ func (s *VaultService) OnboardPinned(ctx context.Context, actorRoles []string, i
 		if err != nil {
 			return err
 		}
-	case "vnc", "rdp", domain.ProtocolPostgreSQL, domain.ProtocolMySQL, domain.ProtocolRedis, domain.ProtocolMongoDB:
+	case "vnc", "rdp", domain.ProtocolPostgreSQL, domain.ProtocolMySQL, domain.ProtocolRedis, domain.ProtocolMongoDB, domain.ProtocolSQLServer:
 		if domain.IsDatabase(in.Protocol) {
 			if err := domain.CheckDatabaseName(in.Protocol, in.DatabaseName); err != nil {
 				return err

@@ -2111,6 +2111,7 @@ export default {
       mysqlHint: "Le compte est créé en lecture seule. La base doit accepter TLS, et le compte ne doit avoir que des droits de lecture : SELECT, SHOW VIEW, SHOW DATABASES, et aucun rôle.",
       redisHint: "La base est un numéro : 0 le plus souvent. Le compte est créé en lecture seule. Le serveur doit accepter TLS sans certificat client, et le compte est un utilisateur ACL (Redis 6 ou plus, Valkey) ; « default » pour celui du serveur.",
       mongoHint: "Le compte est créé en lecture seule. Il doit exister dans la base « admin » de MongoDB, avec SCRAM-SHA-256 et un mot de passe en ASCII imprimable. Le serveur doit accepter TLS sans certificat client. Un seul membre est joint, celui de l'adresse.",
+      sqlserverHint: "Le compte est créé en lecture seule. Il doit être une connexion SQL Server avec mot de passe, ni Windows ni Microsoft Entra, et n'avoir que des droits de lecture, comme db_datareader. Le serveur doit accepter TLS 1.2.",
       databaseHint: "Le compte est créé en lecture seule. La base doit accepter TLS et SCRAM-SHA-256, et le compte ne doit être ni superutilisateur, ni membre d'un rôle qui lit, écrit ou exécute sur le serveur.",
       label: "Enregistrer un compte",
       submit: "Enregistrer",

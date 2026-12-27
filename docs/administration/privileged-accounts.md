@@ -225,7 +225,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 
 ## Compte de base de données (ADR-0237)
 
-La procédure ci-dessous est celle de PostgreSQL. Pour MySQL et MariaDB, elle est la même, avec [quelques différences](#mysql-et-mariadb) ; de même pour [Redis et Valkey](#redis-et-valkey) et pour [MongoDB](#mongodb).
+La procédure ci-dessous est celle de PostgreSQL. Pour MySQL et MariaDB, elle est la même, avec [quelques différences](#mysql-et-mariadb) ; de même pour [Redis et Valkey](#redis-et-valkey) , [MongoDB](#mongodb) et [SQL Server](#sql-server).
 
 Les sessions de ce compte s'ouvrent dans l'atelier SQL de la console : l'opérateur n'a ni logiciel à installer, ni mot de passe à connaître.
 
@@ -311,6 +311,26 @@ db.createUser({
 - **En `read_only`, le proxy n'envoie que des commandes de lecture** : `find`, `aggregate`, `count`, `distinct`, `explain`, les listes et les statistiques. Les étapes qui écrivent (`$out`, `$merge`) et le JavaScript (`$where`, `$function`, `$accumulator`) sont refusés, même imbriqués. Le compte lui-même n'est pas contrôlé à l'ouverture : donnez-lui le rôle `read`, pour que la cible refuse aussi.
 - **Dans les deux modes, les transactions sur plusieurs documents sont refusées**, comme ce qui change la connexion (`saslStart`, `logout`, `hello`).
 - **Si vous n'utilisez pas de JavaScript**, fermez-le sur la cible : `security.javascriptEnabled: false`.
+
+### SQL Server
+
+Le protocole est `sqlserver`, le port le plus souvent `1433`. L'instance du proxy doit le servir : `DATABASE_ENGINES=postgresql,sqlserver`.
+
+```sql
+CREATE LOGIN shop_ro WITH PASSWORD = '…';
+GO
+USE shop;
+CREATE USER shop_ro FOR LOGIN shop_ro;
+ALTER ROLE db_datareader ADD MEMBER shop_ro;
+GRANT SHOWPLAN TO shop_ro;   -- facultatif : le plan d'exécution
+```
+
+- **Une connexion SQL Server avec mot de passe**, de 128 caractères au plus. Les comptes Windows et Microsoft Entra ne sont pas acceptés : le serveur doit permettre l'authentification mixte.
+- **Le certificat du serveur** doit être émis par une autorité que le proxy connaît, au nom enregistré avec l'empreinte. Le certificat que SQL Server se fabrique seul est refusé. Le serveur doit accepter TLS 1.2 ; une instance qui exige le chiffrement strict de TDS 8 n'est pas prise en charge.
+- **Une instance nommée** se joint par son port : le proxy n'interroge pas SQL Server Browser.
+- **En `read_only`, ce sont les droits du compte qui protègent la base**, car SQL Server n'a pas de transaction en lecture seule. Le proxy les contrôle à l'ouverture, sur le serveur et dans chaque base où le compte peut entrer. Il refuse le compte s'il peut écrire, exécuter une procédure ou une fonction que vous avez créée, prendre l'identité d'un autre, ou s'il possède un objet.
+- **Le proxy refuse aussi `read_only` quand le serveur a un serveur lié utilisable**, ou quand `Ad Hoc Distributed Queries` est actif : ce compte agirait ailleurs avec des droits que rien ne montre ici.
+- **Seule la base du compte s'ouvre au départ**, mais une requête peut lire toute base où il a un droit.
 
 Une base est refusée au break-glass, comme un écran. Ce que ce mode ne couvre pas est dans les [limites connues](../security/known-limitations.md).
 

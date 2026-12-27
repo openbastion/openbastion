@@ -198,7 +198,7 @@ func (ProxySelector) Select(protocol string) (proxyServiceID string, err error) 
 		return "ssh-proxy", nil
 	case "vnc", "rdp":
 		return "rdp-vnc-proxy", nil
-	case "postgresql", "mysql", "redis", "mongodb":
+	case "postgresql", "mysql", "redis", "mongodb", "sqlserver":
 		return databaseProxy, nil
 	default:
 		return "", fmt.Errorf("no proxy available for protocol %q", protocol)

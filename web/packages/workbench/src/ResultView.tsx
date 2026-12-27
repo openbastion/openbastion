@@ -29,6 +29,9 @@ export type Detail = (at: [number, number], onClose: () => void) => ReactNode;
 export function ResultView({ statement, result, text, dialect, editable, detail, onRun }: { statement: string; result: Result; text: WorkbenchText; dialect: Dialect | null; editable: Editable | null; detail?: Detail; onRun: (statement: string) => void }) {
   const { failure } = result;
   const place = failure?.position ? lineAndColumn(statement, failure.position) : null;
+  // PostgreSQL gives its plan as lines; SQL Server too, then what it reckons of each.
+  const first = result.columns[0]?.name;
+  const isPlan = first === "StmtText" || (first === "QUERY PLAN" && result.columns.length === 1);
   return (
     <div className="grid gap-3 min-w-0">
       <p role="status" className="flex flex-wrap items-center gap-2 m-0">
@@ -52,9 +55,8 @@ export function ResultView({ statement, result, text, dialect, editable, detail,
       {result.truncated ? <Alert tone="warning">{text.truncated}</Alert> : null}
       {result.next ? <p className={`${mutedTextClass} m-0`}>{text.scanNext(result.next)}</p> : null}
       {result.notices.length > 0 ? <details open><summary>{text.notices}</summary><pre className={codeClass}>{result.notices.join("\n")}</pre></details> : null}
-      {result.columns.length === 1 && result.columns[0].name === "QUERY PLAN"
-        ? <pre className={codeClass} tabIndex={0} aria-label={text.explain}><code>{result.rows.map((r) => r[0] ?? "").join("\n")}</code></pre>
-        : result.columns.length > 0 ? <Grid key={result.id} result={result} text={text} dialect={dialect} editable={editable} detail={detail} onRun={onRun} /> : null}
+      {isPlan ? <pre className={codeClass} tabIndex={0} aria-label={text.explain}><code>{result.rows.map((r) => r[0] ?? "").join("\n")}</code></pre> : null}
+      {result.columns.length > (isPlan ? 1 : 0) ? <Grid key={result.id} result={result} text={text} dialect={dialect} editable={editable} detail={detail} onRun={onRun} /> : null}
     </div>
   );
 }
@@ -119,7 +121,7 @@ function keyOf(result: Result, row: number, key: readonly string[]): Value[] | n
 function CellDialog({ result, at: [row, col], text, dialect, editable, onRun, onClose }: { result: Result; at: [number, number]; text: WorkbenchText; dialect: Dialect | null; editable: Editable | null; onRun: (statement: string) => void; onClose: () => void }) {
   const value = result.rows[row][col];
   const cut = result.cut.has(`${row},${col}`);
-  const key = editable && !cut ? keyOf(result, row, editable.key) : null;
+  const key = editable && !cut && !dialect?.notWritten?.has(result.columns[col].type) ? keyOf(result, row, editable.key) : null;
   const [draft, setDraft] = useState<{ value: string; isNull: boolean } | null>(null);
   const statement = draft && dialect && editable && key ? updateCell(dialect, editable.relation, { ...result.columns[col], value: draft.isNull ? null : draft.value }, key) : null;
   return (
