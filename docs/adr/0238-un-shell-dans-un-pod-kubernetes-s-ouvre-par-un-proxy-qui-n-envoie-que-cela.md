@@ -1,6 +1,6 @@
 # ADR-0238 — Un shell dans un pod Kubernetes s'ouvre par un proxy dédié, qui n'envoie rien d'autre au cluster
 
-**Statut** `Proposé` · 27 décembre 2026 · à accepter par le propriétaire du projet, avec les cinq propositions de fin de document. Demande d'origine : « ADR Kubernetes Proxy » · catégorie : Proxy Kubernetes
+**Statut** `Accepté` · proposé et accepté le 27 décembre 2026 par le propriétaire du projet (« Accepter ADR-0238 »), avec les cinq propositions de fin de document ; non mis en œuvre. Demande d'origine : « ADR Kubernetes Proxy » · catégorie : Proxy Kubernetes
 
 **Contexte** — La feuille de route prévoit un Kubernetes Proxy en v0.0.1. Relevé le 27 décembre 2026 : aucun code, aucun ADR dédié, et le mot n'apparaît dans aucun service. Aujourd'hui, `kubectl exec` échappe donc au bastion : pas d'enregistrement, et un fichier `kubeconfig` sur chaque poste.
 
@@ -125,9 +125,9 @@ Dans chaque incrément : autorité ou nom faux refusé avant l'envoi du jeton ; 
 - **Ouvrir un second `exec` pour tuer les programmes restants** : suppose `kill` et `ps` dans l'image, et risque de tuer un processus de l'application.
 - **Supprimer le pod à la coupure** : arrête tout, y compris l'application en production.
 
-**À décider par le propriétaire**
+**Décidé par le propriétaire** (27 décembre 2026 : les cinq propositions sont retenues)
 
-| Question | Proposition |
+| Question | Réponse retenue |
 |---|---|
 | Un nouveau microservice, ou une extension du proxy SSH ? | nouveau service `kubernetes-proxy` |
 | `kubectl` natif dès maintenant ? | non : le terminal web d'abord, `kubectl exec` par un ADR ultérieur |
