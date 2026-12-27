@@ -40,7 +40,10 @@ export type RouteId =
   | "requests"
   | "profile"
   | "nexus-ssh"
-  | "nexus-rdp";
+  | "nexus-rdp"
+  | "tenant-model"
+  | "tenant-isolation"
+  | "ops-readiness";
 
 export type RouteGroup = "sessions" | "securite" | "pilotage" | "portail";
 
@@ -75,6 +78,9 @@ export const ROUTES: PrototypeRoute[] = [
   { id: "profile", path: "/profil", label: "Profil & WebAuthn", description: "Préférences et enrôlement", group: "portail", icon: User },
   { id: "nexus-ssh", path: "/nexus-ssh", label: "Nexus SSH", description: "Terminal & SFTP (maquette portée)", group: "sessions", icon: Terminal },
   { id: "nexus-rdp", path: "/nexus-rdp", label: "Nexus RDP", description: "Bureau distant (maquette portée)", group: "sessions", icon: Monitor },
+  { id: "tenant-model", path: "/multi-tenant", label: "Modèle Multi-Tenant", description: "Contexte, rôles et frontières", group: "pilotage", icon: Users },
+  { id: "tenant-isolation", path: "/isolation-tenant", label: "Isolation inter-tenant", description: "Scénarios d'autorisation négatifs", group: "pilotage", icon: Shield },
+  { id: "ops-readiness", path: "/readiness-shadow-takeover", label: "Readiness Shadow / Takeover", description: "Préconditions et preuves ADR-0205/0206", group: "pilotage", icon: Eye },
 ];
 
 export const GROUP_LABELS: Record<RouteGroup, string> = {

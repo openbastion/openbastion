@@ -16,7 +16,7 @@ transferts, replay, step-up MFA, approbation de connexion.
 - Aucune action simulée ne déclenche de fausse opération backend ; l'interface n'annonce jamais un
   succès avant une confirmation serveur (transfert : résultat inconnu sans accusé).
 
-## Écrans (19)
+## Écrans (22)
 
 | # | Écran | Route | Ce qui est pilotable |
 | --- | --- | --- | --- |
@@ -40,7 +40,7 @@ transferts, replay, step-up MFA, approbation de connexion.
 | 18 | Sessions : Nexus RDP | `#/nexus-rdp` | Hub RDP (dossiers, épinglés, recherche, adresse ad hoc, tunnels, réveil, identifiants), session avec HUD (télémétrie, plein écran, clavier, presse-papiers, fichiers distants, redirections, reconnexion) |
 | 19 | Portail : demandes d’accès | `#/demandes-acces` | Formulaire avec ressource du catalogue, durée, ticket, justification obligatoire, validation locale et historique de demandes simulé ; aucune soumission backend |
 
-Les écrans 17 et 18 sont les maquettes Nexus SSH et Nexus RDP, portées depuis les prototypes
+Les écrans 20 à 22 couvrent les chantiers TEN-01, TEN-02 et OPS-01 (voir ci-dessus). Les écrans 17 et 18 sont les maquettes Nexus SSH et Nexus RDP, portées depuis les prototypes
 autonomes `web/nexus-ssh-prototype` et `web/nexus-rdp-prototype` (supprimés du dépôt) vers le design
 system Atelier : mêmes parcours et données simulées, sans Tailwind ni `lucide-react`, thèmes clair et
 sombre. Comme le reste de la maquette, leurs actions restent fictives et ne touchent aucun service.
@@ -105,6 +105,16 @@ Mise en page vérifiée à 1440 × 900, 1280 × 800, 768 × 1024, 375 × 812 et 
 défilement horizontal). Sous 760 px, la liste des sessions passe en cartes ; le tiroir devient plein
 écran ; les formulaires et le HUD passent en colonne. Thèmes clair et sombre, densité compacte et
 confortable, 0 erreur console.
+
+## Gouvernance Multi-Tenant et readiness — chantiers TEN-01 / TEN-02 / OPS-01
+
+Trois parcours de cadrage ont été ajoutés à l'Atelier, sans modifier les applications de production ni les contrats API :
+
+- **Modèle Multi-Tenant** (`#/multi-tenant`) : objets tenant / membership / principal, cycle de vie du contexte, matrice des rôles Global Admin / Tenant Admin / Operator / Auditor / Requester / Approver et décisions restant à formaliser. Aucun sélecteur de tenant ni changement de contexte n'est simulé.
+- **Isolation inter-tenant** (`#/isolation-tenant`) : simulateur local de décisions sur sessions, secrets, audit, approbations et replay ; cas de contexte absent/expiré/invalide ; matrice de tests négatifs à exécuter côté services. Les résultats ne prouvent pas l'isolation réelle.
+- **Readiness Shadow / Takeover** (`#/readiness-shadow-takeover`) : checklist de prérequis, exercices de défaillance et matrice des preuves RDP/VNC réelles pour ADR-0205/0206. Les cases sont une revue locale et ne constituent pas une preuve ; les flags restent désactivés et les modes Shared/Exclusive indisponibles.
+
+Ces vues sont des supports de conception et de validation UX. Elles ne créent pas de tenant, n'accordent aucun droit, ne font aucune requête réseau et ne peuvent pas lever un blocage de mise en service. Les critères de production restent ceux du [backlog Lot 5](../../docs/ui/proposition-ui-ux/phase-5-lot-5-backlog.md). Le détail de l'incrément est décrit dans le [rapport Phase 6 — TEN-01 / TEN-02 / OPS-01](../../docs/ui/proposition-ui-ux/phase-6-tenancy-isolation-ops-prototype.md).
 
 ## Cycle de vie
 

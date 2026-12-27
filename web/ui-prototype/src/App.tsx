@@ -30,6 +30,9 @@ import { AccessRequestsScreen } from "./screens/AccessRequestsScreen";
 import { ProfileScreen } from "./screens/ProfileScreen";
 import { NexusSshScreen } from "./screens/NexusSshScreen";
 import { NexusRdpScreen } from "./screens/NexusRdpScreen";
+import { TenantModelScreen } from "./screens/TenantModelScreen";
+import { TenantIsolationScreen } from "./screens/TenantIsolationScreen";
+import { OpsReadinessScreen } from "./screens/OpsReadinessScreen";
 
 type Theme = "light" | "dark";
 type Density = "comfortable" | "compact";
@@ -167,6 +170,12 @@ export function App() {
         return <NexusSshScreen />;
       case "nexus-rdp":
         return <NexusRdpScreen />;
+      case "tenant-model":
+        return <TenantModelScreen />;
+      case "tenant-isolation":
+        return <TenantIsolationScreen />;
+      case "ops-readiness":
+        return <OpsReadinessScreen />;
     }
   }
 

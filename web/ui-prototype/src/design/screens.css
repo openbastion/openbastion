@@ -1197,3 +1197,27 @@
   .access-request-review { grid-template-columns: minmax(0, 1fr); gap: 0.25rem 0; }
   .access-request-review dd { margin: 0 0 0.6rem; }
 }
+
+/* Phase 6 — gouvernance Multi-Tenant, isolation et readiness opérationnelle. */
+.tenant-flow { display: grid; justify-items: center; gap: .45rem; }
+.tenant-node { width: min(100%, 28rem); display: grid; gap: .2rem; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-2); text-align: center; }
+.tenant-node strong { font-size: .9rem; }
+.tenant-node span { color: var(--muted); font-size: .75rem; }
+.tenant-node--primary { border-color: var(--accent-line); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+.tenant-connector { color: var(--muted); font: .7rem var(--font-mono); }
+.tenant-steps { display: grid; gap: .75rem; padding-left: 1.35rem; }
+.tenant-steps li { padding-left: .2rem; }
+.tenant-steps strong, .tenant-steps span { display: block; }
+.tenant-steps span { color: var(--muted); font-size: .78rem; margin-top: .12rem; }
+.bullet-list { display: grid; gap: .55rem; padding-left: 1.2rem; color: var(--ink-2); font-size: .84rem; }
+.bullet-list li::marker { color: var(--accent); }
+.decision-panel { margin-top: 1rem; padding: 1rem; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface-2); }
+.decision-panel > p { margin: .55rem 0; color: var(--muted); font-size: .82rem; }
+.readiness-bar { height: .55rem; overflow: hidden; border-radius: 999px; background: var(--surface-3, var(--line)); margin: .8rem 0 1rem; }
+.readiness-bar span { display: block; height: 100%; background: var(--accent); transition: width var(--dur) var(--ease-out); }
+.readiness-list { display: grid; gap: .4rem; margin: 0 0 1rem; }
+.readiness-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: .65rem; padding: .7rem; border: 1px solid var(--line); border-radius: var(--radius-sm); cursor: pointer; }
+.readiness-item input { margin-top: .2rem; accent-color: var(--accent); }
+.readiness-item strong, .readiness-item small { display: block; }
+.readiness-item small { margin-top: .18rem; color: var(--muted); font-size: .74rem; line-height: 1.45; }
+@media (max-width: 600px) { .readiness-item { grid-template-columns: auto minmax(0, 1fr); } .readiness-item .badge { grid-column: 2; justify-self: start; } }
