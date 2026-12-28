@@ -3,6 +3,7 @@
 @import "tailwindcss/utilities.css";
 @import "@openbastion/design-tokens/tailwind.css";
 @import "@openbastion/design-tokens/styles.css";
+@import "../../../packages/design-tokens/ux-overrides.css";
 @source "../../../../packages/ui/src";
 @source "../../../../packages/icons/src";
 
