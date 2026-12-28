@@ -508,3 +508,30 @@ test("Admin UI : Access policy simulator respecte WCAG 2.2 AA et le responsive m
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
 });
+test("Admin UI : Access requests filtre, inspecte et trace les approbations", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/governance/requests");
+  await expect(page.getByRole("heading", { name: "Access requests" })).toBeVisible();
+  await page.getByLabel("Rechercher une demande d'accès").fill("REQ-2026-0418");
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  await page.getByRole("button", { name: "Examiner" }).click();
+  await expect(page.getByRole("heading", { name: /Examiner la demande/ })).toBeVisible();
+  await page.getByLabel("Justification de décision obligatoire *").fill("Accès requis pour incident validé par le propriétaire.");
+  await page.getByRole("button", { name: "Approuver temporairement" }).click();
+  await expect(page.locator("p[role='status']")).toContainText("décision approuvée");
+  await expect(page.locator("tbody tr")).toContainText("Approved");
+
+  await page.getByLabel("Rechercher une demande d'accès").fill("REQ-2026-0419");
+  await page.getByRole("button", { name: "Examiner" }).click();
+  await page.getByLabel("Justification de décision obligatoire *").fill("Refus : fenêtre de changement non autorisée.");
+  await page.getByRole("button", { name: "Refuser" }).click();
+  await page.getByRole("button", { name: "Confirmer le refus" }).click();
+  await expect(page.locator("p[role='status']")).toContainText("décision refusée");
+});
+
+test("Admin UI : Access requests respecte WCAG 2.2 AA et le responsive mobile", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/governance/requests");
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(results.violations, JSON.stringify(results.violations.map(v => ({ id: v.id, impact: v.impact })))).toEqual([]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+});
