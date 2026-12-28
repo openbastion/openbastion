@@ -257,3 +257,33 @@ test("Admin UI : paramètres RDP accessibles et sans débordement mobile", async
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
 });
+
+test("Admin UI : Security & Audit filtre, inspecte, traite les alertes et vérifie l'intégrité simulée", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/security/audit");
+  await expect(page.getByRole("heading", { name: "Audit explorer" })).toBeVisible();
+  await page.getByLabel("Recherche corrélée").fill("sudo");
+  await expect(page.getByText("AUD-2026-12838")).toBeVisible();
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  await page.getByRole("button", { name: "Inspecter" }).click();
+  await expect(page.getByRole("heading", { name: "Événement · AUD-2026-12838" })).toBeVisible();
+  await expect(page.getByText(/Signature et chaîne de conservation non vérifiées/)).toBeVisible();
+
+  await page.goto("apps/admin-ui/#/security/alerts");
+  await page.getByRole("button", { name: "Accuser réception" }).click();
+  await expect(page.locator("p[role='status']")).toContainText("état d'investigation modifié localement");
+
+  await page.goto("apps/admin-ui/#/security/reports");
+  await page.getByRole("button", { name: "Vérifier l'intégrité (démo)" }).click();
+  await expect(page.getByText("Continuité de la fixture : conforme")).toBeVisible();
+});
+
+test("Admin UI : Security & Audit respecte WCAG 2.2 AA et le responsive mobile", async ({ page }) => {
+  for (const route of ["audit", "auth-events", "commands", "alerts", "reports"]) {
+    await page.goto(`apps/admin-ui/#/security/${route}`);
+    const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    expect(results.violations, `${route}: ${JSON.stringify(results.violations.map(v => ({ id: v.id, impact: v.impact }))) }`).toEqual([]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  }
+});
