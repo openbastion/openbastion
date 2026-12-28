@@ -375,3 +375,31 @@ test("Admin UI : Service accounts respecte WCAG 2.2 AA et le responsive mobile",
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
 });
+test("Admin UI : Access governance édite les workflows et soumet un break-glass", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/governance/workflows");
+  await expect(page.getByRole("heading", { name: "Approval workflows" })).toBeVisible();
+  await page.getByRole("checkbox", { name: "Revue post-session" }).check();
+  await expect(page.locator("p[role='status']")).toContainText("règle modifiée dans le brouillon local");
+
+  await page.goto("apps/admin-ui/#/governance/emergency");
+  await page.getByRole("button", { name: "Demander un accès d'urgence" }).click();
+  await page.getByLabel("Justification détaillée *").fill("Restauration urgente après incident de production.");
+  await page.getByLabel("Ticket d'incident *").fill("INC-2026-9001");
+  await page.getByRole("button", { name: "Soumettre pour approbation" }).click();
+  await expect(page.locator("p[role='status']")).toContainText("Aucun accès privilégié n'a été accordé");
+  const request = page.locator("tbody tr").filter({ hasText: "BG-DEMO-4" });
+  await expect(request).toContainText("Awaiting approval");
+  await request.getByRole("button", { name: "Approuver" }).click();
+  await expect(request).toContainText("Active");
+});
+
+test("Admin UI : Access governance respecte WCAG 2.2 AA et le responsive mobile", async ({ page }) => {
+  for (const route of ["workflows", "emergency"]) {
+    await page.goto("apps/admin-ui/#/governance/" + route);
+    const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    expect(results.violations, route + ": " + JSON.stringify(results.violations.map(v => ({ id: v.id, impact: v.impact })))).toEqual([]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  }
+});
