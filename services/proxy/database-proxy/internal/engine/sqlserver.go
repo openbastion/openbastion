@@ -25,6 +25,14 @@ type SQLServer struct {
 }
 
 func (e *SQLServer) Open(ctx context.Context, cred *proxycore.Credential) (Connection, error) {
+	c, err := e.open(ctx, cred, "", false)
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func (e *SQLServer) open(ctx context.Context, cred *proxycore.Credential, language string, bare bool) (*sqlServer, error) {
 	if e == nil || e.Roots == nil || e.Dial == nil || cred == nil || cred.Type != "password" || cred.TargetHost == "" || cred.TargetUser == "" || cred.TargetDatabase == "" ||
 		(cred.DatabaseMode != ReadOnly && cred.DatabaseMode != ReadWrite) {
 		return nil, failure(CodeConfiguration, errors.New("the Vault did not deliver a whole database account"))
@@ -39,7 +47,7 @@ func (e *SQLServer) Open(ctx context.Context, cred *proxycore.Credential) (Conne
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	conn, err := tdsclient.Open(ctx, tdsclient.Config{Address: cred.TargetHost, User: cred.TargetUser, Database: cred.TargetDatabase, TLS: config, Dial: e.Dial}, cred.Material())
+	conn, err := tdsclient.Open(ctx, tdsclient.Config{Address: cred.TargetHost, User: cred.TargetUser, Database: cred.TargetDatabase, TLS: config, Dial: e.Dial, Language: language, Bare: bare}, cred.Material())
 	if err != nil {
 		return nil, failure(sqlServerOpenCode(err), err)
 	}

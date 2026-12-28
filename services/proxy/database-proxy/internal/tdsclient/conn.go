@@ -53,6 +53,10 @@ type Config struct {
 	Database string
 	TLS      *tls.Config
 	Dial     func(ctx context.Context, network, address string) (net.Conn, error)
+	// Language is that of the messages and of the dates; empty, the account's own.
+	Language string
+	// Bare asks for the server's own settings, instead of those of ODBC.
+	Bare bool
 }
 
 // Limits bound what is kept of a result. Bytes counts what the values take once written in JSON.
@@ -93,6 +97,7 @@ type Conn struct {
 	packetSize  int
 	transaction [8]byte
 	version     string
+	greeting    Reply
 	broken      bool
 
 	// sending is held while a message leaves: a request to stop does not cut one in two.
@@ -108,7 +113,7 @@ func Open(ctx context.Context, cfg Config, password []byte) (*Conn, error) {
 	bad := func(s string, required bool) bool {
 		return required && s == "" || !utf8.ValidString(s) || strings.ContainsRune(s, 0) || len(appendUTF16(nil, s)) > 2*maxLoginName
 	}
-	if cfg.Address == "" || cfg.TLS == nil || cfg.Dial == nil || bad(cfg.User, true) || bad(cfg.Database, true) || len(password) == 0 || !utf8.Valid(password) || units(password) > maxLoginName {
+	if cfg.Address == "" || cfg.TLS == nil || cfg.Dial == nil || bad(cfg.User, true) || bad(cfg.Database, true) || bad(cfg.Language, false) || len(password) == 0 || !utf8.Valid(password) || units(password) > maxLoginName {
 		return nil, ErrConfiguration
 	}
 	raw, err := cfg.Dial(ctx, "tcp", cfg.Address)
@@ -157,12 +162,12 @@ func login(ctx context.Context, raw net.Conn, cfg Config, password []byte) (*Con
 	config.MaxVersion = tls.VersionTLS12
 	// SQL Server hangs up on a packet that comes in several records, as Go sends the first ones.
 	config.DynamicRecordSizingDisabled = true
-	through := &tunnel{Conn: raw}
+	through := &Tunnel{Conn: raw}
 	conn := tls.Client(through, config)
 	if err := conn.HandshakeContext(ctx); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrTLSVerification, err)
 	}
-	through.open = true
+	through.Open()
 
 	c := &Conn{conn: conn, in: newReader(conn), packetSize: firstPacket}
 	request := loginRequest(cfg, password)
@@ -172,7 +177,11 @@ func login(ctx context.Context, raw net.Conn, cfg Config, password []byte) (*Con
 		return nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
 	a := answering{result: &Result{}, login: true}
-	if err := c.answer(&a); err != nil {
+	c.in.copied = &copied{room: maxGreeting}
+	err = c.answer(&a)
+	c.greeting = c.in.copied.reply()
+	c.in.copied = nil
+	if err != nil {
 		if errors.Is(err, ErrProtocol) || errors.Is(err, ErrAuthMethod) || errors.Is(err, ErrRedirected) {
 			return nil, err
 		}
@@ -183,7 +192,7 @@ func login(ctx context.Context, raw net.Conn, cfg Config, password []byte) (*Con
 	if a.failure != nil {
 		return nil, fmt.Errorf("%w: %w", ErrAuthFailed, a.failure)
 	}
-	if !a.accepted || a.failed {
+	if !a.accepted || a.failed || c.greeting.TooLong {
 		return nil, ErrProtocol
 	}
 	return c, nil
@@ -223,6 +232,14 @@ func (c *Conn) Execute(ctx context.Context, statement string, limits Limits) (*R
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrStatement, err)
 	}
+	var result *Result
+	var err error
+	c.stoppable(ctx, func() { result, err = c.batch(statement, limits, 0) })
+	return result, err
+}
+
+// stoppable asks the target to stop what run waits for, when ctx ends.
+func (c *Conn) stoppable(ctx context.Context, run func()) {
 	c.stopping = false
 	stopped := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() {
@@ -231,7 +248,7 @@ func (c *Conn) Execute(ctx context.Context, statement string, limits Limits) (*R
 		_ = c.conn.SetDeadline(time.Now().Add(cancelGrace))
 		c.askToStop()
 	})
-	result, err := c.batch(statement, limits, 0)
+	run()
 	if !stop() {
 		<-stopped
 		// Asked to stop after its answer, the target still says it did.
@@ -242,7 +259,6 @@ func (c *Conn) Execute(ctx context.Context, statement string, limits Limits) (*R
 		}
 		_ = c.conn.SetDeadline(time.Time{})
 	}
-	return result, err
 }
 
 // askToStop sends the request to stop, once for a batch.
@@ -283,8 +299,12 @@ func (c *Conn) untilStopped() error {
 
 // batch sends one batch and reads all of its answer.
 func (c *Conn) batch(statement string, limits Limits, status byte) (*Result, error) {
+	return c.exchange(packetBatch, status, appendUTF16(nil, statement), limits)
+}
+
+func (c *Conn) exchange(kind, status byte, payload []byte, limits Limits) (*Result, error) {
 	c.sending.Lock()
-	err := writeMessage(c.conn, packetBatch, status, c.packetSize, batchRequest(statement, c.transaction))
+	err := writeMessage(c.conn, kind, status, c.packetSize, request(payload, c.transaction))
 	c.sending.Unlock()
 	a := answering{result: &Result{}, limits: limits, budget: limits.Bytes}
 	if limits.StopWhenFull {
@@ -293,14 +313,22 @@ func (c *Conn) batch(statement string, limits Limits, status byte) (*Result, err
 			c.askToStop()
 		}
 	}
+	if c.in.copied != nil {
+		c.in.copied.full = func() {
+			_ = c.conn.SetDeadline(time.Now().Add(cancelGrace))
+			c.askToStop()
+		}
+	}
 	if err == nil {
 		err = c.answer(&a)
 	}
+	first := a
+	tooLong := c.in.copied != nil && c.in.copied.TooLong
 	// What is stopped ends with an error, seldom explained, then the target says that it stopped.
 	if a.failure != nil && a.failure.Code == abortedBatch && c.asked() {
 		a.failure = nil
 	}
-	if err == nil && !a.stopped && (a.filled && limits.StopWhenFull || a.failed && a.failure == nil && c.asked()) {
+	if err == nil && !a.stopped && (tooLong || a.filled && limits.StopWhenFull || a.failed && a.failure == nil && c.asked()) {
 		if err = c.untilStopped(); err == nil {
 			a.stopped = true
 		}
@@ -319,6 +347,10 @@ func (c *Conn) batch(statement string, limits Limits, status byte) (*Result, err
 	if a.stopped {
 		c.heard()
 	}
+	if tooLong {
+		_ = c.conn.SetDeadline(time.Time{})
+		c.in.copied.Ran = !a.failed && !first.stopped
+	}
 	switch {
 	case a.failure != nil:
 		return a.result, a.failure
@@ -334,6 +366,9 @@ func (c *Conn) batch(statement string, limits Limits, status byte) (*Result, err
 func (c *Conn) Reset() error {
 	return c.aside("IF @@TRANCOUNT > 0 ROLLBACK", statusReset)
 }
+
+// ResetKeeping is Reset, but for an open transaction.
+func (c *Conn) ResetKeeping() error { return c.aside("DECLARE @nothing int", statusResetKeeping) }
 
 // Set runs what is the proxy's own, within its own time.
 func (c *Conn) Set(statement string) error { return c.aside(statement, 0) }

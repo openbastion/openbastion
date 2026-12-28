@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"net"
+	"slices"
 	"strings"
 	"time"
 
@@ -159,13 +160,17 @@ func bounded(ctx context.Context, command bson.D, rows int) bson.D {
 			command[i].Value = bson.D{batch}
 		}
 	}
-	if deadline, ok := ctx.Deadline(); ok {
-		if _, said := at["maxTimeMS"]; !said {
-			left := time.Until(deadline)
-			command = append(command, bson.E{Key: "maxTimeMS", Value: max(1, (left - min(left/2, time.Second)).Milliseconds())})
-		}
+	return timed(ctx, command)
+}
+
+// timed gives a command that says no time of its own what is left of ctx.
+func timed(ctx context.Context, command bson.D) bson.D {
+	deadline, ok := ctx.Deadline()
+	if !ok || slices.ContainsFunc(command, func(e bson.E) bool { return e.Key == "maxTimeMS" }) {
+		return command
 	}
-	return command
+	left := time.Until(deadline)
+	return append(command, bson.E{Key: "maxTimeMS", Value: max(1, (left - min(left/2, time.Second)).Milliseconds())})
 }
 
 // Execute runs one command, written in Extended JSON, or says why it does not leave.

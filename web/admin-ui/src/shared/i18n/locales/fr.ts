@@ -1064,6 +1064,14 @@ export default {
           certificate: "Vérifiez le certificat du serveur (sslmode=verify-full). Si votre client ne connaît pas l'autorité qui l'a signé, demandez-la à votre administrateur ; n'abaissez pas la vérification.",
           software: "Un logiciel qui ouvre plusieurs connexions doit en utiliser une seule. Dans DBeaver : « Connexion » puis « Métadonnées », connexion séparée « Jamais ».",
         },
+        mongodb: {
+          certificate: "mongosh vérifie le certificat du serveur et son nom. Si votre poste ne connaît pas l'autorité qui l'a signé, ajoutez --tlsCAFile avec son fichier, à demander à votre administrateur. N'ajoutez aucune option qui accepte un certificat invalide : le ticket pourrait partir vers un autre serveur.",
+          software: "Un logiciel doit utiliser le mécanisme PLAIN et une seule connexion (maxPoolSize=1). Ni session ni transaction, et un compte en lecture seule ne lance que des commandes qui lisent.",
+        },
+        sqlserver: {
+          certificate: "sqlcmd vérifie le certificat du serveur et son nom ; -N l'impose aux versions qui ne le font pas d'elles-mêmes. Si votre poste ne connaît pas l'autorité qui l'a signé, demandez à votre administrateur de l'y installer. N'ajoutez jamais -C : le ticket pourrait partir vers un autre serveur.",
+          software: "Un logiciel doit utiliser l'authentification SQL Server, chiffrer la connexion et vérifier le certificat. Un ticket n'ouvre qu'une connexion. Dans un compte en lecture seule, aucune transaction ne dure d'une requête à l'autre.",
+        },
         mysql: {
           certificate: "La vérification exige l'autorité qui a signé le certificat du serveur : ajoutez --ssl-ca avec son fichier, à demander à votre administrateur. N'abaissez pas la vérification : sans elle, le ticket peut partir vers un autre serveur. Le client mariadb s'utilise de même, avec --ssl-verify-server-cert à la place de --ssl-mode.",
           software: "Un logiciel qui ouvre plusieurs connexions doit en utiliser une seule. Dans DBeaver : « Connexion » puis « Métadonnées », connexion séparée « Jamais ». Pour une base MariaDB, choisissez le pilote MariaDB.",

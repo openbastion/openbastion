@@ -142,7 +142,8 @@ type workbenchRig struct {
 	session                                              func(account string) string
 	audit, authorization, vault, recorder, proxy, broker *mtlsProc
 	startRecorder                                        func() *mtlsProc
-	native, nativeRedis, nativeMySQL                     string // where native clients connect
+	native, nativeRedis, nativeMySQL, nativeMongoDB      string // where native clients connect
+	nativeSQLServer                                      string
 	nativeAuthority                                      string // the file of the authority they check
 }
 
@@ -214,8 +215,8 @@ func startWorkbenchRig(t *testing.T, base int, adminUI, portal string, others ..
 	proxy := host.start(t, bin("./services/proxy/database-proxy/cmd/database-proxy", "database-proxy"), mtls.DatabaseProxy,
 		"VAULT_URL="+at(4), "AUDIT_URL="+at(1), "COMMAND_RECORDER_URL="+at(5), "DATABASE_ENGINES=postgresql,mysql,redis,mongodb,sqlserver",
 		"TARGET_TLS_ROOTS_FILE="+authority, "TARGET_ALLOWED_CIDRS=127.0.0.0/8",
-		"DATABASE_NATIVE_LISTEN=postgresql=127.0.0.1:"+port(7)+",mysql=127.0.0.1:"+port(10)+",redis=127.0.0.1:"+port(6),
-		"DATABASE_NATIVE_PUBLIC_ENDPOINT=postgresql="+pgtest.ServerName+":"+port(7)+",mysql="+pgtest.ServerName+":"+port(10)+",redis="+pgtest.ServerName+":"+port(6),
+		"DATABASE_NATIVE_LISTEN=postgresql=127.0.0.1:"+port(7)+",mysql=127.0.0.1:"+port(10)+",redis=127.0.0.1:"+port(6)+",mongodb=127.0.0.1:"+port(11)+",sqlserver=127.0.0.1:"+port(12),
+		"DATABASE_NATIVE_PUBLIC_ENDPOINT=postgresql="+pgtest.ServerName+":"+port(7)+",mysql="+pgtest.ServerName+":"+port(10)+",redis="+pgtest.ServerName+":"+port(6)+",mongodb="+pgtest.ServerName+":"+port(11)+",sqlserver="+pgtest.ServerName+":"+port(12),
 		"DATABASE_NATIVE_TLS_CERT_FILE="+filepath.Join(files, "native.pem"), "DATABASE_NATIVE_TLS_KEY_FILE="+filepath.Join(files, "native.key"))
 	broker := startMTLSService(t, root, bin("./services/access/session-broker/cmd/session-broker", "session-broker"), port(8), p, mtls.SessionBroker,
 		"AUTHORIZATION_URL="+at(2), "AUTHENTICATION_URL="+at(3), "VAULT_URL="+at(4), "AUDIT_URL="+at(1),
@@ -254,7 +255,7 @@ func startWorkbenchRig(t *testing.T, base int, adminUI, portal string, others ..
 	}
 	return &workbenchRig{db: db, target: target, gateway: gateway, admin: admin, alice: alice, auditor: auditor, run: run, good: good, stranger: stranger, ask: ask, session: session,
 		audit: audit, authorization: authorization, vault: vault, recorder: recorder, proxy: proxy, broker: broker, startRecorder: startRecorder,
-		native: "127.0.0.1:" + port(7), nativeRedis: "127.0.0.1:" + port(6), nativeMySQL: "127.0.0.1:" + port(10), nativeAuthority: filepath.Join(files, "native-ca.pem")}
+		native: "127.0.0.1:" + port(7), nativeRedis: "127.0.0.1:" + port(6), nativeMySQL: "127.0.0.1:" + port(10), nativeMongoDB: "127.0.0.1:" + port(11), nativeSQLServer: "127.0.0.1:" + port(12), nativeAuthority: filepath.Join(files, "native-ca.pem")}
 }
 
 func TestDatabaseWorkbench_AcrossRealProcesses_OverMutualTLS(t *testing.T) {

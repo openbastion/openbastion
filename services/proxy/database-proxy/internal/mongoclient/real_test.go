@@ -273,3 +273,42 @@ func TestReal_TheEnvironmentChangesNothing(t *testing.T) {
 		}
 	})
 }
+
+func TestReal_AnAnswerIsRelayedAsItIs(t *testing.T) {
+	mongotest.Each(t, servers, func(t *testing.T, s *mongotest.Server) {
+		s.Shop(t, `db.t.insertMany([...Array(250).keys()].map(i => ({_id: i, a: "a".repeat(100)})))`)
+		left := func() string { return s.Admin(t, `Number(db.serverStatus().metrics.cursor.open.total)`) }
+		before := left()
+		c := open(t, s)
+		r, err := c.Relay(t.Context(), parse(t, `{"find":"t","batchSize":2}`), 1<<20)
+		if err != nil || r.Cursor == 0 || r.Collection != "shop.t" || !r.Listed || r.Count != 2 || bson.Raw(r.Raw).Validate() != nil || bson.Raw(r.Raw).Lookup("cursor", "id").Int64() != r.Cursor {
+			t.Fatalf("%+v %v", r, err)
+		}
+		next := bson.D{{Key: "getMore", Value: r.Cursor}, {Key: "collection", Value: "t"}, {Key: "batchSize", Value: 3}}
+		more, err := c.Relay(t.Context(), next, 1<<20)
+		if err != nil || more.Count != 3 || more.Cursor != r.Cursor {
+			t.Fatalf("%+v %v", more, err)
+		}
+		if left() == before {
+			t.Error("the cursor is closed before its client reads it all")
+		}
+		c.Leave(map[int64]string{r.Cursor: r.Collection})
+		if got := left(); got != before {
+			t.Errorf("%s cursors are open", got)
+		}
+		if r, err := c.Relay(t.Context(), parse(t, `{"find":"t"}`), 1<<10); !errors.Is(err, ErrReplyTooLarge) || r != nil {
+			t.Errorf("a long answer: %+v %v", r, err)
+		}
+		if got := left(); got != before {
+			t.Errorf("the cursor of an answer that is not given stays open: %s", got)
+		}
+		r, err = c.Relay(t.Context(), parse(t, `{"nothing":1}`), 1<<20)
+		var refused *ServerError
+		if !errors.As(err, &refused) || refused.Code != "59" || bson.Raw(r.Raw).Lookup("code").AsInt64() != 59 {
+			t.Errorf("a refusal: %+v %v", r, err)
+		}
+		if got := run(t, c, `{"count":"t"}`); !strings.Contains(got.Whole.Text, "250") {
+			t.Errorf("it does not go on: %+v", got)
+		}
+	})
+}

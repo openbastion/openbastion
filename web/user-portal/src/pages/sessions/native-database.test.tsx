@@ -55,6 +55,20 @@ describe("a database session, with the person's own client", () => {
     screen.getByText(labels().engines.mysql.certificate);
   });
 
+  it("offers it for MongoDB too", async () => {
+    show({ ...session, protocol: "mongodb" }, { body: { ...ticket, protocol: "mongodb", databaseName: "shop" } });
+    fireEvent.click(await screen.findByRole("button", { name: labels().open }));
+    await screen.findByText('mongosh "mongodb://bastion.example.org:5433/shop?tls=true&maxPoolSize=1" --username=app --authenticationMechanism=PLAIN');
+    screen.getByText(labels().engines.mongodb.certificate);
+  });
+
+  it("offers it for SQL Server too", async () => {
+    show({ ...session, protocol: "sqlserver" }, { body: { ...ticket, protocol: "sqlserver", databaseName: "shop" } });
+    fireEvent.click(await screen.findByRole("button", { name: labels().open }));
+    await screen.findByText('sqlcmd -S "tcp:bastion.example.org,5433" -U app -d shop -N');
+    screen.getByText(labels().engines.sqlserver.certificate);
+  });
+
   it("says that the installation takes no such client", async () => {
     show(session, { status: 409, body: "native database clients are not served by the platform" });
     fireEvent.click(await screen.findByRole("button", { name: labels().open }));
@@ -62,7 +76,7 @@ describe("a database session, with the person's own client", () => {
   });
 
   it("offers it for no other engine, nor for a session that is over", async () => {
-    for (const other of [{ ...session, protocol: "mongodb" }, { ...session, status: "terminated" }]) {
+    for (const other of [{ ...session, protocol: "ssh" }, { ...session, status: "terminated" }]) {
       show(other);
       await screen.findByText(text.sessionDetail.recording);
       expect(screen.queryByRole("button", { name: labels().open })).toBeNull();

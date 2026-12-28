@@ -61,11 +61,15 @@ describe("a database client of the person's own (ADR-0139)", () => {
     const t = { ...readNativeDatabaseTicket(answer())!, user: "o'neil", database: "$(id) \\x" };
     expect(nativeDatabaseCommand(t)).toBe(String.raw`psql 'host=bastion.example.org port=5433 user='\''o\'\''neil'\'' dbname='\''$(id) \\x'\'' sslmode=verify-full'`);
     expect(nativeDatabaseCommand({ ...t, engine: "mysql" })).toBe(String.raw`mysql --host=bastion.example.org --port=5433 --user='o'\''neil' --database='$(id) \x' --ssl-mode=VERIFY_IDENTITY --password`);
+    expect(nativeDatabaseCommand({ ...t, engine: "mongodb" })).toBe(String.raw`mongosh 'mongodb://bastion.example.org:5433/%24(id)%20%5Cx?tls=true&maxPoolSize=1' --username='o'\''neil' --authenticationMechanism=PLAIN`);
+    expect(nativeDatabaseCommand({ ...t, engine: "mongodb", host: "2001:db8::1", user: "app", database: "shop" })).toBe('mongosh "mongodb://[2001:db8::1]:5433/shop?tls=true&maxPoolSize=1" --username=app --authenticationMechanism=PLAIN');
+    expect(nativeDatabaseCommand({ ...t, engine: "sqlserver" })).toBe(String.raw`sqlcmd -S "tcp:bastion.example.org,5433" -U 'o'\''neil' -d '$(id) \x' -N`);
+    expect(nativeDatabaseCommand({ ...t, engine: "sqlserver", user: "app", database: "shop" })).toBe('sqlcmd -S "tcp:bastion.example.org,5433" -U app -d shop -N');
     expect(nativeDatabaseCommand({ ...t, engine: "redis" })).toBe(String.raw`redis-cli --tls -h bastion.example.org -p 5433 --sni bastion.example.org --user 'o'\''neil' --askpass`);
   });
 
   it("writes the command of each engine, and says how its client checks the server", async () => {
-    expect(["postgresql", "mysql", "redis", "mongodb", "ssh"].map(hasNativeDatabaseClient)).toEqual([true, true, true, false, false]);
+    expect(["postgresql", "mysql", "redis", "mongodb", "sqlserver", "ssh"].map(hasNativeDatabaseClient)).toEqual([true, true, true, true, true, false]);
     show(async () => ({ ...answer(), protocol: "redis", databaseName: "3" }));
     fireEvent.click(button());
     await screen.findByText("redis-cli --tls -h bastion.example.org -p 5433 --sni bastion.example.org --user app --askpass -n 3");
