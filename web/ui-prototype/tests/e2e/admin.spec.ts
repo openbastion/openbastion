@@ -461,3 +461,25 @@ test("Admin UI : Identity lifecycle respecte WCAG 2.2 AA et le responsive mobile
     await page.setViewportSize({ width: 1440, height: 1000 });
   }
 });
+test("Admin UI : Session evidence filtre, inspecte et navigue dans le replay", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/sessions/recordings");
+  await expect(page.getByRole("heading", { name: "Recordings & replay" })).toBeVisible();
+  await page.locator("tbody tr").filter({ hasText: "ses-8F2A54" }).getByRole("button", { name: "Ouvrir" }).click();
+  await expect(page.getByRole("heading", { name: /Replay workspace · ses-8F2A54/ })).toBeVisible();
+  await page.getByRole("tab", { name: "Commands" }).click();
+  await expect(page.getByRole("button", { name: /kubectl delete pod/ }).first()).toBeVisible();
+  await page.getByLabel("Recherche d'événement").fill("sudo");
+  await expect(page.getByRole("button", { name: /sudo escalation/ }).last()).toBeVisible();
+  await page.getByRole("button", { name: /sudo escalation/ }).last().click();
+  await expect(page.getByText("09:02 · sudo escalation")).toBeVisible();
+  await page.getByRole("button", { name: "Exporter l'index (démo)" }).click();
+  await expect(page.locator("p[role='status']")).toContainText("Aucune preuve réelle n'a été exportée");
+});
+
+test("Admin UI : Session evidence respecte WCAG 2.2 AA et le responsive mobile", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/sessions/recordings");
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(results.violations, JSON.stringify(results.violations.map(v => ({ id: v.id, impact: v.impact })))).toEqual([]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+});
