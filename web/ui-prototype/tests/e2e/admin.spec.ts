@@ -345,3 +345,33 @@ test("Admin UI : Infrastructure respecte WCAG 2.2 AA et le responsive mobile", a
     await page.setViewportSize({ width: 1440, height: 1000 });
   }
 });
+test("Admin UI : Service accounts gère le cycle de vie sans exposer de secrets", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/identity/service-accounts");
+  await expect(page.getByRole("heading", { name: "Service accounts" })).toBeVisible();
+  await page.getByRole("button", { name: "Créer un compte de service" }).click();
+  await page.getByLabel("Nom *").fill("release-bot");
+  await page.getByLabel("Owner humain *").fill("m.rousseau");
+  await page.getByRole("button", { name: "Créer en local" }).click();
+  await expect(page.getByText("release-bot", { exact: true })).toBeVisible();
+  await expect(page.locator("p[role='status']")).toContainText("Aucun secret n'a été généré ou exposé");
+
+  const accountRow = page.locator("tbody tr").filter({ hasText: "backup-orchestrator" });
+  await accountRow.getByRole("button", { name: "Inspecter" }).click();
+  await expect(page.getByRole("heading", { name: "Inspection · backup-orchestrator" })).toBeVisible();
+  await page.getByRole("button", { name: "Rotation (démo)" }).click();
+  await expect(page.locator("p[role='status']")).toContainText("rotation simulée");
+
+  await page.locator("tbody tr").filter({ hasText: "ci-deployer" }).getByRole("button", { name: "Inspecter" }).click();
+  await page.getByRole("button", { name: "Révoquer" }).click();
+  await expect(page.getByRole("heading", { name: "Révoquer ce compte ?" })).toBeVisible();
+  await page.getByRole("button", { name: "Confirmer la révocation" }).click();
+  await expect(page.locator("p[role='status']")).toContainText("révocation simulée");
+});
+
+test("Admin UI : Service accounts respecte WCAG 2.2 AA et le responsive mobile", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/identity/service-accounts");
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(results.violations, JSON.stringify(results.violations.map(v => ({ id: v.id, impact: v.impact })))).toEqual([]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+});
