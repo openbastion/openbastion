@@ -90,3 +90,30 @@ test("User Portal : contraste automatisé en thème sombre", async ({ page }) =>
   const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   expect(results.violations, JSON.stringify(results.violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.length })), null, 2)).toEqual([]);
 });
+test("User Portal : Account Security gère les facteurs MFA et les appareils de confiance", async ({ page }) => {
+  await page.goto("apps/user-portal/#/security");
+  await expect(page.getByRole("heading", { name: "Sécurité du compte" })).toBeVisible();
+  const passkeyRow = page.locator(".portal-list-item").filter({ hasText: "Passkey / WebAuthn" });
+  await passkeyRow.getByRole("button", { name: "Configurer" }).click();
+  await expect(page.getByRole("status")).toContainText("Enregistrement de passkey simulé");
+  const totpRow = page.locator(".portal-list-item").filter({ hasText: "TOTP" });
+  await totpRow.getByRole("button", { name: "Gérer" }).click();
+  await expect(page.getByRole("status")).toContainText("État TOTP modifié localement");
+  const safariRow = page.locator("tbody tr").filter({ hasText: "Safari · macOS" });
+  await safariRow.getByRole("button", { name: "Révoquer" }).click();
+  await expect(page.getByRole("status")).toContainText("Appareil révoqué dans la démonstration");
+  await expect(page.locator("tbody tr")).toHaveCount(2);
+  await expect(page.getByText("valeurs masquées")).toBeVisible();
+});
+
+test("User Portal : Account Security est accessible et bilingue", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("apps/user-portal/#/security");
+  let results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(results.violations, JSON.stringify(results.violations.map(v => ({ id: v.id, impact: v.impact })))).toEqual([]);
+  await page.getByRole("button", { name: "Changer de langue" }).click();
+  await expect(page.getByRole("heading", { name: "Account security" })).toBeVisible();
+  results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(results.violations, JSON.stringify(results.violations.map(v => ({ id: v.id, impact: v.impact })))).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+});
