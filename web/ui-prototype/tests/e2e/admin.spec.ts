@@ -316,3 +316,32 @@ test("Admin UI : Platform Operations respecte WCAG 2.2 AA et le responsive mobil
     await page.setViewportSize({ width: 1440, height: 1000 });
   }
 });
+test("Admin UI : Infrastructure inspecte les gateways, les zones et les capacités proxy", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/infrastructure/gateways");
+  await expect(page.getByRole("heading", { name: "Gateway fleet" })).toBeVisible();
+  await page.getByText("gw-us-01", { exact: true }).click();
+  await page.getByRole("button", { name: "Drainer la gateway" }).click();
+  await expect(page.locator("p[role='status']")).toContainText("drainage simulé");
+  await page.goto("apps/admin-ui/#/infrastructure/networks");
+  await page.getByLabel("Rechercher une zone réseau").fill("Legacy DMZ");
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  await page.goto("apps/admin-ui/#/infrastructure/protocols");
+  const sshRow = page.locator("tbody tr").filter({ hasText: "SSH" }).first();
+  await sshRow.getByRole("button", { name: "Mettre en pilote" }).click();
+  await expect(sshRow).toContainText("Pilot");
+  await page.goto("apps/admin-ui/#/infrastructure/environments");
+  await expect(page.getByText("Pas de promotion directe Dev → Production")).toBeVisible();
+  await page.goto("apps/admin-ui/#/infrastructure/groups");
+  await expect(page.getByRole("heading", { name: "Asset groups" })).toBeVisible();
+});
+
+test("Admin UI : Infrastructure respecte WCAG 2.2 AA et le responsive mobile", async ({ page }) => {
+  for (const route of ["groups", "gateways", "networks", "environments", "protocols"]) {
+    await page.goto("apps/admin-ui/#/infrastructure/" + route);
+    const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    expect(results.violations, route + ": " + JSON.stringify(results.violations.map(v => ({ id: v.id, impact: v.impact })))).toEqual([]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  }
+});
