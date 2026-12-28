@@ -535,3 +535,28 @@ test("Admin UI : Access requests respecte WCAG 2.2 AA et le responsive mobile", 
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
 });
+test("Admin UI : Connection diagnostics retrace les échecs sans exposer de secrets", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/operations/diagnostics");
+  await expect(page.getByRole("heading", { name: "Connection diagnostics" })).toBeVisible();
+  await page.getByRole("button", { name: "Diagnostiquer" }).click();
+  await expect(page.getByRole("heading", { name: /Diagnostic trace · ses-8F2A91/ })).toBeVisible();
+  await expect(page.getByText("Session Broker", { exact: true })).toBeVisible();
+
+  await page.getByLabel("Identifiant diagnostic").fill("ses-8F2A87");
+  await page.getByRole("button", { name: "Diagnostiquer" }).click();
+  await expect(page.getByRole("heading", { name: /Diagnostic trace · ses-8F2A87/ })).toBeVisible();
+  await expect(page.getByText("Required change ticket missing for Finance Admin policy.")).toBeVisible();
+  await expect(page.getByText(/Attach a valid change ticket/)).toBeVisible();
+
+  await page.getByLabel("Identifiant diagnostic").fill("not-a-real-session");
+  await page.getByRole("button", { name: "Diagnostiquer" }).click();
+  await expect(page.getByRole("heading", { name: "Diagnostic non disponible" })).toBeVisible();
+});
+
+test("Admin UI : Connection diagnostics respecte WCAG 2.2 AA et le responsive mobile", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/operations/diagnostics");
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(results.violations, JSON.stringify(results.violations.map(v => ({ id: v.id, impact: v.impact })))).toEqual([]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+});
