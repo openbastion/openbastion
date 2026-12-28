@@ -426,3 +426,38 @@ test("Admin UI : Access reviews respecte WCAG 2.2 AA et le responsive mobile", a
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
 });
+test("Admin UI : Identity lifecycle invite, suspend et inspecte les utilisateurs", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/identity/users");
+  await expect(page.getByRole("heading", { name: "Users & identity lifecycle" })).toBeVisible();
+  await page.getByRole("button", { name: "Inviter un utilisateur" }).click();
+  await page.getByLabel("Nom complet *").fill("Taylor Example");
+  await page.getByLabel("Adresse e-mail *").fill("taylor@example.test");
+  await page.getByRole("button", { name: "Créer l'invitation" }).click();
+  await expect(page.locator("tbody tr").filter({ hasText: "taylor@example.test" })).toBeVisible();
+  const userRow = page.locator("tbody tr").filter({ hasText: "Sarah Dubois" });
+  await userRow.getByRole("button", { name: "Inspecter" }).click();
+  await page.getByRole("button", { name: "Suspendre (démo)" }).click();
+  await expect(page.locator("p[role='status']")).toContainText("suspendu localement");
+  await expect(page.locator("tbody tr").filter({ hasText: "Sarah Dubois" })).toContainText("Suspended");
+});
+
+test("Admin UI : Identity providers teste la synchronisation et le mapping", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/identity/providers");
+  await expect(page.getByRole("heading", { name: "Identity providers" })).toBeVisible();
+  await expect(page.getByText("sub → external_id")).toBeVisible();
+  await page.getByRole("button", { name: /Entra ID/ }).click();
+  await page.getByRole("button", { name: "Tester la synchro (démo)" }).click();
+  await expect(page.locator("p[role='status']")).toContainText("Aucun annuaire ni endpoint IdP n'a été contacté");
+  await expect(page.getByText("À l'instant")).toBeVisible();
+});
+
+test("Admin UI : Identity lifecycle respecte WCAG 2.2 AA et le responsive mobile", async ({ page }) => {
+  for (const route of ["users", "providers"]) {
+    await page.goto("apps/admin-ui/#/identity/" + route);
+    const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    expect(results.violations, route + ": " + JSON.stringify(results.violations.map(v => ({ id: v.id, impact: v.impact })))).toEqual([]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  }
+});
