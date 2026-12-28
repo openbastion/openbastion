@@ -287,3 +287,32 @@ test("Admin UI : Security & Audit respecte WCAG 2.2 AA et le responsive mobile",
     await page.setViewportSize({ width: 1440, height: 1000 });
   }
 });
+test("Admin UI : Platform Operations inspecte les services, teste les intégrations et prépare les changements", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/operations/health");
+  await expect(page.getByRole("heading", { name: "System health" })).toBeVisible();
+  await page.getByRole("button", { name: /Session Broker/ }).click();
+  await expect(page.getByRole("heading", { name: "Session Broker", exact: true })).toBeVisible();
+  await expect(page.getByText("nats", { exact: true })).toBeVisible();
+  await page.goto("apps/admin-ui/#/operations/integrations");
+  const serviceNow = page.locator("tbody tr").filter({ hasText: "ServiceNow" }).first();
+  await serviceNow.getByRole("button", { name: "Tester" }).click();
+  await expect(serviceNow).toContainText("Connected");
+  const failedDelivery = page.locator("tbody tr").filter({ hasText: "evt-900" });
+  await failedDelivery.getByRole("button", { name: "Relancer" }).click();
+  await expect(failedDelivery).toContainText("Delivered");
+  await page.goto("apps/admin-ui/#/operations/settings");
+  await page.getByRole("button", { name: "Préparer" }).first().click();
+  await expect(page.getByText("Draft pending")).toBeVisible();
+  await expect(page.getByRole("status").last()).toContainText("Modification préparée localement");
+});
+
+test("Admin UI : Platform Operations respecte WCAG 2.2 AA et le responsive mobile", async ({ page }) => {
+  for (const route of ["health", "integrations", "settings"]) {
+    await page.goto("apps/admin-ui/#/operations/" + route);
+    const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    expect(results.violations, route + ": " + JSON.stringify(results.violations.map(v => ({ id: v.id, impact: v.impact })))).toEqual([]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  }
+});
