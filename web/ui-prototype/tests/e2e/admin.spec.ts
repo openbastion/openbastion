@@ -682,3 +682,33 @@ test("Admin UI : Session alerts, reviews et commands respectent WCAG 2.2 AA et l
     await page.setViewportSize({ width: 1440, height: 1000 });
   }
 });
+test("Admin UI : Tenant administration isole les périmètres et expose la matrice de délégation", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/operations/tenants");
+  await expect(page.getByRole("heading", { name: "Tenant administration" })).toBeVisible();
+  await page.getByRole("button", { name: /Shared Services/ }).click();
+  await expect(page.getByRole("heading", { name: "Tenant detail · Shared Services" })).toBeVisible();
+  await expect(page.locator("tbody").getByText("Tenant Admin", { exact: true })).toBeVisible();
+  await expect(page.locator("tbody").getByText("Global Admin", { exact: true })).toBeVisible();
+  await expect(page.getByText(/ne peuvent pas accéder aux autres tenants/)).toBeVisible();
+});
+
+test("Admin UI : HA & DR exécute un dry-run et une bascule strictement simulée", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/operations/ha");
+  await expect(page.getByRole("heading", { name: "High availability & disaster recovery" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Bascule simulée" })).toBeDisabled();
+  await page.getByRole("button", { name: "Exécuter le dry-run" }).click();
+  await page.getByRole("button", { name: "Bascule simulée" }).click();
+  await expect(page.locator("p[role='status']")).toContainText("Aucun trafic, DNS ou rôle primaire réel");
+  await expect(page.getByText("Simulated")).toBeVisible();
+});
+
+test("Admin UI : Tenant administration et HA respectent WCAG 2.2 AA et le responsive mobile", async ({ page }) => {
+  for (const route of ["tenants", "ha"]) {
+    await page.goto("apps/admin-ui/#/operations/" + route);
+    const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    expect(results.violations, route + ": " + JSON.stringify(results.violations.map(v => ({ id: v.id, impact: v.impact })))).toEqual([]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  }
+});
