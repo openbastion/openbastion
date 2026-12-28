@@ -579,3 +579,27 @@ test("Admin UI : command center respecte WCAG 2.2 AA et le responsive mobile", a
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
 });
+test("Admin UI : IAM groups et roles gèrent les appartenances et permissions locales", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/identity/groups");
+  await expect(page.getByRole("heading", { name: "Groups & memberships" })).toBeVisible();
+  await page.getByRole("button", { name: /Finance Operations/ }).click();
+  await page.getByLabel("Membre l.petit").uncheck();
+  await expect(page.locator("p[role='status']")).toContainText("appartenance au groupe modifiée localement");
+
+  await page.goto("apps/admin-ui/#/identity/roles");
+  await expect(page.getByRole("heading", { name: "Roles & permissions" })).toBeVisible();
+  await page.getByRole("button", { name: /Global Admin/ }).click();
+  await page.getByLabel("settings:manage").uncheck();
+  await expect(page.locator("p[role='status']")).toContainText("permission modifiée dans le brouillon local");
+});
+
+test("Admin UI : IAM groups et roles respectent WCAG 2.2 AA et le responsive mobile", async ({ page }) => {
+  for (const route of ["groups", "roles"]) {
+    await page.goto("apps/admin-ui/#/identity/" + route);
+    const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    expect(results.violations, route + ": " + JSON.stringify(results.violations.map(v => ({ id: v.id, impact: v.impact })))).toEqual([]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  }
+});
