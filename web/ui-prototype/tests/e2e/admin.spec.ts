@@ -560,3 +560,22 @@ test("Admin UI : Connection diagnostics respecte WCAG 2.2 AA et le responsive mo
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
 });
+test("Admin UI : command center filtre la période, acquitte une alerte et navigue", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/overview");
+  await expect(page.getByRole("heading", { name: "Security command center" })).toBeVisible();
+  await page.getByLabel("Période dashboard").selectOption("7d");
+  await expect(page.getByText("1,024", { exact: true })).toBeVisible();
+  const alertRow = page.locator("div.rounded-lg.border").filter({ hasText: "ALT-091" }).first();
+  await alertRow.getByRole("button", { name: "Acquitter" }).click();
+  await expect(alertRow.getByText("Acquittée")).toBeVisible();
+  await page.getByRole("button", { name: "Voir la santé de la plateforme" }).click();
+  await expect(page.getByRole("heading", { name: "System health" })).toBeVisible();
+});
+
+test("Admin UI : command center respecte WCAG 2.2 AA et le responsive mobile", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/overview");
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(results.violations, JSON.stringify(results.violations.map(v => ({ id: v.id, impact: v.impact })))).toEqual([]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+});
