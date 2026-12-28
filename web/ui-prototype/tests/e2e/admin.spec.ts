@@ -483,3 +483,28 @@ test("Admin UI : Session evidence respecte WCAG 2.2 AA et le responsive mobile",
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
 });
+test("Admin UI : Access policy simulator explique les décisions RBAC / ABAC", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/identity/policies");
+  await expect(page.getByRole("heading", { name: "Access policy simulator" })).toBeVisible();
+  await page.getByRole("button", { name: "Évaluer la décision" }).click();
+  await expect(page.locator("strong").filter({ hasText: "ALLOW" })).toBeVisible();
+  await expect(page.getByText("pol-prod-db")).toBeVisible();
+  await page.getByLabel("Zone réseau policy").selectOption("Public");
+  await page.getByRole("button", { name: "Évaluer la décision" }).click();
+  await expect(page.locator("strong").filter({ hasText: "DENY" })).toBeVisible();
+  await expect(page.getByRole("paragraph").filter({ hasText: "base de production exige un réseau Corporate" })).toBeVisible();
+  await page.getByLabel("Principal / rôle").selectOption("Global Admin");
+  await page.getByLabel("Ressource policy").selectOption("Platform configuration");
+  await page.getByLabel("Action policy").selectOption("manage");
+  await page.getByLabel("Zone réseau policy").selectOption("Corporate");
+  await page.getByRole("button", { name: "Évaluer la décision" }).click();
+  await expect(page.getByText("pol-platform")).toBeVisible();
+});
+
+test("Admin UI : Access policy simulator respecte WCAG 2.2 AA et le responsive mobile", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/identity/policies");
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(results.violations, JSON.stringify(results.violations.map(v => ({ id: v.id, impact: v.impact })))).toEqual([]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+});
