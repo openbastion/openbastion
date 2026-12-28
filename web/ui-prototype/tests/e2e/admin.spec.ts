@@ -223,3 +223,37 @@ test("Admin UI : Session Workbench respecte WCAG 2.2 AA et le responsive mobile"
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
 });
+
+test("Admin UI : profils RDP et canaux périphériques sont configurables avec journalisation", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/sessions/workbench");
+  await page.getByLabel("Protocole").selectOption("RDP");
+  await page.getByLabel("Justification métier").fill("Intervention sur le poste financier de production");
+  await page.getByLabel("Ticket ITSM").fill("CHG-2026-108");
+  await page.getByRole("button", { name: "Soumettre pour approbation" }).click();
+  await page.getByRole("button", { name: "Approuver (démo)" }).click();
+  await page.getByRole("button", { name: "Ouvrir la session RDP" }).click();
+  await expect(page.getByRole("heading", { name: "Profil d’affichage RDP" })).toBeVisible();
+  await page.getByLabel("Profil de résolution RDP").selectOption("2560 × 1440 · QHD");
+  await page.getByLabel("Profondeur couleur RDP").selectOption("24 bits");
+  await page.getByLabel("Mise à l’échelle RDP").selectOption("125 %");
+  await expect(page.getByLabel("Presse-papiers")).not.toBeChecked();
+  await expect(page.getByLabel("Transfert de fichiers")).not.toBeChecked();
+  await page.getByLabel("Impression").check();
+  await page.getByRole("button", { name: "Appliquer au workspace" }).click();
+  await expect(page.getByText(/Profil RDP appliqué/)).toBeVisible();
+  await expect(page.getByText(/clipboard bloqué/)).toBeVisible();
+});
+
+test("Admin UI : paramètres RDP accessibles et sans débordement mobile", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/sessions/workbench");
+  await page.getByLabel("Protocole").selectOption("RDP");
+  await page.getByLabel("Justification métier").fill("Diagnostic poste de travail utilisateur");
+  await page.getByLabel("Ticket ITSM").fill("INC-2026-118");
+  await page.getByRole("button", { name: "Soumettre pour approbation" }).click();
+  await page.getByRole("button", { name: "Approuver (démo)" }).click();
+  await page.getByRole("button", { name: "Ouvrir la session RDP" }).click();
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(results.violations, JSON.stringify(results.violations.map(v => ({ id: v.id, impact: v.impact })), null, 2)).toEqual([]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+});
