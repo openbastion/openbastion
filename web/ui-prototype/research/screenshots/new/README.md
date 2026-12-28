@@ -1,6 +1,6 @@
 # Captures du nouveau UI Lab
 
-Toutes les captures sont des fixtures locales, générées avec Chromium le 27 décembre 2026.
+Toutes les captures sont des fixtures locales, générées avec Chromium les 27 et 28 décembre 2026.
 
 | Capture | Vue |
 |---|---|
@@ -20,3 +20,11 @@ Toutes les captures sont des fixtures locales, générées avec Chromium le 27 d
 | `portal-notifications.png` | Centre de notifications |
 
 Ces images n'attestent pas l'ouverture d'une session distante ou l'exécution d'une action sur une cible réelle.
+
+## Admin UI — gouvernance et relecture
+
+- `admin-groups.png` — inventaire et inspection des groupes.
+- `admin-roles-permissions.png` — rôles et matrice des permissions.
+- `admin-access-reviews.png` — campagne de revue des droits.
+- `admin-emergency-access.png` — parcours break-glass.
+- `admin-recordings-replay.png` — recherche, lecteur simulé et timeline.
