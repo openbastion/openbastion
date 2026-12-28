@@ -166,3 +166,24 @@ test("User Portal : activity et notifications respectent WCAG 2.2 AA et le respo
     expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
   }
 });
+test("User Portal : profil et préférences configurent le workspace et les notifications", async ({ page }) => {
+  await page.goto("apps/user-portal/#/profile");
+  await expect(page.getByRole("heading", { name: "Profil et préférences" })).toBeVisible();
+  await page.getByLabel("Protocole préféré").selectOption("RDP");
+  await page.getByLabel("Fuseau horaire").selectOption("UTC");
+  await page.getByLabel("Maintenance planifiée").check();
+  await page.getByRole("button", { name: "Enregistrer les préférences" }).click();
+  await expect(page.getByRole("status")).toContainText("Préférences enregistrées localement");
+  await page.getByRole("link", { name: "Ouvrir le centre de sécurité" }).click();
+  await expect(page.getByRole("heading", { name: "Sécurité du compte" })).toBeVisible();
+});
+
+test("User Portal : Profile preferences respecte WCAG 2.2 AA et le responsive mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("apps/user-portal/#/profile");
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(results.violations, JSON.stringify(results.violations.map(v => ({ id: v.id, impact: v.impact })))).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+  await page.getByRole("button", { name: "Changer de langue" }).click();
+  await expect(page.getByRole("heading", { name: "Profile & preferences" })).toBeVisible();
+});
