@@ -141,3 +141,28 @@ test("User Portal : Request tracking respecte WCAG 2.2 AA et le responsive mobil
   await page.getByRole("button", { name: "Changer de langue" }).click();
   await expect(page.getByRole("heading", { name: "My requests" })).toBeVisible();
 });
+test("User Portal : notifications et activité offrent recherche, lecture et navigation contextuelle", async ({ page }) => {
+  await page.goto("apps/user-portal/#/notifications");
+  await expect(page.getByRole("heading", { name: "Notifications" })).toBeVisible();
+  await expect(page.getByText("4 non lues")).toBeVisible();
+  await page.getByLabel("Catégorie notification").selectOption("Security");
+  await expect(page.getByText("Nouveau facteur MFA détecté")).toBeVisible();
+  await page.getByRole("button", { name: "Ouvrir" }).click();
+  await expect(page.getByRole("heading", { name: "Sécurité du compte" })).toBeVisible();
+
+  await page.goto("apps/user-portal/#/activity");
+  await page.getByLabel("Rechercher dans l'activité").fill("session");
+  await expect(page.locator(".portal-list-item")).toHaveCount(2);
+  await page.locator(".portal-list-item").first().click();
+  await expect(page.getByRole("heading", { name: "Détail de l'activité" })).toBeVisible();
+});
+
+test("User Portal : activity et notifications respectent WCAG 2.2 AA et le responsive mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const route of ["activity", "notifications"]) {
+    await page.goto("apps/user-portal/#/" + route);
+    const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    expect(results.violations, route + ": " + JSON.stringify(results.violations.map(v => ({ id: v.id, impact: v.impact })))).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+  }
+});
