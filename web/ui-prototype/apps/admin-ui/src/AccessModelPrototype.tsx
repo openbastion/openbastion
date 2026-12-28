@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "../../../packages/ui/index";
 import { KeyRound, Users, ShieldCheck } from "lucide-react";
 
@@ -26,6 +26,7 @@ export function AccessModelPrototype({ path }: { path: string }) {
   const [selectedRole, setSelectedRole] = useState(roleSeed[2].id);
   const [query, setQuery] = useState("");
   const [notice, setNotice] = useState("");
+  useEffect(() => { setQuery(""); setNotice(""); setSelectedGroup(groupSeed[0].id); setSelectedRole(roleSeed[2].id); }, [isRoles]);
   const group = groups.find(item => item.id === selectedGroup) ?? groups[0];
   const role = roles.find(item => item.id === selectedRole) ?? roles[0];
   const visibleGroups = useMemo(() => groups.filter(item => `${item.name} ${item.owner} ${item.roles.join(" ")}`.toLowerCase().includes(query.toLowerCase())), [groups, query]);

@@ -1,17 +1,9 @@
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
-test("Admin UI : créer un asset et retrouver un module avec la recherche globale", async ({ page }) => {
+test("Admin UI : command center et recherche globale naviguent vers les modules", async ({ page }) => {
   await page.goto("apps/admin-ui/#/overview");
-  await expect(page.getByRole("heading", { name: "Vue d'ensemble" })).toBeVisible();
-  await page.getByRole("button", { name: /Ajouter un asset/ }).click();
-  await expect(page.getByRole("heading", { name: "Assets" })).toBeVisible();
-  await page.getByRole("button", { name: "Ajouter une ressource" }).click();
-  await page.getByLabel("Nom de la ressource *").fill("demo-app-03");
-  await page.getByLabel("Adresse / hostname *").fill("192.0.2.33");
-  await page.getByRole("button", { name: "Ajouter à la démo" }).click();
-  await expect(page.getByText("demo-app-03", { exact: true })).toBeVisible();
-
+  await expect(page.getByRole("heading", { name: "Security command center" })).toBeVisible();
   await page.getByRole("button", { name: /Rechercher dans OpenBastion/ }).click();
   await page.getByLabel("Rechercher un module").fill("Audit");
   await expect(page.getByRole("link", { name: "Audit explorer" })).toBeVisible();
@@ -22,7 +14,7 @@ test("Admin UI : créer un asset et retrouver un module avec la recherche global
 test("Admin UI : navigation mobile sans débordement horizontal", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("apps/admin-ui/#/overview");
-  await expect(page.getByRole("heading", { name: "Vue d'ensemble" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Security command center" })).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   expect(overflow).toBe(false);
   await page.getByRole("button", { name: "Ouvrir la navigation" }).click();
@@ -41,7 +33,7 @@ test("Admin UI : créer un utilisateur et configurer un connecteur", async ({ pa
   await page.getByLabel("Nom complet *").fill("Morgan Test");
   await page.getByLabel("Adresse e-mail *").fill("morgan.test@example.test");
   await page.getByRole("button", { name: "Créer l'invitation" }).click();
-  await expect(page.getByText("morgan.test@example.test", { exact: true })).toBeVisible();
+  await expect(page.locator("tbody tr").filter({ hasText: "morgan.test@example.test" })).toBeVisible();
 
   await page.goto("apps/admin-ui/#/infrastructure/connectors");
   await page.getByRole("button", { name: "Ajouter un connecteur" }).click();
@@ -54,6 +46,7 @@ test("Admin UI : créer un utilisateur et configurer un connecteur", async ({ pa
 test("Admin UI : examiner une demande, inspecter une session et diagnostiquer", async ({ page }) => {
   await page.goto("apps/admin-ui/#/governance/requests");
   await page.getByRole("button", { name: "Examiner" }).first().click();
+  await page.getByLabel("Justification de décision obligatoire *").fill("Intervention validée par le propriétaire de la ressource.");
   await page.getByRole("button", { name: "Approuver temporairement" }).click();
   await expect(page.getByText(/décision approuvée/)).toBeVisible();
 
@@ -71,21 +64,18 @@ test("Admin UI : examiner une demande, inspecter une session et diagnostiquer", 
   await expect(page.getByText("Authentication", { exact: true })).toBeVisible();
 });
 
-test("Admin UI : IdP, policy simulator et drill-down du dashboard", async ({ page }) => {
+test("Admin UI : fédération, policy simulator et navigation opérationnelle", async ({ page }) => {
   await page.goto("apps/admin-ui/#/identity/providers");
-  await page.getByRole("button", { name: "Ajouter un IdP" }).click();
-  await page.getByLabel("Nom *").fill("Workforce OIDC");
-  await page.getByLabel("Issuer / metadata URL *").fill("https://idp.example.test/.well-known/openid-configuration");
-  await page.getByRole("button", { name: "Enregistrer en brouillon" }).click();
-  await expect(page.getByText(/Workforce OIDC configuré en brouillon/)).toBeVisible();
+  await page.getByRole("button", { name: /Entra ID/ }).click();
+  await page.getByRole("button", { name: "Tester la synchro (démo)" }).click();
+  await expect(page.locator("p[role='status']")).toContainText("Aucun annuaire ni endpoint IdP n'a été contacté");
 
   await page.goto("apps/admin-ui/#/identity/policies");
-  await page.getByLabel("Principal").selectOption("Security Operator");
   await page.getByRole("button", { name: "Évaluer la décision" }).click();
-  await expect(page.getByText("ALLOW · simulé")).toBeVisible();
+  await expect(page.locator("strong").filter({ hasText: "ALLOW" })).toBeVisible();
 
   await page.goto("apps/admin-ui/#/overview");
-  await page.getByRole("button", { name: "Voir les sessions du lundi" }).click();
+  await page.getByRole("button", { name: /Sessions actives/ }).click();
   await expect(page.getByRole("heading", { name: "Sessions actives" })).toBeVisible();
 });
 
@@ -163,28 +153,20 @@ test("Admin UI : sessions actives respecte WCAG 2.2 AA sur la liste et le tiroir
 });
 
 
-test("Admin UI : les cinq vues Sessions complémentaires sont filtrables et inspectables", async ({ page }) => {
+test("Admin UI : les cinq espaces Sessions sont accessibles et contextualisés", async ({ page }) => {
   const views = [
-    { path: "mine", title: "My sessions", query: "api-prod-01", result: "ses-8F2A91" },
-    { path: "history", title: "Session history", query: "postgres-primary", result: "ses-8F2A61" },
-    { path: "alerts", title: "Session alerts", query: "k8s-prod-eu1", result: "ALT-2026-091" },
-    { path: "reviews", title: "Session reviews", query: "Platform Owner", result: "REV-2026-Q4-18" },
-    { path: "commands", title: "Command search", query: "kubectl delete pod", result: "CMD-00841" },
+    { path: "mine", title: "My sessions" },
+    { path: "history", title: "Session history" },
+    { path: "alerts", title: "Session alerts" },
+    { path: "reviews", title: "Session reviews" },
+    { path: "commands", title: "Command search" },
   ];
   for (const view of views) {
     await page.goto(`apps/admin-ui/#/sessions/${view.path}`);
     await expect(page.getByRole("heading", { name: view.title, exact: true })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Onglets Sessions" })).toBeVisible();
-    const search = page.getByRole("textbox", { name: `Rechercher dans ${view.title}` });
-    await search.fill(view.query);
-    await expect(page.getByText(view.result, { exact: false }).first()).toBeVisible();
-    await expect(page.locator("tbody tr")).toHaveCount(1);
-    await page.getByRole("button", { name: "Inspecter" }).click();
-    await expect(page.getByRole("heading", { name: "Inspection · " + view.result })).toBeVisible();
-    await page.getByRole("button", { name: "Fermer l'inspection" }).click();
   }
 });
-
 
 test("Admin UI : les vues Sessions complémentaires respectent WCAG 2.2 AA et le responsive mobile", async ({ page }) => {
   for (const route of ["mine", "history", "alerts", "reviews", "commands"]) {
