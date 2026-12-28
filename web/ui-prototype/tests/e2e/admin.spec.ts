@@ -196,3 +196,30 @@ test("Admin UI : les vues Sessions complémentaires respectent WCAG 2.2 AA et le
     await page.setViewportSize({ width: 1280, height: 900 });
   }
 });
+
+test("Admin UI : Session Workbench impose ticket et justification puis simule le parcours SSH", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/sessions/workbench");
+  await expect(page.getByRole("heading", { name: "Session Workbench" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Soumettre pour approbation" })).toBeDisabled();
+  await page.getByLabel("Justification métier").fill("Maintenance planifiée sur le service de paiement");
+  await expect(page.getByRole("button", { name: "Soumettre pour approbation" })).toBeDisabled();
+  await page.getByLabel("Ticket ITSM").fill("INC-2026-042");
+  await page.getByRole("button", { name: "Soumettre pour approbation" }).click();
+  await expect(page.getByText("Validation simulée · N+1")).toBeVisible();
+  await page.getByRole("button", { name: "Approuver (démo)" }).click();
+  await page.getByRole("button", { name: "Ouvrir la session SSH" }).click();
+  await expect(page.getByText("CONNECTED (DEMO)")).toBeVisible();
+  await page.getByLabel("Secret à injecter").selectOption("db");
+  await expect(page.getByText("••••••••••••••••")).toBeVisible();
+  await page.getByRole("button", { name: "Injecter dans la session" }).click();
+  await expect(page.getByText(/valeur affichée/)).toBeVisible();
+  await expect(page.getByText(/Secret injecté/)).toBeVisible();
+});
+
+test("Admin UI : Session Workbench respecte WCAG 2.2 AA et le responsive mobile", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/sessions/workbench");
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(results.violations, JSON.stringify(results.violations.map(v => ({ id: v.id, impact: v.impact })), null, 2)).toEqual([]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+});
