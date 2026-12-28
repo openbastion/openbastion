@@ -625,3 +625,30 @@ test("Admin UI : Session policies respecte WCAG 2.2 AA et le responsive mobile",
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
 });
+test("Admin UI : My sessions et History filtrent, inspectent et reprennent les sessions", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/sessions/mine");
+  await expect(page.getByRole("heading", { name: "My sessions" })).toBeVisible();
+  await page.getByLabel("Rechercher une session").fill("win-finance-02");
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  await page.getByRole("button", { name: "Inspecter" }).click();
+  await page.getByRole("button", { name: "Reprendre" }).click();
+  await expect(page.locator("p[role='status']")).toContainText("état active appliqué");
+
+  await page.goto("apps/admin-ui/#/sessions/history");
+  await page.getByLabel("Rechercher une session").fill("ses-8F2A54");
+  await page.getByRole("button", { name: "Inspecter" }).click();
+  await expect(page.getByRole("heading", { name: /Session inspection · ses-8F2A54/ })).toBeVisible();
+  await page.getByRole("button", { name: "Ouvrir les enregistrements" }).click();
+  await expect(page.getByRole("heading", { name: "Recordings & replay" })).toBeVisible();
+});
+
+test("Admin UI : My sessions et History respectent WCAG 2.2 AA et le responsive mobile", async ({ page }) => {
+  for (const route of ["mine", "history"]) {
+    await page.goto("apps/admin-ui/#/sessions/" + route);
+    const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    expect(results.violations, route + ": " + JSON.stringify(results.violations.map(v => ({ id: v.id, impact: v.impact })))).toEqual([]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  }
+});
