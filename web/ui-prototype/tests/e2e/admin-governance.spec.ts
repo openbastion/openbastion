@@ -61,3 +61,53 @@ test("Admin UI : modules gouvernance et recordings sans violations Axe WCAG 2.2 
     expect(results.violations, `${route}: ${JSON.stringify(results.violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.length })))}`).toEqual([]);
   }
 });
+
+test("Admin UI : les six modules opérationnels exposent recherche, inspection et création locale", async ({ page }) => {
+  const modules = [
+    { route: "infrastructure/networks", heading: "Networks", search: "Production", expected: "Production EU", create: "Ajouter une zone" },
+    { route: "infrastructure/gateways", heading: "Gateways", search: "gw-eu", expected: "gw-eu-01", create: "Enregistrer une gateway" },
+    { route: "sessions/policies", heading: "Session policies", search: "Production", expected: "Production · strict", create: "Créer une politique" },
+    { route: "security/reports", heading: "Compliance reports", search: "SOC 2", expected: "Privileged access review", create: "Nouveau rapport" },
+    { route: "operations/integrations", heading: "Integrations", search: "Splunk", expected: "Splunk HEC", create: "Ajouter une intégration" },
+    { route: "operations/settings", heading: "Platform settings", search: "MFA", expected: "MFA for privileged roles", create: "Modifier les paramètres" },
+  ];
+  for (const module of modules) {
+    await page.goto(`apps/admin-ui/#/${module.route}`);
+    await expect(page.getByRole("heading", { name: module.heading, exact: true })).toBeVisible();
+    await page.getByLabel(`Rechercher dans ${module.heading}`).fill(module.search);
+    await expect(page.getByRole("table").getByText(module.expected, { exact: true })).toBeVisible();
+    await page.getByLabel(`Rechercher dans ${module.heading}`).clear();
+    await page.getByRole("button", { name: module.create }).click();
+    await expect(page.getByRole("heading", { name: module.create })).toBeVisible();
+    await page.getByLabel("Nom *").fill(`Demo ${module.heading}`);
+    await page.getByRole("button", { name: "Enregistrer en local" }).click();
+    await expect(page.getByRole("status").filter({ hasText: `Demo ${module.heading}` })).toBeVisible();
+  }
+});
+
+test("Admin UI : contrôles paramètres restent locaux et accessibles", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/operations/settings");
+  const mfa = page.getByRole("checkbox", { name: "MFA for privileged roles", exact: true });
+  await expect(mfa).toBeChecked();
+  await mfa.uncheck();
+  await expect(mfa).not.toBeChecked();
+  await expect(page.getByRole("status").filter({ hasText: "Aucun paramètre de sécurité réel n'a changé" })).toBeVisible();
+});
+
+test("Admin UI : six modules opérationnels sans violations Axe WCAG 2.2 AA", async ({ page }) => {
+  for (const route of ["infrastructure/networks", "infrastructure/gateways", "sessions/policies", "security/reports", "operations/integrations", "operations/settings"]) {
+    await page.goto(`apps/admin-ui/#/${route}`);
+    const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    expect(results.violations, `${route}: ${JSON.stringify(results.violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.length })))}`).toEqual([]);
+  }
+});
+
+test("Admin UI : les six modules opérationnels restent utilisables sur mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const route of ["infrastructure/networks", "infrastructure/gateways", "sessions/policies", "security/reports", "operations/integrations", "operations/settings"]) {
+    await page.goto(`apps/admin-ui/#/${route}`);
+    await expect(page.locator("main")).toBeVisible();
+    const dimensions = await page.evaluate(() => ({ viewport: document.documentElement.clientWidth, content: document.documentElement.scrollWidth }));
+    expect(dimensions.content, `${route} déborde à 390px`).toBeLessThanOrEqual(dimensions.viewport + 1);
+  }
+});

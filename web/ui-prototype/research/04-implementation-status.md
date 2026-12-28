@@ -23,7 +23,12 @@
 | Governance / Access Reviews | Campagne Q4, filtres, confirmation et révocation avec justification obligatoire | PARTIAL — décisions conservées uniquement en état React |
 | Governance / Emergency Access | Parcours break-glass, ressource, durée, justification/ticket, activation et clôture simulées, revue post-usage | PARTIAL — aucune élévation ou expiration backend |
 | Sessions / Recordings & replay | Recherche, inspection, métadonnées, timeline indexée et contrôles de lecture/navigation simulés | PARTIAL — aucun média vidéo/terminal réel ni stockage consulté |
-| Autres modules | Networks, Gateways, Session Policies, Reports, Integrations, Settings, etc. | CODE_ONLY — routes et écrans de structure, interactions métier à approfondir |
+| Infrastructure / Networks | Inventaire des zones, CIDR, environnement, ressources, contrôle, recherche, sélection et export local | PARTIAL — fixtures, aucun contrôle réseau réel |
+| Infrastructure / Gateways | Instances, régions, protocoles, sessions, santé et inspection | PARTIAL — aucune télémétrie proxy réelle |
+| Sessions / Policies | Politiques par portée, durée, enregistrement et garde-fous clipboard/transfert | PARTIAL — règles illustratives, aucun enforcement |
+| Security / Compliance Reports | Catalogue SOC 2 / ISO, périodes, état, filtres, sélection et export local | PARTIAL — preuves fictives, aucun export conformité réel |
+| Operations / Integrations | Destinations SIEM, ITSM, webhooks, état et test visuel | PARTIAL — aucun endpoint externe contacté |
+| Operations / Settings | Paramètres globaux, contrôles MFA/chiffrement/clipboard/transfert et changements locaux | PARTIAL — aucune configuration de sécurité réelle modifiée |
 
 ### User Portal
 
@@ -51,11 +56,11 @@
 
 - `npm run typecheck` : OK.
 - `npm run build` : OK.
-- `npm run test:e2e` : 19 tests Playwright réussis, dont 5 nouveaux tests pour Groups, Roles, Access Reviews, Emergency Access et Recordings.
-- Axe : zéro violation sur les cinq nouvelles routes Admin, pour les tags WCAG 2.0 A/AA, WCAG 2.1 A/AA et WCAG 2.2 AA.
+- `npm run test:e2e` : 23 tests Playwright réussis, dont 8 tests de gouvernance/operations et des nouveaux modules Networks, Gateways, Session Policies, Reports, Integrations et Settings.
+- Axe : zéro violation sur les onze routes Admin approfondies (Groups, Roles, Access Reviews, Emergency Access, Recordings, Networks, Gateways, Session Policies, Reports, Integrations, Settings), pour les tags WCAG 2.0 A/AA, WCAG 2.1 A/AA et WCAG 2.2 AA.
 - Axe : tags WCAG 2.0 A/AA, WCAG 2.1 A/AA et WCAG 2.2 AA sur le dashboard Admin, l'accueil Portal en clair et l'accueil Portal en sombre : zéro violation dans les tests exécutés.
-- Responsive : assertions de largeur à 390 px sur les deux applications et à 320 px sur Admin : OK.
-- Parcours vérifiés : ajout asset, recherche globale, création utilisateur, connecteur, IdP, policy simulator, approbation, inspection/fin de session, diagnostics, groupes, rôles, revue des accès, break-glass, recherche et timeline d'enregistrements, SSH, RDP, multi-session, reprise, demande d'accès, fiche ressource, notifications, langue et thème.
+- Responsive : assertions de largeur à 390 px sur les deux applications et à 320 px sur Admin : OK ; les six nouveaux modules ont aussi été vérifiés à 390 px sans débordement horizontal.
+- Parcours vérifiés : ajout asset, recherche globale, création utilisateur, connecteur, IdP, policy simulator, approbation, inspection/fin de session, diagnostics, groupes, rôles, revue des accès, break-glass, recherche et timeline d'enregistrements, réseaux, gateways, politiques de session, rapports, intégrations, paramètres de sécurité, SSH, RDP, multi-session, reprise, demande d'accès, fiche ressource, notifications, langue et thème.
 
 Ces résultats ne remplacent pas un audit manuel lecteur d'écran, clavier complet, zoom 200/400 %, contrastes sur tous les états, navigateurs et tailles d'écran.
 
@@ -63,7 +68,7 @@ Ces résultats ne remplacent pas un audit manuel lecteur d'écran, clavier compl
 
 | Priorité | Travail | Pourquoi |
 |---|---|---|
-| P0 | Approfondir les modules Admin restants : Networks, Gateways, Session Policies, Reports, Integrations et Settings | Couvrir les tâches quotidiennes des équipes IAM/SecOps |
+| P0 | Renforcer les parcours User Portal : login démo explicite, MFA step-up, catalogue/favoris/récents et états de connexion | Cohérence du parcours opérateur de bout en bout |
 | P0 | Améliorer le workspace : onglets, raccourcis, redimensionnement, états de reconnexion, vues RDP/VNC et DB plus détaillées | Expérience utilisateur centrale du PAM |
 | P0 | Finaliser la navigation mobile et les tests clavier/focus des overlays | Accessibilité et usage opérationnel |
 | P1 | Tables avancées (TanStack Table), filtres URL, colonnes, pagination et actions groupées | Inventaires/audit à grande échelle |

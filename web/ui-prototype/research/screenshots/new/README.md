@@ -28,3 +28,12 @@ Ces images n'attestent pas l'ouverture d'une session distante ou l'exécution d'
 - `admin-access-reviews.png` — campagne de revue des droits.
 - `admin-emergency-access.png` — parcours break-glass.
 - `admin-recordings-replay.png` — recherche, lecteur simulé et timeline.
+
+## Admin UI — opérations et infrastructure
+
+- `admin-networks.png` — inventaire des zones réseau et CIDR.
+- `admin-gateways.png` — gateways, régions et santé.
+- `admin-session-policies.png` — politiques de session et garde-fous.
+- `admin-compliance-reports.png` — rapports de conformité.
+- `admin-integrations.png` — intégrations SIEM, ITSM et webhooks.
+- `admin-platform-settings.png` — paramètres de plateforme et contrôles de sécurité locaux.
