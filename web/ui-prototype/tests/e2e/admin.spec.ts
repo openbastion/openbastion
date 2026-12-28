@@ -603,3 +603,25 @@ test("Admin UI : IAM groups et roles respectent WCAG 2.2 AA et le responsive mob
     await page.setViewportSize({ width: 1440, height: 1000 });
   }
 });
+test("Admin UI : Session policies édite les garde-fous et simule le profil applicable", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/sessions/policies");
+  await expect(page.getByRole("heading", { name: "Session policies" })).toBeVisible();
+  await page.getByRole("button", { name: "Simuler la politique" }).click();
+  await expect(page.locator("div[role='status']").last()).toContainText("MATCH · Production privileged");
+  await page.getByLabel("MFA validé").uncheck();
+  await page.getByRole("button", { name: "Simuler la politique" }).click();
+  await expect(page.locator("div[role='status']").last()).toContainText("DENY · MFA required");
+  await page.getByLabel("MFA validé").check();
+  await page.getByLabel("Environnement session").selectOption("Staging");
+  await page.getByLabel("Rôle session").selectOption("Requester");
+  await page.getByRole("button", { name: "Simuler la politique" }).click();
+  await expect(page.locator("div[role='status']").last()).toContainText("MATCH · Staging standard");
+});
+
+test("Admin UI : Session policies respecte WCAG 2.2 AA et le responsive mobile", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/sessions/policies");
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(results.violations, JSON.stringify(results.violations.map(v => ({ id: v.id, impact: v.impact })))).toEqual([]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+});
