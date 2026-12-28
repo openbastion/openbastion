@@ -10,7 +10,7 @@ test("Admin UI : le raccourci clavier ouvre la recherche globale", async functio
 test("User Portal : le raccourci clavier et le lien de saut sont utilisables", async function ({ page }) {
   await page.goto("apps/user-portal/#/");
   await page.keyboard.press("Control+k");
-  await expect(page.getByRole("textbox", { name: "Recherche" })).toBeFocused();
+  await expect(page.getByRole("combobox", { name: "Rechercher des ressources" })).toBeFocused();
   await page.reload();
   await page.keyboard.press("Tab");
   const skipLink = page.getByRole("link", { name: "Aller au contenu" });
