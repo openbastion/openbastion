@@ -60,7 +60,10 @@ test("Admin UI : examiner une demande, inspecter une session et diagnostiquer", 
   await page.goto("apps/admin-ui/#/sessions/active");
   await page.getByRole("button", { name: "Inspecter" }).first().click();
   await expect(page.getByRole("dialog")).toBeVisible();
-  await page.getByRole("button", { name: "Terminer la session" }).click();
+  await page.getByRole("button", { name: "Contrôle" }).click();
+  await page.getByRole("button", { name: "Terminer", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Terminer cette session ?" })).toBeVisible();
+  await page.getByRole("button", { name: "Confirmer la terminaison" }).click();
   await expect(page.getByText(/terminaison simulée/)).toBeVisible();
 
   await page.goto("apps/admin-ui/#/operations/diagnostics");
@@ -83,7 +86,7 @@ test("Admin UI : IdP, policy simulator et drill-down du dashboard", async ({ pag
 
   await page.goto("apps/admin-ui/#/overview");
   await page.getByRole("button", { name: "Voir les sessions du lundi" }).click();
-  await expect(page.getByRole("heading", { name: "Active sessions" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sessions actives" })).toBeVisible();
 });
 
 test("Admin UI : petit écran 320 px sans débordement horizontal", async ({ page }) => {
@@ -109,4 +112,52 @@ test("Admin UI : les six domaines présentent leurs sous-pages sous forme d'ongl
     await expect(tabs).toBeVisible();
     for (const name of section.tabs) await expect(tabs.getByRole("link", { name, exact: true })).toBeVisible();
   }
+});
+
+
+test("Admin UI : sessions actives expose les filtres, l'inspection, le shadowing et la terminaison", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/sessions/active");
+  await expect(page.getByRole("heading", { name: "Sessions actives" })).toBeVisible();
+  for (const label of ["Recherche session", "État session", "Protocole session", "Passerelle session", "Latence session", "Durée session", "Fenêtre de création session"]) {
+    await expect(page.getByLabel(label)).toBeVisible();
+  }
+  await page.getByLabel("Recherche session").fill("10.24.8.51");
+  await expect(page.getByText("ses-8F2A91", { exact: true })).toBeVisible();
+  await expect(page.getByText("ses-8F2A87", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Réinitialiser" }).click();
+
+  await page.getByRole("button", { name: "Inspecter" }).first().click();
+  await expect(page.getByRole("heading", { name: /Tiroir d'inspection/ })).toBeVisible();
+  await page.getByRole("button", { name: "Activité" }).click();
+  await expect(page.getByText("Session ouverte", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Fermer le tiroir" }).click();
+
+  await page.getByRole("button", { name: "Observer" }).first().click();
+  await expect(page.getByRole("heading", { name: "Supervision et Shadowing" })).toBeVisible();
+  await page.getByLabel("Justification obligatoire *").fill("Investigation support INC-2026-031");
+  await page.getByLabel("Ticket ITSM").fill("INC-2026-031");
+  await page.getByRole("button", { name: "Démarrer la supervision (démo)" }).click();
+  await expect(page.getByText("Viewer de supervision · lecture seule")).toBeVisible();
+  await page.getByRole("button", { name: "Arrêter la supervision" }).click();
+
+  await page.getByRole("button", { name: "Prise en main" }).first().click();
+  await page.getByLabel("Justification obligatoire *").fill("Assistance technique INC-2026-032");
+  await page.getByLabel("Référence ticket").fill("INC-2026-032");
+  await page.getByRole("button", { name: "Continuer (démo)" }).click();
+  await expect(page.getByText(/Prise en main simulée/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Terminer" }).first().click();
+  await expect(page.getByRole("heading", { name: "Terminer cette session ?" })).toBeVisible();
+  await page.getByRole("button", { name: "Confirmer la terminaison" }).click();
+  await expect(page.getByText(/terminaison simulée/)).toBeVisible();
+});
+
+
+test("Admin UI : sessions actives respecte WCAG 2.2 AA sur la liste et le tiroir", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/sessions/active");
+  const listResults = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(listResults.violations, JSON.stringify(listResults.violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.length })), null, 2)).toEqual([]);
+  await page.getByRole("button", { name: "Inspecter" }).first().click();
+  const drawerResults = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(drawerResults.violations, JSON.stringify(drawerResults.violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.length })), null, 2)).toEqual([]);
 });
