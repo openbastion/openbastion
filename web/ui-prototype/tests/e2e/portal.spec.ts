@@ -117,3 +117,27 @@ test("User Portal : Account Security est accessible et bilingue", async ({ page 
   expect(results.violations, JSON.stringify(results.violations.map(v => ({ id: v.id, impact: v.impact })))).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
 });
+test("User Portal : suivre une demande et inspecter sa chronologie de validation", async ({ page }) => {
+  await page.goto("apps/user-portal/#/requests");
+  await expect(page.getByRole("heading", { name: "Mes demandes" })).toBeVisible();
+  await page.getByLabel("Rechercher une demande").fill("postgres-primary");
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  await page.getByRole("button", { name: "Détails" }).click();
+  await expect(page.getByRole("heading", { name: /Suivi de la demande/ })).toBeVisible();
+  await expect(page.getByText("Chronologie de validation")).toBeVisible();
+  await expect(page.getByText("En attente d'un approbateur")).toBeVisible();
+  await page.getByRole("button", { name: "Fermer" }).click();
+  await page.getByLabel("Rechercher une demande").fill("");
+  await page.getByLabel("État de la demande").selectOption("approved");
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+});
+
+test("User Portal : Request tracking respecte WCAG 2.2 AA et le responsive mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("apps/user-portal/#/requests");
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(results.violations, JSON.stringify(results.violations.map(v => ({ id: v.id, impact: v.impact })))).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+  await page.getByRole("button", { name: "Changer de langue" }).click();
+  await expect(page.getByRole("heading", { name: "My requests" })).toBeVisible();
+});
