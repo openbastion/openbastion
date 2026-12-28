@@ -652,3 +652,33 @@ test("Admin UI : My sessions et History respectent WCAG 2.2 AA et le responsive 
     await page.setViewportSize({ width: 1440, height: 1000 });
   }
 });
+test("Admin UI : Session alerts, reviews et command search traitent les preuves", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/sessions/alerts");
+  await expect(page.getByRole("heading", { name: "Session alerts" })).toBeVisible();
+  await page.getByRole("button", { name: "Examiner" }).first().click();
+  await page.getByRole("button", { name: "Acquitter" }).click();
+  await expect(page.locator("p[role='status']")).toContainText("statut acknowledged");
+
+  await page.goto("apps/admin-ui/#/sessions/reviews");
+  await page.getByRole("button", { name: "Examiner" }).first().click();
+  await page.getByRole("button", { name: "Valider la revue" }).click();
+  await expect(page.locator("p[role='status']")).toContainText("revue completed");
+
+  await page.goto("apps/admin-ui/#/sessions/commands");
+  await page.getByLabel("Rechercher dans les sessions").fill("kubectl delete pod");
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  await page.getByRole("button", { name: "Inspecter" }).click();
+  await expect(page.getByRole("heading", { name: "Command event · CMD-881" })).toBeVisible();
+  await expect(page.getByText("Destructive command pattern in production namespace.")).toBeVisible();
+});
+
+test("Admin UI : Session alerts, reviews et commands respectent WCAG 2.2 AA et le responsive mobile", async ({ page }) => {
+  for (const route of ["alerts", "reviews", "commands"]) {
+    await page.goto("apps/admin-ui/#/sessions/" + route);
+    const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    expect(results.violations, route + ": " + JSON.stringify(results.violations.map(v => ({ id: v.id, impact: v.impact })))).toEqual([]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  }
+});
