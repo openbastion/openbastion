@@ -161,3 +161,38 @@ test("Admin UI : sessions actives respecte WCAG 2.2 AA sur la liste et le tiroir
   const drawerResults = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   expect(drawerResults.violations, JSON.stringify(drawerResults.violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.length })), null, 2)).toEqual([]);
 });
+
+
+test("Admin UI : les cinq vues Sessions complémentaires sont filtrables et inspectables", async ({ page }) => {
+  const views = [
+    { path: "mine", title: "My sessions", query: "api-prod-01", result: "ses-8F2A91" },
+    { path: "history", title: "Session history", query: "postgres-primary", result: "ses-8F2A61" },
+    { path: "alerts", title: "Session alerts", query: "k8s-prod-eu1", result: "ALT-2026-091" },
+    { path: "reviews", title: "Session reviews", query: "Platform Owner", result: "REV-2026-Q4-18" },
+    { path: "commands", title: "Command search", query: "kubectl delete pod", result: "CMD-00841" },
+  ];
+  for (const view of views) {
+    await page.goto(`apps/admin-ui/#/sessions/${view.path}`);
+    await expect(page.getByRole("heading", { name: view.title, exact: true })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Onglets Sessions" })).toBeVisible();
+    const search = page.getByRole("textbox", { name: `Rechercher dans ${view.title}` });
+    await search.fill(view.query);
+    await expect(page.getByText(view.result, { exact: false }).first()).toBeVisible();
+    await expect(page.locator("tbody tr")).toHaveCount(1);
+    await page.getByRole("button", { name: "Inspecter" }).click();
+    await expect(page.getByRole("heading", { name: "Inspection · " + view.result })).toBeVisible();
+    await page.getByRole("button", { name: "Fermer l'inspection" }).click();
+  }
+});
+
+
+test("Admin UI : les vues Sessions complémentaires respectent WCAG 2.2 AA et le responsive mobile", async ({ page }) => {
+  for (const route of ["mine", "history", "alerts", "reviews", "commands"]) {
+    await page.goto(`apps/admin-ui/#/sessions/${route}`);
+    const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    expect(results.violations, `${route}: ${JSON.stringify(results.violations.map(v => ({ id: v.id, impact: v.impact }))) }`).toEqual([]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+    await page.setViewportSize({ width: 1280, height: 900 });
+  }
+});
