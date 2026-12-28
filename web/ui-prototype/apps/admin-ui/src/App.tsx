@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
 import {
   AppBrandMark, AppHeader, AppShell, AppSidebar, Dialog, DialogContent, DialogDescription,
@@ -143,6 +143,14 @@ function AdminShell({ children }: { children: ReactNode }) {
   const current = navGroups.flatMap((group) => group.items).find((item) => item.path === location.pathname);
   const title = location.pathname === "/overview" ? "Vue d'ensemble" : current?.label ?? "Admin UI";
   const searchResults = navGroups.flatMap((group) => group.items).filter((item) => `${item.label} ${groupName(item.path)}`.toLowerCase().includes(search.toLowerCase()));
+  useEffect(function () {
+    function onKeyDown(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") { event.preventDefault(); setPaletteOpen(true); }
+      if (event.key === "Escape") setPaletteOpen(false);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return function () { window.removeEventListener("keydown", onKeyDown); };
+  }, []);
   function toggleTheme() {
     const next = theme === "dark" ? "light" : "dark";
     setTheme(next); document.documentElement.dataset.theme = next; localStorage.setItem("ob-prototype-theme", next);

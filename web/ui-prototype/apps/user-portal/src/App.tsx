@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, NavLink, Navigate, Route, Routes, useNavigate, useParams } from "react-router";
 import { AppBrandMark, Button, Dialog, DialogContent, DialogDescription, DialogTitle } from "../../../packages/ui/index";
 import { ArrowRight, Clock, Database, Kubernetes, Rdp, Search, Session, Ssh, Star, Terminal, Vnc, Shield, Plus, Activity, Notifications } from "../../../packages/icons/index.tsx";
@@ -23,7 +23,19 @@ function ProtocolIcon({ protocol, size = 17 }: { protocol: DemoProtocol; size?: 
 
 function PortalShell({ children, locale, setLocale, theme, toggleTheme, search, setSearch }: { children: ReactNode; locale: Locale; setLocale: (value: Locale) => void; theme: string; toggleTheme: () => void; search: string; setSearch: (value: string) => void }) {
   const t = words[locale];
-  return <div className="portal-shell"><header className="portal-topbar"><Link to="/" className="portal-brand"><AppBrandMark/><strong>OpenBastion</strong></Link><label className="portal-search"><Search size={16}/><input aria-label={t.searchLabel} placeholder={t.search} value={search} onChange={(event) => setSearch(event.target.value)}/><kbd className="rounded border border-edge bg-surface px-1.5 py-0.5 text-[.6rem]">⌘ K</kbd></label><nav className="portal-nav" aria-label="Navigation principale">{[{to:"/",label:t.home},{to:"/resources",label:t.resources},{to:"/sessions",label:t.sessions},{to:"/requests",label:t.requests},{to:"/activity",label:t.activity},{to:"/security",label:locale === "fr" ? "Sécurité" : "Security"}].map((item) => <NavLink key={item.to} to={item.to} end={item.to === "/"}>{item.label}</NavLink>)}</nav><div className="flex items-center gap-2"><Link className="icon-button" to="/notifications" aria-label="Notifications"><Notifications size={16}/></Link><button className="icon-button" type="button" aria-label="Changer de langue" onClick={() => setLocale(locale === "fr" ? "en" : "fr")}>{locale.toUpperCase()}</button><button className="icon-button" type="button" aria-label="Changer de thème" onClick={toggleTheme}>{theme === "dark" ? "☼" : "◐"}</button><Link to="/profile" className="user-avatar" aria-label="Profil utilisateur">JD</Link></div></header><main className="portal-main">{children}<footer className="portal-footnote">{t.demo} · Données fictives · OpenBastion UI Lab</footer></main></div>;
+  useEffect(function () {
+    function onKeyDown(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        const field = document.querySelector<HTMLInputElement>(".portal-search input");
+        field?.focus();
+        field?.select();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return function () { window.removeEventListener("keydown", onKeyDown); };
+  }, []);
+  return <div className="portal-shell"><a className="portal-skip-link" href="#portal-main">{locale === "fr" ? "Aller au contenu": "Skip to content"}</a><header className="portal-topbar"><Link to="/" className="portal-brand"><AppBrandMark/><strong>OpenBastion</strong></Link><label className="portal-search"><Search size={16}/><input aria-label={t.searchLabel} placeholder={t.search} value={search} onChange={(event) => setSearch(event.target.value)}/><kbd className="rounded border border-edge bg-surface px-1.5 py-0.5 text-[.6rem]">⌘ K</kbd></label><nav className="portal-nav" aria-label="Navigation principale">{[{to:"/",label:t.home},{to:"/resources",label:t.resources},{to:"/sessions",label:t.sessions},{to:"/requests",label:t.requests},{to:"/activity",label:t.activity},{to:"/security",label:locale === "fr" ? "Sécurité" : "Security"}].map((item) => <NavLink key={item.to} to={item.to} end={item.to === "/"}>{item.label}</NavLink>)}</nav><div className="flex items-center gap-2"><Link className="icon-button" to="/notifications" aria-label="Notifications"><Notifications size={16}/></Link><button className="icon-button" type="button" aria-label="Changer de langue" onClick={() => setLocale(locale === "fr" ? "en" : "fr")}>{locale.toUpperCase()}</button><button className="icon-button" type="button" aria-label="Changer de thème" onClick={toggleTheme}>{theme === "dark" ? "☼" : "◐"}</button><Link to="/profile" className="user-avatar" aria-label="Profil utilisateur">JD</Link></div></header><main id="portal-main" className="portal-main" tabIndex={-1}>{children}<footer className="portal-footnote">{t.demo} · Données fictives · OpenBastion UI Lab</footer></main></div>;
 }
 
 function Status({ health }: { health: DemoResource["health"] }) {
