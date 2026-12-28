@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
 import {
   AppBrandMark, AppHeader, AppShell, AppSidebar, Dialog, DialogContent, DialogDescription,
@@ -143,6 +143,14 @@ function AdminShell({ children }: { children: ReactNode }) {
   const current = navGroups.flatMap((group) => group.items).find((item) => item.path === location.pathname);
   const title = location.pathname === "/overview" ? "Vue d'ensemble" : current?.label ?? "Admin UI";
   const searchResults = navGroups.flatMap((group) => group.items).filter((item) => `${item.label} ${groupName(item.path)}`.toLowerCase().includes(search.toLowerCase()));
+  useEffect(function () {
+    function onKeyDown(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") { event.preventDefault(); setPaletteOpen(true); }
+      if (event.key === "Escape") setPaletteOpen(false);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return function () { window.removeEventListener("keydown", onKeyDown); };
+  }, []);
   function toggleTheme() {
     const next = theme === "dark" ? "light" : "dark";
     setTheme(next); document.documentElement.dataset.theme = next; localStorage.setItem("ob-prototype-theme", next);
@@ -161,7 +169,7 @@ function AdminShell({ children }: { children: ReactNode }) {
       footer={<div className="admin-sidebar-footer"><div className="flex items-center gap-2"><span className="status-dot"/> <span>Platform nominale</span></div><div className="mt-2">v0.3 · UI Lab</div></div>}
     >
       <nav className="admin-sidebar-nav" aria-label="Modules de la console">
-        {navGroups.map((group) => <section className="admin-nav-group" key={group.label}>{group.items.slice(0, 1).map((item) => { const Icon = item.icon; return <NavLink key={item.path} to={item.path} onClick={() => setMobileOpen(false)} className="admin-nav-link"><Icon size={17}/><span>{group.label === "Workspace" ? item.label : group.label}</span></NavLink>; })}</section>)}
+        {navGroups.map((group) => <section className="admin-nav-group" key={group.label}>{group.items.slice(0, 1).map((item) => { const Icon = item.icon; return <NavLink key={item.path} to={item.path} onClick={() => setMobileOpen(false)} className={({ isActive }) => isActive ? "admin-nav-link is-active" : "admin-nav-link"}><Icon size={17}/><span>{group.label === "Workspace" ? item.label : group.label}</span></NavLink>; })}</section>)}
       </nav>
     </AppSidebar>}
     header={<AppHeader

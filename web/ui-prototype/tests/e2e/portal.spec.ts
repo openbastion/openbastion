@@ -14,7 +14,24 @@ test("User Portal : démarrer et terminer une session SSH de démonstration", as
   await terminalInput.press("Enter");
   await expect(page.getByText(/Commande simulée/)).toBeVisible();
   await page.getByRole("button", { name: "Terminer la session" }).click();
+  const endDialog = page.getByRole("dialog");
+  await expect(endDialog).toBeVisible();
+  await endDialog.getByRole("button", { name: "Annuler" }).click();
+  await expect(page.getByRole("heading", { name: "Mes sessions" })).toBeVisible();
+  await page.getByRole("button", { name: "Terminer la session" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Terminer la session" }).click();
   await expect(page.getByText(/Aucune session ouverte/)).toBeVisible();
+});
+
+test("User Portal : la vue liste conserve le parcours de demande", async ({ page }) => {
+  await page.goto("apps/user-portal/#/resources");
+  await page.getByRole("button", { name: "Liste" }).click();
+  const resource = page.locator(".portal-list-item").filter({ hasText: "postgres-primary" });
+  await resource.getByRole("button").first().click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByLabel("Justification *").fill("Analyse incident base de donnees INC-2841");
+  await page.getByRole("button", { name: "Envoyer la demande" }).click();
+  await expect(page.getByRole("heading", { name: "Mes demandes" })).toBeVisible();
 });
 
 test("User Portal : demander un accès avec justification obligatoire", async ({ page }) => {
@@ -59,8 +76,10 @@ test("User Portal : workspace multi-session SSH + RDP et reprise contrôlée", a
   await tabs.filter({ hasText: "win-finance-02" }).click();
   await expect(page.getByText("Bureau distant simulé")).toBeVisible();
   await page.getByRole("button", { name: "Terminer la session" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Terminer la session" }).click();
   await expect(page.getByRole("tablist", { name: "Sessions ouvertes" }).getByRole("tab")).toHaveCount(1);
   await page.getByRole("button", { name: "Terminer la session" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Terminer la session" }).click();
   await expect(page.getByText(/Aucune session ouverte/)).toBeVisible();
   await page.getByRole("button", { name: "Reprendre \(démo\)" }).first().click();
   await expect(page.getByRole("tablist", { name: "Sessions ouvertes" }).getByRole("tab")).toHaveCount(1);
