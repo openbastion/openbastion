@@ -403,3 +403,26 @@ test("Admin UI : Access governance respecte WCAG 2.2 AA et le responsive mobile"
     await page.setViewportSize({ width: 1440, height: 1000 });
   }
 });
+test("Admin UI : Access reviews filtre, inspecte et trace les décisions", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/governance/reviews");
+  await expect(page.getByRole("heading", { name: "Access reviews" })).toBeVisible();
+  await page.getByLabel("Rechercher un droit à revoir").fill("postgres-primary");
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  await page.getByRole("button", { name: "Examiner" }).click();
+  await expect(page.getByRole("heading", { name: /Examiner le droit/ })).toBeVisible();
+  await page.getByLabel("Justification de révocation (si nécessaire)").fill("Droit devenu inutile après transfert de responsabilité.");
+  await page.getByRole("button", { name: "Demander la révocation" }).click();
+  await expect(page.locator("p[role='status']")).toContainText("révocation demandée avec justification");
+  await page.getByLabel("Rechercher un droit à revoir").fill("k8s-prod-eu1");
+  await page.getByRole("button", { name: "Examiner" }).click();
+  await page.getByRole("button", { name: "Confirmer le droit" }).click();
+  await expect(page.locator("p[role='status']")).toContainText("accès attesté");
+});
+
+test("Admin UI : Access reviews respecte WCAG 2.2 AA et le responsive mobile", async ({ page }) => {
+  await page.goto("apps/admin-ui/#/governance/reviews");
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(results.violations, JSON.stringify(results.violations.map(v => ({ id: v.id, impact: v.impact })))).toEqual([]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+});
