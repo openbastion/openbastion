@@ -59,6 +59,15 @@ const navGroups = [
   ] },
 ];
 
+const sectionPrefixes: Record<string, string> = {
+  "Infrastructure": "/infrastructure/",
+  "Identity & access": "/identity/",
+  "Access governance": "/governance/",
+  "Sessions": "/sessions/",
+  "Security & audit": "/security/",
+  "Platform operations": "/operations/",
+};
+
 const descriptions: Record<string, string> = {
   "/infrastructure/groups": "Organisez les ressources par équipe, criticité et périmètre opérationnel.",
   "/infrastructure/gateways": "Supervisez les points d'entrée et leurs capacités de proxy.",
@@ -122,7 +131,7 @@ function AdminShell({ children }: { children: ReactNode }) {
       footer={<div className="admin-sidebar-footer"><div className="flex items-center gap-2"><span className="status-dot"/> <span>Platform nominale</span></div><div className="mt-2">v0.3 · UI Lab</div></div>}
     >
       <nav className="admin-sidebar-nav" aria-label="Modules de la console">
-        {navGroups.map((group) => <section className="admin-nav-group" key={group.label}><h2 className="admin-nav-title">{group.label}</h2>{group.items.map((item) => { const Icon = item.icon; return <NavLink key={item.path} to={item.path} onClick={() => setMobileOpen(false)} className="admin-nav-link"><Icon size={17}/><span>{item.label}</span></NavLink>; })}</section>)}
+        {navGroups.map((group) => <section className="admin-nav-group" key={group.label}>{group.items.slice(0, 1).map((item) => { const Icon = item.icon; return <NavLink key={item.path} to={item.path} onClick={() => setMobileOpen(false)} className="admin-nav-link"><Icon size={17}/><span>{group.label === "Workspace" ? item.label : group.label}</span></NavLink>; })}</section>)}
       </nav>
     </AppSidebar>}
     header={<AppHeader
@@ -132,6 +141,7 @@ function AdminShell({ children }: { children: ReactNode }) {
     />}
     banner={<DemoBanner />}
   >
+    {(() => { const group = navGroups.find((candidate) => candidate.items.some((item) => location.pathname.startsWith(sectionPrefixes[candidate.label] ?? "__none__"))); return group ? <nav aria-label={`Onglets ${group.label}`} className="sticky top-0 z-20 -mx-4 mb-5 flex gap-1 overflow-x-auto border-b border-edge bg-surface px-4 py-2 sm:-mx-6 sm:px-6">{group.items.map((item) => <NavLink key={item.path} to={item.path} end className={({ isActive }) => `whitespace-nowrap rounded-md px-3 py-2 text-xs font-semibold no-underline transition-colors ${isActive ? "bg-accent-subtle text-accent" : "text-fg-secondary hover:bg-surface-muted hover:text-fg"}`}><span>{item.label}</span></NavLink>)}</nav> : null; })()}
     {children}
     <Dialog open={paletteOpen} onOpenChange={setPaletteOpen}>
       <DialogContent className="max-w-xl">

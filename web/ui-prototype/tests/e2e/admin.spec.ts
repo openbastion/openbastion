@@ -26,7 +26,7 @@ test("Admin UI : navigation mobile sans débordement horizontal", async ({ page 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   expect(overflow).toBe(false);
   await page.getByRole("button", { name: "Ouvrir la navigation" }).click();
-  await expect(page.getByRole("link", { name: "Users" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Identity & access" })).toBeVisible();
 });
 
 test("Admin UI : contrôles d'accessibilité du dashboard", async ({ page }) => {
@@ -91,4 +91,22 @@ test("Admin UI : petit écran 320 px sans débordement horizontal", async ({ pag
   await page.goto("apps/admin-ui/#/overview");
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   expect(overflow).toBe(false);
+});
+
+
+test("Admin UI : les six domaines présentent leurs sous-pages sous forme d'onglets", async ({ page }) => {
+  const sections = [
+    { path: "identity/users", tabs: ["Users", "Groups", "Roles & permissions", "Identity providers", "Access policies", "Service accounts"] },
+    { path: "infrastructure/assets", tabs: ["Assets", "Asset groups", "Gateways", "Connectors", "Networks", "Environments", "Protocols"] },
+    { path: "governance/requests", tabs: ["Access requests", "Approval workflows", "Access reviews", "Emergency access"] },
+    { path: "sessions/active", tabs: ["Active sessions", "Session history", "Recordings & replay", "Session policies"] },
+    { path: "security/audit", tabs: ["Audit explorer", "Authentication events", "Command history", "Security alerts", "Compliance reports"] },
+    { path: "operations/health", tabs: ["System health", "Diagnostics", "Integrations", "Platform settings"] },
+  ];
+  for (const section of sections) {
+    await page.goto(`apps/admin-ui/#/${section.path}`);
+    const tabs = page.getByRole("navigation", { name: /Onglets/ });
+    await expect(tabs).toBeVisible();
+    for (const name of section.tabs) await expect(tabs.getByRole("link", { name, exact: true })).toBeVisible();
+  }
 });
