@@ -6,7 +6,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/celltext"
+	"github.com/openbastion/openbastion/pkg/pgclient/celltext"
 )
 
 // ErrLine is a command line that does not say one command.

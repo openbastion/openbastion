@@ -15,6 +15,7 @@ use (
 	./pkg/mtls
 	./pkg/mtls/cmd/openbastion-pki
 	./pkg/objectlock
+	./pkg/pgclient
 	./pkg/processsecurity
 	./pkg/proxycore
 	./pkg/rdp

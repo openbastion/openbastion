@@ -87,3 +87,8 @@ replace github.com/openbastion/openbastion/pkg/cmdpolicy => ../../../pkg/cmdpoli
 require github.com/openbastion/openbastion/pkg/accesscontext v0.0.0
 
 replace github.com/openbastion/openbastion/pkg/accesscontext => ../../../pkg/accesscontext
+
+// Le client PostgreSQL des cibles, partagé avec le Database Proxy (ADR-0240).
+require github.com/openbastion/openbastion/pkg/pgclient v0.0.0
+
+replace github.com/openbastion/openbastion/pkg/pgclient => ../../../pkg/pgclient

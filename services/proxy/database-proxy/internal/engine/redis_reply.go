@@ -4,7 +4,7 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/celltext"
+	"github.com/openbastion/openbastion/pkg/pgclient/celltext"
 	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/redisclient"
 )
 

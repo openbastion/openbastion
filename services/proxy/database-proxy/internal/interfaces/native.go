@@ -11,11 +11,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/pgclient/pgwire"
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/application"
 	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/domain"
 	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/engine"
-	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/pgwire"
 )
 
 // NativeEngines are the ones whose native clients can be served (ADR-0139, ADR-0237 f to j).

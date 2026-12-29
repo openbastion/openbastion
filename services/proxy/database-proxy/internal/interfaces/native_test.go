@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/pgclient/pgwire"
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/pkg/workbench/mongotest"
 	"github.com/openbastion/openbastion/pkg/workbench/mssqltest"
@@ -28,7 +29,6 @@ import (
 	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/application"
 	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/domain"
 	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/engine"
-	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/pgwire"
 )
 
 var target *pgtest.Server

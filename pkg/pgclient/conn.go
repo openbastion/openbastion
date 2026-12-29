@@ -1,4 +1,4 @@
-// Package pgclient is the Database Proxy's own side of a PostgreSQL target (ADR-0237): one
+// Package pgclient is OpenBastion's own side of a PostgreSQL target (ADR-0237, ADR-0240): one
 // connection, over TLS to the pinned server, authenticated by SCRAM-SHA-256 and nothing else, that
 // runs one statement at a time and keeps a bounded part of what comes back.
 //
@@ -20,8 +20,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/pgwire"
-	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/pgwire/scram"
+	"github.com/openbastion/openbastion/pkg/pgclient/pgwire"
+	"github.com/openbastion/openbastion/pkg/pgclient/pgwire/scram"
 )
 
 var (
