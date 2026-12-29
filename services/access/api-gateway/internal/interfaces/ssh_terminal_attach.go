@@ -228,7 +228,13 @@ func (g *GatewayServer) handleSSHTerminalAttach(w http.ResponseWriter, r *http.R
 	readyType, readyData, err := upstream.Read(readyCtx)
 	if kubernetes && err == nil && readyType == websocket.MessageText {
 		if offer, offerErr := terminalstream.DecodePodOffer(readyData); offerErr == nil {
-			readyType, readyData, err = relayPodChoice(sessionCtx, client, upstream, offer)
+			choiceCtx, stop := untilTheProxySaysWhy(sessionCtx, client)
+			// Until the browser was told why: to cancel a read of its connection cuts it.
+			defer stop()
+			readyType, readyData, err = relayPodChoice(choiceCtx, sessionCtx, client, upstream, offer)
+			if err == nil {
+				stop()
+			}
 		}
 	}
 	if kubernetes && closeWithKubernetesEnd(client, err) {
@@ -404,10 +410,9 @@ func untilTheProxySaysWhy(session context.Context, client *websocket.Conn) (cont
 
 // relayPodChoice shows the browser the pods the proxy offers, gives the proxy the one that is chosen, and
 // returns what the proxy sends next. Only these two messages cross, each written again from what was
-// read; whether the pod was offered is the proxy's to check (ADR-0238 §8).
-func relayPodChoice(session context.Context, client, upstream *websocket.Conn, offer terminalstream.PodOffer) (websocket.MessageType, []byte, error) {
-	ctx, stop := untilTheProxySaysWhy(session, client)
-	defer stop()
+// read; whether the pod was offered is the proxy's to check (ADR-0238 §8). After an error a read of client may
+// be left, which ends with ctx.
+func relayPodChoice(ctx, session context.Context, client, upstream *websocket.Conn, offer terminalstream.PodOffer) (websocket.MessageType, []byte, error) {
 	type message struct {
 		kind websocket.MessageType
 		data []byte
