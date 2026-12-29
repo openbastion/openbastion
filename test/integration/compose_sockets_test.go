@@ -126,7 +126,7 @@ func TestCompose_AServiceReachesOnlyTheSocketsOfThoseThatAdmitIt(t *testing.T) {
 			mounts[caller][service] = true
 		}
 	}
-	if len(internal) != 11 || len(mounts) < 10 {
+	if len(internal) != 12 || len(mounts) < 10 {
 		t.Fatalf("%d internal services and %d callers read: a callers.go was lost, or one is new", len(internal), len(mounts))
 	}
 
