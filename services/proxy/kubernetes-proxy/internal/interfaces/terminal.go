@@ -172,9 +172,9 @@ func (s *Shells) relay(ctx, connCtx context.Context, conn *websocket.Conn, sessi
 	}
 	carryCtx, end := context.WithCancel(ctx)
 	defer end()
-	// The stream has the context of the connection: websocket closes a connection whose read is
-	// cancelled, and the operator would never be told why the session ended.
-	err = s.carry(carryCtx, conn, terminalstream.NewStream(connCtx, conn), o, tap, sessionID)
+	// The stream has the context of the connection: websocket closes a connection whose read or
+	// write is cancelled, and the operator would never be told why the session ended.
+	err = s.carry(carryCtx, connCtx, conn, terminalstream.NewStream(connCtx, conn), o, tap, sessionID)
 	// Nothing typed nor written crosses any more; then the shell is told to end.
 	end()
 	o.output.close()
@@ -191,7 +191,7 @@ func (s *Shells) relay(ctx, connCtx context.Context, conn *websocket.Conn, sessi
 var errLeft = errors.New("closed before a pod was chosen")
 
 // choosePod asks the operator for one of pods, and returns the answer: whether it was offered is for the
-// caller to check. As in relay, the connection is read with its own context.
+// caller to check. As in relay, the connection is read and written with its own context.
 func (s *Shells) choosePod(ctx, connCtx context.Context, conn *websocket.Conn, pods []string, cut bool) (string, error) {
 	timeout := s.ChoiceTimeout
 	if timeout <= 0 {
@@ -201,9 +201,12 @@ func (s *Shells) choosePod(ctx, connCtx context.Context, conn *websocket.Conn, p
 	if err != nil {
 		return "", err
 	}
-	writeCtx, cancel := context.WithTimeout(ctx, auditTimeout)
+	writeCtx, cancel := context.WithTimeout(connCtx, auditTimeout)
 	err = conn.Write(writeCtx, websocket.MessageText, offer)
 	cancel()
+	if ctx.Err() != nil {
+		return "", context.Cause(ctx)
+	}
 	if err != nil {
 		return "", errLeft
 	}
@@ -314,7 +317,7 @@ func (s *Shells) openShell(ctx context.Context, sessionID string, cred *proxycor
 	return o, nil
 }
 
-func (s *Shells) carry(ctx context.Context, conn *websocket.Conn, stream *terminalstream.Stream, o *opened, tap *proxycore.RecordingTap, sessionID string) error {
+func (s *Shells) carry(ctx, connCtx context.Context, conn *websocket.Conn, stream *terminalstream.Stream, o *opened, tap *proxycore.RecordingTap, sessionID string) error {
 	// Written before anything can be typed, or nothing is (ADR-0238 §11).
 	if err := s.Audit.AuditOpened(ctx, sessionID, o.pod); err != nil {
 		return &proxycore.ScreenFailure{Code: codeAuditUnavailable, Err: err}
@@ -327,7 +330,7 @@ func (s *Shells) carry(ctx context.Context, conn *websocket.Conn, stream *termin
 	if err != nil {
 		return err
 	}
-	readyCtx, cancel := context.WithTimeout(ctx, auditTimeout)
+	readyCtx, cancel := context.WithTimeout(connCtx, auditTimeout)
 	err = conn.Write(readyCtx, websocket.MessageText, ready)
 	cancel()
 	if err != nil {

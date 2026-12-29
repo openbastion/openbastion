@@ -791,6 +791,65 @@ func TestTerminal_AChoiceThatDoesNotCome(t *testing.T) {
 	}
 }
 
+// slowWrites calls after with each frame that was sent, before the write that sent it returns.
+type slowWrites struct {
+	net.Listener
+	after func(sent string)
+}
+
+func (l slowWrites) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return &slowConn{conn, l.after}, nil
+}
+
+type slowConn struct {
+	net.Conn
+	after func(string)
+}
+
+func (c *slowConn) Write(p []byte) (int, error) {
+	n, err := c.Conn.Write(p)
+	c.after(string(p))
+	return n, err
+}
+
+// A session that is cut while the proxy still writes to its operator is told why all the same: the
+// connection is closed at once when the context of a write ends.
+func TestTerminal_ACutDuringAWriteIsStillExplained(t *testing.T) {
+	for name, tc := range map[string]struct {
+		bench  func(*testing.T) *bench
+		during string
+	}{
+		"the offer of pods": {choosing, `"pods"`},
+		"the ready message": {newBench, `"ready"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b := tc.bench(t)
+			server := httptest.NewUnstartedServer(b.proxy.Config.Handler)
+			server.Listener = slowWrites{server.Listener, func(sent string) {
+				if strings.Contains(sent, tc.during) {
+					go b.shells.Stop(context.Background())
+					time.Sleep(100 * time.Millisecond)
+				}
+			}}
+			server.Start()
+			defer server.Close()
+			b.proxy = server
+			term, err := b.attach(b.ticket("s1", 600))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := term.end(); got != codeStopping {
+				t.Errorf("ended %q", got)
+			}
+		})
+	}
+}
+
 // The time the operator takes is not taken from the cluster's.
 func TestTerminal_ASlowChoiceStillOpens(t *testing.T) {
 	b := choosing(t)
