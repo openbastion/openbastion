@@ -38,6 +38,7 @@ export function OnboardAccount({ onDone }: { onDone: (id: string, certificate: b
     rotationIntervalDays: "30",
     sshAuthentication: "password",
     databaseName: "",
+    owner: "",
     certificateAuthority: "",
     serverName: "",
     namespace: "",
@@ -63,19 +64,20 @@ export function OnboardAccount({ onDone }: { onDone: (id: string, certificate: b
       const bytes = new TextEncoder().encode(f.initialSecret);
       let bin = "";
       bytes.forEach((b) => (bin += String.fromCharCode(b)));
+      const named = f.owner.trim() ? { owner: f.owner.trim() } : {};
       if (certificate) {
         const { id, name, username, targetHost, protocol, hostKey } = f;
-        await api.request("POST", "/vault/accounts", { id, name, username, targetHost, protocol, hostKey, rotationPolicy: "manual", sshAuthentication: "certificate", approvalRequired });
+        await api.request("POST", "/vault/accounts", { id, name, username, targetHost, protocol, hostKey, ...named, rotationPolicy: "manual", sshAuthentication: "certificate", approvalRequired });
         setF({ ...f, id: "", name: "", hostKey: "" });
         onDone(id, true);
         return;
       }
       // Only a scheduled account takes an interval (ADR-0040): the Vault refuses one elsewhere.
-      const { rotationIntervalDays, sshAuthentication: _, databaseName, certificateAuthority, serverName, namespace, podBy, pod, podSelector, container, command, ...rest } = f;
+      const { rotationIntervalDays, sshAuthentication: _, databaseName, certificateAuthority, serverName, namespace, podBy, pod, podSelector, container, command, owner: __, ...rest } = f;
       const schedule = f.rotationPolicy === "scheduled" ? { rotationIntervalDays: Number(rotationIntervalDays) } : {};
       // A VNC or RDP account has no host key and no rotation; its TLS pin comes next, by its own route.
       const shape = ssh ? { ...rest, ...schedule } : { ...rest, rotationPolicy: "manual", reconciliationAccountId: "", hostKey: "", ...(database ? { databaseName } : {}), ...(kubernetes ? { kubernetes: { certificateAuthority, serverName, namespace, ...(podBy === "labels" ? { podSelector } : { pod }), container, command: commandWords(command) } } : {}) };
-      await api.request("POST", "/vault/accounts", { ...shape, approvalRequired, initialSecret: btoa(bin) });
+      await api.request("POST", "/vault/accounts", { ...shape, ...named, approvalRequired, initialSecret: btoa(bin) });
       setF({ ...f, id: "", name: "", initialSecret: "", hostKey: "" });
       onDone(f.id, false);
     } catch (err) {
@@ -96,6 +98,9 @@ export function OnboardAccount({ onDone }: { onDone: (id: string, certificate: b
       </FormField>
       <FormField id="onboard-name" label={t("accounts.onboard.name")} required>
         <Input value={f.name} onChange={set("name")} />
+      </FormField>
+      <FormField id="onboard-owner" label={t("accounts.onboard.owner")} description={t("accounts.onboard.ownerHint")}>
+        <Input value={f.owner} onChange={set("owner")} maxLength={128} autoComplete="off" />
       </FormField>
       <FormField id="onboard-target" label={t("accounts.onboard.target")} required>
         <Input value={f.targetHost} onChange={set("targetHost")} />

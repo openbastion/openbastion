@@ -17,27 +17,41 @@ type fakeTarget struct {
 	verifyBad bool              // the change is made, the new password does not open the target
 	sets      int
 	refuses   error // the address of the target is refused: it is not connected to
+	// answerLost: the change is made, and the connection is lost before the target says so.
+	answerLost bool
+	beforeSet  func() // called before a change, without the lock
+	// obeysContext: a change whose context ended is cut, as a connection is.
+	obeysContext bool
 }
 
 func newFakeTarget() *fakeTarget { return &fakeTarget{passwords: map[string]string{}} }
 
-func (f *fakeTarget) SetPassword(_ context.Context, host, hostKey, admin string, adminSecret []byte, user string, newSecret []byte) error {
+func (f *fakeTarget) SetPassword(ctx context.Context, host, hostKey, admin string, adminSecret []byte, user string, newSecret []byte) error {
+	if f.beforeSet != nil {
+		f.beforeSet()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.refuses != nil {
 		return f.refuses
 	}
 	if hostKey != testHostKey {
-		return errors.New("the target is not the one pinned")
+		return fmt.Errorf("%w: the target is not the one pinned", domain.ErrTargetUnreached)
 	}
 	if f.setFails {
-		return errors.New("chpasswd: permission denied")
+		return fmt.Errorf("%w: chpasswd: permission denied", domain.ErrTargetCommandFailed)
 	}
 	if p, ok := f.passwords[host+"|"+admin]; ok && p != string(adminSecret) {
-		return fmt.Errorf("the reconciliation account cannot log in")
+		return fmt.Errorf("%w: the reconciliation account cannot log in", domain.ErrTargetUnreached)
+	}
+	if f.obeysContext && ctx.Err() != nil {
+		return ctx.Err()
 	}
 	f.sets++
 	f.passwords[host+"|"+user] = string(newSecret)
+	if f.answerLost {
+		return errors.New("wait: remote command exited without exit status or exit signal")
+	}
 	return nil
 }
 

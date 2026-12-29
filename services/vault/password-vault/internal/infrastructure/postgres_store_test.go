@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1216,5 +1217,99 @@ func TestPostgresStore_KubernetesAccount_RoundTripsAndIsConstrained(t *testing.T
 	}
 	if err := store.Create(ctx, account("ssh", &target)); err == nil {
 		t.Error("an SSH account with a cluster was stored")
+	}
+}
+
+// ADR-0127: of all those who would settle a pending version, one holds it; released or past its lease,
+// its account is due whatever its policy, and says since when its rotation is unconfirmed.
+func TestPostgresStore_APendingVersionIsHeldByOne(t *testing.T) {
+	db := testDB(t)
+	store := infrastructure.NewPostgresStore(db)
+	ctx := context.Background()
+	id := fmt.Sprintf("acc_held_%d", time.Now().UnixNano())
+	if err := store.Create(ctx, &domain.PrivilegedAccount{ID: id, Name: id, Username: "u", TargetHost: "h:22", Protocol: "ssh", RotationPolicy: domain.RotationManual, Owner: "Équipe bases"}); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := store.TakePending(ctx, id); p != nil || err != nil {
+		t.Fatalf("nothing is pending: %+v %v", p, err)
+	}
+	_ = store.AddVersion(ctx, &domain.SecretVersion{ID: id + "-v1", PrivilegedAccountID: id, EncryptedMaterial: []byte("v1"), EncryptionKeyID: "k", Version: 1})
+	if err := store.AddPending(ctx, &domain.SecretVersion{ID: id + "-v2", PrivilegedAccountID: id, EncryptedMaterial: []byte("v2"), EncryptionKeyID: "k", Version: 2}); err != nil {
+		t.Fatal(err)
+	}
+	due := func() bool {
+		t.Helper()
+		list, err := store.ListDueForRotation(ctx, time.Now(), time.Hour, 1_000_000, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(list, func(a *domain.PrivilegedAccount) bool { return a.ID == id })
+	}
+	check := func(when string, unconfirmed bool) {
+		t.Helper()
+		a, err := store.Get(ctx, id)
+		if err != nil || (a.RotationUnconfirmedSince != nil) != unconfirmed || a.Owner != "Équipe bases" {
+			t.Fatalf("%s: %v, unconfirmed since %v, owner %q", when, err, a.RotationUnconfirmedSince, a.Owner)
+		}
+		if due() != unconfirmed {
+			t.Fatalf("%s: due %v, want %v", when, !unconfirmed, unconfirmed)
+		}
+	}
+	check("held by the rotation that wrote it", false)
+	if _, err := store.TakePending(ctx, id); !errors.Is(err, domain.ErrRotationInProgress) {
+		t.Fatalf("taken from the rotation that holds it: %v", err)
+	}
+	if err := store.ReleasePending(ctx, id, 2); err != nil {
+		t.Fatal(err)
+	}
+	check("released", true)
+
+	const takers = 8
+	taken := make(chan bool, takers)
+	for range takers {
+		go func() {
+			p, err := store.TakePending(ctx, id)
+			taken <- err == nil && p != nil && p.Version == 2 && string(p.EncryptedMaterial) == "v2"
+		}()
+	}
+	n := 0
+	for range takers {
+		if <-taken {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("%d hold the version at once, want 1", n)
+	}
+	check("taken", false)
+	if _, err := db.ExecContext(ctx, `UPDATE vault_secrets SET rotation_held_until = now() - interval '1 second' WHERE id = $1`, id+"-v2"); err != nil {
+		t.Fatal(err)
+	}
+	check("past its lease", true) // a Vault that died during a rotation
+	if ok, err := store.ClaimRotation(ctx, id, time.Now(), time.Hour); err != nil || !ok {
+		t.Fatalf("claim: %v %v", ok, err)
+	}
+	if due() {
+		t.Fatal("due again at once")
+	}
+	if p, err := store.TakePending(ctx, id); err != nil || p == nil {
+		t.Fatalf("a lease that ended holds still: %v", err)
+	}
+	if err := store.DiscardPending(ctx, id, 2); err != nil {
+		t.Fatal(err)
+	}
+	check("settled", false)
+
+	if err := store.SetOwner(ctx, id, ""); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := store.Get(ctx, id); a.Owner != "" {
+		t.Fatalf("owner %q", a.Owner)
+	}
+	if err := store.SetOwner(ctx, id+"-none", "x"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("an unknown account: %v", err)
+	}
+	if err := store.SetOwner(ctx, id, strings.Repeat("a", domain.MaxOwnerLength+1)); err == nil {
+		t.Fatal("the database takes an owner that is too long")
 	}
 }

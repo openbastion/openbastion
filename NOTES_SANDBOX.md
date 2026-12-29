@@ -8680,3 +8680,15 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Test instable corrigé au passage** (PR de l'incrément (b)) : sous charge, le cluster tue parfois lui-même le shell quand le proxy se déconnecte (4 fois sur 45). Le test exigeait que le programme survive ; il n'exige plus que l'avertissement.
 - **Limites** : si le pod apprend le changement de taille avec plus d'une seconde de retard, la ligne n'est pas retapée. Celles d'ADR-0228 valent aussi dans un pod.
 - **Vu en route, non corrigé** : dans le proxy SSH, `ssh_terminal.go` écrit encore vers le navigateur avec le contexte de la session. Coupée pendant cette écriture, la page peut ne pas dire pourquoi.
+
+## 29 décembre 2026 — Une rotation au résultat inconnu ne ferme plus un compte (ADR-0127)
+
+- **Accepté et livré**. Les secrets dynamiques d'une session privilégiée vivent dans le Password Vault, sur réponse du propriétaire ; aucun service ajouté. Certificats SSH par session, scopes à usage unique et vidages mémoire coupés répondaient déjà à une partie de l'ADR.
+- **Deux défauts trouvés, montrés par un test rouge, corrigés** ; chacun pouvait rendre un compte inutilisable. Connexion coupée pendant `chpasswd` : le Vault jetait le nouveau secret que la cible venait de prendre. Deux rotations simultanées : la seconde réglait le secret de la première.
+- **Maintenant** : résultat inconnu dit inconnu (audit, Admin UI), puis réglé par le balayage, qui interroge la cible sans rien y changer. Une cible muette n'immobilise plus une rotation, et un appelant qui part ne l'interrompt plus.
+- **Responsable d'un compte** : texte affiché, donné à l'enregistrement ou par `PUT /vault/accounts/{id}/owner` (droit `vault:account:owner`). Il ne donne aucun droit.
+- **Prouvé sur huit processus réels et PostgreSQL** : valeurs témoins absentes des réponses de l'API, des journaux, de l'audit et des tables, sous cinq écritures ; réponse perdue puis session ouverte ; Vault mort en pleine rotation, réglé par le balayage.
+- **Mutations** : 30 sur le Vault, toutes tuées. Une avait d'abord survécu par manque d'un test, ajouté : le compte de réconciliation refusé par la cible.
+- **Migration 024** : deux colonnes, rejouable, compatible avec un Vault pas encore mis à jour.
+- **Choix renversables** : bail de deux minutes ; responsable en texte libre ; règlement par le balayage existant.
+- **Limites** : dans l'ADR et `docs/security/known-limitations.md`. Les comptes de base de données créés pour une session restent à décider, dans leur propre ADR.

@@ -5,6 +5,7 @@ package infrastructure
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"runtime"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/openbastion/openbastion/pkg/hostkey"
 	"github.com/openbastion/openbastion/pkg/securemem"
 	"github.com/openbastion/openbastion/pkg/targetdial"
+	"github.com/openbastion/openbastion/services/vault/password-vault/internal/domain"
 )
 
 // SSHTargetChanger is application.TargetChanger over SSH, with password authentication.
@@ -64,16 +66,18 @@ func (c SSHTargetChanger) dial(ctx context.Context, host, hostKey, user string, 
 
 // SetPassword runs chpasswd on host as admin — through `sudo -S` when admin is not root, the
 // admin's secret first on standard input — with "user:newSecret" as its only input line. The
-// secret never appears on a command line.
+// secret never appears on a command line. Its errors say whether anything was sent (ADR-0127); the
+// connection is cut when ctx ends, so a target that never answers holds nothing.
 func (c SSHTargetChanger) SetPassword(ctx context.Context, host, hostKey, admin string, adminSecret []byte, user string, newSecret []byte) error {
 	client, err := c.dial(ctx, host, hostKey, admin, adminSecret)
 	if err != nil {
-		return fmt.Errorf("the reconciliation account cannot log in to %s: %w", host, err)
+		return fmt.Errorf("%w: the reconciliation account cannot log in to %s: %w", domain.ErrTargetUnreached, host, err)
 	}
 	defer client.Close()
+	defer context.AfterFunc(ctx, func() { _ = client.Close() })()
 	session, err := client.NewSession()
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", domain.ErrTargetUnreached, err)
 	}
 	defer session.Close()
 	capacity := len(adminSecret) + len(user) + len(newSecret) + 3
@@ -93,12 +97,21 @@ func (c SSHTargetChanger) SetPassword(ctx context.Context, host, hostKey, admin 
 	var stderr bytes.Buffer
 	defer func() { securemem.Zero(stderr.Bytes()) }()
 	session.Stderr = &stderr
-	if err := session.Run(cmd); err != nil {
-		// The remote diagnostic is not needed to identify the failed operation and
-		// could echo input on a misconfigured target. Keep it out of the error path.
-		return fmt.Errorf("chpasswd on %s failed: %w", host, err)
+	// The remote diagnostic is not needed to identify the failed operation and could echo input on a
+	// misconfigured target. Keep it out of the error path.
+	if err := session.Start(cmd); err != nil { // standard input is only read once the command started
+		return fmt.Errorf("%w: chpasswd did not start on %s: %w", domain.ErrTargetUnreached, host, err)
 	}
-	return nil
+	err = session.Wait()
+	var exited *ssh.ExitError
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &exited):
+		return fmt.Errorf("%w: chpasswd on %s: %w", domain.ErrTargetCommandFailed, host, err)
+	default:
+		return fmt.Errorf("the answer of chpasswd on %s was lost: %w", host, err)
+	}
 }
 
 // Verify logs in to host as user with secret.

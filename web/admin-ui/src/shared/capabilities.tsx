@@ -18,6 +18,7 @@ export const capabilityNames = [
   "accounts.disable",
   "accounts.pin",
   "accounts.approval",
+  "accounts.owner",
   "accounts.screenProfile",
   "accounts.browserSFTPPolicy",
   "accounts.sshTunnelPolicy",

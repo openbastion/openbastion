@@ -27,7 +27,7 @@ import { OnboardAccount } from "./OnboardAccount";
 import { SessionRequest } from "../sessions/SessionRequest";
 import { requestOutcome, requesterText } from "../sessions/OnBehalf";
 import { requestAccessDialogClass } from "../sessions/sessions-classes";
-import { askHostKey, askTlsPin } from "./pinPrompts";
+import { askHostKey, askOwner, askTlsPin } from "./pinPrompts";
 import { useRoutedView } from "../../shared/useRoutedView";
 import {
   accountFilterActionsClass, accountFilterBarClass, accountFilterBuilderClass, accountFilterChevronClass, accountFilterCountClass,
@@ -308,6 +308,13 @@ export function Accounts({
     toggleApproval(a) {
       act(a.approvalRequired ? t("accounts.notices.approvalOff", { id: a.id }) : t("accounts.notices.approvalOn", { id: a.id }), () =>
         api.request("PUT", `${accountPath(a.id)}/approval`, { approvalRequired: !a.approvalRequired }),
+      );
+    },
+    owner(a) {
+      const owner = askOwner(a);
+      if (owner === null || owner === (a.owner ?? "")) return;
+      act(owner ? t("accounts.notices.ownerSet", { id: a.id, owner }) : t("accounts.notices.ownerRemoved", { id: a.id }), () =>
+        api.request("PUT", `${accountPath(a.id)}/owner`, { owner }),
       );
     },
     screenProfile(a) {
