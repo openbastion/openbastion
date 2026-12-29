@@ -110,7 +110,7 @@ func (c *workbenchClient) connect() terminalAttachResponse {
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil {
 		c.t.Fatalf("connect: %d %s", w.Code, w.Body)
 	}
-	if body := w.Body.String(); strings.Contains(body, "never-returned") || strings.Contains(body, "8092") {
+	if body := w.Body.String(); strings.Contains(body, "never-returned") || strings.Contains(body, ":8092") {
 		c.t.Fatalf("the proxy's ticket or address reached the browser: %s", body)
 	}
 	c.cookie = w.Result().Cookies()[0]

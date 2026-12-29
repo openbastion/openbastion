@@ -26,6 +26,7 @@ import (
 
 type vault struct {
 	fetched proxycore.Fetched
+	mu      sync.Mutex
 	given   []byte // the token as the proxy holds it
 }
 
@@ -35,7 +36,9 @@ func (v *vault) FetchCredential(_ context.Context, scope, proxy string) (proxyco
 	}
 	out := v.fetched
 	out.Material = slices.Clone(out.Material)
+	v.mu.Lock()
 	v.given = out.Material
+	v.mu.Unlock()
 	return out, nil
 }
 
@@ -261,7 +264,8 @@ const pod = " container=app namespace=shop pod=web-0 pod_uid=uid-1"
 func TestTerminal_ARecordedShell(t *testing.T) {
 	b := newBench(t)
 	term := b.open("s1")
-	if strings.Trim(string(b.vault.given), "\x00") != "" {
+	// The opening is audited after the token is wiped: having read it orders this read after the wipe.
+	if opened := b.audit.all(); opened == "" || len(b.vault.given) == 0 || strings.Trim(string(b.vault.given), "\x00") != "" {
 		t.Error("the token is still held once the shell is open")
 	}
 	term.see("/ # ")
