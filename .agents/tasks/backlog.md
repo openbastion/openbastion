@@ -28,6 +28,7 @@ Le backlog est organisé en trois axes. Les risques de sécurité sont distingu�
 
 | Sujet | État | Prochaine action |
 |---|---|---|
+| **ADR-0240 — comptes de base de données temporaires** | `Proposé` le 29 décembre 2026, mesures sur PostgreSQL 16.16 dans l'ADR. Aucun code. | **Décision du propriétaire** (quatre questions en fin d'ADR), puis l'incrément (a). |
 | **ADR-0239 — plusieurs clients (GAP-007)** | Accepté et livré le 29 décembre 2026 : une installation par client, garde dans chaque base, outillage et épreuve à deux installations. | Aucun. Selon le besoin : le nom de l'installation dans les événements exportés, des limites de ressources par installation. |
 | **ADR-0238 — shell dans un pod Kubernetes** | Accepté le 27 décembre 2026, mesuré sur un vrai k3s. | (a) livré le 27 décembre 2026 : le service `kubernetes-proxy` et un pod désigné par son nom. (b) livré le 29 décembre 2026 : le choix du pod par étiquettes. (c) livré le 29 décembre 2026 : les politiques de commande. Aucun incrément ne reste. |
 | **ADR-0237 — bases de données depuis la console (GAP-002)** | Accepté le 26 décembre 2026 : ateliers SQL, Redis et MongoDB ; clients natifs (ADR-0139) en dernier. | (a) à (e) livrés les 26 et 27 décembre 2026 : le socle, PostgreSQL, MySQL, MariaDB, Redis, Valkey, MongoDB et SQL Server. (f) à (j) livrés le 27 décembre 2026 : clients natifs PostgreSQL, puis Redis et Valkey, puis MySQL et MariaDB, puis MongoDB, puis SQL Server. Aucun incrément ne reste. |
