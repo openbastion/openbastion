@@ -7,6 +7,7 @@ Pour l'administrateur qui installe et exploite la plateforme. La configuration f
 | [`prerequisites.md`](prerequisites.md) | Prérequis de déploiement |
 | [`docker-compose.md`](docker-compose.md) | Installation ; le déploiement reproductible est `deploy/docker-compose/` (ADR-0033, son `README.md`) |
 | [`configuration.md`](configuration.md) | Limitation de débit de la Gateway, déclaration du reverse proxy (ADR-0014 à ADR-0016), adresses permises aux cibles (ADR-0222) |
+| [`several-clients.md`](several-clients.md) | Servir plusieurs clients : une installation chacun, la créer, vérifier que rien n'est partagé (ADR-0239) |
 | [`tls-certificates.md`](tls-certificates.md) | Identité des services : PKI interne et mTLS (ADR-0010) |
 | [`high-availability.md`](high-availability.md) | Haute disponibilité |
 | [`backup-restore.md`](backup-restore.md) | Sauvegardes |

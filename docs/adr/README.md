@@ -26,7 +26,7 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 | 12 | [Lectures auditées](#12-lectures-auditées) | 6 |
 | 13 | [Enregistrement et relecture](#13-enregistrement-et-relecture) | 11 |
 | 14 | [Interfaces et notifications](#14-interfaces-et-notifications) | 19 |
-| 15 | [Déploiement, CI et chaîne d'approvisionnement](#15-déploiement-ci-et-chaîne-dapprovisionnement) | 14 |
+| 15 | [Déploiement, CI et chaîne d'approvisionnement](#15-déploiement-ci-et-chaîne-dapprovisionnement) | 15 |
 | 16 | [Agents distribués](#16-agents-distribués) | 9 |
 | 17 | [Posture de sécurité](#17-posture-de-sécurité) | 3 |
 | 18 | [Alignement UI, contrats et roadmap](#18-alignement-ui-contrats-et-roadmap) | 22 |
@@ -338,6 +338,7 @@ Installer, vérifier à chaque commit, épingler, analyser et mettre à jour les
 | 12 | [ADR-0182](0182-les-agents-travaillent-chacun-dans-un-worktree-et-une-microvm-sbx.md) | Les agents travaillent chacun dans un worktree et une microVM sbx, sous un hook de périmètre qui refuse en cas de doute | Accepté |
 | 13 | [ADR-0189](0189-postgresql-n-accepte-du-reseau-que-tls-et-chaque-service-le-verifie-par-son-nom.md) | PostgreSQL n'accepte du réseau que TLS, et chaque service le vérifie par son nom | Accepté |
 | 14 | [ADR-0217](0217-images-windows-preinstallees-services-github-actions.md) | Les images Windows préinstallées s’exécutent comme services GitHub Actions, épinglées par digest | Accepté |
+| 15 | [ADR-0239](0239-une-installation-par-client-et-chaque-base-connait-la-sienne.md) | Un client a sa propre installation, et chaque base refuse les services d'une autre | Accepté, mis en œuvre |
 
 ### 16. Agents distribués
 
@@ -655,3 +656,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0236](0236-une-politique-qui-donne-un-acces-peut-porter-des-conditions.md) | Une politique qui donne un accès peut porter des conditions : horaire, réseau, second facteur | Accepté, mis en œuvre | Invariants de sécurité transverses |
 | [ADR-0237](0237-une-base-de-donnees-s-interroge-depuis-la-console-et-le-proxy-parle-seul-a-la-cible.md) | Une base de données s'interroge depuis la console : le navigateur envoie une requête, et seul le Database Proxy parle à la cible | Accepté | Proxy base de données |
 | [ADR-0238](0238-un-shell-dans-un-pod-kubernetes-s-ouvre-par-un-proxy-qui-n-envoie-que-cela.md) | Un shell dans un pod Kubernetes s'ouvre par un proxy dédié, qui n'envoie rien d'autre au cluster | Accepté, mis en œuvre : (a), (b) et (c) | Proxy Kubernetes |
+| [ADR-0239](0239-une-installation-par-client-et-chaque-base-connait-la-sienne.md) | Un client a sa propre installation, et chaque base refuse les services d'une autre | Accepté, mis en œuvre | Déploiement, CI et chaîne d'approvisionnement |

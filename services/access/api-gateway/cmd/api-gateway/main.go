@@ -9,6 +9,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"github.com/openbastion/openbastion/pkg/buildinfo"
 	"github.com/openbastion/openbastion/pkg/command"
 	"github.com/openbastion/openbastion/pkg/dbpool"
+	"github.com/openbastion/openbastion/pkg/migrate"
 	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/services/access/api-gateway/internal/application"
 	"github.com/openbastion/openbastion/services/access/api-gateway/internal/infrastructure"
@@ -83,6 +85,9 @@ func runService() {
 		dbContext, cancelDB := context.WithTimeout(context.Background(), 30*time.Second)
 		snippetDB, err := infrastructure.OpenSnippetPostgres(dbContext, dsn, poolConfig)
 		cancelDB()
+		if errors.Is(err, migrate.ErrOtherInstallation) {
+			log.Fatalf("api-gateway: %v — refusing to start", err) // names two installations, nothing of the DSN
+		}
 		if err != nil {
 			log.Fatalf("api-gateway: PostgreSQL connection or schema migration failed")
 		}

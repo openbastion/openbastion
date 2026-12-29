@@ -35,7 +35,8 @@ func TestCompose_AVNCSessionOnTheRealStackWithItsProfiles(t *testing.T) {
 	dir := t.TempDir()
 	// A new installation: init.sh has drawn the recording credentials with the others.
 	envFile := filepath.Join(dir, ".env")
-	if out, err := exec.Command("sh", filepath.Join(root, "deploy/docker-compose/init.sh"), envFile).CombinedOutput(); err != nil {
+	// Named (ADR-0239): the object store, too, is looked for in the installation's own trust domain.
+	if out, err := exec.Command("sh", filepath.Join(root, "deploy/docker-compose/init.sh"), "--name", "compose-screen", "--gateway-port", "18981", "--ssh-port", "18923", envFile).CombinedOutput(); err != nil {
 		t.Fatalf("init.sh: %v\n%s", err, out)
 	}
 	// The takeover (ADR-0206), turned on as docs/administration/session-takeover.md says.

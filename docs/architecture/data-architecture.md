@@ -592,6 +592,10 @@ CREATE TABLE idempotency_keys (
 );
 ```
 
+### Nom de l'installation (ADR-0239)
+
+`pkg/migrate` crée dans chaque base, à côté de `schema_migrations`, la table `openbastion_installation` : une ligne au plus, le nom de l'installation à qui appartiennent les données. Un service d'une autre installation est refusé avant toute lecture. Aucune autre table ne porte de notion de client.
+
 ### Rotation sur la cible (ADR-0037)
 
 `services/vault/password-vault/migrations/002_rotation.sql` :

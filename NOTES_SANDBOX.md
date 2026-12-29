@@ -8680,3 +8680,14 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Test instable corrigé au passage** (PR de l'incrément (b)) : sous charge, le cluster tue parfois lui-même le shell quand le proxy se déconnecte (4 fois sur 45). Le test exigeait que le programme survive ; il n'exige plus que l'avertissement.
 - **Limites** : si le pod apprend le changement de taille avec plus d'une seconde de retard, la ligne n'est pas retapée. Celles d'ADR-0228 valent aussi dans un pod.
 - **Vu en route, non corrigé** : dans le proxy SSH, `ssh_terminal.go` écrit encore vers le navigateur avec le contexte de la session. Coupée pendant cette écriture, la page peut ne pas dire pourquoi.
+
+## 29 décembre 2026 — Un client, une installation (ADR-0239, GAP-007)
+
+- **Décidé par le propriétaire et livré** : chaque client a ses services, sa base, ses clés et son autorité. Pas de champ « client » dans le produit, pas de console commune.
+- **Trouvé et corrigé** : un service démarrait sans rien dire sur la base d'une autre installation et y appliquait ses migrations. Chaque base porte maintenant le nom de la sienne (`INSTALLATION_NAME`), et `pkg/migrate` refuse les autres avant toute lecture. La Gateway taisait la cause de son arrêt ; elle la dit.
+- **Outillage** : `init.sh --name` tire une installation distincte ; `check-installations.sh` compare plusieurs fichiers et nomme ce qui est partagé, sans écrire de valeur.
+- **Prouvé** (`TestPostgresFlow_TwoInstallations_NothingOfOneOpensTheOther`) : deux installations de neuf processus réels sous mTLS, mêmes noms et même identifiant de compte, chacune attaquée avec les jetons, tickets, certificats, base et secrets scellés de l'autre.
+- **Mutations** : 33. Six avaient d'abord survécu par manque de tests, ajoutés ; 32 sont tuées, et la dernière visait une règle inutile du script, retirée.
+- **Installations existantes** : rien ne change sans nom. Le nommage est décrit dans `docs/deployment/several-clients.md` ; garder le même `COMPOSE_PROJECT_NAME`, sinon Compose crée des volumes vides.
+- **Non éprouvé ici** : la pile Compose nommée n'a pas démarré sur cette machine (pas d'accès aux modules depuis BuildKit). Deux des tests Compose de la CI en démarrent maintenant une, enregistrement vidéo compris.
+- **Limites** : dans l'ADR et le modèle de menace. Sur une même machine, l'administrateur voit tous les clients ; un fichier de secrets recopié en entier emporte aussi le nom.
