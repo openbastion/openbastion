@@ -60,7 +60,9 @@ type VaultService struct {
 
 	// targets and audit make rotation reach the target (ADR-0037); nil: no rotation.
 	targets TargetChanger
-	audit   AuditEmitter
+	// creators asks a target what the creator of session accounts may do (ADR-0240); nil: none is made.
+	creators CreatorChecker
+	audit    AuditEmitter
 
 	// window and alertAfter shape the scheduled rotations (ADR-0041); zero values: any time,
 	// an alert every DefaultRotationAlertAfter failures.
@@ -256,6 +258,9 @@ func (s *VaultService) AuthorizeScope(ctx context.Context, sessionID, accountID,
 	default:
 		return "", time.Time{}, ErrUnsupportedProtocol
 	}
+	if err := s.refuseCreator(ctx, account); err != nil {
+		return "", time.Time{}, err
+	}
 	token = randomID("scope")
 	expiresAt = time.Now().UTC().Add(ttl)
 	grant := &domain.ScopeGrant{Token: token, SessionID: sessionID, PrivilegedAccountID: accountID, ProxyServiceID: proxyServiceID, ExpiresAt: expiresAt}
@@ -307,6 +312,10 @@ func (s *VaultService) FetchCredential(ctx context.Context, scopeToken, callingP
 			return Delivered{}, err
 		}
 		return Delivered{Type: sshcert.CredentialType, Material: []byte(certificate), TargetHost: account.TargetHost, HostKey: account.HostKey, TargetUser: account.Username}, nil
+	}
+	// Again: the account may have become a creator since the scope was given.
+	if err := s.refuseCreator(ctx, account); err != nil {
+		return Delivered{}, err
 	}
 	version, err := s.secrets.CurrentVersion(ctx, grant.PrivilegedAccountID)
 	if err != nil {

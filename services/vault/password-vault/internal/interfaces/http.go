@@ -204,6 +204,8 @@ func writeAdminError(w http.ResponseWriter, what string, err error) {
 		msg = "account not found"
 	case errors.Is(err, domain.ErrAlreadyExists):
 		msg = domain.ErrAlreadyExists.Error()
+	case errors.Is(err, application.ErrCreatorUnreached):
+		msg = application.ErrCreatorUnreached.Error() // why is in this log
 	case errors.Is(err, application.ErrAuditUnavailable):
 		msg = application.ErrAuditUnavailable.Error()
 	case errors.Is(err, application.ErrAccessDenied),
@@ -215,7 +217,7 @@ func writeAdminError(w http.ResponseWriter, what string, err error) {
 		errors.Is(err, application.ErrRotationRefused), errors.Is(err, application.ErrRotationUnverified),
 		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, domain.ErrInvalidShadowPolicy), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH), errors.Is(err, application.ErrNoShell),
 		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, application.ErrKerberosNeedsName), errors.Is(err, sshtunnel.ErrInvalidPolicy), errors.Is(err, cmdpolicy.ErrInvalidPolicy), errors.Is(err, judge.ErrInvalidTrial),
-		errors.Is(err, domain.ErrInvalidDatabaseName), errors.Is(err, domain.ErrInvalidDatabaseMode), errors.Is(err, application.ErrNotDatabase),
+		errors.Is(err, domain.ErrInvalidDatabaseName), errors.Is(err, domain.ErrInvalidDatabaseMode), errors.Is(err, application.ErrNotDatabase), errors.Is(err, domain.ErrInvalidDatabaseProfile), errors.Is(err, application.ErrPerSessionEngine), errors.Is(err, application.ErrPerSessionOff), errors.As(err, new(*application.CreatorRefused)),
 		errors.Is(err, kubetarget.ErrInvalid), errors.Is(err, kubetarget.ErrInvalidToken), errors.Is(err, application.ErrBadClusterAddress), errors.Is(err, application.ErrNotKubernetes), errors.Is(err, domain.ErrBadOwner):
 		msg = err.Error()
 	default:
@@ -239,7 +241,8 @@ func adminErrorStatus(err error) int {
 	case errors.Is(err, domain.ErrNotFound):
 		return http.StatusNotFound
 	case errors.Is(err, application.ErrNoReconciliation), errors.Is(err, domain.ErrRotationInProgress), errors.Is(err, application.ErrNoHostKey), errors.Is(err, application.ErrNoTLSPin),
-		errors.Is(err, application.ErrKerberosNeedsName), errors.Is(err, application.ErrNoStoredSecret), errors.Is(err, domain.ErrReconcilesOthers):
+		errors.Is(err, application.ErrKerberosNeedsName), errors.Is(err, application.ErrNoStoredSecret), errors.Is(err, domain.ErrReconcilesOthers), errors.As(err, new(*application.CreatorRefused)),
+		errors.Is(err, application.ErrPerSessionOff), errors.Is(err, application.ErrCreatorUnreached): // a 5xx would reach the administrator without its text
 		return http.StatusConflict
 	case errors.Is(err, application.ErrRotationRefused), errors.Is(err, application.ErrRotationUnverified):
 		return http.StatusBadGateway
@@ -252,7 +255,7 @@ func adminErrorStatus(err error) int {
 	case errors.Is(err, application.ErrBadSSHAuthentication), errors.Is(err, application.ErrErasureNotConfirmed), errors.Is(err, sshcert.ErrAccountID), errors.Is(err, application.ErrBadHostKey), errors.Is(err, application.ErrBadTLSPin), errors.Is(err, application.ErrBadTargetDomain), errors.Is(err, application.ErrUnsupportedProtocol), errors.Is(err, application.ErrBadRotationInterval),
 		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, domain.ErrInvalidShadowPolicy), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH), errors.Is(err, application.ErrNoShell),
 		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, sshtunnel.ErrInvalidPolicy), errors.Is(err, cmdpolicy.ErrInvalidPolicy), errors.Is(err, judge.ErrInvalidTrial),
-		errors.Is(err, domain.ErrInvalidDatabaseName), errors.Is(err, domain.ErrInvalidDatabaseMode), errors.Is(err, application.ErrNotDatabase),
+		errors.Is(err, domain.ErrInvalidDatabaseName), errors.Is(err, domain.ErrInvalidDatabaseMode), errors.Is(err, application.ErrNotDatabase), errors.Is(err, domain.ErrInvalidDatabaseProfile), errors.Is(err, application.ErrPerSessionEngine),
 		errors.Is(err, kubetarget.ErrInvalid), errors.Is(err, kubetarget.ErrInvalidToken), errors.Is(err, application.ErrBadClusterAddress), errors.Is(err, application.ErrNotKubernetes), errors.Is(err, domain.ErrBadOwner):
 		return http.StatusBadRequest
 	case errors.Is(err, application.ErrAccessDenied):
@@ -292,6 +295,10 @@ func (s *HTTPServer) handleAuthorizeScope(w http.ResponseWriter, r *http.Request
 		}
 		if errors.Is(err, application.ErrNoTLSPin) {
 			writeRefusal(w, http.StatusConflict, RefusalNoPinnedTLSPin, err.Error()) // pin the graphical target first (ADR-0071)
+			return
+		}
+		if errors.Is(err, application.ErrCreatorNeverGiven) {
+			writeRefusal(w, http.StatusConflict, RefusalCreator, err.Error())
 			return
 		}
 		writeRefusal(w, http.StatusForbidden, RefusalRefused, err.Error())
@@ -452,6 +459,9 @@ type accountResponse struct {
 	// DatabaseName and DatabaseMode of an account that opens a database (ADR-0237); absent: it opens none.
 	DatabaseName string `json:"databaseName,omitempty"`
 	DatabaseMode string `json:"databaseMode,omitempty"`
+	// DatabaseIdentity: who its sessions are on the target, and the profile they get (ADR-0240).
+	DatabaseIdentity string `json:"databaseIdentity,omitempty"`
+	DatabaseProfile  string `json:"databaseProfile,omitempty"`
 	// Kubernetes: the cluster and the container of a kubernetes account (ADR-0238); absent: another protocol.
 	Kubernetes *kubetarget.Target `json:"kubernetes,omitempty"`
 }
@@ -479,6 +489,7 @@ func (s *HTTPServer) toAccountResponse(a *domain.PrivilegedAccount) accountRespo
 	}
 	if domain.IsDatabase(a.Protocol) {
 		out.DatabaseName, out.DatabaseMode = a.DatabaseName, a.DatabaseMode
+		out.DatabaseIdentity, out.DatabaseProfile = a.DatabaseIdentity, a.DatabaseProfile
 	}
 	return out
 }
@@ -515,6 +526,10 @@ func (s *HTTPServer) handleAccountItem(w http.ResponseWriter, r *http.Request) {
 	}
 	if accountID, ok := strings.CutSuffix(id, "/command-policy"); ok {
 		s.handleSetCommandPolicy(w, r, accountID)
+		return
+	}
+	if accountID, ok := strings.CutSuffix(id, "/database-identity"); ok {
+		s.handleSetDatabaseIdentity(w, r, accountID)
 		return
 	}
 	if accountID, ok := strings.CutSuffix(id, "/database-mode"); ok {
@@ -879,6 +894,34 @@ func (s *HTTPServer) handleSetDatabaseMode(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, map[string]string{"databaseMode": req.DatabaseMode})
 }
 
+// -- PUT /vault/v1/accounts/{id}/database-identity (ADR-0240) -----------------------
+
+type setDatabaseIdentityRequest struct {
+	DatabaseIdentity string   `json:"databaseIdentity"`
+	DatabaseProfile  string   `json:"databaseProfile"`
+	ActorRoles       []string `json:"actorRoles"`
+	ActorID          string   `json:"actorId"`
+}
+
+func (s *HTTPServer) handleSetDatabaseIdentity(w http.ResponseWriter, r *http.Request, accountID string) {
+	if r.Method != http.MethodPut {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req setDatabaseIdentityRequest
+	dec := json.NewDecoder(io.LimitReader(r.Body, 16<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil || req.DatabaseIdentity != domain.DatabasePerSession {
+		http.Error(w, "the body requires databaseIdentity, per_session, and databaseProfile; an account is not made shared again", http.StatusBadRequest)
+		return
+	}
+	if err := s.svc.SetDatabasePerSession(r.Context(), req.ActorID, req.ActorRoles, accountID, req.DatabaseProfile); err != nil {
+		writeAdminError(w, "setting the database identity of account "+accountID, err)
+		return
+	}
+	writeJSON(w, map[string]string{"databaseIdentity": domain.DatabasePerSession, "databaseProfile": req.DatabaseProfile})
+}
+
 // -- PUT /vault/v1/accounts/{id}/kubernetes-authority and /kubernetes-node-access (ADR-0238) --
 
 type setKubernetesAuthorityRequest struct {
@@ -1129,6 +1172,7 @@ func (s *HTTPServer) handleSetKerberos(w http.ResponseWriter, r *http.Request, a
 const (
 	RefusalNoPinnedHostKey = "no_pinned_host_key"
 	RefusalNoPinnedTLSPin  = "no_pinned_tls_pin"
+	RefusalCreator         = "creator_never_given" // ADR-0240
 	RefusalRefused         = "refused"
 	// Of fetch-credential (ADR-0226): the account has no stored secret, only certificates.
 	RefusalSSHPublicKeyRequired = "ssh_public_key_required"

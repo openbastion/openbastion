@@ -74,6 +74,9 @@ var (
 	ErrAccountNotPinned    = errors.New("the privileged account has no pinned host key: an administrator must pin it (PUT /vault/accounts/{id}/host-key) before any session")
 	ErrAccountTLSNotPinned = errors.New("the graphical account has no pinned TLS certificate and target domain: an administrator must pin them (PUT /vault/accounts/{id}/tls-pin) before any session")
 
+	// ErrAccountCreator: the account only creates the accounts of sessions (ADR-0240).
+	ErrAccountCreator = errors.New("this account creates the temporary accounts of a database: no session opens with it")
+
 	// ErrInvalidTicket: the account requires approval (ADR-0067), and the request carries no
 	// ticket, or one that does not follow the format the platform declared.
 	ErrInvalidTicket     = errors.New("this account requires approval: a ticket in the declared format is required")

@@ -160,6 +160,8 @@ CREATE TABLE privileged_accounts (
     command_policy   JSONB NOT NULL DEFAULT '{"rules": [], "otherwise": "allow"}', -- ADR-0228 : SSH et Kubernetes ; 64 règles au plus (CHECK)
     database_name    TEXT NOT NULL DEFAULT '',                     -- ADR-0237 : la base ouverte ; postgresql, mysql, redis (son numéro), mongodb et sqlserver seulement, obligatoire pour eux
     database_mode    TEXT NOT NULL DEFAULT 'read_only',            -- ADR-0237 : read_only | read_write
+    database_identity TEXT NOT NULL DEFAULT 'shared',              -- ADR-0240 : shared | per_session (postgresql seulement)
+    database_profile TEXT NOT NULL DEFAULT '',                     -- ADR-0240 : rôle dont les comptes de session reçoivent les droits
     tls_certificate_sha256 TEXT NOT NULL DEFAULT '',               -- ADR-0071 : pin SHA-256 du certificat feuille, vide pour SSH
     target_domain    TEXT NOT NULL DEFAULT '',                     -- ADR-0071 : nom DNS/IP vérifié, vide pour SSH
     rotation_policy  TEXT NOT NULL DEFAULT 'post_use'
@@ -670,6 +672,8 @@ Aucune table nouvelle côté enregistrement : une ligne tapée dans un pod est u
 ### Comptes de base de données (ADR-0237)
 
 `services/vault/password-vault/migrations/018_database_accounts.sql` ajoute à `privileged_accounts` les colonnes `database_name` (63 octets au plus, obligatoire pour `postgresql`, vide sinon) et `database_mode` (`read_only` par défaut, ou `read_write`), et permet l'épinglage TLS à ce protocole. Les comptes existants ne changent pas. `019_mysql_accounts.sql` ajoute le protocole `mysql`, pour MySQL comme pour MariaDB : même épinglage, même mode, un nom de base de 64 caractères au plus. `020_redis_accounts.sql` ajoute le protocole `redis`, pour Redis comme pour Valkey : la base y est un numéro. `021_mongodb_accounts.sql` ajoute le protocole `mongodb` : un nom de 63 octets au plus, sans les caractères que MongoDB refuse. `022_sqlserver_accounts.sql` ajoute le protocole `sqlserver` : un nom de 128 caractères au plus.
+
+`025_database_identity.sql` ajoute `database_identity` (`shared` par défaut, ou `per_session`) et `database_profile` (ADR-0240). Un compte `per_session` est `postgresql` et nomme un profil de 1 à 63 octets ; un compte `shared` n'en a pas. Les comptes existants ne changent pas.
 
 Le Command Recorder n'a **pas de nouvelle table** : une requête et son issue sont deux entrées de `session_command_entries`, scellées et chaînées comme les autres. Leur type (`statement` ou `outcome`) est dans le contenu chiffré, donc couvert par la chaîne d'intégrité.
 

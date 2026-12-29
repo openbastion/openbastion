@@ -192,6 +192,13 @@ Il sert l'atelier de bases de données de la console. Au Session Broker, `DATABA
 | `DATABASE_MAX_CONNECTIONS`, `DATABASE_MAX_CONNECTIONS_PER_TARGET`, `DATABASE_MAX_CONNECTIONS_PER_USER` | 256, 32, 8 | par instance |
 | `DATABASE_RESULT_MEMORY_MIB`, résultats en cours de lecture | 512 | 16 – 16384 |
 
+**Un compte par session (ADR-0240), en cours de construction.** Laissez cette option éteinte : dans cette version, un compte réglé ainsi n'ouvre aucune session, et ne redevient pas partagé.
+
+| Variable du Password Vault | Rôle |
+|---|---|
+| `DATABASE_PER_SESSION_ACCOUNTS` | `true` permet de faire d'un compte PostgreSQL le créateur des comptes de session. **Défaut : `false`.** Toute autre valeur arrête le service. |
+| `TARGET_TLS_ROOTS_FILE` | Autorités (PEM) qui signent les certificats des bases. Obligatoire avec l'option précédente. Mêmes autorités que le Database Proxy. |
+
 **Clients natifs (ADR-0139).** Éteints par défaut. Ils ouvrent un port de plus, le seul du proxy à publier vers les postes.
 
 | Variable du Database Proxy | Rôle |

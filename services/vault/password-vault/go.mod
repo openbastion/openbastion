@@ -92,3 +92,8 @@ replace github.com/openbastion/openbastion/pkg/accesscontext => ../../../pkg/acc
 require github.com/openbastion/openbastion/pkg/pgclient v0.0.0
 
 replace github.com/openbastion/openbastion/pkg/pgclient => ../../../pkg/pgclient
+
+// A real PostgreSQL for the tests of that client.
+require github.com/openbastion/openbastion/pkg/workbench v0.0.0
+
+replace github.com/openbastion/openbastion/pkg/workbench => ../../../pkg/workbench

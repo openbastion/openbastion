@@ -92,10 +92,10 @@ func (s *PostgresStore) Get(ctx context.Context, id string) (*domain.PrivilegedA
 	var profile, kerberos, tunnelPolicy, commandPolicy, kubernetes []byte
 	row := s.db.QueryRowContext(ctx, `
 		SELECT id, name, username, target_host, protocol, rotation_policy, last_rotated_at, created_at, disabled_at, reconciliation_account_id, host_key,
-		       rotation_interval_days, rotation_attempted_at, rotation_failures, rotation_owed_since, approval_required, tls_certificate_sha256, target_domain, screen_profile, kerberos, browser_sftp_upload_enabled, browser_sftp_download_enabled, ssh_tunnel_policy, command_policy, shadow_enabled, shadow_consent_required, shadow_default_duration_minutes, takeover_max_minutes, ssh_authentication, database_name, database_mode, kubernetes, owner, `+unconfirmedSince+`
+		       rotation_interval_days, rotation_attempted_at, rotation_failures, rotation_owed_since, approval_required, tls_certificate_sha256, target_domain, screen_profile, kerberos, browser_sftp_upload_enabled, browser_sftp_download_enabled, ssh_tunnel_policy, command_policy, shadow_enabled, shadow_consent_required, shadow_default_duration_minutes, takeover_max_minutes, ssh_authentication, database_name, database_mode, database_identity, database_profile, kubernetes, owner, `+unconfirmedSince+`
 		FROM privileged_accounts WHERE id = $1`, id)
 	if err := row.Scan(&a.ID, &a.Name, &a.Username, &a.TargetHost, &a.Protocol, &rotationPolicy, &lastRotatedAt, &a.CreatedAt, &disabledAt, &a.ReconciliationAccountID, &a.HostKey,
-		&a.RotationIntervalDays, &attemptedAt, &a.RotationFailures, &owedSince, &a.ApprovalRequired, &a.TLSCertificateSHA256, &a.TargetDomain, &profile, &kerberos, &a.BrowserSFTPPolicy.UploadEnabled, &a.BrowserSFTPPolicy.DownloadEnabled, &tunnelPolicy, &commandPolicy, &a.ShadowPolicy.Enabled, &a.ShadowPolicy.ConsentRequired, &a.ShadowPolicy.DefaultDurationMinutes, &a.ShadowPolicy.TakeoverMaxMinutes, &a.SSHAuthentication, &a.DatabaseName, &a.DatabaseMode, &kubernetes, &a.Owner, &unconfirmed); err != nil {
+		&a.RotationIntervalDays, &attemptedAt, &a.RotationFailures, &owedSince, &a.ApprovalRequired, &a.TLSCertificateSHA256, &a.TargetDomain, &profile, &kerberos, &a.BrowserSFTPPolicy.UploadEnabled, &a.BrowserSFTPPolicy.DownloadEnabled, &tunnelPolicy, &commandPolicy, &a.ShadowPolicy.Enabled, &a.ShadowPolicy.ConsentRequired, &a.ShadowPolicy.DefaultDurationMinutes, &a.ShadowPolicy.TakeoverMaxMinutes, &a.SSHAuthentication, &a.DatabaseName, &a.DatabaseMode, &a.DatabaseIdentity, &a.DatabaseProfile, &kubernetes, &a.Owner, &unconfirmed); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, domain.ErrNotFound
 		}
@@ -151,7 +151,7 @@ func (s *PostgresStore) List(ctx context.Context, page, pageSize int) ([]*domain
 
 	offset := (page - 1) * pageSize
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, name, username, target_host, protocol, rotation_policy, last_rotated_at, created_at, disabled_at, host_key, rotation_interval_days, rotation_failures, approval_required, tls_certificate_sha256, target_domain, screen_profile, kerberos, browser_sftp_upload_enabled, browser_sftp_download_enabled, ssh_tunnel_policy, command_policy, shadow_enabled, shadow_consent_required, shadow_default_duration_minutes, takeover_max_minutes, ssh_authentication, database_name, database_mode, kubernetes, owner, `+unconfirmedSince+`
+		SELECT id, name, username, target_host, protocol, rotation_policy, last_rotated_at, created_at, disabled_at, host_key, rotation_interval_days, rotation_failures, approval_required, tls_certificate_sha256, target_domain, screen_profile, kerberos, browser_sftp_upload_enabled, browser_sftp_download_enabled, ssh_tunnel_policy, command_policy, shadow_enabled, shadow_consent_required, shadow_default_duration_minutes, takeover_max_minutes, ssh_authentication, database_name, database_mode, database_identity, database_profile, kubernetes, owner, `+unconfirmedSince+`
 		FROM privileged_accounts WHERE disabled_at IS NULL
 		ORDER BY id
 		LIMIT $1 OFFSET $2`, pageSize, offset)
@@ -166,7 +166,7 @@ func (s *PostgresStore) List(ctx context.Context, page, pageSize int) ([]*domain
 		var rotationPolicy string
 		var lastRotatedAt, disabledAt, unconfirmed sql.NullTime
 		var profile, kerberos, tunnelPolicy, commandPolicy, kubernetes []byte
-		if err := rows.Scan(&a.ID, &a.Name, &a.Username, &a.TargetHost, &a.Protocol, &rotationPolicy, &lastRotatedAt, &a.CreatedAt, &disabledAt, &a.HostKey, &a.RotationIntervalDays, &a.RotationFailures, &a.ApprovalRequired, &a.TLSCertificateSHA256, &a.TargetDomain, &profile, &kerberos, &a.BrowserSFTPPolicy.UploadEnabled, &a.BrowserSFTPPolicy.DownloadEnabled, &tunnelPolicy, &commandPolicy, &a.ShadowPolicy.Enabled, &a.ShadowPolicy.ConsentRequired, &a.ShadowPolicy.DefaultDurationMinutes, &a.ShadowPolicy.TakeoverMaxMinutes, &a.SSHAuthentication, &a.DatabaseName, &a.DatabaseMode, &kubernetes, &a.Owner, &unconfirmed); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &a.Username, &a.TargetHost, &a.Protocol, &rotationPolicy, &lastRotatedAt, &a.CreatedAt, &disabledAt, &a.HostKey, &a.RotationIntervalDays, &a.RotationFailures, &a.ApprovalRequired, &a.TLSCertificateSHA256, &a.TargetDomain, &profile, &kerberos, &a.BrowserSFTPPolicy.UploadEnabled, &a.BrowserSFTPPolicy.DownloadEnabled, &tunnelPolicy, &commandPolicy, &a.ShadowPolicy.Enabled, &a.ShadowPolicy.ConsentRequired, &a.ShadowPolicy.DefaultDurationMinutes, &a.ShadowPolicy.TakeoverMaxMinutes, &a.SSHAuthentication, &a.DatabaseName, &a.DatabaseMode, &a.DatabaseIdentity, &a.DatabaseProfile, &kubernetes, &a.Owner, &unconfirmed); err != nil {
 			return nil, 0, err
 		}
 		var err error
@@ -433,6 +433,28 @@ func (s *PostgresStore) SetDatabaseMode(ctx context.Context, id, mode string) er
 		return domain.ErrNotFound
 	}
 	return nil
+}
+
+// SetDatabasePerSession is domain.AccountRepository.SetDatabasePerSession.
+func (s *PostgresStore) SetDatabasePerSession(ctx context.Context, id, profile string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE privileged_accounts SET database_identity = 'per_session', database_profile = $2
+		WHERE id = $1 AND protocol = 'postgresql' AND disabled_at IS NULL`, id, profile)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+// IsDatabaseCreator is domain.AccountRepository.IsDatabaseCreator.
+func (s *PostgresStore) IsDatabaseCreator(ctx context.Context, a *domain.PrivilegedAccount) (creator bool, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM privileged_accounts
+		WHERE database_identity = 'per_session' AND username = $1
+		  AND (lower(target_host) = lower($2) OR (tls_certificate_sha256 <> '' AND tls_certificate_sha256 = $3)))`,
+		a.Username, a.TargetHost, a.TLSCertificateSHA256).Scan(&creator)
+	return creator, err
 }
 
 // SetKubernetesAuthority is domain.AccountRepository.SetKubernetesAuthority.

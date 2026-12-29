@@ -1,6 +1,6 @@
 # ADR-0240 — Un compte de base de données peut être créé pour une session, puis supprimé
 
-**Statut** `Accepté` · 29 décembre 2026 · demandé par le propriétaire du projet (« rédige l'ADR des comptes de base de données temporaires »), qui l'a accepté le même jour (« Accepter ADR-0240 »). Pas encore mis en œuvre.
+**Statut** `Accepté` · 29 décembre 2026 · demandé par le propriétaire du projet (« rédige l'ADR des comptes de base de données temporaires »), qui l'a accepté le même jour (« Accepter ADR-0240 »). Mise en œuvre commencée : incrément (a) livré.
 
 **Contexte** — ADR-0237 ouvre les bases de données avec un compte enregistré dans le Vault, le même pour tous les opérateurs. La base ne sait donc pas qui agit, et ce compte existe en permanence. ADR-0207 (point 14) avait renvoyé ce sujet à un ADR séparé, après ADR-0127, livré depuis.
 
@@ -89,3 +89,17 @@ Avant PostgreSQL 16, la documentation dit qu'un compte `CREATEROLE` peut donner 
 2. Le Vault peut-il se connecter aux bases ? *Oui ; il est déjà seul à détenir le secret.*
 3. Que faire quand la suppression échoue ? *Signaler et réessayer, puis bloquer à 10 rôles en attente.*
 4. Les objets créés restent-ils au nom du profil ? *Oui ; les supprimer détruirait le travail de l'opérateur.*
+
+**Précisions de l'incrément (a), 29 décembre 2026** — livré : colonnes, route, contrôle du créateur, refus de le donner à une session. Aucun compte temporaire n'est encore créé : **un compte `per_session` n'ouvre aucune session**. L'option est éteinte par défaut (`DATABASE_PER_SESSION_ACCOUNTS`).
+
+Choix renversables :
+
+- **Un seul enregistrement** : le compte du Vault est le créateur, et `database_profile` nomme le profil. Pas de second enregistrement à garder d'accord avec le premier.
+- **`per_session` est sans retour.** Revenir à `shared` donnerait le créateur à tous ceux qui peuvent ouvrir une session. Pour un accès partagé, il faut enregistrer un autre compte. Le profil, lui, se change en rappelant la route.
+- **Le créateur est refusé sous n'importe quel enregistrement** (point 6) : même utilisateur sur le même serveur, reconnu à son adresse **ou** à son certificat épinglé, compte désactivé compris. Le refus vaut aussi pour un scope déjà émis. Deux noms différents pour un même serveur, avec deux certificats, ne sont pas reconnus.
+- **Le Vault refuse, le Broker répète la cause** (`creator_never_given`, `409`). Le refus dès la demande de session viendra avec (c), qui change de toute façon ce que le Broker demande.
+- **Le profil est contrôlé avec tous les rôles qu'il peut prendre**, pas seulement ceux dont il hérite : `SET ROLE` les lui donnerait. Il ne peut avoir ni attribut d'administration, ni accès aux fichiers ou aux programmes du serveur.
+- **Un rôle créé à la main par le créateur le fait refuser** : PostgreSQL l'en rend membre, et le Vault ne connaît pas ce rôle.
+- **Le client PostgreSQL du Database Proxy devient `pkg/pgclient`**, partagé avec le Vault. Aucune dépendance nouvelle.
+
+**Pas encore prouvé** : un vrai PostgreSQL 15. Le refus de version est éprouvé sur PostgreSQL 16 en relevant la borne. La requête de contrôle lit des colonnes présentes avant la version 16, mais cela n'a pas été exécuté là.

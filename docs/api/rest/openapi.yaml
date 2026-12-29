@@ -4787,6 +4787,51 @@ paths:
         "429": { description: "Le budget de modification du compte est épuisé." }
         "503": { description: "Audit ou Vault indisponible ; le mode n'est pas modifié." }
 
+  /vault/accounts/{accountId}/database-identity:
+    parameters:
+      - name: accountId
+        in: path
+        required: true
+        schema: { type: string }
+    put:
+      tags: [vault]
+      summary: Fait d'un compte PostgreSQL le créateur d'un compte par session (ADR-0240)
+      description: >
+        **En cours de construction** : éteint par défaut (`DATABASE_PER_SESSION_ACCOUNTS`), et un compte
+        `per_session` n'ouvre encore aucune session. Le Vault demande d'abord à la base si le compte et
+        son profil ont les droits qu'il faut, et pas davantage. Le compte n'est plus jamais donné à une
+        session et ne redevient pas `shared`. Rappeler la route change le profil. Réservé à
+        l'administrateur du compte (`vault:account:database-identity`), audité avant persistance
+        (`vault.database_identity_set`) ; l'identité et les rôles viennent du jeton vérifié.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [databaseIdentity, databaseProfile]
+              properties:
+                databaseIdentity: { type: string, enum: [per_session] }
+                databaseProfile: { type: string, minLength: 1, maxLength: 63, description: "Rôle PostgreSQL sans connexion dont chaque compte créé reçoit les droits ; 63 octets au plus" }
+      responses:
+        "200":
+          description: Identité enregistrée
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [databaseIdentity, databaseProfile]
+                properties:
+                  databaseIdentity: { type: string, enum: [per_session] }
+                  databaseProfile: { type: string }
+        "400": { description: "Corps invalide, ou compte qui n'est pas PostgreSQL." }
+        "403": { description: "L'appelant n'administre pas ce compte." }
+        "404": { description: "Compte inconnu ou désactivé." }
+        "409": { description: "Vault qui ne crée pas de comptes de session, certificat non épinglé, base qui n'a pas pu être interrogée, ou droits du compte ou du profil refusés ; le texte nomme la cause (`version`, `creator_too_powerful`, `creator_cannot_create`, `creator_other_roles`, `profile_missing`, `profile_can_log_in`, `profile_not_administered`, `profile_too_powerful`)." }
+        "429": { description: "Le budget de modification du compte est épuisé." }
+        "503": { description: "Audit ou Vault indisponible ; rien n'est modifié." }
+
   /vault/accounts/{accountId}/kubernetes-authority:
     parameters:
       - name: accountId
@@ -6728,6 +6773,8 @@ components:
               $ref: "#/components/schemas/CommandPolicy"
               description: Compte SSH ou Kubernetes seulement (ADR-0228) ; sans règle et `allow` par défaut.
             databaseMode: { type: string, enum: [read_only, read_write], description: "Compte de base de données seulement (ADR-0237) : ce que ses sessions peuvent faire ; read_only à la création" }
+            databaseIdentity: { type: string, enum: [shared, per_session], description: "Compte de base de données seulement (ADR-0240) : `shared`, ses sessions utilisent le compte lui-même ; `per_session`, il crée un compte pour chacune" }
+            databaseProfile: { type: string, description: "Compte `per_session` : le rôle PostgreSQL dont chaque compte créé reçoit les droits" }
             kerberos:
               $ref: "#/components/schemas/KerberosSettings"
               description: Compte RDP seulement (ADR-0100) ; absent, NTLMv2. Posé, Kerberos seul, sans repli vers NTLM.
