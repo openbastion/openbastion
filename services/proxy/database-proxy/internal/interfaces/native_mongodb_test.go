@@ -41,7 +41,7 @@ func eachMongo(t *testing.T, run func(t *testing.T, s *mongotest.Server)) {
 // mongosh runs the official shell, as a person does.
 func (r *nativeRig) mongosh(s *mongotest.Server, user, ticket, script string, options ...string) string {
 	r.t.Helper()
-	cmd := s.Client(append([]string{"mongodb://" + r.addr + "/shop?tls=true&authMechanism=PLAIN&maxPoolSize=1&serverSelectionTimeoutMS=5000", "--username", user, "--password", ticket, "--tlsCAFile", r.authority}, options...)...)
+	cmd := s.Client(append([]string{"mongodb://" + r.addr + "/shop?tls=true&authMechanism=PLAIN&maxPoolSize=1&serverSelectionTimeoutMS=5000", "--username", user, "--password=" + ticket, "--tlsCAFile", r.authority}, options...)...)
 	cmd.Stdin = strings.NewReader(script)
 	timer := time.AfterFunc(time.Minute, func() { _ = cmd.Process.Kill() })
 	defer timer.Stop()

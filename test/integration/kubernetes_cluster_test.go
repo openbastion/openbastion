@@ -57,6 +57,11 @@ func startKubernetes(t *testing.T) *kubernetesCluster {
 	must("cp", filepath.Join(lab, "images.tar"), k.container+":/lab/images.tar")
 	must("start", k.container)
 	ready := func() bool {
+		// Nothing is run in the container before its API server: k3s first empties its own cgroup to give its
+		// pods theirs, and a command that joins it then leaves the kubelet without the controllers it needs.
+		if log, _ := dockerRun("logs", k.container); !strings.Contains(log, "Running kube-apiserver") {
+			return false
+		}
 		if _, err := dockerRun("exec", k.container, "kubectl", "apply", "-f", "/lab/shop.yaml"); err != nil {
 			return false
 		}
