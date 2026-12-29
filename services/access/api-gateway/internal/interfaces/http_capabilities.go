@@ -35,6 +35,7 @@ var capabilityCatalogue = []struct {
 	{"accounts.disable", []capabilityCheck{{"vault:account-admin:", "vault:account:delete", true}}},
 	{"accounts.pin", []capabilityCheck{{"vault:account-admin:", "vault:account:pin", true}}},
 	{"accounts.approval", []capabilityCheck{{"vault:account-admin:", "vault:account:approval", true}}},
+	{"accounts.owner", []capabilityCheck{{"vault:account-admin:", "vault:account:owner", true}}},                                 // ADR-0127
 	{"accounts.screenProfile", []capabilityCheck{{"vault:account-admin:", "vault:account:screen-profile", true}}},                // ADR-0132
 	{"accounts.browserSFTPPolicy", []capabilityCheck{{"vault:account-admin:", "vault:account:browser-sftp-policy", true}}},       // ADR-0202
 	{"accounts.sshTunnelPolicy", []capabilityCheck{{"vault:account-admin:", "vault:account:ssh-tunnel-policy", true}}},           // ADR-0204

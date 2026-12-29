@@ -17,7 +17,8 @@ import (
 // TargetChanger is the port to the targets themselves.
 type TargetChanger interface {
 	// SetPassword logs in to host as admin with adminSecret and sets user's password to
-	// newSecret.
+	// newSecret. An error says what is known of the change: domain.ErrTargetUnreached,
+	// domain.ErrTargetCommandFailed, or neither — then nothing is (ADR-0127).
 	// The target must present hostKey (ADR-0039).
 	SetPassword(ctx context.Context, host, hostKey, admin string, adminSecret []byte, user string, newSecret []byte) error
 	// Verify logs in to host as user with secret, and says whether the target took it.
@@ -49,6 +50,10 @@ var (
 	// ErrRotationOff: no way to reach the targets is configured.
 	ErrRotationOff = errors.New("rotation is not configured (no way to reach the targets)")
 )
+
+// rotationTimeout bounds a rotation, well under the time it holds its pending version: past it, the
+// version is another's to settle.
+const rotationTimeout = domain.RotationLease - 30*time.Second
 
 // WithRotation lets the Vault reach the targets and write its rotations to the audit trail.
 func (s *VaultService) WithRotation(targets TargetChanger, audit AuditEmitter) *VaultService {
@@ -199,11 +204,19 @@ func (s *VaultService) rotate(ctx context.Context, actorID, accountID string, ne
 		return fmt.Errorf("a secret or a user name for a target may not hold ':' or a line break")
 	}
 
+	// Once begun, a rotation does not stop because whoever asked for it left.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rotationTimeout)
+	defer cancel()
+
 	// A pending version left by an earlier rotation is settled first, by the target itself.
-	if err := s.settlePending(ctx, actorID, account); err != nil {
+	if _, err := s.settlePending(ctx, actorID, account); err != nil {
 		return err
 	}
 	current, err := s.secrets.CurrentVersion(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	currentSecret, err := s.kms.Open(current.EncryptionKeyID, current.EncryptedMaterial)
 	if err != nil {
 		return err
 	}
@@ -229,16 +242,32 @@ func (s *VaultService) rotate(ctx context.Context, actorID, accountID string, ne
 	if err := s.secrets.AddPending(ctx, pending); err != nil {
 		return err
 	}
-	if err := s.targets.SetPassword(ctx, account.TargetHost, account.HostKey, admin.Username, adminSecret, account.Username, newSecret); err != nil {
+	setErr := s.targets.SetPassword(ctx, account.TargetHost, account.HostKey, admin.Username, adminSecret, account.Username, newSecret)
+	refused := s.auditAddressRefusal(ctx, actorID, accountID, setErr)
+	if refused || errors.Is(setErr, domain.ErrTargetUnreached) {
 		_ = s.secrets.DiscardPending(ctx, accountID, pending.Version)
-		s.auditAddressRefusal(ctx, actorID, accountID, err)
 		s.auditOutcome(ctx, actorID, accountID, false)
-		return fmt.Errorf("%w: %v", ErrRotationRefused, err)
+		return fmt.Errorf("%w: %v", ErrRotationRefused, setErr)
 	}
+	// The command ran, or may have: only the target knows what it took (ADR-0127).
 	if err := s.targets.Verify(ctx, account.TargetHost, account.HostKey, account.Username, newSecret); err != nil {
-		// Set, maybe; not verified: kept pending, settled by the next rotation.
 		s.auditAddressRefusal(ctx, actorID, accountID, err)
-		s.auditOutcome(ctx, actorID, accountID, false)
+		if errors.Is(setErr, domain.ErrTargetCommandFailed) &&
+			s.targets.Verify(ctx, account.TargetHost, account.HostKey, account.Username, currentSecret) == nil {
+			_ = s.secrets.DiscardPending(ctx, accountID, pending.Version)
+			s.auditOutcome(ctx, actorID, accountID, false)
+			return fmt.Errorf("%w: %v", ErrRotationRefused, setErr)
+		}
+		// Unknown: the new secret is kept, and the sweep asks the target again. When the answer was
+		// lost, the command may still be running: the version stays held until its lease ends, so
+		// that nobody concludes from the old secret still opening the target.
+		if setErr == nil || errors.Is(setErr, domain.ErrTargetCommandFailed) {
+			_ = s.secrets.ReleasePending(ctx, accountID, pending.Version)
+		}
+		s.auditUnknown(ctx, actorID, accountID)
+		if setErr != nil {
+			err = setErr
+		}
 		return fmt.Errorf("%w: %v", ErrRotationUnverified, err)
 	}
 	if err := s.secrets.PromotePending(ctx, accountID, pending.Version); err != nil {
@@ -251,37 +280,50 @@ func (s *VaultService) rotate(ctx context.Context, actorID, accountID string, ne
 
 // settlePending decides a pending version by asking the target: the new secret opens it — it
 // becomes current; the old one still does — the pending one is forgotten; neither — nobody
-// decides for a human.
-func (s *VaultService) settlePending(ctx context.Context, actorID string, account *domain.PrivilegedAccount) error {
-	pending, err := s.secrets.PendingVersion(ctx, account.ID)
+// decides for a human. It says whether the pending secret became current. A version another rotation
+// holds is ErrRotationInProgress: asking the target in the middle of it would settle nothing.
+func (s *VaultService) settlePending(ctx context.Context, actorID string, account *domain.PrivilegedAccount) (applied bool, err error) {
+	pending, err := s.secrets.TakePending(ctx, account.ID)
 	if err != nil || pending == nil {
-		return err
+		return false, err
 	}
+	settled := false
+	defer func() {
+		if !settled {
+			_ = s.secrets.ReleasePending(ctx, account.ID, pending.Version)
+		}
+	}()
 	newSecret, err := s.kms.Open(pending.EncryptionKeyID, pending.EncryptedMaterial)
 	if err != nil {
-		return err
+		return false, err
 	}
 	err = s.targets.Verify(ctx, account.TargetHost, account.HostKey, account.Username, newSecret)
 	if s.auditAddressRefusal(ctx, actorID, account.ID, err) {
 		// The target was not asked: neither secret is known to be wrong, and the pending one stays.
-		return fmt.Errorf("%w: %v", ErrRotationUnverified, err)
+		return false, fmt.Errorf("%w: %v", ErrRotationUnverified, err)
 	}
 	if err == nil {
 		if err := s.secrets.PromotePending(ctx, account.ID, pending.Version); err != nil {
-			return err
+			return false, err
 		}
+		settled = true
 		_ = s.accounts.MarkRotated(ctx, account.ID)
 		s.auditOutcome(ctx, actorID, account.ID, true)
-		return nil
+		return true, nil
 	}
 	old, err := s.currentSecret(ctx, account.ID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if s.targets.Verify(ctx, account.TargetHost, account.HostKey, account.Username, old) == nil {
-		return s.secrets.DiscardPending(ctx, account.ID, pending.Version)
+		if err := s.secrets.DiscardPending(ctx, account.ID, pending.Version); err != nil {
+			return false, err
+		}
+		settled = true
+		_ = s.audit.EmitEventWithDetails(ctx, actorID, "vault.rotate", "account", account.ID, map[string]string{"outcome": "not_applied"}, false)
+		return false, nil
 	}
-	return fmt.Errorf("%w: neither the current nor the pending secret opens the target — a human must look", ErrRotationUnverified)
+	return false, fmt.Errorf("%w: neither the current nor the pending secret opens the target — a human must look", ErrRotationUnverified)
 }
 
 func (s *VaultService) currentSecret(ctx context.Context, accountID string) ([]byte, error) {
@@ -307,4 +349,17 @@ func (s *VaultService) auditAddressRefusal(ctx context.Context, actorID, account
 // target whatever the trail answers now; the request before it was fail-closed.
 func (s *VaultService) auditOutcome(ctx context.Context, actorID, accountID string, success bool) {
 	_ = s.audit.EmitEvent(ctx, actorID, "vault.rotate", "account", accountID, success)
+}
+
+// auditUnknown writes that a rotation ended without anyone knowing what the target took (ADR-0127).
+func (s *VaultService) auditUnknown(ctx context.Context, actorID, accountID string) {
+	_ = s.audit.EmitEventWithDetails(ctx, actorID, "vault.rotate", "account", accountID, map[string]string{"outcome": "unknown"}, false)
+}
+
+// reconcile settles the unknown outcome of accountID's last rotation, and changes nothing on the
+// target (ADR-0127): what an account owes when only that is due.
+func (s *VaultService) reconcile(ctx context.Context, account *domain.PrivilegedAccount) (applied bool, err error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rotationTimeout)
+	defer cancel()
+	return s.settlePending(ctx, "", account)
 }

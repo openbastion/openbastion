@@ -171,6 +171,11 @@ export interface Account {
   rotationFailures?: number;
   // A session on the account ended and left a rotation owed (ADR-0044); absent: none.
   rotationOwedSince?: string;
+  // The last rotation began then, and what the target took is unknown until the Vault asks it again
+  // (ADR-0127); absent: nothing is in doubt.
+  rotationUnconfirmedSince?: string;
+  // Who answers for the account (ADR-0127); absent: nobody is named.
+  owner?: string;
   // Sessions on the account wait for another person's approval, with a ticket (ADR-0067).
   approvalRequired?: boolean;
   // A graphical target's pinned TLS certificate and the name it is valid for (ADR-0071).

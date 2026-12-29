@@ -5030,6 +5030,52 @@ paths:
               schema: { type: integer, minimum: 1 }
         "503": { description: L'audit ou une dépendance du Vault ne répond pas ; aucun changement non audité n'est appliqué. }
 
+  /vault/accounts/{accountId}/owner:
+    parameters:
+      - name: accountId
+        in: path
+        required: true
+        schema: { type: string }
+    put:
+      tags: [vault]
+      summary: Dit qui répond d'un compte
+      description: >
+        ADR-0127. Demande `vault:account:owner` sur `vault:account-admin:{id}`.
+        Le responsable est un texte affiché dans les écrans : il ne donne
+        aucun droit et n'entre dans aucune décision. L'auteur et ses rôles
+        viennent du jeton vérifié, jamais du corps. Le changement est audité
+        (`vault.owner_set`) avant d'être appliqué, et compte dans le budget
+        par identité (`VAULT_ACCOUNT_ACTION_BURST` et
+        `VAULT_ACCOUNT_ACTION_RATE_PER_MINUTE`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [owner]
+              properties:
+                owner: { type: string, maxLength: 128, description: "Une ligne, sans blanc au début ni à la fin ; vide : personne n'est désigné." }
+      responses:
+        "200":
+          description: Responsable mis à jour
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  owner: { type: string }
+        "400": { description: "Champ absent ou inconnu, plus de 128 caractères, caractère non imprimable, blanc au début ou à la fin." }
+        "403": { description: L'appelant n'a pas ce droit sur ce compte. }
+        "404": { description: Compte inconnu ou désactivé. }
+        "429":
+          description: Le budget par utilisateur de modification de compte est épuisé ; réessayer après Retry-After.
+          headers:
+            Retry-After:
+              description: Secondes avant le prochain jeton.
+              schema: { type: integer, minimum: 1 }
+        "503": { description: L'Audit Service ne répond pas ; rien n'est changé. }
   /vault/accounts/{accountId}/rotate:
     parameters:
       - name: accountId
@@ -5059,7 +5105,7 @@ paths:
         "409":
           description: Le compte s'ouvre avec un certificat et n'a pas de secret stocké (ADR-0226), n'a pas de compte de réconciliation utilisable, ou pas de clé d'hôte épinglée (ADR-0039), ou une rotation est déjà en cours
         "502":
-          description: La cible a refusé le nouveau secret (rien n'a changé), ou il n'a pas pu être vérifié (gardé en attente, réglé à la rotation suivante)
+          description: La cible a refusé le nouveau secret (rien n'a changé), ou le résultat est inconnu (ADR-0127) — le nouveau secret est gardé en attente, `rotationUnconfirmedSince` le dit, et le Vault interroge la cible de nouveau
         "503":
           description: L'Audit Service ne répond pas — aucune rotation sans trace
         "403":
@@ -6006,6 +6052,7 @@ components:
             accounts.disable: false
             accounts.pin: true
             accounts.approval: false
+            accounts.owner: false
             accounts.screenProfile: false
             accounts.browserSFTPPolicy: false
             accounts.kerberos: false
@@ -6687,6 +6734,7 @@ components:
             sshAuthorityLine: { type: string, readOnly: true, description: "Compte SSH, si le Vault a une autorité SSH et si l'identifiant peut figurer dans un certificat : la ligne à installer sur la cible, dans le authorized_keys du compte Unix (ADR-0226). Rendue aussi pour un compte `password`, à installer avant sa conversion. Publique : elle ne contient aucun secret." }
             lastRotatedAt: { type: string, format: date-time }
             rotationOwedSince: { type: string, format: date-time, description: "Une session s'est terminée et le compte doit une rotation (ADR-0044) ; absent : il ne doit rien. Le Vault la paie, et la réessaie tant qu'il n'y arrive pas." }
+            rotationUnconfirmedSince: { type: string, format: date-time, description: "La dernière rotation a commencé là et son résultat est inconnu (ADR-0127) ; absent : rien n'est en doute. L'ancien secret reste injecté ; le Vault interroge la cible de nouveau et règle seul." }
             rotationFailures: { type: integer, description: "Rotations planifiées échouées d'affilée (ADR-0041) ; absent à 0. Tous les ROTATION_ALERT_AFTER_FAILURES échecs, vault.rotation_overdue est écrit à l'audit." }
             nextRotationAt: { type: string, format: date-time, description: "Compte scheduled seulement : quand il sera échu (ADR-0040). Le Vault balaie toutes les ROTATION_SWEEP_SECONDS : la rotation a lieu au premier balayage qui suit." }
             hostKeyFingerprint: { type: string, example: "SHA256:yghJebhOfPlVqBTuLQp+13ACAaCo+e5vLM/jNp6sJso", description: "Empreinte de hostKey (celle de l'autorité pour une ligne @cert-authority, ADR-0048) ; vide pour un compte enregistré avant ADR-0039 et jamais épinglé, qui n'ouvre aucune session" }

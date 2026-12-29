@@ -85,7 +85,7 @@ C4Component
 
     Container_Boundary(vault, "Vault & Secrets") {
         Component(pv, "Password Vault", "Go", "Comptes privilégiés : mots de passe, clés SSH, certificats de compte")
-        Component(sm, "Secrets Manager", "Go", "API keys, tokens, secrets dynamiques à durée de vie courte")
+        Component(sm, "Secrets Manager", "Go", "Planifié : API keys et tokens des applications")
         Component(rot, "Rotation Engine", "Go", "Rotation automatique, planifiée, post-usage")
         Component(disc, "Discovery Engine", "Go", "Découverte automatique de comptes privilégiés")
     }
