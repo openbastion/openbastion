@@ -10,6 +10,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"regexp"
 	"slices"
@@ -31,6 +32,7 @@ const (
 	maxWordBytes      = 256
 	maxTokenBytes     = 16 << 10
 	minTokenBytes     = 16
+	maxLabels         = 8
 )
 
 // Target is the target of one account. The operator chooses none of it.
@@ -40,8 +42,11 @@ type Target struct {
 	Authority  string `json:"certificateAuthority"`
 	ServerName string `json:"serverName"`
 	Namespace  string `json:"namespace"`
-	Pod        string `json:"pod"`
-	Container  string `json:"container"`
+	// Pod is the exact name of one pod, or PodSelector the labels of those the operator chooses among
+	// ("app=web,tier=front", every one required): one of the two, never both.
+	Pod         string `json:"pod,omitempty"`
+	PodSelector string `json:"podSelector,omitempty"`
+	Container   string `json:"container"`
 	// Command is the shell and its arguments.
 	Command []string `json:"command"`
 	// NodeAccess permits a container that reaches the node it runs on.
@@ -50,7 +55,9 @@ type Target struct {
 
 var (
 	label = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
-	token = regexp.MustCompile(`^[A-Za-z0-9._~+/-]+=*$`)
+	// The name, or the value, of a label.
+	labelWord = regexp.MustCompile(`^[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$`)
+	token     = regexp.MustCompile(`^[A-Za-z0-9._~+/-]+=*$`)
 )
 
 func isName(s string) bool {
@@ -88,8 +95,23 @@ func (t Target) Normalized() (Target, error) {
 	if !label.MatchString(t.Namespace) {
 		return refuse("namespace is the name of one namespace")
 	}
-	if !isName(t.Pod) {
+	switch {
+	case (t.Pod == "") == (strings.TrimSpace(t.PodSelector) == ""):
+		return refuse("either pod, the exact name of one pod, or podSelector, the labels of several")
+	case t.Pod != "" && !isName(t.Pod):
 		return refuse("pod is the exact name of one pod")
+	case t.Pod == "":
+		labels, err := parseSelector(t.PodSelector)
+		if err != nil {
+			return Target{}, err
+		}
+		words := make([]string, 0, len(labels))
+		for _, key := range slices.Sorted(maps.Keys(labels)) {
+			words = append(words, key+"="+labels[key])
+		}
+		t.PodSelector = strings.Join(words, ",")
+	default:
+		t.PodSelector = ""
 	}
 	if !label.MatchString(t.Container) {
 		return refuse("container is the name of one container of the pod")
@@ -107,6 +129,46 @@ func (t Target) Normalized() (Target, error) {
 	}
 	t.Command = slices.Clone(t.Command)
 	return t, nil
+}
+
+// parseSelector reads "key=value,key=value". Every pair is an equality: a selector that says what a pod
+// is not would select the pods nobody thought of.
+func parseSelector(selector string) (map[string]string, error) {
+	invalid := fmt.Errorf("%w: podSelector is 1 to 8 labels, key=value, separated by commas", ErrInvalid)
+	labels := map[string]string{}
+	for pair := range strings.SplitSeq(selector, ",") {
+		key, value, ok := strings.Cut(strings.TrimSpace(pair), "=")
+		name := key
+		if prefix, rest, prefixed := strings.Cut(key, "/"); prefixed {
+			if !isName(prefix) {
+				return nil, invalid
+			}
+			name = rest
+		}
+		if _, twice := labels[key]; !ok || twice || len(labels) == maxLabels || !labelWord.MatchString(name) || !labelWord.MatchString(value) {
+			return nil, invalid
+		}
+		labels[key] = value
+	}
+	return labels, nil
+}
+
+// Selects says whether a pod with these labels is one of the account's: always, for an account that
+// names its pod.
+func (t Target) Selects(labels map[string]string) bool {
+	if t.PodSelector == "" {
+		return true
+	}
+	wanted, err := parseSelector(t.PodSelector)
+	if err != nil {
+		return false
+	}
+	for key, value := range wanted {
+		if got, ok := labels[key]; !ok || got != value {
+			return false
+		}
+	}
+	return true
 }
 
 // Clone is a copy that shares nothing with t.

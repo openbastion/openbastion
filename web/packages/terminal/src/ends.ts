@@ -4,7 +4,7 @@ import type { TerminalProtocol } from "./contract";
 // (pkg/terminalstream, KnownKubernetesEnd). SSH gives no reason.
 export const terminalEnds = [
   "pin_mismatch", "target_auth_failed", "target_refused", "cluster_unreachable", "cluster_answer", "cluster_forbidden",
-  "token_too_broad", "pod_unavailable", "pod_replaced", "node_access", "shell_unavailable", "configuration",
+  "token_too_broad", "pod_unavailable", "pod_replaced", "pod_not_chosen", "node_access", "shell_unavailable", "configuration",
   "too_many_connections", "proxy_stopping", "audit_unavailable", "recording_unavailable",
   "session_revoked", "session_expired", "session_unavailable",
 ] as const;
@@ -25,6 +25,7 @@ const fr: Record<TerminalEnd, string> = {
   token_too_broad: "Le jeton du compte a plus de droits que ce qu'il faut pour un shell : le bastion refuse de l'utiliser. Un administrateur doit le restreindre.",
   pod_unavailable: "Le pod ou le conteneur n'existe pas, ou n'est pas en cours d'exécution.",
   pod_replaced: "Le pod a été remplacé pendant l'ouverture. Ouvrez un nouveau terminal pour rejoindre le nouveau pod.",
+  pod_not_chosen: "Aucun pod de la liste n'a été choisi à temps. Rien n'a été ouvert.",
   node_access: "Ce conteneur peut agir sur le nœud du cluster, et ce compte n'y est pas autorisé.",
   shell_unavailable: "Le shell du compte n'a pas démarré dans ce conteneur.",
   configuration: "Le compte n'est pas configuré correctement. Prévenez un administrateur.",
@@ -47,6 +48,7 @@ const en: Record<TerminalEnd, string> = {
   token_too_broad: "The token of the account has more rights than a shell needs: the bastion refuses to use it. An administrator has to restrict it.",
   pod_unavailable: "The pod or the container does not exist, or is not running.",
   pod_replaced: "The pod was replaced while the shell was opening. Open a new terminal to reach the new pod.",
+  pod_not_chosen: "No pod of the list was chosen in time. Nothing was opened.",
   node_access: "This container can act on the node of the cluster, and this account is not allowed to.",
   shell_unavailable: "The shell of the account did not start in this container.",
   configuration: "The account is not configured correctly. Tell an administrator.",

@@ -1,5 +1,6 @@
-# What the tests of the Kubernetes Proxy open (ADR-0238): three pods of one namespace, the role the
-# documentation asks for (operator), and a token that can do everything (strong).
+# What the tests of the Kubernetes Proxy open (ADR-0238): the pods of one namespace, the roles the
+# documentation asks for (openbastion for a pod by its name, picker for pods by their labels), and a token
+# that can do everything (strong).
 apiVersion: v1
 kind: Namespace
 metadata: {name: shop}
@@ -11,6 +12,10 @@ metadata: {name: openbastion, namespace: shop}
 apiVersion: v1
 kind: ServiceAccount
 metadata: {name: strong, namespace: shop}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: picker, namespace: shop}
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -30,6 +35,19 @@ roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: openbastion-she
 subjects: [{kind: ServiceAccount, name: openbastion, namespace: shop}]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: openbastion-picker, namespace: shop}
+rules:
+  - {apiGroups: [""], resources: [pods], verbs: [get, list]}
+  - {apiGroups: [""], resources: [pods/exec], verbs: [get, create]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: openbastion-picker, namespace: shop}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: openbastion-picker}
+subjects: [{kind: ServiceAccount, name: picker, namespace: shop}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata: {name: strong}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin}
@@ -37,7 +55,7 @@ subjects: [{kind: ServiceAccount, name: strong, namespace: shop}]
 ---
 apiVersion: v1
 kind: Pod
-metadata: {name: web-0, namespace: shop}
+metadata: {name: web-0, namespace: shop, labels: {app: web}}
 spec:
   serviceAccountName: web
   terminationGracePeriodSeconds: 0
@@ -45,7 +63,22 @@ spec:
 ---
 apiVersion: v1
 kind: Pod
-metadata: {name: node-0, namespace: shop}
+metadata: {name: node-0, namespace: shop, labels: {app: web}}
 spec:
   terminationGracePeriodSeconds: 0
   containers: [{name: app, image: "busybox:1.36", imagePullPolicy: Never, command: [tail, -f, /dev/null], securityContext: {privileged: true}}]
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: web-1, namespace: shop, labels: {app: web}}
+spec:
+  serviceAccountName: web
+  terminationGracePeriodSeconds: 0
+  containers: [{name: app, image: "busybox:1.36", imagePullPolicy: Never, command: [tail, -f, /dev/null]}]
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: db-0, namespace: shop, labels: {app: db}}
+spec:
+  terminationGracePeriodSeconds: 0
+  containers: [{name: app, image: "busybox:1.36", imagePullPolicy: Never, command: [tail, -f, /dev/null]}]

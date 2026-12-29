@@ -214,3 +214,9 @@ Même ordre, et `sqlserver=…` à ajouter aux deux mêmes variables ; sans cela
 Rien ne change tant que vous n'allumez pas le service. Pour l'allumer : émettez le certificat `kubernetes-proxy`, mettez à jour `password-vault` (migration 023), `audit-service` et `command-recorder`, démarrez `kubernetes-proxy`, puis `session-broker`, `api-gateway` et les consoles. Dans un autre ordre, la connexion est refusée ; rien ne s'ouvre à moitié. Les variables sont dans [la configuration](configuration.md).
 
 La migration ne touche aucun compte existant. Un ancien Vault remis en service après elle ne connaît pas ce protocole : désactivez ces comptes avant de revenir en arrière.
+
+## ADR-0238 (b) — choix du pod par étiquettes
+
+Aucune migration, aucune variable. Mettez à jour `password-vault`, `kubernetes-proxy`, `api-gateway`, puis les consoles, **avant** d'enregistrer un compte par étiquettes. Un composant resté en arrière refuse ces comptes ou ces sessions ; il n'ouvre rien à leur place. Les comptes qui nomment leur pod ne changent pas.
+
+Avant de revenir en arrière, désactivez les comptes par étiquettes : l'ancien Vault ne sait pas les lire.

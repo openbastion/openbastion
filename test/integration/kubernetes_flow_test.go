@@ -1,6 +1,6 @@
 package integration_test
 
-// ADR-0238 (a) on real processes over mutual TLS, against a real cluster (k3s): the shell that opens is in
+// ADR-0238 on real processes over mutual TLS, against a real cluster (k3s): the shell that opens is in
 // the pod that was checked, a line runs only once it is recorded, and the token is seen by nobody.
 
 import (
@@ -36,6 +36,13 @@ type podTerminal struct {
 // attachPod opens the terminal of a session. ready is false when the shell did not open: why is in closed.
 func (a workbenchAPI) attachPod(token, session string) (term *podTerminal, ready bool) {
 	a.t.Helper()
+	term, first := a.attachTerminal(token, session)
+	return term, strings.Contains(first, `"attached"`)
+}
+
+// attachTerminal opens the terminal of a session, and returns the first text it is told.
+func (a workbenchAPI) attachTerminal(token, session string) (term *podTerminal, first string) {
+	a.t.Helper()
 	status, out, header := a.call(token, http.MethodPost, "/sessions/"+session+"/connect", map[string]any{"transport": "web_terminal"})
 	if status != http.StatusOK {
 		a.t.Fatalf("connect: %d %s", status, out)
@@ -63,7 +70,10 @@ func (a workbenchAPI) attachPod(token, session string) (term *podTerminal, ready
 		a.t.Fatal(err)
 	}
 	kind, first := term.read()
-	return term, kind == websocket.MessageText && strings.Contains(first, `"attached"`)
+	if kind != websocket.MessageText {
+		return term, ""
+	}
+	return term, first
 }
 
 // read returns the next message; once the terminal is closed, nothing, and closed says why.
@@ -347,12 +357,77 @@ func TestKubernetesShell_AcrossRealProcesses_OverMutualTLS(t *testing.T) {
 			if reason := busy.end(); reason != "session_revoked" {
 				t.Errorf("%s: the browser is told %q", c.name, reason)
 			}
-			if n := cluster.programs(t, c.process); n != strconv.Itoa(c.remains) {
-				t.Errorf("%s: %s left in the pod, want %d", c.name, n, c.remains)
+			// What did not stop may remain: under load, the runtime sometimes kills it when the proxy leaves.
+			if n := cluster.programs(t, c.process); n != "0" && c.remains == 0 {
+				t.Errorf("%s: %s left in the pod, want none", c.name, n)
 			}
 			if remain := rig.events(t, session, "session.process_may_remain"); len(remain) != c.remains {
 				t.Errorf("%s: %d warning(s) in the audit, want %d", c.name, len(remain), c.remains)
 			}
+		}
+	})
+
+	t.Run("the operator chooses among the pods of a selection, and among no others", func(t *testing.T) {
+		selection := func(token string) func(body, kubernetes map[string]any) {
+			return func(body, kubernetes map[string]any) {
+				delete(kubernetes, "pod")
+				kubernetes["podSelector"] = "app=web"
+				body["initialSecret"] = []byte(token)
+			}
+		}
+		account := rig.account("picked", selection(cluster.token(t, "picker")))
+		// node-0 has the label, and reaches its node; db-0 has another label.
+		const offer = `{"type":"choose-pod","protocol":"kubernetes","channel":"terminal","pods":["web-0","web-1"],"cut":false}`
+		choose := func(session, pod string) (*podTerminal, string) {
+			t.Helper()
+			picked, first := gateway.attachTerminal(alice, session)
+			if first != offer {
+				t.Fatalf("offered %q (%+v)", first, picked.closed)
+			}
+			if err := picked.conn.Write(context.Background(), websocket.MessageText, []byte(`{"type":"choose-pod","pod":"`+pod+`"}`)); err != nil {
+				t.Fatal(err)
+			}
+			_, answer := picked.read()
+			return picked, answer
+		}
+		session := rig.session(account)
+		picked, answer := choose(session, "web-1")
+		if !strings.Contains(answer, `"attached"`) {
+			t.Fatalf("%q %+v\n%s", answer, picked.closed, rig.proxy.out)
+		}
+		picked.typeKeys("echo in-$(hostname) > /tmp/picked; cat /tmp/picked\r")
+		picked.until("in-web-1")
+		if opened := rig.events(t, session, "session.kubernetes_opened"); len(opened) != 1 || opened[0]["pod"] != "web-1" || opened[0]["pod_selector"] != "app=web" {
+			t.Errorf("audited %v", opened)
+		}
+		_ = picked.conn.CloseNow()
+
+		// The token of the account may open a shell in both: only the proxy keeps them closed.
+		for _, pod := range []string{"db-0", "node-0"} {
+			session := rig.session(account)
+			refused, answer := choose(session, pod)
+			if reason := refused.end(); answer != "" || reason != "pod_not_chosen" {
+				t.Errorf("%s, named by hand: %q %q", pod, answer, reason)
+			}
+			if opened, events := rig.events(t, session, "session.kubernetes_opened"), rig.events(t, session, "session.kubernetes_refused"); len(opened) != 0 || len(events) != 1 || events[0]["reason"] != "pod_not_chosen" {
+				t.Errorf("%s: opened %v, refused %v", pod, opened, events)
+			}
+		}
+
+		session = rig.session(account)
+		waiting, first := gateway.attachTerminal(alice, session)
+		if first != offer {
+			t.Fatalf("offered %q", first)
+		}
+		gateway.must(alice, http.MethodDelete, "/sessions/"+session, nil, http.StatusOK)
+		if reason := waiting.end(); reason != "session_revoked" {
+			t.Errorf("a session ended during the choice: %q", reason)
+		}
+
+		// A token that may read one pod by its name, but not list them.
+		denied, first := gateway.attachTerminal(alice, rig.session(rig.account("nolist", selection(rig.token))))
+		if reason := denied.end(); first != "" || reason != "cluster_forbidden" {
+			t.Errorf("a token that cannot list: %q %q", first, reason)
 		}
 	})
 

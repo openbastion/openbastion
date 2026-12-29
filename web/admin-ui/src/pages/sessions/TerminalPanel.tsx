@@ -5,7 +5,7 @@ import { ApiError } from "../../shared/api";
 import { useAppTranslation } from "../../shared/i18n";
 import { useSignedIn } from "../../shared/session";
 
-const opening: PaneState = { phase: "connecting", problem: null, end: null, program: "", paste: null };
+const opening: PaneState = { phase: "connecting", problem: null, end: null, program: "", paste: null, offer: null };
 const nothing = () => () => undefined;
 
 // The shell of a Kubernetes session (ADR-0238): one pane of the terminal the User Portal shows, given
@@ -33,7 +33,7 @@ export default function TerminalPanel({ sessionId, onClose }: { sessionId: strin
     return () => opened.dispose();
   }, [api, sessionId, connection]);
 
-  const { phase, problem, end, paste } = useSyncExternalStore(pane?.subscribe ?? nothing, pane?.snapshot ?? (() => opening));
+  const { phase, problem, end, paste, offer } = useSyncExternalStore(pane?.subscribe ?? nothing, pane?.snapshot ?? (() => opening));
   useEffect(() => { if (phase === "ready" && paste === null) pane?.focus(); }, [pane, phase, paste]);
   const told = describeEnd(end, i18n.language === "en" ? "en" : "fr");
   const preview = paste === null ? null : pastePreview(paste);
@@ -45,6 +45,16 @@ export default function TerminalPanel({ sessionId, onClose }: { sessionId: strin
         <Button type="button" variant="secondary" onClick={onClose}>{t("terminal.close")}</Button>
       </div>
       {phase === "connecting" ? <p role="status">{t("terminal.connecting")}</p> : null}
+      {offer ? (
+        <div role="group" aria-labelledby="session-terminal-pods" className="grid gap-2 min-w-0 rounded-md border border-edge p-3">
+          <strong id="session-terminal-pods">{t("terminal.pods.title")}</strong>
+          <p className="text-sm text-fg-secondary">{t("terminal.pods.hint")}</p>
+          <ul className="m-0 grid max-h-64 list-none gap-2 overflow-auto p-0">
+            {offer.pods.map((pod) => <li key={pod}><Button type="button" variant="secondary" className="max-w-full [overflow-wrap:anywhere]" onClick={() => pane?.choosePod(pod)}>{pod}</Button></li>)}
+          </ul>
+          {offer.cut ? <p className="text-sm text-fg-secondary">{t("terminal.pods.cut", { count: offer.pods.length })}</p> : null}
+        </div>
+      ) : null}
       {phase === "failed" ? <Alert tone="danger">{told ?? problem}</Alert> : null}
       {phase === "closed" ? <Alert tone="warning">{told ?? t("terminal.closed")}</Alert> : null}
       <div ref={host} role="region" aria-label={t("terminal.output")} data-phase={phase} className="h-[28rem] min-w-0 overflow-hidden rounded-md p-2" style={{ backgroundColor: terminalBackground }} />

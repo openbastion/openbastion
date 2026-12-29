@@ -141,7 +141,7 @@ function PaneView({ entry, number, alone, focused, reason, reopenable, onFocus, 
   onReopen: () => void;
 }) {
   const { pane } = entry;
-  const { phase, problem, end, program, paste } = pane.snapshot();
+  const { phase, problem, end, program, paste, offer } = pane.snapshot();
   // What the proxy said of the end, when it did; else what the session says.
   const told = describeEnd(end, useLanguage());
   const host = useRef<HTMLDivElement>(null);
@@ -167,6 +167,16 @@ function PaneView({ entry, number, alone, focused, reason, reopenable, onFocus, 
         </div>
       )}
       {phase === "connecting" ? <p role="status">{text.terminal.connecting}</p> : null}
+      {offer ? (
+        <div role="group" aria-label={text.terminal.podsTitle} className={portalTerminalPickerClass}>
+          <strong>{text.terminal.podsTitle}</strong>
+          <p className={mutedTextClass}>{text.terminal.podsHint}</p>
+          <ul className="max-h-64 overflow-auto">
+            {offer.pods.map((pod) => <li key={pod}><Button type="button" variant="secondary" className="max-w-full [overflow-wrap:anywhere]" onClick={() => pane.choosePod(pod)}>{pod}</Button></li>)}
+          </ul>
+          {offer.cut ? <p className={mutedTextClass}>{text.terminal.podsCut(offer.pods.length)}</p> : null}
+        </div>
+      ) : null}
       {phase === "failed" ? <Alert tone="danger">{told ?? problem ?? text.terminal.socketFailed}</Alert> : null}
       {phase === "closed" ? <Alert tone="warning">{told ?? reason}</Alert> : null}
       {program ? <p className={portalTerminalStatusClass} aria-live="polite">{text.terminal.programStatus}: {program}</p> : null}

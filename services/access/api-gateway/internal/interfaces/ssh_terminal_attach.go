@@ -220,9 +220,23 @@ func (g *GatewayServer) handleSSHTerminalAttach(w http.ResponseWriter, r *http.R
 	}
 	defer upstream.Close(websocket.StatusNormalClosure, "gateway relay ended")
 	upstream.SetReadLimit(terminalstream.MaxControlBytes)
+	if kubernetes {
+		upstream.SetReadLimit(terminalstream.MaxPodOfferBytes)
+	}
 	readyCtx, readyCancel := context.WithTimeout(sessionCtx, readyTimeout)
 	defer readyCancel()
 	readyType, readyData, err := upstream.Read(readyCtx)
+	if kubernetes && err == nil && readyType == websocket.MessageText {
+		if offer, offerErr := terminalstream.DecodePodOffer(readyData); offerErr == nil {
+			choiceCtx, stop := untilTheProxySaysWhy(sessionCtx, client)
+			// Until the browser was told why: to cancel a read of its connection cuts it.
+			defer stop()
+			readyType, readyData, err = relayPodChoice(choiceCtx, sessionCtx, client, upstream, offer)
+			if err == nil {
+				stop()
+			}
+		}
+	}
 	if kubernetes && closeWithKubernetesEnd(client, err) {
 		return
 	}
@@ -369,9 +383,16 @@ const kubernetesEndWait = time.Second
 // ended through this Gateway is cut here while the proxy still writes its reason: nothing typed nor shown
 // crosses any more, and the browser is told that reason, not only that its connection is lost.
 func relayKubernetesTerminal(session context.Context, client, upstream *websocket.Conn) {
-	ctx, stop := context.WithCancel(context.WithoutCancel(session))
+	ctx, stop := untilTheProxySaysWhy(session, client)
 	defer stop()
-	defer context.AfterFunc(session, func() {
+	_ = relayTerminalWebSockets(ctx, session, client, upstream, func(err error) { closeWithKubernetesEnd(client, err) })
+}
+
+// untilTheProxySaysWhy is a context that outlives session by the time the proxy has to give its reason;
+// the browser is then told one in its place. stop ends it.
+func untilTheProxySaysWhy(session context.Context, client *websocket.Conn) (context.Context, func()) {
+	ctx, stop := context.WithCancel(context.WithoutCancel(session))
+	disarm := context.AfterFunc(session, func() {
 		select {
 		case <-ctx.Done():
 			return
@@ -383,8 +404,66 @@ func relayKubernetesTerminal(session context.Context, client, upstream *websocke
 		}
 		_ = client.Close(websocket.StatusPolicyViolation, reason)
 		stop()
-	})()
-	_ = relayTerminalWebSockets(ctx, session, client, upstream, func(err error) { closeWithKubernetesEnd(client, err) })
+	})
+	return ctx, func() { disarm(); stop() }
+}
+
+// relayPodChoice shows the browser the pods the proxy offers, gives the proxy the one that is chosen, and
+// returns what the proxy sends next. Only these two messages cross, each written again from what was
+// read; whether the pod was offered is the proxy's to check (ADR-0238 §8). After an error a read of client may
+// be left, which ends with ctx.
+func relayPodChoice(ctx, session context.Context, client, upstream *websocket.Conn, offer terminalstream.PodOffer) (websocket.MessageType, []byte, error) {
+	type message struct {
+		kind websocket.MessageType
+		data []byte
+		err  error
+	}
+	read := func(conn *websocket.Conn) <-chan message {
+		out := make(chan message, 1)
+		go func() {
+			kind, data, err := conn.Read(ctx)
+			out <- message{kind, data, err}
+		}()
+		return out
+	}
+	text, err := json.Marshal(offer)
+	if err != nil {
+		return 0, nil, err
+	}
+	client.SetReadLimit(terminalstream.MaxPodChoiceBytes)
+	if err := client.Write(ctx, websocket.MessageText, text); err != nil {
+		return 0, nil, err
+	}
+	next := read(upstream)
+	select {
+	case m := <-next: // the proxy ends it: nothing else is due before the choice
+		if m.err == nil {
+			m.err = terminalstream.ErrUnsupportedFrame
+		}
+		return 0, nil, m.err
+	case m := <-read(client):
+		if m.err != nil {
+			return 0, nil, m.err
+		}
+		choice, err := terminalstream.DecodePodChoice(m.data)
+		if err != nil || m.kind != websocket.MessageText {
+			return 0, nil, terminalstream.ErrMalformedControl
+		}
+		if session.Err() == nil {
+			if text, err = json.Marshal(choice); err != nil {
+				return 0, nil, err
+			}
+			if err := upstream.Write(ctx, websocket.MessageText, text); err != nil {
+				return 0, nil, err
+			}
+		}
+	}
+	select {
+	case m := <-next:
+		return m.kind, m.data, m.err
+	case <-time.After(terminalstream.KubernetesReadyTimeoutSeconds * time.Second):
+		return 0, nil, context.DeadlineExceeded
+	}
 }
 
 // relayTerminalWebSockets carries a terminal until either side ends, and nothing once session is over. ended is called with what ended the

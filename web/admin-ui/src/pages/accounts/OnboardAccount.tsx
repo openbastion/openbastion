@@ -41,7 +41,9 @@ export function OnboardAccount({ onDone }: { onDone: (id: string, certificate: b
     certificateAuthority: "",
     serverName: "",
     namespace: "",
+    podBy: "name",
     pod: "",
+    podSelector: "",
     container: "",
     command: "/bin/sh",
   });
@@ -69,10 +71,10 @@ export function OnboardAccount({ onDone }: { onDone: (id: string, certificate: b
         return;
       }
       // Only a scheduled account takes an interval (ADR-0040): the Vault refuses one elsewhere.
-      const { rotationIntervalDays, sshAuthentication: _, databaseName, certificateAuthority, serverName, namespace, pod, container, command, ...rest } = f;
+      const { rotationIntervalDays, sshAuthentication: _, databaseName, certificateAuthority, serverName, namespace, podBy, pod, podSelector, container, command, ...rest } = f;
       const schedule = f.rotationPolicy === "scheduled" ? { rotationIntervalDays: Number(rotationIntervalDays) } : {};
       // A VNC or RDP account has no host key and no rotation; its TLS pin comes next, by its own route.
-      const shape = ssh ? { ...rest, ...schedule } : { ...rest, rotationPolicy: "manual", reconciliationAccountId: "", hostKey: "", ...(database ? { databaseName } : {}), ...(kubernetes ? { kubernetes: { certificateAuthority, serverName, namespace, pod, container, command: commandWords(command) } } : {}) };
+      const shape = ssh ? { ...rest, ...schedule } : { ...rest, rotationPolicy: "manual", reconciliationAccountId: "", hostKey: "", ...(database ? { databaseName } : {}), ...(kubernetes ? { kubernetes: { certificateAuthority, serverName, namespace, ...(podBy === "labels" ? { podSelector } : { pod }), container, command: commandWords(command) } } : {}) };
       await api.request("POST", "/vault/accounts", { ...shape, approvalRequired, initialSecret: btoa(bin) });
       setF({ ...f, id: "", name: "", initialSecret: "", hostKey: "" });
       onDone(f.id, false);
@@ -119,9 +121,24 @@ export function OnboardAccount({ onDone }: { onDone: (id: string, certificate: b
           <FormField id="onboard-namespace" label={t("accounts.onboard.namespace")} required>
             <Input value={f.namespace} onChange={set("namespace")} maxLength={63} autoComplete="off" spellCheck={false} />
           </FormField>
-          <FormField id="onboard-pod" label={t("accounts.onboard.pod")} required>
-            <Input value={f.pod} onChange={set("pod")} maxLength={253} autoComplete="off" spellCheck={false} />
+          <FormField id="onboard-pod-by" label={t("accounts.onboard.podBy")}>
+            <Select value={f.podBy} onChange={set("podBy")}>
+              <option value="name">{t("accounts.onboard.podByName")}</option>
+              <option value="labels">{t("accounts.onboard.podByLabels")}</option>
+            </Select>
           </FormField>
+          {f.podBy === "labels" ? (
+            <>
+              <FormField id="onboard-pod-selector" label={t("accounts.onboard.podSelector")} description={t("accounts.onboard.podSelectorHint")} required>
+                <Input value={f.podSelector} onChange={set("podSelector")} autoComplete="off" spellCheck={false} />
+              </FormField>
+              <p data-slot="hint" className={`${hintClass} wide`}>{t("accounts.onboard.podSelectorWarning")}</p>
+            </>
+          ) : (
+            <FormField id="onboard-pod" label={t("accounts.onboard.pod")} required>
+              <Input value={f.pod} onChange={set("pod")} maxLength={253} autoComplete="off" spellCheck={false} />
+            </FormField>
+          )}
           <FormField id="onboard-container" label={t("accounts.onboard.container")} required>
             <Input value={f.container} onChange={set("container")} maxLength={63} autoComplete="off" spellCheck={false} />
           </FormField>

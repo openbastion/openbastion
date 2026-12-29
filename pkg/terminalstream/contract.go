@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strconv"
 )
 
@@ -37,6 +38,17 @@ const (
 	ProxyReadyTimeoutSeconds              = 5
 	// KubernetesReadyTimeoutSeconds leaves the proxy the time of five requests to the cluster.
 	KubernetesReadyTimeoutSeconds = 15
+
+	// PodChoiceTimeoutSeconds is how long an operator has to choose a pod (ADR-0238 §8).
+	PodChoiceTimeoutSeconds = 60
+	// MaxPods bounds the pods offered, and the two others the messages that offer and choose them.
+	MaxPods            = 100
+	MaxPodOfferBytes   = 32 << 10
+	MaxPodChoiceBytes  = 512
+	maxPodNameBytes    = 253
+	typeChoosePod      = "choose-pod"
+	kubernetesProtocol = "kubernetes"
+	terminalChannel    = "terminal"
 )
 
 // kubernetesEndCodes is every reason the Kubernetes Proxy gives for a terminal it ended (ADR-0238). The
@@ -44,7 +56,7 @@ const (
 var kubernetesEndCodes = map[string]bool{
 	"pin_mismatch": true, "target_auth_failed": true, "target_refused": true, "cluster_unreachable": true,
 	"cluster_answer": true, "cluster_forbidden": true, "token_too_broad": true, "pod_unavailable": true,
-	"pod_replaced": true, "node_access": true, "shell_unavailable": true, "configuration": true,
+	"pod_replaced": true, "pod_not_chosen": true, "node_access": true, "shell_unavailable": true, "configuration": true,
 	"too_many_connections": true, "proxy_stopping": true, "audit_unavailable": true, "recording_unavailable": true,
 	"session_revoked": true, "session_expired": true, "session_unavailable": true,
 }
@@ -69,21 +81,9 @@ type Resize struct {
 // DecodeResize accepts exactly one bounded JSON object, with no unknown fields,
 // duplicate/trailing JSON values, or out-of-range dimensions.
 func DecodeResize(data []byte) (Resize, error) {
-	if len(data) == 0 || len(data) > MaxControlBytes {
-		return Resize{}, ErrFrameTooLarge
-	}
-	if err := rejectDuplicateKeys(data); err != nil {
-		return Resize{}, ErrMalformedControl
-	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
 	var resize Resize
-	if err := dec.Decode(&resize); err != nil {
-		return Resize{}, ErrMalformedControl
-	}
-	var extra any
-	if err := dec.Decode(&extra); err != io.EOF {
-		return Resize{}, ErrMalformedControl
+	if err := decodeStrict(data, MaxControlBytes, &resize); err != nil {
+		return Resize{}, err
 	}
 	if resize.Type != "resize" {
 		return Resize{}, ErrUnsupportedFrame
@@ -92,6 +92,86 @@ func DecodeResize(data []byte) (Resize, error) {
 		return Resize{}, ErrOutOfBounds
 	}
 	return resize, nil
+}
+
+var podName = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`)
+
+// IsPodName says whether name can be that of a pod.
+func IsPodName(name string) bool { return len(name) <= maxPodNameBytes && podName.MatchString(name) }
+
+// PodOffer is the text frame that asks the operator in which pod of a selection to open the shell. It
+// comes before any ready message, and nothing else does (ADR-0238 §8).
+type PodOffer struct {
+	Type     string   `json:"type"`
+	Protocol string   `json:"protocol"`
+	Channel  string   `json:"channel"`
+	Pods     []string `json:"pods"`
+	// Cut: the selection has more pods than these.
+	Cut bool `json:"cut"`
+}
+
+// PodChoice is the answer to a PodOffer.
+type PodChoice struct {
+	Type string `json:"type"`
+	Pod  string `json:"pod"`
+}
+
+// NewPodOffer offers pods.
+func NewPodOffer(pods []string, cut bool) PodOffer {
+	return PodOffer{Type: typeChoosePod, Protocol: kubernetesProtocol, Channel: terminalChannel, Pods: pods, Cut: cut}
+}
+
+// DecodePodOffer accepts 1 to MaxPods distinct names of pods, and nothing beside.
+func DecodePodOffer(data []byte) (PodOffer, error) {
+	var offer PodOffer
+	if err := decodeStrict(data, MaxPodOfferBytes, &offer); err != nil {
+		return PodOffer{}, err
+	}
+	if offer.Type != typeChoosePod || offer.Protocol != kubernetesProtocol || offer.Channel != terminalChannel {
+		return PodOffer{}, ErrUnsupportedFrame
+	}
+	if len(offer.Pods) == 0 || len(offer.Pods) > MaxPods {
+		return PodOffer{}, ErrOutOfBounds
+	}
+	seen := make(map[string]bool, len(offer.Pods))
+	for _, name := range offer.Pods {
+		if seen[name] || !IsPodName(name) {
+			return PodOffer{}, ErrOutOfBounds
+		}
+		seen[name] = true
+	}
+	return offer, nil
+}
+
+// DecodePodChoice accepts the name of one pod. Whether it was offered is the proxy's to say.
+func DecodePodChoice(data []byte) (PodChoice, error) {
+	var choice PodChoice
+	if err := decodeStrict(data, MaxPodChoiceBytes, &choice); err != nil {
+		return PodChoice{}, err
+	}
+	if choice.Type != typeChoosePod {
+		return PodChoice{}, ErrUnsupportedFrame
+	}
+	if !IsPodName(choice.Pod) {
+		return PodChoice{}, ErrOutOfBounds
+	}
+	return choice, nil
+}
+
+// decodeStrict reads one JSON object of at most limit bytes, without unknown nor repeated keys.
+func decodeStrict(data []byte, limit int, into any) error {
+	if len(data) == 0 || len(data) > limit {
+		return ErrFrameTooLarge
+	}
+	if err := rejectDuplicateKeys(data); err != nil {
+		return ErrMalformedControl
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(into); err != nil {
+		return ErrMalformedControl
+	}
+	return nil
 }
 
 // ValidateBinaryFrame enforces the maximum payload size for terminal input/output.

@@ -203,7 +203,9 @@ export interface KubernetesTarget {
   certificateAuthority: string;
   serverName: string;
   namespace: string;
-  pod: string;
+  // One of the two: the exact name of a pod, or the labels of those the person chooses among.
+  pod?: string;
+  podSelector?: string;
   container: string;
   command: string[];
   nodeAccessAllowed: boolean;

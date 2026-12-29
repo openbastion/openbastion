@@ -9,7 +9,7 @@ import { WebFontsAddon } from "@xterm/addon-web-fonts";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { adoptTerminalStyles } from "./styles";
 import { terminalEnd } from "./ends";
-import { pasteNeedsConfirmation, safeProgramStatusText, safeTerminalLink, terminalAttachSocket, terminalWebSocketURL, validTerminalAttach, validTerminalAttachAck, validTerminalAttachTicket, type TerminalAttach } from "./contract";
+import { pasteNeedsConfirmation, safeProgramStatusText, safeTerminalLink, terminalAttachSocket, terminalWebSocketURL, podChoice, validPodOffer, validTerminalAttach, validTerminalAttachAck, validTerminalAttachTicket, type PodOffer, type TerminalAttach } from "./contract";
 
 /** What surrounds the screen has its colour, in both themes. */
 export const terminalBackground = "#101820";
@@ -23,7 +23,7 @@ const screenClass = "h-full min-w-0 [&_.xterm]:h-full [&_.xterm-viewport]:oversc
 // one second apart, two of them can arrive closer than that: the margin is for the network.
 const RESIZE_INTERVAL_MS = 1_500;
 
-export type PanePhase = "connecting" | "ready" | "closed" | "failed";
+export type PanePhase = "connecting" | "choosing" | "ready" | "closed" | "failed";
 
 export interface PaneState {
   phase: PanePhase;
@@ -35,6 +35,8 @@ export interface PaneState {
   program: string;
   // A pasted text that waits for the person's word. Nothing of it has been sent.
   paste: string | null;
+  // The pods to choose from, while the phase is "choosing" (ADR-0238).
+  offer: PodOffer | null;
 }
 
 /** The application's two requests and its words: a pane has no route, no token and no language of its own. */
@@ -66,7 +68,7 @@ class PaneProblem extends Error {}
  */
 export class TerminalPane {
   readonly element: HTMLDivElement;
-  private state: PaneState = { phase: "connecting", problem: null, end: null, program: "", paste: null };
+  private state: PaneState = { phase: "connecting", problem: null, end: null, program: "", paste: null, offer: null };
   private readonly listeners = new Set<() => void>();
   private readonly terminal: Terminal;
   private readonly fitAddon = new FitAddon();
@@ -78,6 +80,7 @@ export class TerminalPane {
   private releaseStyles: () => void = () => undefined;
   private attached = false;
   private disposed = false;
+  private answerOffer: ((pod: string) => void) | null = null;
   private resizeTimer = 0;
   private pendingResize: { cols: number; rows: number } | null = null;
   private lastResize = 0;
@@ -180,11 +183,18 @@ export class TerminalPane {
     this.set({ paste: null });
   }
 
+  /** Opens the shell in one of the pods offered. The proxy checks the choice again. */
+  choosePod(pod: string): void {
+    if (this.state.phase !== "choosing" || !this.state.offer?.pods.includes(pod)) return;
+    this.set({ phase: "connecting", offer: null });
+    this.answerOffer?.(pod);
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
     this.attached = false;
-    this.state = { ...this.state, phase: "closed", paste: null };
+    this.state = { ...this.state, phase: "closed", paste: null, offer: null };
     this.listeners.clear();
     window.clearTimeout(this.resizeTimer);
     window.removeEventListener("resize", this.fit);
@@ -239,7 +249,7 @@ export class TerminalPane {
       if (this.disposed) return;
       // The application's words only: neither the server's text nor a library's.
       const problem = error instanceof PaneProblem ? error.message : this.source.describe(error);
-      this.set({ phase: "failed", problem });
+      this.set({ phase: "failed", problem, offer: null });
       this.socket?.close(1000, "terminal setup failed");
     }
   }
@@ -257,8 +267,26 @@ export class TerminalPane {
         if (problem === undefined) resolve();
         else reject(new PaneProblem(problem));
       };
-      const timeout = window.setTimeout(() => settle(text.timeout), ACK_TIMEOUT_MS[attach.protocol]);
-      const firstMessage = (event: MessageEvent) => settle(validTerminalAttachAck(event.data, attach) ? undefined : text.attachRejected);
+      const wait = () => window.setTimeout(() => settle(text.timeout), ACK_TIMEOUT_MS[attach.protocol]);
+      let timeout = wait();
+      let offered = false;
+      const firstMessage = (event: MessageEvent) => {
+        // Once, before the ack: in which pod? How long the person has to answer is the proxy's to say.
+        const offer = offered ? null : validPodOffer(event.data, attach);
+        if (!offer) {
+          settle(validTerminalAttachAck(event.data, attach) && this.state.phase !== "choosing" ? undefined : text.attachRejected);
+          return;
+        }
+        offered = true;
+        window.clearTimeout(timeout);
+        this.answerOffer = (pod) => {
+          this.answerOffer = null;
+          if (settled) return;
+          timeout = wait();
+          socket.send(podChoice(pod));
+        };
+        this.set({ phase: "choosing", offer });
+      };
       socket.addEventListener("open", () => {
         if (socket.protocol !== SUBPROTOCOL) {
           settle(text.socketFailed);

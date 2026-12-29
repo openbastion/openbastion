@@ -77,6 +77,33 @@ describe("ADR-0238 a Kubernetes account", () => {
     });
   });
 
+  it("is onboarded by labels, with a warning about what its token then allows", async () => {
+    const { api, calls } = fakeApi({ "GET /vault/accounts": page([]), "POST /vault/accounts": { status: 201 } });
+    signedIn(api, <Accounts />);
+    await openAccounts();
+    fireEvent.click(await screen.findByRole("button", { name: "Enregistrer un compte" }));
+    field("Protocole", "kubernetes");
+    expect(screen.queryByText(/c'est le namespace, et non l'étiquette/)).toBeNull();
+    field("Pod désigné par", "labels");
+    expect(screen.queryByLabelText("Pod (nom exact)")).toBeNull();
+    expect(screen.getByText(/c'est le namespace, et non l'étiquette/)).toBeTruthy();
+    field("Étiquettes du pod", "app=web"); field("Namespace", "shop");
+    fireEvent.submit(screen.getByLabelText("Conteneur").closest("form")!);
+    await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
+    const sent = (calls.find((c) => c.method === "POST")!.body as { kubernetes: object }).kubernetes;
+    expect(sent).toMatchObject({ namespace: "shop", podSelector: "app=web" });
+    expect(sent).not.toHaveProperty("pod");
+  });
+
+  it("shows which pods its sessions choose among", async () => {
+    const { pod: _, ...target } = kubernetes;
+    signedIn(fakeApi({ "GET /vault/accounts": page([{ ...account, kubernetes: { ...target, podSelector: "app=web,tier=front" } }]) }).api, <Accounts />);
+    await openAccounts();
+    expect(await screen.findByText("Pods au choix : app=web,tier=front")).toBeTruthy();
+    expect(screen.getByText("Jeton valable pour tout le namespace")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("undefined");
+  });
+
   it("keeps an argument that holds spaces in one word", () => {
     expect(commandWords("/bin/sh\r\n-c\n  exec bash \n\n")).toEqual(["/bin/sh", "-c", "  exec bash "]);
   });
@@ -166,6 +193,61 @@ describe("ADR-0238 a Kubernetes session", () => {
     panel.unmount();
     expect(socket.closed).toBe(1);
     expect(mocks.disposed).toBe(1);
+  });
+
+  const offer = (change: object = {}) => JSON.stringify({ type: "choose-pod", protocol: "kubernetes", channel: "terminal", pods: ["web-0", "web-1"], cut: true, ...change });
+
+  it("asks in which pod to open, and sends that choice once", async () => {
+    signedIn(gateway().api, <TerminalPanel sessionId="sess_1" onClose={vi.fn()} />);
+    await waitFor(() => expect(mocks.sockets).toHaveLength(1));
+    const socket = mocks.sockets[0];
+    await act(async () => { socket.fire("open"); socket.fire("message", { data: offer() }); });
+    const group = within(screen.getByRole("group", { name: "Dans quel pod ouvrir le shell ?" }));
+    expect(group.getAllByRole("button").map((b) => b.textContent)).toEqual(["web-0", "web-1"]);
+    expect(group.getByText(/Seuls 2 pods sont montrés/)).toBeTruthy();
+    expect(phase()).toBe("choosing");
+    expect(socket.sent).toHaveLength(1);
+    fireEvent.click(group.getByRole("button", { name: "web-1" }));
+    expect(socket.sent.slice(1)).toEqual([JSON.stringify({ type: "choose-pod", pod: "web-1" })]);
+    expect(screen.queryByRole("group", { name: "Dans quel pod ouvrir le shell ?" })).toBeNull();
+    await act(async () => socket.fire("message", { data: JSON.stringify({ type: "attached", protocol: "kubernetes", channel: "terminal", attachId }) }));
+    await waitFor(() => expect(phase()).toBe("ready"));
+  });
+
+  it("waits for the person without a limit of its own, then for the shell with one", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      signedIn(gateway().api, <TerminalPanel sessionId="sess_1" onClose={vi.fn()} />);
+      await waitFor(() => expect(mocks.sockets).toHaveLength(1));
+      await act(async () => { mocks.sockets[0].fire("open"); mocks.sockets[0].fire("message", { data: offer() }); });
+      await act(async () => { vi.advanceTimersByTime(55_000); });
+      expect(phase()).toBe("choosing");
+      fireEvent.click(screen.getByRole("button", { name: "web-0" }));
+      await act(async () => { vi.advanceTimersByTime(26_000); });
+      expect(phase()).toBe("failed");
+      expect(screen.getByText(/ne s'est pas ouvert à temps/)).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows no list it does not recognise, no second one, and says when the choice came too late", async () => {
+    for (const messages of [[offer({ pods: [] })], [offer({ pods: ["<b>x</b>"] })], [offer({ pods: ["a", "a"] })], [offer({ protocol: "ssh" })], [offer({ node: "n1" })], [offer({ pods: Array.from({ length: 101 }, (_, i) => `p-${i}`) })],
+      [offer(), offer()], [offer(), JSON.stringify({ type: "attached", protocol: "kubernetes", channel: "terminal", attachId })]]) {
+      mocks.sockets = [];
+      signedIn(gateway().api, <TerminalPanel sessionId="sess_1" onClose={vi.fn()} />);
+      await waitFor(() => expect(mocks.sockets).toHaveLength(1));
+      await act(async () => { mocks.sockets[0].fire("open"); for (const data of messages) mocks.sockets[0].fire("message", { data }); });
+      expect(phase()).toBe("failed");
+      expect(screen.queryByRole("group", { name: "Dans quel pod ouvrir le shell ?" })).toBeNull();
+      cleanup();
+    }
+    mocks.sockets = [];
+    signedIn(gateway().api, <TerminalPanel sessionId="sess_1" onClose={vi.fn()} />);
+    await waitFor(() => expect(mocks.sockets).toHaveLength(1));
+    await act(async () => { mocks.sockets[0].fire("open"); mocks.sockets[0].fire("message", { data: offer() }); });
+    await act(async () => mocks.sockets[0].fire("close", { code: 1008, reason: "pod_not_chosen" }));
+    expect(screen.getByText(/n'a été choisi à temps/)).toBeTruthy();
   });
 
   it("says why it ended in this page's words, and connects again only on a click", async () => {

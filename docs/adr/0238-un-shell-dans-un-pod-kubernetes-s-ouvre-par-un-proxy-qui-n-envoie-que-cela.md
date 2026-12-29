@@ -1,6 +1,6 @@
 # ADR-0238 — Un shell dans un pod Kubernetes s'ouvre par un proxy dédié, qui n'envoie rien d'autre au cluster
 
-**Statut** `Accepté` · proposé et accepté le 27 décembre 2026 par le propriétaire du projet (« Accepter ADR-0238 »), avec les cinq propositions de fin de document ; incrément (a) mis en œuvre à partir du même jour, (b) et (c) non mis en œuvre. Demande d'origine : « ADR Kubernetes Proxy » · catégorie : Proxy Kubernetes
+**Statut** `Accepté` · proposé et accepté le 27 décembre 2026 par le propriétaire du projet (« Accepter ADR-0238 »), avec les cinq propositions de fin de document ; incrément (a) mis en œuvre à partir du même jour, (b) le 29 décembre 2026, (c) non mis en œuvre. Demande d'origine : « ADR Kubernetes Proxy » · catégorie : Proxy Kubernetes
 
 **Contexte** — La feuille de route prévoit un Kubernetes Proxy en v0.0.1. Relevé le 27 décembre 2026 : aucun code, aucun ADR dédié, et le mot n'apparaît dans aucun service. Aujourd'hui, `kubectl exec` échappe donc au bastion : pas d'enregistrement, et un fichier `kubeconfig` sur chaque poste.
 
@@ -147,3 +147,13 @@ Dans chaque incrément : autorité ou nom faux refusé avant l'envoi du jeton ; 
 - **Au Vault**, chaque réglage n'écrit que ses propres champs : deux administrateurs en même temps ne s'annulent pas.
 - **Le jeton en mémoire** : son tampon est effacé une fois le shell ouvert, mais la bibliothèque HTTP en garde des copies que Go ne permet pas d'effacer.
 - **Délais** : 15 s pour ouvrir côté proxy, 25 s côté navigateur.
+
+**Précisions apportées par la mise en œuvre de l'incrément (b)** (29 décembre 2026)
+
+- **Livré** : un compte désigne un pod par son nom, **ou** des pods par leurs étiquettes, jamais les deux. Dans le second cas, l'opérateur choisit à chaque ouverture, même quand un seul pod convient : le choix dit où il entre.
+- **La sélection** : de 1 à 8 égalités `clé=valeur`, toutes exigées. Ni « différent de », ni « l'une de ces valeurs » : une sélection par exclusion prendrait des pods auxquels personne n'a pensé.
+- **La liste** : la requête prévue au point 1, bornée à 100 pods en cours d'exécution. Le proxy vérifie lui-même les étiquettes. Il ne montre que les pods qu'il pourrait ouvrir : un pod qui atteint son nœud n'apparaît pas si le compte ne le permet pas. Au-delà de 100, l'écran dit que la liste est coupée.
+- **Le choix** : un nom absent de la liste est refusé (`pod_not_chosen`), même si le jeton permettrait de l'ouvrir. L'identifiant du pod est retenu avec la liste : un homonyme recréé entre-temps est refusé, comme un pod qui a perdu son étiquette avant ou pendant l'ouverture.
+- **Une minute pour choisir**, puis refus. Fermer l'onglet sans choisir ferme la connexion sans refus à l'audit. Le délai d'ouverture de 15 s repart après le choix.
+- **Ce que voit l'opérateur** : les noms des pods, rien d'autre du cluster. L'audit d'ouverture écrit la sélection et le pod choisi.
+- **Conséquence rappelée par l'écran d'administration** : le jeton ouvre alors tout le namespace. Et **qui peut étiqueter un pod peut l'ajouter à la liste**.

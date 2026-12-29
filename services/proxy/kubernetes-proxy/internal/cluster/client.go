@@ -31,6 +31,7 @@ const (
 	CodeTokenTooBroad = "token_too_broad"
 	CodePod           = "pod_unavailable"
 	CodeReplaced      = "pod_replaced"
+	CodeNotChosen     = "pod_not_chosen"
 	CodeNodeAccess    = "node_access"
 	CodeShell         = "shell_unavailable"
 	CodeConfiguration = "configuration"
@@ -66,6 +67,8 @@ type Client struct {
 	http    *http.Client
 	token   string
 	session string
+	offered map[string]string // the pods of the selection the operator was offered, and their identifiers
+	chosen  string            // the identifier of the one chosen
 }
 
 // DialFunc connects to an address the policy accepts.

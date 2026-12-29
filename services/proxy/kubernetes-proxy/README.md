@@ -11,11 +11,12 @@ navigateur ──► Gateway ──► Kubernetes Proxy ──► API du cluster
 
 ## Ce qu'il garantit
 
-- **Trois requêtes au cluster**, écrites dans le code : les droits du jeton, la lecture du pod, `exec`.
-- **Rien ne vient du navigateur** sauf la frappe et la taille de l'écran : le reste vient du Vault.
+- **Quatre requêtes au cluster**, écrites dans le code : les droits du jeton, la lecture du pod, la liste des pods d'une sélection, `exec`.
+- **Rien ne vient du navigateur** sauf la frappe, la taille de l'écran et le choix d'un pod dans la liste montrée : le reste vient du Vault.
 - **Le jeton ne part qu'au cluster épinglé** : autorité, nom et usage « serveur » vérifiés, TLS 1.2 au moins, aucune redirection suivie.
 - **Un jeton qui peut plus qu'ouvrir un shell est refusé**, dans l'espace du compte.
 - **Le pod ouvert est celui qui a été vérifié** : relu après l'ouverture, avant la première touche.
+- **Un pod hors de la liste ne s'ouvre pas**, même nommé à la main dans la requête ; ni un homonyme, ni un pod qui a perdu ses étiquettes.
 - **Un conteneur qui atteint son nœud est refusé**, sauf réglage du compte.
 - **Enregistrer, puis transmettre** : sans acquittement du Command Recorder, la ligne ne part pas et la session se termine.
 - **À la coupure**, plus rien ne passe ; le shell reçoit Ctrl-C puis Ctrl-D. S'il ne dit pas sa fin en 2 s, l'audit écrit `session.process_may_remain`.
@@ -26,7 +27,7 @@ navigateur ──► Gateway ──► Kubernetes Proxy ──► API du cluster
 |---|---|
 | `cmd/kubernetes-proxy` | configuration et démarrage |
 | `internal/interfaces` | établissement et révocation d'une session, terminal |
-| `internal/cluster` | les trois requêtes, le jugement des droits et du pod, le protocole d'`exec` ; `clustertest` est un faux cluster pour les tests |
+| `internal/cluster` | les quatre requêtes, le jugement des droits et du pod, le protocole d'`exec` ; `clustertest` est un faux cluster pour les tests |
 | `internal/domain` | tickets à usage unique |
 | `internal/infrastructure` | clients mTLS de l'Audit et des autres services |
 

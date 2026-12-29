@@ -65,7 +65,7 @@ func startKubernetes(t *testing.T) *kubernetesCluster {
 		if _, err := dockerRun("exec", k.container, "kubectl", "apply", "-f", "/lab/shop.yaml"); err != nil {
 			return false
 		}
-		_, err := dockerRun("exec", k.container, "kubectl", "-n", "shop", "wait", "--for=condition=Ready", "pod/web-0", "pod/node-0", "--timeout=1s")
+		_, err := dockerRun("exec", k.container, "kubectl", "-n", "shop", "wait", "--for=condition=Ready", "pod/web-0", "pod/node-0", "pod/web-1", "pod/db-0", "--timeout=1s")
 		return err == nil
 	}
 	for deadline := time.Now().Add(3 * time.Minute); !ready(); time.Sleep(500 * time.Millisecond) {

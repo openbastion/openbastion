@@ -311,6 +311,8 @@ Dans l'ordre, pour chaque requête : entrée `statement` acquittée par le Comma
 
 WebSocket sur HTTP Upgrade sous mTLS, `GET /internal/v1/terminal`, réservé à l'identité `api-gateway`, avec le ticket d'`EstablishSession` dans `Authorization: Bearer`. Les trames sont celles du terminal SSH (`pkg/terminalstream`) : `ready` puis octets en binaire, `resize` et `ping` en JSON strict. Le proxy ferme avec l'un des codes de la liste fermée de `pkg/terminalstream` ; la Gateway les laisse passer, et rien d'autre. Quand c'est elle qui coupe, elle cesse d'abord de relayer, puis attend une seconde le code du proxy.
 
+Pour un compte par étiquettes, deux messages texte précèdent `ready` : le proxy envoie `{"type":"choose-pod","protocol":"kubernetes","channel":"terminal","pods":[…],"cut":false}` (100 pods et 32 Kio au plus), et attend `{"type":"choose-pod","pod":"web-1"}` (512 octets au plus) pendant 60 s. La Gateway vérifie la forme des deux et les réécrit ; le proxy seul juge si le pod choisi était offert, et répond sinon `pod_not_chosen`.
+
 ## Session Shadow — ADR-0205 (contrat planifié)
 
 Le contrat d'observation est défini dans `proto/access/v1/session_orchestration.proto`,
@@ -430,10 +432,11 @@ message KubernetesTarget {
   string certificate_authority = 1; // PEM de l'autorité du cluster, la seule acceptée
   string server_name = 2;           // nom ou adresse IP exacts du certificat de l'API server
   string namespace = 3;
-  string pod = 4;                   // nom exact
+  string pod = 4;                   // nom exact ; ou pod_selector, jamais les deux
   string container = 5;
   repeated string command = 6;      // le shell et ses arguments
   bool node_access_allowed = 7;     // faux : un conteneur qui atteint son nœud est refusé
+  string pod_selector = 8;          // "app=web,tier=front" : l'opérateur choisit parmi ces pods
 }
 
 message OnboardAccountRequest {

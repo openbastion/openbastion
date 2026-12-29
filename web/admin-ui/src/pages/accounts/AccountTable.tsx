@@ -182,7 +182,9 @@ function PodShell({ target }: { target: KubernetesTarget }) {
   const { t } = useAppTranslation();
   return (
     <>
-      <span className={referenceCellNoteClass}><code>{target.namespace}/{target.pod}</code> · {target.container}</span>
+      <span className={referenceCellNoteClass}><code>{target.pod ? `${target.namespace}/${target.pod}` : target.namespace}</code> · {target.container}</span>
+      {target.podSelector ? <span className={referenceCellNoteClass}>{t("accounts.kubernetes.selector", { selector: target.podSelector })}</span> : null}
+      {target.podSelector ? <span className={referenceCellNoteClass}>{t("accounts.kubernetes.namespaceRights")}</span> : null}
       <span className={referenceCellNoteClass}><code>{target.command.join(" ")}</code></span>
       <span className={referenceCellNoteClass}>{t("accounts.kubernetes.podRights")}</span>
       {target.nodeAccessAllowed ? <Badge className={cn(referencePillClass, referenceNotePillClass)} tone="warning">{t("accounts.kubernetes.nodeAllowed")}</Badge> : null}
