@@ -391,8 +391,16 @@ describe("a policy withdrawn (ADR-0231)", () => {
     const dialog = await pick("freeze-42");
     expect(dialog.textContent).toContain("rend l'accès");
     expect(within(dialog).getAllByRole("definition").map((d) => d.textContent)).toEqual(["refuser", "dba", "vault:account:*", "session:create"]);
+    const focusedAsShown: boolean[] = [];
+    const shown = new MutationObserver(() => {
+      const field = within(dialog).queryByLabelText(/Code de vérification/);
+      if (field) focusedAsShown.push(document.activeElement === field);
+    });
+    shown.observe(dialog, { childList: true, subtree: true });
     confirm(dialog);
     const code = await within(dialog).findByLabelText(/Code de vérification/);
+    shown.disconnect();
+    expect(focusedAsShown[0]).toBe(true);
     expect(document.activeElement).toBe(code);
     expect(dialog.textContent).toContain("Ce retrait rend un accès");
     routes["POST /policies/policy_2/withdraw"] = { status: 403, body: "second_factor_refused" };
