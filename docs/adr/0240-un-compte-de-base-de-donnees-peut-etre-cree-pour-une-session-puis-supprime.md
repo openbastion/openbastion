@@ -1,6 +1,6 @@
 # ADR-0240 — Un compte de base de données peut être créé pour une session, puis supprimé
 
-**Statut** `Proposé` · 29 décembre 2026 · demandé par le propriétaire du projet (« rédige l'ADR des comptes de base de données temporaires »). Aucun code avant son acceptation.
+**Statut** `Accepté` · 29 décembre 2026 · demandé par le propriétaire du projet (« rédige l'ADR des comptes de base de données temporaires »), qui l'a accepté le même jour (« Accepter ADR-0240 »). Pas encore mis en œuvre.
 
 **Contexte** — ADR-0237 ouvre les bases de données avec un compte enregistré dans le Vault, le même pour tous les opérateurs. La base ne sait donc pas qui agit, et ce compte existe en permanence. ADR-0207 (point 14) avait renvoyé ce sujet à un ADR séparé, après ADR-0127, livré depuis.
 
@@ -23,7 +23,7 @@ Un compte temporaire se fabrique avec un autre compte, capable de créer des rô
 
 Avant PostgreSQL 16, la documentation dit qu'un compte `CREATEROLE` peut donner presque n'importe quel rôle : il vaut un superutilisateur.
 
-**Décision proposée**
+**Décision**
 
 *Périmètre*
 
@@ -68,7 +68,7 @@ Avant PostgreSQL 16, la documentation dit qu'un compte `CREATEROLE` peut donner 
 
 - (+) La base distingue enfin les sessions, et ses propres journaux mènent à l'opérateur par l'audit.
 - (+) Hors session, aucun compte d'accès aux données n'est actif, sauf le créateur.
-- (−) **Le Vault détient un compte plus sensible qu'avant.** Le créateur peut se donner les droits du profil : qui le vole lit et modifie ce que le profil atteint. Sa rotation reste manuelle dans cette proposition.
+- (−) **Le Vault détient un compte plus sensible qu'avant.** Le créateur peut se donner les droits du profil : qui le vole lit et modifie ce que le profil atteint. Sa rotation reste manuelle dans cette décision.
 - (−) Le Vault ouvre des connexions PostgreSQL vers les cibles : il lui faut un accès réseau aux bases.
 - (−) Une cible qui ne répond plus à la fin d'une session garde un rôle. `VALID UNTIL` ferme les nouvelles connexions, mais une connexion directe déjà ouverte vit jusqu'au retour du Vault.
 - (−) En écriture, ce que l'opérateur a créé reste, au nom du profil : une fonction ou un déclencheur survit à sa session. Un objet créé dans une autre base du même serveur bloque la suppression, qui reste signalée.
@@ -83,9 +83,9 @@ Avant PostgreSQL 16, la documentation dit qu'un compte `CREATEROLE` peut donner 
 - **Garder un compte partagé et annoncer l'opérateur dans `application_name`** : utile et peu coûteux, mais l'opérateur peut le changer par `SET`. Ne remplace pas cette décision.
 - **`SET ROLE` depuis un compte partagé** : l'opérateur reviendrait au compte partagé par `RESET ROLE`.
 
-**Questions pour le propriétaire**
+**Questions tranchées à l'acceptation** — l'ADR a été accepté sans réserve : chaque réponse proposée est retenue.
 
-1. PostgreSQL 16 au minimum ? *Proposé : oui ; en dessous, le créateur vaut un superutilisateur.*
-2. Le Vault peut-il se connecter aux bases ? *Proposé : oui ; il est déjà seul à détenir le secret.*
-3. Que faire quand la suppression échoue ? *Proposé : signaler et réessayer, puis bloquer à 10 rôles en attente.*
-4. Les objets créés restent-ils au nom du profil ? *Proposé : oui ; les supprimer détruirait le travail de l'opérateur.*
+1. PostgreSQL 16 au minimum ? *Oui ; en dessous, le créateur vaut un superutilisateur.*
+2. Le Vault peut-il se connecter aux bases ? *Oui ; il est déjà seul à détenir le secret.*
+3. Que faire quand la suppression échoue ? *Signaler et réessayer, puis bloquer à 10 rôles en attente.*
+4. Les objets créés restent-ils au nom du profil ? *Oui ; les supprimer détruirait le travail de l'opérateur.*
