@@ -8,11 +8,12 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/application"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 )
 
-// The review of a command line (ADR-0228 (c)): what the SSH proxy asks, and what the Gateway asks for
+// The review of a command line (ADR-0228 (c)): what the proxy of a shell asks, and what the Gateway asks for
 // the people who decide. No answer ever carries a line, or anything to run.
 const commandReviewsInternal = "/internal/v1/command-reviews"
 
@@ -50,10 +51,28 @@ type commandReviewCancelRequest struct {
 	ReasonCode string `json:"reason_code"`
 }
 
+// reviewsItsOwn answers a proxy that names a session it does not relay as if there were no such session:
+// one that is compromised neither uses nor cancels the approvals of another.
+func (s *HTTPServer) reviewsItsOwn(w http.ResponseWriter, r *http.Request, sessionID string) bool {
+	caller, named := mtls.CallerFrom(r.Context())
+	if !named { // without mutual TLS (development only) nobody is
+		return true
+	}
+	proxy, err := s.svc.ProxyOf(r.Context(), sessionID)
+	if err == nil && proxy != caller {
+		log.Printf("session-broker: %s asked for a command review in a session it does not relay: refused", caller)
+		err = domain.ErrNotFound
+	}
+	return !writeCommandReviewError(w, err)
+}
+
 func (s *HTTPServer) handleRequestCommandReview(w http.ResponseWriter, r *http.Request) {
 	var req commandReviewCreateRequest
 	if decodeStrictBoundedJSON(w, r, &req) != nil {
 		http.Error(w, "invalid command review", http.StatusBadRequest)
+		return
+	}
+	if !s.reviewsItsOwn(w, r, req.SessionID) {
 		return
 	}
 	expiresAt, err := s.svc.RequestCommandReview(r.Context(), application.CommandReviewRequest{ReviewID: req.ReviewID, PolicySHA256: req.PolicySHA256,
@@ -70,6 +89,9 @@ func (s *HTTPServer) handleClaimCommandReview(w http.ResponseWriter, r *http.Req
 		http.Error(w, "invalid command review", http.StatusBadRequest)
 		return
 	}
+	if !s.reviewsItsOwn(w, r, req.SessionID) {
+		return
+	}
 	status, err := s.svc.ClaimCommandReview(r.Context(), r.PathValue("review_id"), req.SessionID)
 	if writeCommandReviewError(w, err) {
 		return
@@ -81,6 +103,9 @@ func (s *HTTPServer) handleCancelCommandReview(w http.ResponseWriter, r *http.Re
 	var req commandReviewCancelRequest
 	if decodeStrictBoundedJSON(w, r, &req) != nil {
 		http.Error(w, "invalid command review", http.StatusBadRequest)
+		return
+	}
+	if !s.reviewsItsOwn(w, r, req.SessionID) {
 		return
 	}
 	if writeCommandReviewError(w, s.svc.CancelCommandReview(r.Context(), r.PathValue("review_id"), req.SessionID, req.ReasonCode)) {

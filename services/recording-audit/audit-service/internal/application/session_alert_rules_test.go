@@ -24,6 +24,8 @@ func TestSessionAlertRules_OnlyDeclaredAuthenticatedSignalsMatch(t *testing.T) {
 		{"the same, said by a proxy", domain.Event{Emitter: mtls.SSHProxy, Action: "session.reevaluation_unavailable", ResourceType: "session"}, false},
 		{"command signalled", domain.Event{Emitter: mtls.SSHProxy, Action: "session.command_alerted", ResourceType: "session", Success: true}, true}, // ADR-0228
 		{"command refused", domain.Event{Emitter: mtls.SSHProxy, Action: "session.command_refused", ResourceType: "session"}, true},
+		{"command signalled in a pod", domain.Event{Emitter: mtls.KubernetesProxy, Action: "session.command_alerted", ResourceType: "session", Success: true}, true}, // ADR-0238
+		{"command refused in a pod", domain.Event{Emitter: mtls.KubernetesProxy, Action: "session.command_refused", ResourceType: "session"}, true},
 		{"command refused, said by another service", domain.Event{Emitter: mtls.SessionBroker, Action: "session.command_refused", ResourceType: "session"}, false},
 		{"commands not all read", domain.Event{Emitter: mtls.SSHProxy, Action: "session.command_unverified", ResourceType: "session", Success: true}, false},
 		{"wrong emitter", domain.Event{Emitter: mtls.SessionBroker, Action: "session.secret_injection_failed", ResourceType: "session", Success: false}, false},

@@ -12,7 +12,12 @@ import (
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/domain"
 )
 
-// SetCommandPolicy stores which commands of an SSH session are permitted, signalled or refused (ADR-0228).
+// ErrNoShell: only a proxy that relays a shell applies a command policy.
+var ErrNoShell = errors.New("a command policy is for SSH and Kubernetes accounts only")
+
+func opensShell(protocol string) bool { return protocol == "ssh" || protocol == "kubernetes" }
+
+// SetCommandPolicy stores which commands of a shell are permitted, signalled or refused (ADR-0228).
 // The authorization decision and the audit event precede the change; a session that is already
 // connected keeps the policy it was connected with.
 func (s *VaultService) SetCommandPolicy(ctx context.Context, actorID string, actorRoles []string, accountID string, policy cmdpolicy.Policy) (cmdpolicy.Policy, error) {
@@ -35,8 +40,8 @@ func (s *VaultService) SetCommandPolicy(ctx context.Context, actorID string, act
 	if a.DisabledAt != nil {
 		return cmdpolicy.Policy{}, domain.ErrNotFound
 	}
-	if a.Protocol != "ssh" {
-		return cmdpolicy.Policy{}, ErrNotSSH
+	if !opensShell(a.Protocol) {
+		return cmdpolicy.Policy{}, ErrNoShell
 	}
 	if err := s.emitCommandPolicyAudit(ctx, actorID, accountID, normalized, true); err != nil {
 		return cmdpolicy.Policy{}, fmt.Errorf("%w (the command policy was not changed): %w", ErrAuditUnavailable, err)
@@ -48,7 +53,7 @@ func (s *VaultService) SetCommandPolicy(ctx context.Context, actorID string, act
 	return normalized, nil
 }
 
-// TryCommandPolicy says what the SSH Proxy would do with these lines under a policy, stored or not. It
+// TryCommandPolicy says what the proxy would do with these lines under a policy, stored or not. It
 // changes nothing, and the lines, which may hold a secret, are neither kept nor logged. It asks for the
 // right to set the policy: the lines are read with some effort.
 func (s *VaultService) TryCommandPolicy(ctx context.Context, actorRoles []string, accountID string, policy cmdpolicy.Policy, lines []string) ([]judge.Tried, error) {
@@ -62,8 +67,8 @@ func (s *VaultService) TryCommandPolicy(ctx context.Context, actorRoles []string
 	if a.DisabledAt != nil {
 		return nil, domain.ErrNotFound
 	}
-	if a.Protocol != "ssh" {
-		return nil, ErrNotSSH
+	if !opensShell(a.Protocol) {
+		return nil, ErrNoShell
 	}
 	return judge.Try(policy, lines)
 }

@@ -73,3 +73,8 @@ replace github.com/openbastion/openbastion/pkg/targetdial => ../../../pkg/target
 require github.com/openbastion/openbastion/pkg/cmdpolicy v0.0.0
 
 replace github.com/openbastion/openbastion/pkg/cmdpolicy => ../../../pkg/cmdpolicy
+
+// What applies it to what is typed, shared with the Kubernetes Proxy (ADR-0238 (c)).
+require github.com/openbastion/openbastion/pkg/cmdguard v0.0.0
+
+replace github.com/openbastion/openbastion/pkg/cmdguard => ../../../pkg/cmdguard

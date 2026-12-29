@@ -186,7 +186,7 @@ export interface Account {
   browserSftpPolicy?: BrowserSFTPPolicy;
   // Exact destinations for local SSH forwarding (ADR-0204); empty by default.
   sshTunnelPolicy?: SSHTunnelPolicy;
-  // Which commands of an SSH session are permitted, signalled or refused (ADR-0228).
+  // Which commands of an SSH or Kubernetes session are permitted, signalled or refused (ADR-0228).
   commandPolicy?: CommandPolicy;
   // How the proxy opens an SSH target (ADR-0226): "certificate" has no stored secret. The line is
   // what its target must hold; absent when the Vault has no authority.

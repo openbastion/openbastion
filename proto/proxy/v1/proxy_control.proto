@@ -60,7 +60,7 @@ message EstablishSessionRequest {
   // Session-scoped Authorization grant and exact account allowlist for local SSH forwarding (ADR-0204).
   bool ssh_tunnel_allowed = 17;
   SSHTunnelPolicy ssh_tunnel_policy = 18;
-  // SSH only (ADR-0228): the command policy of the account, frozen for this connection. Absent: none
+  // SSH and Kubernetes (ADR-0228, ADR-0238): the command policy of the account, frozen for this connection. Absent: none
   // applies. A proxy that cannot apply it opens nothing.
   CommandPolicy command_policy = 19;
   // Databases only (ADR-0139): the ticket is for a person's own client, not for the Gateway.

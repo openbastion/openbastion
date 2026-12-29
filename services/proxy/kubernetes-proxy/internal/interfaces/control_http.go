@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/services/proxy/kubernetes-proxy/internal/domain"
 )
@@ -17,7 +18,7 @@ const (
 	DefaultRevokeWait   = 5 * time.Second
 	MaxRevocationMemory = 7 * 24 * time.Hour
 	MaxSessionTTL       = 12 * time.Hour
-	maxControlBodyBytes = 16 << 10
+	maxControlBodyBytes = 64 << 10 // a command policy of 64 rules fits
 )
 
 // SessionAdmitter is the recording gate. The zero value is deliberately not
@@ -67,6 +68,9 @@ type establishSessionRequest struct {
 	Protocol        string `json:"protocol"`
 	VaultScopeToken string `json:"vault_scope_token"`
 	TTLSeconds      int    `json:"ttl_seconds"`
+	// AccountID and CommandPolicy of the account (ADR-0228); absent when it changes nothing to a session.
+	AccountID     string            `json:"account_id,omitempty"`
+	CommandPolicy *cmdpolicy.Policy `json:"command_policy,omitempty"`
 }
 
 // Protocol is the protocol of the sessions this proxy serves.
@@ -80,6 +84,9 @@ type establishSessionResponse struct {
 	ConnectionTicket string `json:"connection_ticket"`
 	// TicketExpiresAt is when a ticket nobody used ends.
 	TicketExpiresAt time.Time `json:"ticket_expires_at"`
+	// CommandPolicySHA256 is the digest of the command policy this proxy applies to the session: the
+	// Broker gives nobody the ticket without it.
+	CommandPolicySHA256 string `json:"command_policy_sha256,omitempty"`
 }
 
 func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Request) {
@@ -105,6 +112,22 @@ func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "session establishment unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	var commands cmdpolicy.Policy
+	var commandsDigest string
+	if req.CommandPolicy != nil {
+		var err error
+		if commands, err = req.CommandPolicy.Normalized(); err == nil {
+			commandsDigest, err = commands.Digest()
+		}
+		if err != nil || req.AccountID == "" {
+			http.Error(w, "invalid command policy", http.StatusBadRequest)
+			return
+		}
+		if !s.shells.applies(commands) {
+			http.Error(w, "this proxy cannot apply a command policy", http.StatusServiceUnavailable)
+			return
+		}
+	}
 	if s.live.Revoked(req.SessionID) {
 		http.Error(w, "session revoked", http.StatusConflict)
 		return
@@ -122,6 +145,8 @@ func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Reque
 		ActorID:    req.ActorID,
 		ScopeToken: []byte(req.VaultScopeToken),
 		ExpiresAt:  expiresAt,
+		AccountID:  req.AccountID,
+		Commands:   commands,
 	})
 	if err != nil {
 		if errors.Is(err, domain.ErrTicketCapacity) {
@@ -138,7 +163,7 @@ func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(establishSessionResponse{ProxyEndpoint: s.proxyEndpoint, ConnectionTicket: ticket, TicketExpiresAt: ends})
+	_ = json.NewEncoder(w).Encode(establishSessionResponse{ProxyEndpoint: s.proxyEndpoint, ConnectionTicket: ticket, TicketExpiresAt: ends, CommandPolicySHA256: commandsDigest})
 }
 
 type revokeSessionRequest struct {

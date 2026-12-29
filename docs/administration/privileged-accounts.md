@@ -158,11 +158,11 @@ Chaque canal `direct-tcpip` est revalidé par le proxy : capacité signée de se
 
 **Limite d'audit assumée :** le contenu du tunnel n'est ni enregistré ni inspecté. OpenBastion audite l'acteur, le compte, la destination, l'ouverture, la fermeture, les octets et la durée. L'ouverture est refusée si l'événement signé n'est pas acquitté. Si l'audit de fermeture échoue après coupure, l'échec apparaît dans les journaux du proxy mais n'est pas garanti par une outbox durable. Les transferts distants sont refusés ; `-D` reste borné à la même allowlist. Un opérateur peut utiliser une destination SSH explicitement autorisée comme saut `ProxyJump` : le protocole ne permet pas de distinguer ce flux TCP d'un autre sans inspecter son contenu. N'autorisez pas de serveur SSH dans l'allowlist si vous ne voulez pas cette possibilité. Une modification de politique s'applique aux tickets suivants ; révoquez la session pour couper un tunnel déjà ouvert.
 
-## Politique de commande SSH (ADR-0228)
+## Politique de commande (ADR-0228)
 
 Un compte SSH peut refuser ou signaler certaines commandes, ou les faire approuver par une autre personne. **C'est un garde-fou, pas une frontière de sécurité** : il arrête les erreurs et rend visible ce qui est sensible. Un opérateur décidé le contourne par un script déposé, un alias, `make`, un éditeur ou un interpréteur. Ce qui doit être impossible se retire au compte, sur la cible.
 
-L'action exige l'autorisation Vault `vault:account:command-policy` sur `vault:account-admin:{id}`. Dans l'Admin UI : **Accès privilégiés**, onglet **Comptes**, bouton **Commandes SSH** du compte. Par l'API :
+L'action exige l'autorisation Vault `vault:account:command-policy` sur `vault:account-admin:{id}`. Dans l'Admin UI : **Accès privilégiés**, onglet **Comptes**, bouton **Commandes** du compte, SSH ou Kubernetes. Par l'API :
 
 ```sh
 curl -X PUT https://bastion.example.com/api/v1/vault/accounts/acc_prod_db/command-policy \
@@ -482,6 +482,8 @@ rules:
 **Conteneur qui atteint son nœud.** Mode privilégié, espaces ou répertoires du nœud, capacités comme `SYS_ADMIN` : la session est refusée. Le bouton **Permettre l'accès au nœud**, ou `PUT /vault/accounts/{accountId}/kubernetes-node-access` avec `{"nodeAccessAllowed": true}`, l'autorise. Il demande le droit `vault:account:kubernetes-node-access`, est inscrit à l'audit avant d'avoir effet, et vaut pour les connexions suivantes. **En sortir revient à prendre la machine.**
 
 Un pod est refusé au break-glass. Ce que ces sessions ne couvrent pas est dans les [limites connues](../security/known-limitations.md).
+
+**Limiter les commandes.** Le bouton **Commandes** pose la même [politique de commande](#politique-de-commande-adr-0228) qu'à un compte SSH.
 
 ## rsync (ADR-0082)
 

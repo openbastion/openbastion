@@ -94,6 +94,7 @@ build: proto-gen ## Compile tous les modules, estampillés de leur version
 		./pkg/proxycore/... \
 		./pkg/sshtunnel/... \
 		./pkg/cmdpolicy/... \
+		./pkg/cmdguard/... \
 		./pkg/targetdial/... \
 		./pkg/rdp/... \
 		./pkg/vnc/... \
@@ -142,6 +143,7 @@ vet: proto-gen ## go vet sur tous les modules
 	$(GO) vet ./pkg/proxycore/...
 	$(GO) vet ./pkg/sshtunnel/...
 	$(GO) vet ./pkg/cmdpolicy/...
+	$(GO) vet ./pkg/cmdguard/...
 	$(GO) vet ./pkg/targetdial/...
 	$(GO) vet ./pkg/rdp/...
 	$(GO) vet ./pkg/vnc/...
@@ -191,6 +193,7 @@ test: proto-gen ## Tests unitaires de tous les modules (hermétique ; PostgreSQL
 		./pkg/proxycore/... \
 		./pkg/sshtunnel/... \
 		./pkg/cmdpolicy/... \
+		./pkg/cmdguard/... \
 		./pkg/targetdial/... \
 		./pkg/rdp/... \
 		./pkg/vnc/... \

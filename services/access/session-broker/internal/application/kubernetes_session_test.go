@@ -3,9 +3,13 @@ package application_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 
+	"github.com/openbastion/openbastion/pkg/cmdpolicy"
+	"github.com/openbastion/openbastion/services/access/session-broker/internal/application"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
+	"github.com/openbastion/openbastion/services/access/session-broker/internal/infrastructure"
 )
 
 func TestConnectKubernetes_TellsTheProxyNothingOfTheTarget(t *testing.T) {
@@ -51,6 +55,30 @@ func TestConnectKubernetes_TellsTheProxyNothingOfTheTarget(t *testing.T) {
 	}
 	if _, _, _, _, err := broker.ConnectKubernetes(ctx, sess.ID, "alice"); !errors.Is(err, domain.ErrConflict) {
 		t.Errorf("an ended session: %v", err)
+	}
+}
+
+// ADR-0238 (c): as for SSH, the policy goes with the ticket, and what cannot be read opens nothing.
+func TestConnectKubernetes_TheCommandPolicyGoesWithTheTicketOrNothingOpens(t *testing.T) {
+	ctx := context.Background()
+	policy := cmdpolicy.Policy{Rules: []cmdpolicy.Rule{{Command: "reboot", Outcome: cmdpolicy.Deny}}, Otherwise: cmdpolicy.Allow}
+	digest, _ := policy.Digest()
+	accounts, audit, proxy := &fakeAccountLookup{protocol: "kubernetes", commandPolicy: policy}, &fakeAudit{}, &databaseProxy{fakeProxyClient: &fakeProxyClient{}}
+	broker := application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), &fakeAuthz{allowed: true}, &fakeVaultAuthorizer{}, audit, accounts, proxy, everyoneActive{})
+	sess, err := broker.CreateSession(ctx, "alice", nil, "acc1", "kubernetes", "x", "", 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, _, err := broker.ConnectKubernetes(ctx, sess.ID, "alice"); err != nil || !reflect.DeepEqual(proxy.commands, domain.AccountCommands{AccountID: "acc1", Policy: policy}) {
+		t.Fatalf("%v, the proxy got %+v", err, proxy.commands)
+	}
+	if got := audit.details["session.connect"]; got["command_policy_sha256"] != digest || got["command_rule_count"] != "1" || got["account_id"] != "acc1" {
+		t.Errorf("session.connect says %v", got)
+	}
+	proxy.told = nil
+	accounts.commandPolicyErr = errors.New("down")
+	if _, _, _, _, err := broker.ConnectKubernetes(ctx, sess.ID, "alice"); !errors.Is(err, domain.ErrUnavailable) || proxy.told != nil {
+		t.Errorf("a policy that cannot be read: %v, told %v", err, proxy.told)
 	}
 }
 

@@ -157,7 +157,7 @@ CREATE TABLE privileged_accounts (
               AND jsonb_typeof(ssh_tunnel_policy->'destinations') = 'array'
              THEN jsonb_array_length(ssh_tunnel_policy->'destinations') <= 32 ELSE FALSE END
     ), -- ADR-0204 : SSH local uniquement ; destinations TCP exactes, vide = deny all
-    command_policy   JSONB NOT NULL DEFAULT '{"rules": [], "otherwise": "allow"}', -- ADR-0228 : SSH ; 64 règles au plus (CHECK)
+    command_policy   JSONB NOT NULL DEFAULT '{"rules": [], "otherwise": "allow"}', -- ADR-0228 : SSH et Kubernetes ; 64 règles au plus (CHECK)
     database_name    TEXT NOT NULL DEFAULT '',                     -- ADR-0237 : la base ouverte ; postgresql, mysql, redis (son numéro), mongodb et sqlserver seulement, obligatoire pour eux
     database_mode    TEXT NOT NULL DEFAULT 'read_only',            -- ADR-0237 : read_only | read_write
     tls_certificate_sha256 TEXT NOT NULL DEFAULT '',               -- ADR-0071 : pin SHA-256 du certificat feuille, vide pour SSH
@@ -662,7 +662,7 @@ Aucune table nouvelle côté enregistrement : une ligne tapée dans un pod est u
 
 Le Command Recorder n'a **pas de nouvelle table** : une requête et son issue sont deux entrées de `session_command_entries`, scellées et chaînées comme les autres. Leur type (`statement` ou `outcome`) est dans le contenu chiffré, donc couvert par la chaîne d'intégrité.
 
-### Politique de commande SSH (ADR-0228)
+### Politique de commande (ADR-0228)
 
 `services/vault/password-vault/migrations/017_command_policy.sql` ajoute à `privileged_accounts` la colonne `command_policy`, par exemple `{"rules": [{"command": "systemctl stop", "outcome": "deny"}], "otherwise": "allow"}`. Le défaut ne change rien aux comptes existants. La base borne la forme et le nombre de règles ; le Vault valide le reste à l'écriture et à la lecture (`pkg/cmdpolicy`). La politique appliquée à une connexion n'est pas copiée en base : son empreinte est dans l'événement `session.connect`.
 

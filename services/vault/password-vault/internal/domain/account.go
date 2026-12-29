@@ -78,7 +78,7 @@ type PrivilegedAccount struct {
 	// SSHTunnelPolicy is the explicit local-forwarding destination allowlist (ADR-0204); empty denies all.
 	SSHTunnelPolicy sshtunnel.Policy
 
-	// CommandPolicy says which commands of an SSH session are permitted, signalled or refused
+	// CommandPolicy says which commands of an SSH or Kubernetes session are permitted, signalled or refused
 	// (ADR-0228); without rules, every command is permitted.
 	CommandPolicy cmdpolicy.Policy
 

@@ -7,7 +7,7 @@ import { CapabilitiesContext, capabilitiesFrom, capabilityNames } from "../../sh
 import { SessionCommandReviews } from "./SessionCommandReviews";
 import { Sessions } from "./Sessions";
 
-// ADR-0228 (c3): the SSH lines that wait for another person. The rule of the screen: nothing is
+// ADR-0228 (c3): the lines that wait for another person. The rule of the screen: nothing is
 // approved that was not read here, and one click sends one decision.
 
 type Answer = { status?: number; body?: unknown; headers?: Record<string, string>; fail?: boolean; wait?: Promise<void> };

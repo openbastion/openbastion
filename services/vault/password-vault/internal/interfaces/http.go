@@ -211,7 +211,7 @@ func writeAdminError(w http.ResponseWriter, what string, err error) {
 		errors.Is(err, domain.ErrRotationInProgress), errors.Is(err, application.ErrRotationOff),
 		// What the target answered: an administrator configured it, and needs it to act.
 		errors.Is(err, application.ErrRotationRefused), errors.Is(err, application.ErrRotationUnverified),
-		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, domain.ErrInvalidShadowPolicy), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH),
+		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, domain.ErrInvalidShadowPolicy), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH), errors.Is(err, application.ErrNoShell),
 		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, application.ErrKerberosNeedsName), errors.Is(err, sshtunnel.ErrInvalidPolicy), errors.Is(err, cmdpolicy.ErrInvalidPolicy), errors.Is(err, judge.ErrInvalidTrial),
 		errors.Is(err, domain.ErrInvalidDatabaseName), errors.Is(err, domain.ErrInvalidDatabaseMode), errors.Is(err, application.ErrNotDatabase),
 		errors.Is(err, kubetarget.ErrInvalid), errors.Is(err, kubetarget.ErrInvalidToken), errors.Is(err, application.ErrBadClusterAddress), errors.Is(err, application.ErrNotKubernetes):
@@ -248,7 +248,7 @@ func adminErrorStatus(err error) int {
 	case errors.Is(err, domain.ErrAlreadyExists):
 		return http.StatusConflict
 	case errors.Is(err, application.ErrBadSSHAuthentication), errors.Is(err, application.ErrErasureNotConfirmed), errors.Is(err, sshcert.ErrAccountID), errors.Is(err, application.ErrBadHostKey), errors.Is(err, application.ErrBadTLSPin), errors.Is(err, application.ErrBadTargetDomain), errors.Is(err, application.ErrUnsupportedProtocol), errors.Is(err, application.ErrBadRotationInterval),
-		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, domain.ErrInvalidShadowPolicy), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH),
+		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, domain.ErrInvalidShadowPolicy), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH), errors.Is(err, application.ErrNoShell),
 		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, sshtunnel.ErrInvalidPolicy), errors.Is(err, cmdpolicy.ErrInvalidPolicy), errors.Is(err, judge.ErrInvalidTrial),
 		errors.Is(err, domain.ErrInvalidDatabaseName), errors.Is(err, domain.ErrInvalidDatabaseMode), errors.Is(err, application.ErrNotDatabase),
 		errors.Is(err, kubetarget.ErrInvalid), errors.Is(err, kubetarget.ErrInvalidToken), errors.Is(err, application.ErrBadClusterAddress), errors.Is(err, application.ErrNotKubernetes):
@@ -433,7 +433,7 @@ type accountResponse struct {
 	BrowserSFTPPolicy domain.BrowserSFTPPolicy `json:"browserSftpPolicy"`
 	// SSHTunnelPolicy: exact account-scoped TCP destinations allowed for local SSH forwarding (ADR-0204).
 	SSHTunnelPolicy sshtunnel.Policy `json:"sshTunnelPolicy"`
-	// CommandPolicy: which commands of an SSH session are permitted, signalled or refused (ADR-0228).
+	// CommandPolicy: which commands of an SSH or Kubernetes session are permitted, signalled or refused (ADR-0228).
 	CommandPolicy cmdpolicy.Policy `json:"commandPolicy"`
 	// Kerberos: the realm and KDCs of an RDP account that authenticates with Kerberos alone
 	// (ADR-0100); absent: NTLMv2.

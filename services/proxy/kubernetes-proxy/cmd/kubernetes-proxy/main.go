@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/openbastion/openbastion/pkg/buildinfo"
+	"github.com/openbastion/openbastion/pkg/cmdguard"
 	"github.com/openbastion/openbastion/pkg/command"
 	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/pkg/processsecurity"
@@ -91,6 +92,7 @@ func runService() {
 	vaultService := upstream("VAULT_URL", "127.0.0.1:8081", mtls.PasswordVault)
 	auditService := upstream("AUDIT_URL", "127.0.0.1:8082", mtls.AuditService)
 	recorderService := upstream("COMMAND_RECORDER_URL", "127.0.0.1:8087", mtls.CommandRecorder)
+	brokerService := upstream("SESSION_BROKER_URL", "127.0.0.1:8084", mtls.SessionBroker)
 	vault := &infrastructure.VaultClient{BaseURL: vaultService.BaseURL, Client: vaultService.Client}
 	audit := &infrastructure.AuditClient{BaseURL: auditService.BaseURL, Client: auditService.Client}
 	recorder := &infrastructure.RecorderClient{BaseURL: recorderService.BaseURL, Client: recorderService.Client}
@@ -108,7 +110,8 @@ func runService() {
 	// Recorded, or refused: there is no other policy here, and no waiver (ADR-0238 §4).
 	listener.Recording = proxycore.RecordingConfig{Policy: proxycore.RecordingRequired, Strict: recorder, Gate: recorder}
 	server := interfaces.NewHTTPServer(pending, listener.Live, endpoint, listener.Admit)
-	shells := &interfaces.Shells{Listener: listener, Audit: audit, Max: settings.maxSessions, BytesPerSecond: settings.rate,
+	shells := &interfaces.Shells{Listener: listener, Audit: audit, Commands: audit,
+		Reviews: &cmdguard.ReviewClient{BaseURL: brokerService.BaseURL, Client: brokerService.Client}, Max: settings.maxSessions, BytesPerSecond: settings.rate,
 		Dial: (&targetdial.Dialer{Policy: targetPolicy, Timeout: interfaces.DefaultOpenTimeout}).DialContext}
 	if settings.enabled {
 		server.WithShells(shells)

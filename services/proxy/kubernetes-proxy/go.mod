@@ -5,6 +5,8 @@ go 1.26.0
 require (
 	github.com/coder/websocket v1.8.17
 	github.com/openbastion/openbastion/pkg/buildinfo v0.0.0
+	github.com/openbastion/openbastion/pkg/cmdguard v0.0.0
+	github.com/openbastion/openbastion/pkg/cmdpolicy v0.0.0
 	github.com/openbastion/openbastion/pkg/command v0.0.0
 	github.com/openbastion/openbastion/pkg/kubetarget v0.0.0
 	github.com/openbastion/openbastion/pkg/mtls v0.0.0
@@ -21,9 +23,14 @@ require (
 	github.com/spf13/cobra v1.10.2 // indirect
 	github.com/spf13/pflag v1.0.9 // indirect
 	golang.org/x/crypto v0.62.0 // indirect
+	mvdan.cc/sh/v3 v3.15.0 // indirect
 )
 
 replace github.com/openbastion/openbastion/pkg/buildinfo => ../../../pkg/buildinfo
+
+replace github.com/openbastion/openbastion/pkg/cmdguard => ../../../pkg/cmdguard
+
+replace github.com/openbastion/openbastion/pkg/cmdpolicy => ../../../pkg/cmdpolicy
 
 replace github.com/openbastion/openbastion/pkg/command => ../../../pkg/command
 

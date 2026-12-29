@@ -29,7 +29,7 @@ function messageOf(err: unknown): string {
   return err instanceof ApiError ? `${err.status} — ${err.message}` : String((err as Error)?.message ?? err);
 }
 
-// The command policy of an SSH account (ADR-0228). The Vault validates it and answers the trial with
+// The command policy of an SSH or Kubernetes account (ADR-0228). The Vault validates it and answers the trial with
 // the code the SSH Proxy runs: nothing is judged here.
 export function CommandPolicyDialog({
   account,

@@ -184,3 +184,11 @@ flowchart TD
 - l'onglet de l'Admin UI dépend de la capacité `sessions.reviewCommands`. Elle décide de l'affichage ; le Broker décide du droit.
 
 **Prouvé** : voir `NOTES_SANDBOX.md`, 26 décembre 2026.
+
+## Étendu aux pods Kubernetes (29 décembre 2026, ADR-0238 (c))
+
+Le garde-fou est devenu un paquet, `pkg/cmdguard`, commun au SSH Proxy et au Kubernetes Proxy. Les règles, l'essai, la revue et les écrans sont les mêmes ; l'écran s'appelle « Commandes ».
+
+**Précision au point 6, trouvée avec un vrai busybox.** Un changement de taille de la fenêtre peut faire perdre au shell la ligne en cours : ce qui est tapé ensuite s'exécutait seul, sans avoir été jugé seul. Aucun changement de taille ne passe plus entre la décision et l'Entrée, et une ligne commencée avant lui est effacée puis retapée entière. Une politique qui ne fait que signaler écrit `session.command_unverified` à la place.
+
+**Précisé, renversable** : un proxy ne demande, ne réclame et n'abandonne que la revue d'une session de son protocole ; pour une autre, le Broker répond comme si elle n'existait pas.

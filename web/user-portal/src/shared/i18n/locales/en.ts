@@ -621,7 +621,7 @@ export const en: Record<string, string> = {
   "Arrêt de l'observation…": "Stopping observation…",
   "L'observation n'a pas pu être arrêtée. Actualisez et réessayez.": "The observation could not be stopped. Refresh and try again.",
   "Commandes à approuver": "Commands to approve",
-  "Des lignes SSH retenues par la politique de leur compte. Elles attendent cinq minutes au plus : lisez la ligne, puis décidez. La lecture et la décision sont enregistrées à votre nom.": "SSH lines held by the policy of their account. They wait five minutes at most: read the line, then decide. Reading and deciding are recorded under your name.",
+  "Des lignes de commande retenues par la politique de leur compte. Elles attendent cinq minutes au plus : lisez la ligne, puis décidez. La lecture et la décision sont enregistrées à votre nom.": "Command lines held by the policy of their account. They wait five minutes at most: read the line, then decide. Reading and deciding are recorded under your name.",
   "Actualiser les commandes": "Refresh the commands",
   "Chargement des commandes à approuver…": "Loading the commands to approve…",
   "Aucune commande ne vous attend.": "No command is waiting for you.",

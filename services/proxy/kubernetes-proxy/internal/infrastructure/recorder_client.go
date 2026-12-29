@@ -33,46 +33,60 @@ const (
 	recordTimeout  = 3 * time.Second
 )
 
-// RecordBatch sends entries, and once more when the recorder provably did not store them: it appends, so
-// what is sent twice would be recorded twice.
+// RecordBatch is RecordSequencedBatch, for who has no use of the ranks.
 func (c *RecorderClient) RecordBatch(ctx context.Context, entries []proxycore.CommandEntry) error {
+	_, err := c.RecordSequencedBatch(ctx, entries)
+	return err
+}
+
+// RecordSequencedBatch sends entries, and once more when the recorder provably did not store them: it
+// appends, so what is sent twice would be recorded twice. It returns the rank of the last entry of each
+// session, by which the review of a command names it (ADR-0228 § 8).
+func (c *RecorderClient) RecordSequencedBatch(ctx context.Context, entries []proxycore.CommandEntry) (map[string]int64, error) {
 	wire := make([]wireEntry, 0, len(entries))
 	for _, e := range entries {
 		wire = append(wire, wireEntry{SessionID: e.SessionID, At: e.Timestamp, Command: e.Command})
 	}
 	body, err := json.Marshal(map[string]any{"entries": wire})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for attempt := 1; ; attempt++ {
-		notStored, err := c.send(ctx, body)
+		last, notStored, err := c.send(ctx, body)
 		if err == nil || !notStored || attempt == recordAttempts {
-			return err
+			return last, err
 		}
 		select {
 		case <-time.After(recordBackoff):
 		case <-ctx.Done():
-			return ctx.Err()
+			return nil, ctx.Err()
 		}
 	}
 }
 
-func (c *RecorderClient) send(ctx context.Context, body []byte) (notStored bool, err error) {
+// commandEntriesAck gives the rank of the last entry written for each session of the batch.
+type commandEntriesAck struct {
+	LastSequences map[string]int64 `json:"last_sequences"`
+}
+
+func (c *RecorderClient) send(ctx context.Context, body []byte) (last map[string]int64, notStored bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, recordTimeout)
 	defer cancel()
 	resp, err := post(ctx, c.Client, c.BaseURL+"/recorder/v1/command-entries", body)
 	if err != nil {
 		// Only a connection that was never made says that nothing left.
 		var op *net.OpError
-		return errors.As(err, &op) && op.Op == "dial", err
+		return nil, errors.As(err, &op) && op.Op == "dial", err
 	}
 	defer resp.Body.Close()
+	message, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
 	if resp.StatusCode == http.StatusAccepted {
-		return false, nil
+		var ranks commandEntriesAck
+		_ = json.Unmarshal(message, &ranks) // recorded all the same: a line without a rank is not reviewed
+		return ranks.LastSequences, false, nil
 	}
-	message, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
-	return resp.StatusCode == http.StatusInternalServerError || resp.StatusCode == http.StatusServiceUnavailable,
-		fmt.Errorf("command-recorder: status %d: %s", resp.StatusCode, bytes.TrimSpace(message))
+	return nil, resp.StatusCode == http.StatusInternalServerError || resp.StatusCode == http.StatusServiceUnavailable,
+		fmt.Errorf("command-recorder: status %d: %s", resp.StatusCode, bytes.TrimSpace(message[:min(len(message), 256)]))
 }
 
 // Ready implements proxycore.RecordingGate.
@@ -96,4 +110,7 @@ func (c *RecorderClient) Ready(ctx context.Context) error {
 	return nil
 }
 
-var _ proxycore.BatchRecorder = (*RecorderClient)(nil)
+var _ interface {
+	proxycore.BatchRecorder
+	proxycore.SequencedRecorder
+} = (*RecorderClient)(nil)

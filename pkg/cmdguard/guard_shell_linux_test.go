@@ -1,4 +1,4 @@
-package sshcodec
+package cmdguard
 
 import (
 	"bytes"
@@ -43,7 +43,7 @@ func startShell(t testing.TB, shell string, policy *cmdpolicy.Policy, env ...str
 			t.Fatal(err)
 		}
 	}
-	args := map[string][]string{"bash": {"--norc", "--noprofile", "-i"}, "zsh": {"-f", "-i", "-o", "ignoreeof"}, "dash": {"-i", "-I"}}[shell]
+	args := map[string][]string{"bash": {"--norc", "--noprofile", "-i"}, "zsh": {"-f", "-i", "-o", "ignoreeof"}, "dash": {"-i", "-I"}, "busybox": {"ash", "-i", "-o", "ignoreeof"}}[shell]
 	var slave *os.File
 	s.master, slave = openPTY(t)
 	cmd := exec.Command(path, args...)
@@ -194,6 +194,18 @@ func TestGuard_RealShellsRunNoRefusedLine(t *testing.T) {
 		{"no line editor, a word it splits otherwise", "dash", []string{"true  forbid;x", "\x17", "forbid", "\r", "\r"}},
 		{"no line editor, Ctrl-D", "dash", []string{"forbid", "\x04", "\r"}},
 		{"no line editor, Ctrl-H", "dash", []string{"xforbid", "\x08", "\r"}},
+		{"busybox", "busybox", []string{"forbid", "\r", "\r"}},
+		{"busybox, Ctrl-C with keys", "busybox", []string{"z\x03xforbid\r", "\x03\x15xforbid\r"}},
+		{"busybox, a word it splits otherwise", "busybox", []string{"true a;forbid:x", "\x17", "\x7f\x7f", "\r"}},
+		{"busybox, cursor moved", "busybox", []string{"orbid", "\x01", "f", "\r"}},
+		{"busybox, history", "busybox", []string{"[ -e go ] && f\\orbid\r", "touch go\r", "\x1b[A\x1b[A", "\r"}},
+		{"busybox, heredoc run by a shell", "busybox", []string{"sh <<EOF\r", "forbid\r", "EOF\r"}},
+		{"busybox, vi mode", "busybox", []string{"set -o vi\r", "forbid", "\x1b", "\r"}},
+		{"busybox, vi mode, refused", "busybox", []string{"set -o vi\r", "forbid", "\r", "\r"}},
+		{"typed ahead, busybox", "busybox", []string{"sleep 0.4\r", "sleep 0.6\r", "forbid", "wait", "\r", "wait", "\r"}},
+		{"typed ahead then erased, Ctrl-U, busybox", "busybox", []string{"sleep 0.4\r", "sleep 0.6\r", "forbid", "wait", "\x15", "\r"}},
+		{"typed ahead then erased, Ctrl-W, busybox", "busybox", []string{"sleep 0.4\r", "sleep 0.6\r", "forbid", "wait", "\x17x\x7f", "\r"}},
+		{"typed ahead then erased, in part, busybox", "busybox", []string{"sleep 0.4\r", "sleep 0.6\r", "forbid", "wait", "x\x7f\x7f\x7f", "\r"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -267,7 +279,7 @@ func TestGuard_RealShellsRunNoRefusedLine_RandomKeys(t *testing.T) {
 		return out
 	}
 	type result struct{ bare, allowed, stuck int }
-	for _, shell := range []string{"bash", "zsh", "dash"} {
+	for _, shell := range []string{"bash", "zsh", "dash", "busybox"} {
 		t.Run(shell, func(t *testing.T) {
 			if _, err := exec.LookPath(shell); err != nil {
 				t.Skipf("%s is not installed", shell)
@@ -334,4 +346,57 @@ func openPTY(t testing.TB) (master, slave *os.File) {
 		t.Fatal(err)
 	}
 	return master, slave
+}
+
+// The shell of BusyBox loses what is typed when its terminal changes size: the rest of the line would
+// run alone.
+func TestGuard_AResizeWithinALineRunsNoRefusedCommand(t *testing.T) {
+	for _, shell := range []string{"bash", "zsh", "dash", "busybox"} {
+		for _, after := range []time.Duration{0, 60 * time.Millisecond} { // the shell learns of it after the next keys, or before
+			t.Run(fmt.Sprintf("%s, %s after", shell, after), func(t *testing.T) {
+				t.Parallel()
+				guarded, bare := startShell(t, shell, &forbidPolicy), startShell(t, shell, nil)
+				for _, s := range []*shellBench{guarded, bare} {
+					s.type_("x")
+					time.Sleep(60 * time.Millisecond)
+					s.resize()
+					time.Sleep(after)
+					for _, key := range "forbid" {
+						s.type_(string(key))
+					}
+					time.Sleep(60 * time.Millisecond)
+					s.type_("\r")
+				}
+				guarded.settle()
+				bare.settle()
+				if guarded.ran("forbid") {
+					t.Fatalf("the refused command ran; the shell was sent %q", guarded.guard.sent())
+				}
+				if !guarded.said("xforbid: ") && !guarded.said(": xforbid") { // "not found", in the words of each
+					t.Errorf("the line did not run whole: %q", guarded.out.String())
+				}
+				if after > 0 && bare.ran("forbid") != (shell == "busybox") {
+					t.Errorf("without a guard, forbid ran: %t", bare.ran("forbid"))
+				}
+			})
+		}
+	}
+}
+
+func (s *shellBench) resize() {
+	s.t.Helper()
+	change := func() error {
+		size := [4]uint16{31, 97}
+		if _, _, errno := syscall.Syscall(syscall.SYS_IOCTL, s.master.Fd(), syscall.TIOCSWINSZ, uintptr(unsafe.Pointer(&size))); errno != 0 {
+			return errno
+		}
+		return nil
+	}
+	if s.guard != nil {
+		unguarded := change
+		change = func() error { return s.guard.guard.resize(unguarded) }
+	}
+	if err := change(); err != nil {
+		s.t.Fatal(err)
+	}
 }

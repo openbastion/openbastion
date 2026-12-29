@@ -6,6 +6,7 @@ Le seul service qui parle à un cluster Kubernetes (ADR-0238). Il ouvre un shell
 navigateur ──► Gateway ──► Kubernetes Proxy ──► API du cluster (autorité et nom épinglés)
                                ├──► Password Vault    octroi à usage unique : cluster, pod, conteneur, shell, jeton
                                ├──► Command Recorder  chaque ligne avant son Entrée
+                               ├──► Session Broker    approbation d'une ligne sous `review`
                                └──► Audit Service     ouverture, refus, coupure, programme qui peut rester
 ```
 
@@ -19,6 +20,7 @@ navigateur ──► Gateway ──► Kubernetes Proxy ──► API du cluster
 - **Un pod hors de la liste ne s'ouvre pas**, même nommé à la main dans la requête ; ni un homonyme, ni un pod qui a perdu ses étiquettes.
 - **Un conteneur qui atteint son nœud est refusé**, sauf réglage du compte.
 - **Enregistrer, puis transmettre** : sans acquittement du Command Recorder, la ligne ne part pas et la session se termine.
+- **La politique de commande du compte** (ADR-0228, `pkg/cmdguard`) est appliquée après l'enregistrement et avant l'Entrée ; le proxy qui ne peut pas l'appliquer n'ouvre rien.
 - **À la coupure**, plus rien ne passe ; le shell reçoit Ctrl-C puis Ctrl-D. S'il ne dit pas sa fin en 2 s, l'audit écrit `session.process_may_remain`.
 
 ## Les paquets

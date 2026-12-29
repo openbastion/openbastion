@@ -88,17 +88,19 @@ func TestKubernetesAccount_BySelection(t *testing.T) {
 	}
 }
 
-// The settings of the other protocols do not apply: in particular a command policy, which the proxy
-// would not enforce (ADR-0238 §15).
+// The settings of the other protocols do not apply; a command policy does (ADR-0238 § 15, increment (c)).
 func TestKubernetesAccount_RefusesTheSettingsOfOtherProtocols(t *testing.T) {
 	svc, _, _, _ := pinnedService(t)
 	ctx := context.Background()
 	if err := svc.OnboardPinned(ctx, adminRoles, kubernetesInput(t)); err != nil {
 		t.Fatal(err)
 	}
-	policy := cmdpolicy.Policy{Otherwise: cmdpolicy.Allow}
-	if _, err := svc.SetCommandPolicy(ctx, "ann", adminRoles, "pod", policy); !errors.Is(err, application.ErrNotSSH) {
-		t.Errorf("a command policy: %v", err)
+	policy := cmdpolicy.Policy{Rules: []cmdpolicy.Rule{{Command: "reboot", Outcome: cmdpolicy.Deny}}, Otherwise: cmdpolicy.Allow}
+	if got, err := svc.SetCommandPolicy(ctx, "ann", adminRoles, "pod", policy); err != nil || len(got.Rules) != 1 {
+		t.Errorf("a command policy: %+v %v", got, err)
+	}
+	if got, err := svc.TryCommandPolicy(ctx, adminRoles, "pod", policy, []string{"reboot"}); err != nil || len(got) != 1 {
+		t.Errorf("the trial of a command policy: %+v %v", got, err)
 	}
 	if _, _, err := svc.SetTLSPin(ctx, "ann", adminRoles, "pod", strings.Repeat("ab", 32), "k8s.internal"); !errors.Is(err, application.ErrUnsupportedProtocol) {
 		t.Errorf("a leaf pin: %v", err)

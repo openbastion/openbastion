@@ -22,6 +22,7 @@ updates:
       - /pkg/mtls
       - /pkg/proxycore
       - /pkg/cmdpolicy
+      - /pkg/cmdguard
       - /pkg/refusalbudget
       - /pkg/accesschange
       - /pkg/accesscontext

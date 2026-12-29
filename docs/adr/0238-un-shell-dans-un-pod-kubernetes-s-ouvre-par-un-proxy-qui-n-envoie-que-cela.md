@@ -1,6 +1,6 @@
 # ADR-0238 — Un shell dans un pod Kubernetes s'ouvre par un proxy dédié, qui n'envoie rien d'autre au cluster
 
-**Statut** `Accepté` · proposé et accepté le 27 décembre 2026 par le propriétaire du projet (« Accepter ADR-0238 »), avec les cinq propositions de fin de document ; incrément (a) mis en œuvre à partir du même jour, (b) le 29 décembre 2026, (c) non mis en œuvre. Demande d'origine : « ADR Kubernetes Proxy » · catégorie : Proxy Kubernetes
+**Statut** `Accepté` · proposé et accepté le 27 décembre 2026 par le propriétaire du projet (« Accepter ADR-0238 »), avec les cinq propositions de fin de document ; incrément (a) mis en œuvre à partir du même jour, (b) et (c) le 29 décembre 2026. Demande d'origine : « ADR Kubernetes Proxy » · catégorie : Proxy Kubernetes
 
 **Contexte** — La feuille de route prévoit un Kubernetes Proxy en v0.0.1. Relevé le 27 décembre 2026 : aucun code, aucun ADR dédié, et le mot n'apparaît dans aucun service. Aujourd'hui, `kubectl exec` échappe donc au bastion : pas d'enregistrement, et un fichier `kubeconfig` sur chaque poste.
 
@@ -157,3 +157,12 @@ Dans chaque incrément : autorité ou nom faux refusé avant l'envoi du jeton ; 
 - **Une minute pour choisir**, puis refus. Fermer l'onglet sans choisir ferme la connexion sans refus à l'audit. Le délai d'ouverture de 15 s repart après le choix.
 - **Ce que voit l'opérateur** : les noms des pods, rien d'autre du cluster. L'audit d'ouverture écrit la sélection et le pod choisi.
 - **Conséquence rappelée par l'écran d'administration** : le jeton ouvre alors tout le namespace. Et **qui peut étiqueter un pod peut l'ajouter à la liste**.
+
+**Précisions apportées par la mise en œuvre de l'incrément (c)** (29 décembre 2026)
+
+- **Livré** : la politique de commande d'ADR-0228 s'applique au shell d'un pod, `review` compris. Même écran, mêmes issues, même essai, mêmes approbateurs. L'ADR est mis en œuvre en entier.
+- **Un seul code** : `pkg/cmdguard`, sorti du proxy SSH, est appelé par les deux proxies. Les règles n'ont pas changé.
+- **Au point 12** : le Kubernetes Proxy gagne un interlocuteur, le Session Broker, pour demander une approbation (`SESSION_BROKER_URL`). Sans réponse, une ligne sous `review` est refusée ; le reste de la session continue.
+- **Le changement de taille de la fenêtre** : le shell de busybox peut alors perdre la ligne en cours de frappe. Une fin de ligne permise pouvait donc s'exécuter seule. Le proxy retape la ligne entière avant l'Entrée quand la taille a changé pendant la frappe. Cela vaut aussi pour SSH.
+- **Une ligne non validée est effacée** à la coupure, avant Ctrl-C et Ctrl-D.
+- **Deux règles d'alerte de plus** (catalogue v4), pour les commandes signalées et refusées dans un pod.
