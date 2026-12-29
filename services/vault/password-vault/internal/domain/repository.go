@@ -108,9 +108,13 @@ type AccountRepository interface {
 	// SetKerberos sets the Kerberos settings of an RDP account (ADR-0100); nil removes them.
 	SetKerberos(ctx context.Context, id string, settings *KerberosSettings) error
 
+	// SetOwner writes who answers for id (ADR-0127); empty: nobody is named.
+	SetOwner(ctx context.Context, id, owner string) error
+
 	// ListDueForRotation is at most limit enabled accounts to be rotated at now and not taken
-	// since now-retryAfter, the longest waiting first: those that owe a rotation (ADR-0044) and,
-	// when scheduled is true, those whose schedule is due (ADR-0040).
+	// since now-retryAfter, the longest waiting first: those that owe a rotation (ADR-0044), those
+	// whose last one has an unknown outcome (ADR-0127, whatever their policy) and, when scheduled
+	// is true, those whose schedule is due (ADR-0040).
 	ListDueForRotation(ctx context.Context, now time.Time, retryAfter time.Duration, limit int, scheduled bool) ([]*PrivilegedAccount, error)
 	// MarkRotationOwed records that id owes a rotation since at (ADR-0044); an earlier date
 	// already recorded is kept. A NEW debt lifts the delay after an attempt (that delay is for
@@ -128,6 +132,15 @@ type AccountRepository interface {
 // ErrRotationInProgress: the account already has a pending rotation (ADR-0037).
 var ErrRotationInProgress = errors.New("a rotation of this account is already in progress")
 
+// What a target may say of a change of password, besides nil (ADR-0127). An error that wraps neither
+// is an answer that was lost: the target may have taken the new secret, or be taking it still.
+var (
+	// ErrTargetUnreached: nothing was sent, so nothing changed.
+	ErrTargetUnreached = errors.New("nothing was sent to the target")
+	// ErrTargetCommandFailed: the target's command ended, with a failure.
+	ErrTargetCommandFailed = errors.New("the target's command failed")
+)
+
 var (
 	// ErrNoStoredSecret: the account opens with a certificate; there is nothing to rotate, nor to
 	// type, and no secret may be stored for it (ADR-0226).
@@ -143,11 +156,16 @@ type SecretRepository interface {
 	AddVersion(ctx context.Context, s *SecretVersion) error
 	SupersedeCurrent(ctx context.Context, accountID string) error
 
-	// AddPending writes a rotation's new secret beside the current one (ADR-0037); a second
-	// pending version for the same account is ErrRotationInProgress.
+	// AddPending writes a rotation's new secret beside the current one (ADR-0037), held by the caller
+	// for RotationLease; a second pending version for the same account is ErrRotationInProgress.
 	AddPending(ctx context.Context, s *SecretVersion) error
 	// PendingVersion is the account's pending version, or nil.
 	PendingVersion(ctx context.Context, accountID string) (*SecretVersion, error)
+	// TakePending is PendingVersion for whoever is about to settle it: the caller holds it for
+	// RotationLease. ErrRotationInProgress while another does (ADR-0127).
+	TakePending(ctx context.Context, accountID string) (*SecretVersion, error)
+	// ReleasePending gives a held pending version back, its outcome unknown.
+	ReleasePending(ctx context.Context, accountID string, version int) error
 	// PromotePending makes the pending version current and supersedes the old one, in ONE
 	// step: there is no moment without a current secret.
 	PromotePending(ctx context.Context, accountID string, version int) error

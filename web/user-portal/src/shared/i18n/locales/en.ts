@@ -669,7 +669,7 @@ Object.assign(en, {
   "Ce qui est gardé : avant que le fichier parte, son nom, sa taille et son empreinte (SHA-256) sont enregistrés avec la session (SFTP et scp). Pour rsync, le dossier, les options, puis le résultat, sans le détail des fichiers. Le contenu n'est jamais gardé. Un auditeur peut relire ces transferts ; ils ne figurent pas dans « Mon activité ». ": "What is retained: before a file is sent, its name, size and SHA-256 digest are recorded with the session (SFTP and scp). For rsync, the folder, options and result are recorded, not individual files. File contents are never retained. An auditor can review these transfers; they do not appear in “My activity”.",
   "<chemin>": "<path>", "<dossier>": "<folder>", "<fichier>": "<file>",
   "Accès d'urgence approuvé": "Emergency access approved", "Accès d'urgence demandé": "Emergency access requested", "Accès d'urgence rejeté": "Emergency access rejected",
-  "Action confirmée": "Action confirmed", "Alerte acquittée": "Alert acknowledged", "Approbation d'un compte modifiée": "Account approval changed", "Approbation demandée": "Approval requested", "Approuvée le": "Approved on",
+  "Action confirmée": "Action confirmed", "Alerte acquittée": "Alert acknowledged", "Approbation d'un compte modifiée": "Account approval changed", "Responsable d'un compte modifié": "Account owner changed", "Approbation demandée": "Approval requested", "Approuvée le": "Approved on",
   "Passage d'un compte SSH en certificat": "SSH account switched to a certificate",
   "Création d'une politique d'accès": "Access policy created", "Retrait d'une politique d'accès": "Access policy withdrawn",
   "Politiques d'accès listées": "Access policies listed",

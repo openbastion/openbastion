@@ -108,6 +108,8 @@ type onboardAccountRequest struct {
 	DatabaseName string `json:"databaseName"`
 	// Kubernetes: the cluster and the container of a kubernetes account (ADR-0238); refused for any other.
 	Kubernetes *kubetarget.Target `json:"kubernetes"`
+	// Owner: who answers for the account (ADR-0127).
+	Owner string `json:"owner"`
 }
 
 func (s *HTTPServer) handleOnboardAccount(w http.ResponseWriter, r *http.Request) {
@@ -119,7 +121,7 @@ func (s *HTTPServer) handleOnboardAccount(w http.ResponseWriter, r *http.Request
 	err := s.svc.OnboardPinned(r.Context(), req.ActorRoles, application.OnboardInput{ID: req.ID, Name: req.Name, Username: req.Username,
 		TargetHost: req.TargetHost, Protocol: req.Protocol, Policy: domain.RotationPolicy(req.RotationPolicy), InitialSecret: req.InitialSecret,
 		ReconciliationAccountID: req.ReconciliationAccountID, HostKey: req.HostKey, RotationIntervalDays: req.RotationIntervalDays,
-		ApprovalRequired: req.ApprovalRequired, SSHAuthentication: req.SSHAuthentication, DatabaseName: req.DatabaseName, Kubernetes: req.Kubernetes})
+		ApprovalRequired: req.ApprovalRequired, SSHAuthentication: req.SSHAuthentication, DatabaseName: req.DatabaseName, Kubernetes: req.Kubernetes, Owner: req.Owner})
 	if err != nil {
 		writeAdminError(w, "onboarding account "+req.ID, err)
 		return
@@ -214,7 +216,7 @@ func writeAdminError(w http.ResponseWriter, what string, err error) {
 		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, domain.ErrInvalidShadowPolicy), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH), errors.Is(err, application.ErrNoShell),
 		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, application.ErrKerberosNeedsName), errors.Is(err, sshtunnel.ErrInvalidPolicy), errors.Is(err, cmdpolicy.ErrInvalidPolicy), errors.Is(err, judge.ErrInvalidTrial),
 		errors.Is(err, domain.ErrInvalidDatabaseName), errors.Is(err, domain.ErrInvalidDatabaseMode), errors.Is(err, application.ErrNotDatabase),
-		errors.Is(err, kubetarget.ErrInvalid), errors.Is(err, kubetarget.ErrInvalidToken), errors.Is(err, application.ErrBadClusterAddress), errors.Is(err, application.ErrNotKubernetes):
+		errors.Is(err, kubetarget.ErrInvalid), errors.Is(err, kubetarget.ErrInvalidToken), errors.Is(err, application.ErrBadClusterAddress), errors.Is(err, application.ErrNotKubernetes), errors.Is(err, domain.ErrBadOwner):
 		msg = err.Error()
 	default:
 		status, msg = http.StatusServiceUnavailable, "a dependency of the Vault is unavailable: nothing was changed, try again shortly"
@@ -251,7 +253,7 @@ func adminErrorStatus(err error) int {
 		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, domain.ErrInvalidShadowPolicy), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH), errors.Is(err, application.ErrNoShell),
 		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, sshtunnel.ErrInvalidPolicy), errors.Is(err, cmdpolicy.ErrInvalidPolicy), errors.Is(err, judge.ErrInvalidTrial),
 		errors.Is(err, domain.ErrInvalidDatabaseName), errors.Is(err, domain.ErrInvalidDatabaseMode), errors.Is(err, application.ErrNotDatabase),
-		errors.Is(err, kubetarget.ErrInvalid), errors.Is(err, kubetarget.ErrInvalidToken), errors.Is(err, application.ErrBadClusterAddress), errors.Is(err, application.ErrNotKubernetes):
+		errors.Is(err, kubetarget.ErrInvalid), errors.Is(err, kubetarget.ErrInvalidToken), errors.Is(err, application.ErrBadClusterAddress), errors.Is(err, application.ErrNotKubernetes), errors.Is(err, domain.ErrBadOwner):
 		return http.StatusBadRequest
 	case errors.Is(err, application.ErrAccessDenied):
 		return http.StatusForbidden
@@ -424,6 +426,11 @@ type accountResponse struct {
 	RotationFailures int `json:"rotationFailures,omitempty"`
 	// RotationOwedSince: a session ended and left a rotation owed (ADR-0044); absent: none.
 	RotationOwedSince *time.Time `json:"rotationOwedSince,omitempty"`
+	// RotationUnconfirmedSince: the last rotation began then, and what the target took is unknown until
+	// it is asked again (ADR-0127); absent: nothing is in doubt.
+	RotationUnconfirmedSince *time.Time `json:"rotationUnconfirmedSince,omitempty"`
+	// Owner: who answers for the account (ADR-0127); absent: nobody is named.
+	Owner string `json:"owner,omitempty"`
 	// ApprovalRequired: a session waits for another person's approval (ADR-0067).
 	ApprovalRequired bool `json:"approvalRequired"`
 	// ScreenProfile: what a session on an RDP account may use for its screen (ADR-0132); absent:
@@ -464,6 +471,7 @@ func (s *HTTPServer) toAccountResponse(a *domain.PrivilegedAccount) accountRespo
 		HostKey: a.HostKey, HostKeyFingerprint: application.HostKeyFingerprint(a.HostKey),
 		TLSCertificateSHA256: a.TLSCertificateSHA256, TargetDomain: a.TargetDomain,
 		RotationIntervalDays: a.RotationIntervalDays, NextRotationAt: a.RotationDueAt(), RotationFailures: a.RotationFailures, RotationOwedSince: a.RotationOwedSince,
+		RotationUnconfirmedSince: a.RotationUnconfirmedSince, Owner: a.Owner,
 		ApprovalRequired: a.ApprovalRequired, ScreenProfile: a.ScreenProfile, BrowserSFTPPolicy: a.BrowserSFTPPolicy, SSHTunnelPolicy: a.SSHTunnelPolicy, CommandPolicy: a.CommandPolicy, Kerberos: a.Kerberos, Kubernetes: a.Kubernetes,
 	}
 	if a.Protocol == "ssh" {
@@ -531,6 +539,10 @@ func (s *HTTPServer) handleAccountItem(w http.ResponseWriter, r *http.Request) {
 	}
 	if accountID, ok := strings.CutSuffix(id, "/ssh-authentication"); ok {
 		s.handleSetSSHAuthentication(w, r, accountID)
+		return
+	}
+	if accountID, ok := strings.CutSuffix(id, "/owner"); ok {
+		s.handleSetOwner(w, r, accountID)
 		return
 	}
 	if accountID, ok := strings.CutSuffix(id, "/approval"); ok {
@@ -699,6 +711,31 @@ func (s *HTTPServer) handleSetApproval(w http.ResponseWriter, r *http.Request, a
 		return
 	}
 	writeJSON(w, map[string]bool{"approvalRequired": *req.ApprovalRequired})
+}
+
+// -- PUT /vault/v1/accounts/{id}/owner (ADR-0127), from the Gateway ---------
+
+type setOwnerRequest struct {
+	Owner      *string  `json:"owner"`
+	ActorRoles []string `json:"actorRoles"`
+	ActorID    string   `json:"actorId"`
+}
+
+func (s *HTTPServer) handleSetOwner(w http.ResponseWriter, r *http.Request, accountID string) {
+	if r.Method != http.MethodPut {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req setOwnerRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&req); err != nil || req.Owner == nil {
+		http.Error(w, "the body requires owner (empty: nobody)", http.StatusBadRequest)
+		return
+	}
+	if err := s.svc.SetOwner(r.Context(), req.ActorID, req.ActorRoles, accountID, *req.Owner); err != nil {
+		writeAdminError(w, "setting the owner of account "+accountID, err)
+		return
+	}
+	writeJSON(w, map[string]string{"owner": *req.Owner})
 }
 
 // -- PUT /vault/v1/accounts/{id}/ssh-authentication (ADR-0226), from the Gateway ---------

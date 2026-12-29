@@ -58,7 +58,7 @@ Deux règles guident l'ordre de livraison :
 | Proxy | RDP/VNC Proxy, Database Proxy (ateliers de la console, PostgreSQL, MySQL, MariaDB, Redis, Valkey, MongoDB et SQL Server, ADR-0237 ; clients natifs, ADR-0139), Kubernetes Proxy |
 | Gouvernance | Workflow Service, Approval Engine (hiérarchie N+1 administrée, ticket de changement contrôlé ; connecteurs ServiceNow/Jira ultérieurs), notifications Slack/Teams (par les services qui les émettent, sans service dédié : ADR-0074) |
 | Sécurité & Intelligence | MFA Service (TOTP, WebAuthn/FIDO2, YubiKey, Passkeys, carte à puce) |
-| Vault | Secrets Manager (secrets applicatifs dynamiques) |
+| Vault | Secrets Manager (secrets des applications ; ceux d'une session privilégiée sont au Password Vault, ADR-0127) |
 | Enregistrement & Audit | Video Recorder, recherche plein texte des commandes et des sessions, par déchiffrement à la volée dans une fenêtre bornée (ADR-0080 : sans index ni OpenSearch) |
 | Fédération d'identité | LDAP Connector, Active Directory Connector, Entra ID Connector, SAML Connector, SCIM Provisioning |
 | Plateforme | Scheduler complet (rotation planifiée et post-usage) |

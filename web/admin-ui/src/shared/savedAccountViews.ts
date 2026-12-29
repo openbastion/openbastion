@@ -129,8 +129,8 @@ export function accountMatchesFilterRule(account: Account, rule: AccountFilterRu
     case "identity": matches = rule.value === "pinned" ? identityPinned : !identityPinned; break;
     case "rotation":
       matches = rule.value === "due" ? Boolean(account.rotationOwedSince)
-        : rule.value === "failed" ? (account.rotationFailures ?? 0) > 0
-          : !account.rotationOwedSince && (account.rotationFailures ?? 0) === 0;
+        : rule.value === "failed" ? (account.rotationFailures ?? 0) > 0 || Boolean(account.rotationUnconfirmedSince)
+          : !account.rotationOwedSince && !account.rotationUnconfirmedSince && (account.rotationFailures ?? 0) === 0;
       break;
   }
   return rule.comparison === "is-not" ? !matches : matches;

@@ -809,6 +809,7 @@ const fr = {
       "vault.ssh_certificate_issued": "Certificat SSH signé pour une session",
       "vault.tls_pin_set": "Certificat épinglé",
       "vault.approval_set": "Approbation d'un compte modifiée",
+      "vault.owner_set": "Responsable d'un compte modifié",
       "vault.screen_profile_set": "Profil d'écran d'un compte modifié",
       "vault.kerberos_set": "Kerberos d'un compte modifié",
       "policies.create": "Politique créée",
