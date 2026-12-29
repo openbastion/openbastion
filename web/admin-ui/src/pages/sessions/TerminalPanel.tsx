@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { TerminalPane, describeEnd, pastePreview, type PaneState } from "@openbastion/terminal";
+import { TerminalPane, describeEnd, pastePreview, terminalBackground, type PaneState } from "@openbastion/terminal";
 import { Alert, AppConfirmDialog, Button, sectionHeadingClass } from "@openbastion/ui";
 import { ApiError } from "../../shared/api";
 import { useAppTranslation } from "../../shared/i18n";
@@ -47,7 +47,7 @@ export default function TerminalPanel({ sessionId, onClose }: { sessionId: strin
       {phase === "connecting" ? <p role="status">{t("terminal.connecting")}</p> : null}
       {phase === "failed" ? <Alert tone="danger">{told ?? problem}</Alert> : null}
       {phase === "closed" ? <Alert tone="warning">{told ?? t("terminal.closed")}</Alert> : null}
-      <div ref={host} role="region" aria-label={t("terminal.output")} data-phase={phase} className="h-[28rem] min-w-0 overflow-hidden rounded-md bg-[#101820] p-2" />
+      <div ref={host} role="region" aria-label={t("terminal.output")} data-phase={phase} className="h-[28rem] min-w-0 overflow-hidden rounded-md p-2" style={{ backgroundColor: terminalBackground }} />
       <p className="text-sm text-fg-secondary">{t("terminal.recorded")}</p>
       {preview ? (
         <AppConfirmDialog

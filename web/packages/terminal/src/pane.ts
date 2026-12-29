@@ -11,6 +11,9 @@ import { adoptTerminalStyles } from "./styles";
 import { terminalEnd } from "./ends";
 import { pasteNeedsConfirmation, safeProgramStatusText, safeTerminalLink, terminalAttachSocket, terminalWebSocketURL, validTerminalAttach, validTerminalAttachAck, validTerminalAttachTicket, type TerminalAttach } from "./contract";
 
+/** What surrounds the screen has its colour, in both themes. */
+export const terminalBackground = "#101820";
+
 const SUBPROTOCOL = "openbastion.terminal.v1";
 // Above what the Gateway waits for the proxy: five seconds, or fifteen while a cluster is asked for its
 // pod (pkg/terminalstream).
@@ -91,7 +94,7 @@ export class TerminalPane {
       fontSize: 13,
       scrollback: 5000,
       screenReaderMode: screenReader,
-      theme: { background: "#101820", foreground: "#e6edf3", cursor: "#e6edf3" },
+      theme: { background: terminalBackground, foreground: "#e6edf3", cursor: "#e6edf3" },
     });
     const status = new ProgramStatusAddon();
     this.terminal.loadAddon(this.fitAddon);
