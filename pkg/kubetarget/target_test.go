@@ -77,6 +77,49 @@ func TestNormalized(t *testing.T) {
 	refuse("too many words", func(t *Target) { t.Command = strings.Fields(strings.Repeat("a ", 17)) })
 }
 
+// ADR-0238 §8: a pod is named, or chosen among those that carry every label; never both, never neither.
+func TestNormalized_APodByItsLabels(t *testing.T) {
+	good := valid(t)
+	good.Pod = ""
+	good.PodSelector = " tier=front , app.kubernetes.io/name=Web_1.x"
+	got, err := good.Normalized()
+	if err != nil || got.PodSelector != "app.kubernetes.io/name=Web_1.x,tier=front" || got.Pod != "" {
+		t.Fatalf("%q %v", got.PodSelector, err)
+	}
+	if again, err := got.Normalized(); err != nil || !reflect.DeepEqual(again, got) {
+		t.Fatalf("not stable: %v", err)
+	}
+	for _, selector := range []string{"", " ", "app", "app=", "=web", "app!=web", "app==web", "app in (web)", "!app", "app=web,", "app=web,app=db", "app=web;x", "app=we b", "a/b/c=d", "/a=b", "UP/a=b", "app=-web",
+		"app=" + strings.Repeat("a", 64), "a=1,b=1,c=1,d=1,e=1,f=1,g=1,h=1,i=1", "app=web&limit=1", "app=web\n"} {
+		target := good
+		target.PodSelector = selector
+		if normal, err := target.Normalized(); selector != "app=web\n" && !errors.Is(err, ErrInvalid) || strings.ContainsAny(normal.PodSelector, "\n&") {
+			t.Errorf("%q: %q %v", selector, normal.PodSelector, err)
+		}
+	}
+	both := good
+	both.Pod = "web-0"
+	if _, err := both.Normalized(); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a name and labels: %v", err)
+	}
+	for _, c := range []struct {
+		labels map[string]string
+		want   bool
+	}{
+		{map[string]string{"app.kubernetes.io/name": "Web_1.x", "tier": "front", "more": "1"}, true},
+		{map[string]string{"app.kubernetes.io/name": "Web_1.x"}, false},
+		{map[string]string{"app.kubernetes.io/name": "Web_1.x", "tier": "back"}, false},
+		{nil, false},
+	} {
+		if got.Selects(c.labels) != c.want {
+			t.Errorf("%v: selected %t", c.labels, !c.want)
+		}
+	}
+	if !valid(t).Selects(nil) || (Target{PodSelector: "bad"}).Selects(map[string]string{"bad": ""}) {
+		t.Error("a named pod needs no label, and a selector that cannot be read selects nothing")
+	}
+}
+
 func TestCheckToken(t *testing.T) {
 	for _, good := range []string{"eyJhbGciOi.eyJpc3Mi.c2ln_x-y", "abcdefabcdefabcdef=="} {
 		if err := CheckToken([]byte(good)); err != nil {

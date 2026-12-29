@@ -21,6 +21,7 @@ Le portail (`/portal/`, rubrique « Sessions ») liste vos sessions, les plus r�
 Pour une session Kubernetes active, **« Ouvrir le terminal »** affiche le shell dans la page, au portail comme dans l'Admin UI. Vous n'avez besoin ni de `kubectl`, ni d'un fichier `kubeconfig`.
 
 - **Chaque ligne est enregistrée** avant d'être envoyée, y compris un mot de passe écrit dans une commande : évitez-le.
+- **Plusieurs pods possibles ?** La page vous montre la liste. Choisissez dans la minute ; rien n'est ouvert avant.
 - **Fermer le terminal ferme le shell.** Un programme mis en arrière-plan peut continuer dans le pod.
 - **Si le shell ne s'ouvre pas**, la page dit pourquoi : pod absent ou remplacé, conteneur sans shell, cluster non reconnu, jeton trop large, accès au nœud non permis. Votre administrateur trouve le détail à l'audit.
 - Pas de copie de fichiers, de redirection de port ni de journaux du pod.

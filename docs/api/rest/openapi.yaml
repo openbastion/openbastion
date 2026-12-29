@@ -2502,6 +2502,9 @@ paths:
         Une session `kubernetes` (ADR-0238) prend la même route et les mêmes messages ; le flux va au
         Kubernetes Proxy. Sa fermeture porte alors une raison d'une liste fermée (par exemple
         `pod_replaced`, `token_too_broad`, `node_access`, `session_revoked`), jamais un texte du cluster.
+        Quand le compte désigne ses pods par étiquettes, un échange précède `TerminalAttachAck` : la
+        Gateway envoie `PodOffer`, et le client répond `PodChoice` dans la minute. Passé ce délai, ou
+        pour un pod qui n'a pas été offert, la fermeture porte `pod_not_chosen`.
       responses:
         "101": { description: Connexion WebSocket établie après validation du ticket et acquittement `attached` ; sorties PTY binaires et contrôles resize JSON bornés }
         "401": { description: Cookie d'attachement absent ou invalide }
@@ -6420,9 +6423,29 @@ components:
       required: [type, protocol, channel, attachId]
       properties:
         type: { type: string, const: attached }
-        protocol: { type: string, const: ssh }
+        protocol: { type: string, enum: [ssh, kubernetes] }
         channel: { type: string, const: terminal }
         attachId: { type: string, minLength: 32, maxLength: 64 }
+
+    PodOffer:
+      description: Les pods où le shell peut s'ouvrir (ADR-0238). Le premier message, avant tout acquittement.
+      type: object
+      additionalProperties: false
+      required: [type, protocol, channel, pods, cut]
+      properties:
+        type: { type: string, const: choose-pod }
+        protocol: { type: string, const: kubernetes }
+        channel: { type: string, const: terminal }
+        pods: { type: array, minItems: 1, maxItems: 100, uniqueItems: true, items: { type: string, maxLength: 253 } }
+        cut: { type: boolean, description: "Vrai : la sélection compte d'autres pods, non montrés" }
+
+    PodChoice:
+      type: object
+      additionalProperties: false
+      required: [type, pod]
+      properties:
+        type: { type: string, const: choose-pod }
+        pod: { type: string, maxLength: 253, description: "L'un des pods offerts ; le proxy le vérifie" }
 
     SFTPAttachAck:
       type: object
@@ -6548,12 +6571,16 @@ components:
       description: >
         La seule chose que les sessions du compte ouvrent, et comment son cluster se prouve
         (ADR-0238). Seuls l'autorité, le nom et l'accès au nœud se changent ensuite.
-      required: [certificateAuthority, serverName, namespace, pod, container]
+      required: [certificateAuthority, serverName, namespace, container]
+      oneOf:
+        - required: [pod]
+        - required: [podSelector]
       properties:
         certificateAuthority: { type: string, description: "Certificats PEM de l'autorité du cluster, la seule acceptée" }
         serverName: { type: string, description: "Nom DNS ou adresse IP exacts du certificat du serveur d'API" }
         namespace: { type: string }
-        pod: { type: string, description: "Nom exact" }
+        pod: { type: string, description: "Nom exact d'un pod ; ou podSelector, jamais les deux" }
+        podSelector: { type: string, example: "app=web,tier=front", description: "De 1 à 8 étiquettes clé=valeur, toutes exigées : l'opérateur choisit parmi les pods qui les portent. Rendu trié." }
         container: { type: string }
         command: { type: array, items: { type: string }, description: "Le shell et ses arguments ; [\"/bin/sh\"] par défaut" }
         nodeAccessAllowed: { type: boolean, description: "Faux à la création ; se change par /kubernetes-node-access" }

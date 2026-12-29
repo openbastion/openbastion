@@ -401,12 +401,102 @@ func TestCodes_AreKnownToTheGateway(t *testing.T) {
 		t.Fatal(err)
 	}
 	codes := regexp.MustCompile(`(?m)^\s+Code\w+\s+= "(\w+)"`).FindAllStringSubmatch(string(source), -1)
-	if len(codes) != 12 {
+	if len(codes) != 13 {
 		t.Fatalf("%d codes read", len(codes))
 	}
 	for _, code := range codes {
 		if !terminalstream.KnownKubernetesEnd(code[1]) {
 			t.Errorf("%s is not", code[1])
+		}
+	}
+}
+
+const web, db = `{"app":"web","v":"1"}`, `{"app":"db"}`
+
+func selecting(t *testing.T) *clustertest.Server {
+	s := clustertest.New(t)
+	s.Target.Pod, s.Target.PodSelector = "", "app=web"
+	return s
+}
+
+// ADR-0238 §8: only what the account may open is offered, whatever the cluster lists.
+func TestListPods_OffersWhatTheAccountMayOpen(t *testing.T) {
+	const privileged = `,"securityContext":{"privileged":true}`
+	s := selecting(t)
+	s.List = []string{
+		clustertest.Labelled("web-1", "u1", web, ""), clustertest.Labelled("web-0", "u0", web, ""),
+		clustertest.Labelled("db-0", "u2", db, ""), clustertest.Labelled("none", "u3", "{}", ""),
+		clustertest.Labelled("node-0", "u4", web, privileged),
+		strings.Replace(clustertest.Labelled("old", "u5", web, ""), `"running":`, `"terminated":`, 1),
+	}
+	s.Continue = "more"
+	c := client(t, s)
+	names, cut, err := c.ListPods(context.Background())
+	if err != nil || strings.Join(names, ",") != "web-0,web-1" || !cut {
+		t.Fatalf("%v %t %v", names, cut, err)
+	}
+	if got := s.Requests()[0] + "?" + s.Queries()[0].Encode(); got != "GET /api/v1/namespaces/shop/pods?fieldSelector=status.phase%3DRunning&labelSelector=app%3Dweb&limit=100" {
+		t.Errorf("asked %s", got)
+	}
+	for _, name := range []string{"db-0", "node-0", "old", "web-9", ""} {
+		if _, err := c.Choose(name); code(err) != CodeNotChosen {
+			t.Errorf("%q was taken: %v", name, err)
+		}
+	}
+	if _, err := c.ReadPod(context.Background()); code(err) != CodeNotChosen || len(s.Requests()) != 1 {
+		t.Errorf("a pod nobody chose: %v, asked %v", err, s.Requests())
+	}
+	if target, err := c.Choose("web-1"); err != nil || target.Pod != "web-1" || target.PodSelector != "app=web" {
+		t.Errorf("%+v %v", target, err)
+	}
+
+	for name, tc := range map[string]struct {
+		list []string
+		code string
+		says string
+	}{
+		"none":               {nil, CodePod, "no pod of the selection"},
+		"none of the labels": {[]string{clustertest.Labelled("db-0", "u", db, "")}, CodePod, "no pod of the selection"},
+		"the node alone":     {[]string{clustertest.Labelled("node-0", "u", web, privileged)}, CodeNodeAccess, "privileged"},
+		"a name twice":       {[]string{clustertest.Labelled("web-0", "u", web, ""), clustertest.Labelled("web-0", "v", web, "")}, CodeAnswer, "name of a pod"},
+		"not a name":         {[]string{clustertest.Labelled("../secrets", "u", web, "")}, CodeAnswer, "name of a pod"},
+		"another namespace":  {[]string{strings.Replace(clustertest.Labelled("web-0", "u", web, ""), `"namespace":"shop"`, `"namespace":"bank"`, 1)}, CodeAnswer, "not the pod"},
+		"more than asked":    {strings.Split(strings.Repeat("{}|", 100)+"{}", "|"), CodeAnswer, "not the list"},
+	} {
+		s := selecting(t)
+		s.List = tc.list
+		if names, _, err := client(t, s).ListPods(context.Background()); names != nil || code(err) != tc.code || !strings.Contains(err.Error(), tc.says) {
+			t.Errorf("%s: %v %v", name, names, err)
+		}
+	}
+	s = selecting(t)
+	s.Before = func(w http.ResponseWriter, _ *http.Request) bool {
+		_, _ = io.WriteString(w, `{"kind":"Pod"}`)
+		return true
+	}
+	if _, _, err := client(t, s).ListPods(context.Background()); code(err) != CodeAnswer {
+		t.Errorf("another object: %v", err)
+	}
+}
+
+// The pod read after the choice is the one of the list, and still carries the labels.
+func TestReadPod_TheOneChosen(t *testing.T) {
+	for name, tc := range map[string]struct{ pod, code string }{
+		"the same":          {clustertest.Single("web-1", "u1", web), ""},
+		"its namesake":      {clustertest.Single("web-1", "u9", web), CodeReplaced},
+		"without its label": {clustertest.Single("web-1", "u1", db), CodePod},
+	} {
+		s := selecting(t)
+		s.List, s.Others, s.Pods = []string{clustertest.Labelled("web-1", "u1", web, "")}, []string{"web-1"}, []string{tc.pod}
+		c := client(t, s)
+		if _, _, err := c.ListPods(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.Choose("web-1"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.ReadPod(context.Background()); code(err) != tc.code || (tc.code == "") != (err == nil) {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

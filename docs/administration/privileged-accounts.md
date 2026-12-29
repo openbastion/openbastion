@@ -410,7 +410,10 @@ Une base est refusée au break-glass, comme un écran. Ce que ce mode ne couvre 
 
 ## Compte Kubernetes (ADR-0238)
 
-Une session de ce compte ouvre un shell dans **un conteneur d'un pod**, désigné par son nom exact. Prenez un pod à nom stable, comme celui d'un StatefulSet : `web-0`. Un nom de Deployment change à chaque redémarrage.
+Une session de ce compte ouvre un shell dans **un conteneur d'un pod**. Le pod se désigne de deux façons :
+
+- **par son nom exact**, à préférer : pour un pod à nom stable, comme celui d'un StatefulSet, `web-0` ;
+- **par ses étiquettes**, pour un Deployment, dont les noms changent : voir plus bas « Choisir le pod par étiquettes ».
 
 **Avant tout, regardez les droits du pod.** Qui entre dans un pod en obtient les droits, et peut copier son jeton. Si le pod n'en a pas besoin, mettez `automountServiceAccountToken: false`.
 
@@ -464,7 +467,17 @@ curl -X POST https://bastion.example.com/api/v1/vault/accounts \
 
 `serverName` est un nom, ou une adresse IP, que porte le certificat du serveur d'API ; `openssl s_client -connect 10.0.5.10:6443 </dev/null | openssl x509 -noout -ext subjectAltName` les montre.
 
-**Ce qui se change ensuite.** L'autorité et le nom, par le bouton **Autorité du cluster** ou `PUT /vault/accounts/{accountId}/kubernetes-authority`. Le pod, le conteneur, le shell et le jeton ne se changent pas : créez un autre compte.
+**Choisir le pod par étiquettes.** Donnez `podSelector` à la place de `pod`, par exemple `"app=web,tier=front"` : de 1 à 8 étiquettes, toutes exigées. À chaque ouverture, la personne choisit dans la liste des pods qui les portent, 100 au plus. Un pod hors de la liste est refusé. Kubernetes ne sait pas limiter un droit à une étiquette ; le rôle vise donc tout le namespace :
+
+```yaml
+rules:
+  - {apiGroups: [""], resources: [pods], verbs: [get, list]}
+  - {apiGroups: [""], resources: [pods/exec], verbs: [get, create]}
+```
+
+**La vraie limite est alors le namespace, pas l'étiquette.** Un jeton volé ouvrirait tous ses pods, et qui peut étiqueter un pod peut l'ajouter à la liste. Mettez les pods sensibles dans un autre namespace.
+
+**Ce qui se change ensuite.** L'autorité et le nom, par le bouton **Autorité du cluster** ou `PUT /vault/accounts/{accountId}/kubernetes-authority`. Le pod ou ses étiquettes, le conteneur, le shell et le jeton ne se changent pas : créez un autre compte.
 
 **Conteneur qui atteint son nœud.** Mode privilégié, espaces ou répertoires du nœud, capacités comme `SYS_ADMIN` : la session est refusée. Le bouton **Permettre l'accès au nœud**, ou `PUT /vault/accounts/{accountId}/kubernetes-node-access` avec `{"nodeAccessAllowed": true}`, l'autorise. Il demande le droit `vault:account:kubernetes-node-access`, est inscrit à l'audit avant d'avoir effet, et vaut pour les connexions suivantes. **En sortir revient à prendre la machine.**
 

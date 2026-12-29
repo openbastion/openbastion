@@ -40,6 +40,8 @@ func TestOnboardKubernetes_NamesOneContainer_OfAPinnedCluster(t *testing.T) {
 	}
 	refused("no settings", kubetarget.ErrInvalid, func(in *application.OnboardInput) { in.Kubernetes = nil })
 	refused("no authority", kubetarget.ErrInvalid, func(in *application.OnboardInput) { in.Kubernetes.Authority = "" })
+	refused("neither a pod nor labels", kubetarget.ErrInvalid, func(in *application.OnboardInput) { in.Kubernetes.Pod = "" })
+	refused("a pod and labels", kubetarget.ErrInvalid, func(in *application.OnboardInput) { in.Kubernetes.PodSelector = "app=web" })
 	refused("no container", kubetarget.ErrInvalid, func(in *application.OnboardInput) { in.Kubernetes.Container = "" })
 	refused("access to the node from the start", kubetarget.ErrInvalid, func(in *application.OnboardInput) { in.Kubernetes.NodeAccess = true })
 	refused("a kubeconfig", kubetarget.ErrInvalidToken, func(in *application.OnboardInput) {
@@ -65,6 +67,24 @@ func TestOnboardKubernetes_NamesOneContainer_OfAPinnedCluster(t *testing.T) {
 	a.Kubernetes.Command[0] = "/bin/evil" // a caller's copy is its own
 	if again, _ := store.Get(ctx, "pod"); again.Kubernetes.Command[0] != "/bin/sh" {
 		t.Error("the store handed out its own record")
+	}
+}
+
+// ADR-0238 §8: the labels are stored in one form, and a change of authority leaves them.
+func TestKubernetesAccount_BySelection(t *testing.T) {
+	svc, store, _, _ := pinnedService(t)
+	ctx := context.Background()
+	in := kubernetesInput(t)
+	in.Kubernetes.Pod, in.Kubernetes.PodSelector = "", "tier=front, app=web"
+	authority := in.Kubernetes.Authority
+	if err := svc.OnboardPinned(ctx, adminRoles, in); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetKubernetesAuthority(ctx, "ann", adminRoles, "pod", authority, "other.internal"); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := store.Get(ctx, "pod"); err != nil || a.Kubernetes.PodSelector != "app=web,tier=front" || a.Kubernetes.Pod != "" || a.Kubernetes.ServerName != "other.internal" {
+		t.Fatalf("%+v %v", a.Kubernetes, err)
 	}
 }
 

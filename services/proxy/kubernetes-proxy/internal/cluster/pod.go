@@ -2,11 +2,16 @@ package cluster
 
 import (
 	"context"
+	"errors"
+	"maps"
 	"net/http"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/openbastion/openbastion/pkg/kubetarget"
+	"github.com/openbastion/openbastion/pkg/terminalstream"
 )
 
 type securityContext struct {
@@ -27,10 +32,11 @@ type container struct {
 type podObject struct {
 	Kind     string `json:"kind"`
 	Metadata struct {
-		Name              string  `json:"name"`
-		Namespace         string  `json:"namespace"`
-		UID               string  `json:"uid"`
-		DeletionTimestamp *string `json:"deletionTimestamp"`
+		Name              string            `json:"name"`
+		Namespace         string            `json:"namespace"`
+		UID               string            `json:"uid"`
+		DeletionTimestamp *string           `json:"deletionTimestamp"`
+		Labels            map[string]string `json:"labels"`
 	} `json:"metadata"`
 	Spec struct {
 		ServiceAccountName    string          `json:"serviceAccountName"`
@@ -72,16 +78,95 @@ type Pod struct {
 // node without the account permitting it (ADR-0238 §10).
 func (c *Client) ReadPod(ctx context.Context) (Pod, error) {
 	var object podObject
+	if c.target.Pod == "" {
+		return Pod{}, &Refusal{Code: CodeNotChosen}
+	}
 	if err := c.ask(ctx, http.MethodGet, c.podPath(), nil, http.StatusOK, &object); err != nil {
 		return Pod{}, err
 	}
-	return object.judge(c.target)
+	pod, err := object.judge(c.target)
+	if err == nil && c.chosen != "" && object.Metadata.UID != c.chosen {
+		return Pod{}, &Refusal{Code: CodeReplaced}
+	}
+	return pod, err
+}
+
+// ListPods gives the names of the selected pods a shell can open in, sorted. cut: the namespace has more
+// than were read. Those the account may not enter are left out; when only the node keeps them closed,
+// the refusal says so.
+func (c *Client) ListPods(ctx context.Context) (names []string, cut bool, err error) {
+	query := url.Values{"labelSelector": {c.target.PodSelector}, "fieldSelector": {"status.phase=Running"}, "limit": {strconv.Itoa(terminalstream.MaxPods)}}
+	var list podList
+	path := "/api/v1/namespaces/" + url.PathEscape(c.target.Namespace) + "/pods?" + query.Encode()
+	if err := c.ask(ctx, http.MethodGet, path, nil, http.StatusOK, &list); err != nil {
+		return nil, false, err
+	}
+	offered, err := list.judge(c.target)
+	if err != nil {
+		return nil, false, err
+	}
+	c.offered = offered
+	return slices.Sorted(maps.Keys(offered)), list.Metadata.Continue != "", nil
+}
+
+type podList struct {
+	Kind     string `json:"kind"`
+	Metadata struct {
+		Continue string `json:"continue"`
+	} `json:"metadata"`
+	Items []podObject `json:"items"`
+}
+
+// judge gives the identifiers of the pods to offer, by name.
+func (list *podList) judge(selection kubetarget.Target) (map[string]string, error) {
+	if list.Kind != "PodList" || len(list.Items) > terminalstream.MaxPods {
+		return nil, &Refusal{Code: CodeAnswer, Detail: "not the list that was asked for"}
+	}
+	offered := map[string]string{}
+	refused := &Refusal{Code: CodePod, Detail: "no pod of the selection runs this container"}
+	for _, object := range list.Items {
+		target := selection
+		target.Pod = object.Metadata.Name
+		if _, twice := offered[target.Pod]; twice || !terminalstream.IsPodName(target.Pod) {
+			return nil, &Refusal{Code: CodeAnswer, Detail: "not the name of a pod"}
+		}
+		object.Kind = "Pod" // the items of a list do not say it
+		_, err := object.judge(target)
+		var why *Refusal
+		switch {
+		case err == nil:
+			offered[target.Pod] = object.Metadata.UID
+		case errors.As(err, &why) && why.Code == CodeNodeAccess:
+			refused = why
+		case errors.As(err, &why) && why.Code == CodePod:
+		default:
+			return nil, err
+		}
+	}
+	if len(offered) == 0 {
+		return nil, refused
+	}
+	return offered, nil
+}
+
+// Choose settles which pod of the last list the shell opens in: that one, and not another that would
+// take its name. It returns the target with its pod.
+func (c *Client) Choose(name string) (kubetarget.Target, error) {
+	uid, ok := c.offered[name]
+	if !ok {
+		return kubetarget.Target{}, &Refusal{Code: CodeNotChosen, Detail: "not one of the pods offered"}
+	}
+	c.target.Pod, c.chosen = name, uid
+	return c.target, nil
 }
 
 func (p *podObject) judge(target kubetarget.Target) (Pod, error) {
 	unavailable := func(detail string) (Pod, error) { return Pod{}, &Refusal{Code: CodePod, Detail: detail} }
 	if p.Kind != "Pod" || p.Metadata.Name != target.Pod || p.Metadata.Namespace != target.Namespace || p.Metadata.UID == "" {
 		return Pod{}, &Refusal{Code: CodeAnswer, Detail: "not the pod that was asked for"}
+	}
+	if !target.Selects(p.Metadata.Labels) {
+		return unavailable("the pod is not of the selection")
 	}
 	if p.Metadata.DeletionTimestamp != nil {
 		return unavailable("the pod is being deleted")

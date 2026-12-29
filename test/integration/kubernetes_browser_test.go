@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// ADR-0238 (a), in Chromium: both applications as the Gateway serves them, under its own policy, to a
+// ADR-0238, in Chromium: both applications as the Gateway serves them, under its own policy, to a
 // real cluster through the real services over mutual TLS.
 func TestKubernetesShell_InAHeadlessBrowser_AcrossRealProcesses(t *testing.T) {
 	root := repoRoot(t)
@@ -74,6 +74,27 @@ func TestKubernetesShell_InAHeadlessBrowser_AcrossRealProcesses(t *testing.T) {
 		openInPortal(refused)
 		page.waitTrue("the reason", shows("Ce conteneur peut agir sur le nœud du cluster, et ce compte n'y est pas autorisé."), 30*time.Second)
 		page.screenshot(page.dump, "kubernetes-refused.png")
+	})
+
+	t.Run("the pod is chosen in the portal", func(t *testing.T) {
+		picked := rig.session(rig.account("picked", func(body, kubernetes map[string]any) {
+			delete(kubernetes, "pod")
+			kubernetes["podSelector"], body["initialSecret"] = "app=web", []byte(rig.cluster.token(t, "picker"))
+		}))
+		openInPortal(picked)
+		page.waitTrue("the pods", shows("Dans quel pod ouvrir le shell ?"), 30*time.Second)
+		if got := evalString(t, page, `[...document.querySelectorAll('[aria-label="Dans quel pod ouvrir le shell ?"] button')].map((b) => b.innerText.trim()).join()`); got != "web-0,web-1" {
+			t.Fatalf("offered %q", got)
+		}
+		injectPortalAxe(t, page, root)
+		if found := evalString(t, page, `(async () => JSON.stringify((await axe.run(document.querySelector('section[aria-labelledby="portal-terminal-title"]'))).violations.map((v) => [v.id, v.nodes.map((n) => n.target + " " + n.failureSummary)])))()`); found != "[]" {
+			t.Errorf("accessibility: %s", found)
+		}
+		page.screenshot(page.dump, "kubernetes-choose.png")
+		page.clickButton("web-1")
+		page.waitTrue("the terminal", terminalPaneReady(1), 30*time.Second)
+		line("echo picked-$(hostname)")
+		page.waitTrue("the pod's answer", terminalPaneShows(1, "picked-web-1"), 15*time.Second)
 	})
 
 	created := "acc_0_k8s_form_" + rig.run // first in the list, which shows twenty

@@ -65,6 +65,36 @@ func FuzzPod(f *testing.F) {
 	})
 }
 
+// Whatever the cluster lists: what is offered carries the label, runs, and has no way to its node.
+func FuzzPodList(f *testing.F) {
+	const pod = `{"metadata":{"name":"web-0","namespace":"shop","uid":"u","labels":{"app":"web"}},"spec":{"containers":[{"name":"app"}]},"status":{"phase":"Running","containerStatuses":[{"name":"app","state":{"running":{}}}]}}`
+	f.Add([]byte(`{"kind":"PodList","items":[` + pod + `]}`))
+	f.Add([]byte(`{"kind":"PodList","items":[` + pod + `,` + pod + `]}`))
+	f.Add([]byte(`{"kind":"PodList","items":[{"metadata":{"name":"../x"}}]}`))
+	f.Add([]byte(`{"kind":"PodList","items":[]}`))
+	target := kubetarget.Target{Namespace: "shop", PodSelector: "app=web", Container: "app"}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var list podList
+		if json.Unmarshal(data, &list) != nil {
+			return
+		}
+		offered, err := list.judge(target)
+		var refusal *Refusal
+		if (err == nil) != (len(offered) > 0) || err != nil && (!errors.As(err, &refusal) || refusal.Code == "") {
+			t.Fatalf("%v %v", offered, err)
+		}
+		for name, uid := range offered {
+			found := false
+			for _, p := range list.Items {
+				found = found || p.Metadata.Name == name && p.Metadata.UID == uid && uid != "" && p.Metadata.Labels["app"] == "web" && p.Metadata.Namespace == "shop" && p.Status.Phase == "Running" && !p.Spec.HostPID
+			}
+			if !found {
+				t.Fatalf("%s offered %s", data, name)
+			}
+		}
+	})
+}
+
 // Whatever rights the cluster lists: those that pass name nothing but pods, their shells and what an
 // account asks about itself.
 func FuzzRights(f *testing.F) {

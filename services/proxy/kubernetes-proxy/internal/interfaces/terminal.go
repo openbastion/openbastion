@@ -42,6 +42,8 @@ type Shells struct {
 	BytesPerSecond int64
 	// OpenTimeout bounds the opening of a shell. Zero is DefaultOpenTimeout.
 	OpenTimeout time.Duration
+	// ChoiceTimeout bounds the choice of a pod. Zero is that of the contract.
+	ChoiceTimeout time.Duration
 
 	mu      sync.Mutex
 	next    uint64
@@ -158,8 +160,13 @@ type opened struct {
 
 // relay opens the shell of the account, and carries the terminal until either side ends, or ctx does.
 func (s *Shells) relay(ctx, connCtx context.Context, conn *websocket.Conn, sessionID string, cred *proxycore.Credential, tap *proxycore.RecordingTap) error {
-	o, err := s.openShell(ctx, sessionID, cred)
+	o, err := s.openShell(ctx, sessionID, cred, func(ctx context.Context, pods []string, cut bool) (string, error) {
+		return s.choosePod(ctx, connCtx, conn, pods, cut)
+	})
 	cred.Purge() // the cluster has taken it, or never will
+	if errors.Is(err, errLeft) && context.Cause(ctx) == nil {
+		return nil
+	}
 	if err != nil {
 		return s.notOpened(ctx, sessionID, err)
 	}
@@ -180,14 +187,64 @@ func (s *Shells) relay(ctx, connCtx context.Context, conn *websocket.Conn, sessi
 	return err
 }
 
+// errLeft: the operator closed the terminal instead of choosing a pod.
+var errLeft = errors.New("closed before a pod was chosen")
+
+// choosePod asks the operator for one of pods, and returns the answer: whether it was offered is for the
+// caller to check. As in relay, the connection is read with its own context.
+func (s *Shells) choosePod(ctx, connCtx context.Context, conn *websocket.Conn, pods []string, cut bool) (string, error) {
+	timeout := s.ChoiceTimeout
+	if timeout <= 0 {
+		timeout = terminalstream.PodChoiceTimeoutSeconds * time.Second
+	}
+	offer, err := json.Marshal(terminalstream.NewPodOffer(pods, cut))
+	if err != nil {
+		return "", err
+	}
+	writeCtx, cancel := context.WithTimeout(ctx, auditTimeout)
+	err = conn.Write(writeCtx, websocket.MessageText, offer)
+	cancel()
+	if err != nil {
+		return "", errLeft
+	}
+	type answer struct {
+		pod string
+		err error
+	}
+	answered := make(chan answer, 1)
+	go func() {
+		kind, data, err := conn.Read(connCtx)
+		if err != nil {
+			answered <- answer{err: errLeft}
+			return
+		}
+		choice, err := terminalstream.DecodePodChoice(data)
+		if err != nil || kind != websocket.MessageText {
+			err = &cluster.Refusal{Code: cluster.CodeNotChosen, Detail: "not a choice"}
+		}
+		answered <- answer{choice.Pod, err}
+	}()
+	late := time.NewTimer(timeout)
+	defer late.Stop()
+	select {
+	case a := <-answered:
+		return a.pod, a.err
+	case <-late.C:
+		return "", &cluster.Refusal{Code: cluster.CodeNotChosen, Detail: "no answer in time"}
+	case <-ctx.Done():
+		return "", context.Cause(ctx)
+	}
+}
+
 // openShell checks the token, the pod, opens the shell, and checks that the pod is still the same one:
 // exec names a pod, and not which one it was (ADR-0238 §9).
-func (s *Shells) openShell(ctx context.Context, sessionID string, cred *proxycore.Credential) (*opened, error) {
+func (s *Shells) openShell(ctx context.Context, sessionID string, cred *proxycore.Credential, choose func(ctx context.Context, pods []string, cut bool) (string, error)) (*opened, error) {
 	timeout := s.OpenTimeout
 	if timeout <= 0 {
 		timeout = DefaultOpenTimeout
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	session := ctx
+	ctx, cancel := context.WithTimeout(session, timeout)
 	defer cancel()
 	configuration := func(why string) error { return &cluster.Refusal{Code: cluster.CodeConfiguration, Detail: why} }
 	var target kubetarget.Target
@@ -203,6 +260,22 @@ func (s *Shells) openShell(ctx context.Context, sessionID string, cred *proxycor
 	if err != nil {
 		return nil, err
 	}
+	if target.Pod == "" {
+		pods, cut, err := client.ListPods(ctx)
+		if err != nil {
+			return nil, err
+		}
+		name, err := choose(session, pods, cut)
+		if err != nil {
+			return nil, err
+		}
+		if target, err = client.Choose(name); err != nil {
+			return nil, err
+		}
+		again, done := context.WithTimeout(session, timeout) // the operator's time is not the cluster's
+		defer done()
+		ctx = again
+	}
 	pod, err := client.ReadPod(ctx)
 	if err != nil {
 		return nil, err
@@ -214,6 +287,9 @@ func (s *Shells) openShell(ctx context.Context, sessionID string, cred *proxycor
 	o := &opened{shell: shell, output: newGate(), pumped: make(chan error, 1), pod: map[string]string{
 		"namespace": target.Namespace, "pod": target.Pod, "pod_uid": pod.UID, "container": target.Container, "service_account": pod.ServiceAccount,
 	}}
+	if target.PodSelector != "" {
+		o.pod["pod_selector"] = target.PodSelector
+	}
 	if pod.NodeAccess != "" {
 		o.pod["node_access"] = pod.NodeAccess
 	}

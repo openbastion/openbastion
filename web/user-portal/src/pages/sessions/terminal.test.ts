@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { MAX_FRAME_BYTES, PASTE_PREVIEW_CHARS, pasteNeedsConfirmation, pastePreview, safeProgramStatusText, safeTerminalLink, terminalAttachSocket, terminalInputFrames, terminalWebSocketURL, validTerminalAttach, validTerminalAttachAck, validTerminalAttachTicket, terminalEnd, terminalEnds, describeEnd } from "@openbastion/terminal";
+import { MAX_FRAME_BYTES, PASTE_PREVIEW_CHARS, pasteNeedsConfirmation, pastePreview, safeProgramStatusText, safeTerminalLink, terminalAttachSocket, terminalInputFrames, terminalWebSocketURL, validPodOffer, validTerminalAttach, validTerminalAttachAck, validTerminalAttachTicket, terminalEnd, terminalEnds, describeEnd } from "@openbastion/terminal";
 import { validSnippet, validSnippetList, validSnippetListResponse } from "./terminal";
 
 const id = "a".repeat(32);
@@ -46,6 +46,13 @@ describe("ADR-0201 terminal transport contract", () => {
     const ack = (protocol: string) => JSON.stringify({ type: "attached", protocol, channel: "terminal", attachId: id });
     expect(validTerminalAttachAck(ack("kubernetes"), pod)).toBe(true);
     expect(validTerminalAttachAck(ack("ssh"), pod)).toBe(false);
+  });
+
+  it("asks for a pod in a Kubernetes terminal only", () => {
+    const offer = (protocol: string) => JSON.stringify({ type: "choose-pod", protocol, channel: "terminal", pods: ["web-0"], cut: false });
+    expect(validPodOffer(offer("kubernetes"), { protocol: "kubernetes" })).toEqual({ pods: ["web-0"], cut: false });
+    expect(validPodOffer(offer("ssh"), { protocol: "ssh" })).toBeNull();
+    expect(validPodOffer(offer("kubernetes"), { protocol: "ssh" })).toBeNull();
   });
 
   it("explains only the ends of the closed list, and only those of a pod", () => {

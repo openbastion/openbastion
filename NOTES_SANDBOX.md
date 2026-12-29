@@ -8658,3 +8658,13 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : terminal à un seul volet dans l'Admin UI, pour Kubernetes seulement ; 100 shells par instance ; 1 Mio/s ; 15 s pour ouvrir ; liste des accès au nœud plus stricte que l'ADR.
 - **Limites** : dans l'ADR et `docs/security/known-limitations.md`. Entrer dans un pod donne les droits de ce pod, et un programme peut survivre à la coupure. Aucun cluster géré ni OpenShift essayé. L'image Docker n'a pas pu être construite sur cette machine (pas d'accès aux modules depuis BuildKit) ; le fichier Compose est validé par `docker compose config`, le reste revient à la CI.
 - **Reste** : sélection par étiquettes (b), politiques de commande (c).
+
+## 29 décembre 2026 — Le pod se choisit par étiquettes (ADR-0238 b)
+
+- **Livré**, incrément (b) : un compte Kubernetes désigne un pod par son nom **ou** des pods par leurs étiquettes. L'opérateur choisit alors dans la liste que montre le proxy, au portail comme dans l'Admin UI. Aucune migration, aucune variable, aucune dépendance nouvelle.
+- **Prouvé contre un vrai k3s v1.34.2**, par processus réels sous mTLS et dans Chromium : le shell s'ouvre dans le pod choisi ; un pod sans l'étiquette, et un pod étiqueté qui atteint son nœud, tous deux nommés à la main, sont refusés alors que le jeton permettrait de les ouvrir ; session terminée pendant le choix ; jeton qui ne peut pas lister ; aucun défaut trouvé par axe dans l'écran de choix. Contre un faux cluster : homonyme recréé, étiquette retirée avant ou pendant l'ouverture, liste hostile, choix trop tardif, onglet fermé.
+- **Suites** : Admin UI 875 tests, User Portal 429. **Mutations** : 70, dont 69 tuées ; quatre avaient d'abord survécu par manque de tests, ajoutés. Celle qui reste est une garde de course entre deux fins simultanées. Nouveau fuzzer `FuzzPodList` : 864 660 exécutions sans défaut.
+- **Choix renversables** : égalités seulement, 8 étiquettes et 100 pods au plus ; une minute pour choisir ; toujours demander, même avec un seul pod ; ne montrer que les noms, et seulement ceux qui peuvent s'ouvrir.
+- **Limites** : le jeton d'un compte par étiquettes ouvre tout le namespace, qui est la vraie frontière ; qui peut étiqueter un pod peut l'ajouter à la liste. Au-delà de 100 pods, la liste est coupée, sans recherche.
+- **Deux tests instables corrigés au passage** (PR de l'incrément (a)) : `docker exec` lancé pendant que k3s prépare ses cgroups, et un ticket commençant par « - » lu comme une option par `mongosh`.
+- **Reste** : politiques de commande (c).

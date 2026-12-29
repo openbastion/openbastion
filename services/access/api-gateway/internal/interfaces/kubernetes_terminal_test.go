@@ -222,3 +222,102 @@ func TestConnect_AKubernetesSessionHasNoOtherWayIn(t *testing.T) {
 		}
 	}
 }
+
+const podOffer = `{"type":"choose-pod","protocol":"kubernetes","channel":"terminal","pods":["web-0","web-1"],"cut":true}`
+
+// ADR-0238 §8: the offer and the choice cross, each in its exact form, then the terminal is as any other.
+func TestKubernetesTerminal_ThePodIsChosenThroughTheGateway(t *testing.T) {
+	name := strings.Repeat("a", 253)
+	browser, _, _ := kubernetesTerminal(t, func(ctx context.Context, conn *websocket.Conn) {
+		_ = conn.Write(ctx, websocket.MessageText, []byte(" "+podOffer))
+		_, choice, _ := conn.Read(ctx)
+		if string(choice) == `{"type":"choose-pod","pod":"`+name+`"}` {
+			_ = conn.Write(ctx, websocket.MessageText, []byte(kubernetesReady))
+		}
+		_, data, _ := conn.Read(ctx)
+		_ = conn.Write(ctx, websocket.MessageBinary, append([]byte("echo "), data...))
+		<-ctx.Done()
+	})
+	if got, _ := browserReads(t, browser); got != podOffer {
+		t.Fatalf("offered %s", got)
+	}
+	if err := browser.Write(context.Background(), websocket.MessageText, []byte(`{ "pod":"`+name+`","type":"choose-pod"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := browserReads(t, browser); !strings.HasPrefix(got, `{"type":"attached"`) {
+		t.Fatalf("attached: %s", got)
+	}
+	long := strings.Repeat("x", 4000) // the limits of a choice are no longer those of the terminal
+	if err := browser.Write(context.Background(), websocket.MessageBinary, []byte(long)); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := browserReads(t, browser); got != "echo "+long {
+		t.Fatalf("read %d bytes", len(got))
+	}
+}
+
+func TestKubernetesTerminal_WhatIsNoChoiceDoesNotCross(t *testing.T) {
+	for _, bad := range []string{`{"type":"choose-pod","pod":"../secrets"}`, `{"type":"choose-pod","pod":"web-0","namespace":"bank"}`, `{"type":"resize","cols":80,"rows":24}`} {
+		got := make(chan string, 1)
+		browser, _, _ := kubernetesTerminal(t, func(ctx context.Context, conn *websocket.Conn) {
+			_ = conn.Write(ctx, websocket.MessageText, []byte(podOffer))
+			_, data, _ := conn.Read(ctx)
+			got <- string(data)
+		})
+		browserReads(t, browser)
+		if err := browser.Write(context.Background(), websocket.MessageText, []byte(bad)); err != nil {
+			t.Fatal(err)
+		}
+		if _, closed := browserReads(t, browser); closed.Code == 0 {
+			t.Errorf("%s: still open", bad)
+		}
+		if data := <-got; data != "" {
+			t.Errorf("%s reached the proxy as %s", bad, data)
+		}
+	}
+	// An offer the proxy badly wrote is not shown, and nothing follows one but the choice.
+	for _, frames := range [][]string{{strings.Replace(podOffer, "web-1", "<b>", 1)}, {podOffer, podOffer}, {podOffer, kubernetesReady}} {
+		browser, _, _ := kubernetesTerminal(t, func(ctx context.Context, conn *websocket.Conn) {
+			for _, frame := range frames {
+				_ = conn.Write(ctx, websocket.MessageText, []byte(frame))
+			}
+			_, _, _ = conn.Read(ctx)
+		})
+		if len(frames) == 2 {
+			browserReads(t, browser)
+		}
+		if got, closed := browserReads(t, browser); got != "" || closed.Reason != "SSH proxy not ready" {
+			t.Errorf("%d frames: %q %+v", len(frames), got, closed)
+		}
+	}
+}
+
+// Whoever ends it while the operator chooses, the operator is told why.
+func TestKubernetesTerminal_AChoiceCutShortSaysWhy(t *testing.T) {
+	proxy := func(reason string) func(context.Context, *websocket.Conn) {
+		return func(ctx context.Context, conn *websocket.Conn) {
+			_ = conn.Write(ctx, websocket.MessageText, []byte(podOffer))
+			if reason != "" {
+				time.Sleep(200 * time.Millisecond)
+				_ = conn.Close(websocket.StatusPolicyViolation, reason)
+				return
+			}
+			<-ctx.Done()
+		}
+	}
+	for _, reason := range []string{"pod_not_chosen", "session_revoked"} {
+		browser, dialer, _ := kubernetesTerminal(t, proxy(reason))
+		browserReads(t, browser)
+		if reason == "session_revoked" && !dialer.gateway.revokeWebTerminals(context.Background(), "s") {
+			t.Fatal("not revoked")
+		}
+		if got, closed := browserReads(t, browser); got != "" || closed.Reason != reason {
+			t.Errorf("%s: %q %+v", reason, got, closed)
+		}
+	}
+	browser, _, _ := kubernetesTerminalUntil(t, time.Now().Add(1500*time.Millisecond), proxy(""))
+	browserReads(t, browser)
+	if got, closed := browserReads(t, browser); got != "" || closed.Reason != "session_expired" {
+		t.Errorf("expired: %q %+v", got, closed)
+	}
+}

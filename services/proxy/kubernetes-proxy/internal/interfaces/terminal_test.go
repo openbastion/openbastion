@@ -634,3 +634,171 @@ func TestEstablish_SaysNothingOfTheTarget_AndNeedsTheProxyOn(t *testing.T) {
 type downGate struct{}
 
 func (downGate) Ready(context.Context) error { return errors.New("down") }
+
+// choosing is a bench whose account selects its pods, web-0 and web-1, by their label.
+func choosing(t *testing.T) *bench {
+	b := newBench(t)
+	const labels = `{"app":"web"}`
+	target := b.cluster.Target
+	target.Pod, target.PodSelector = "", "app=web"
+	b.vault.fetched.TargetSpec, _ = json.Marshal(target)
+	b.cluster.List = []string{clustertest.Labelled("web-1", "uid-1", labels, ""), clustertest.Labelled("web-0", "uid-0", labels, ""), clustertest.Labelled("db-0", "uid-2", `{"app":"db"}`, "")}
+	b.cluster.Others = []string{"web-1", "db-0"}
+	b.cluster.Pods = []string{clustertest.Single("web-1", "uid-1", labels)}
+	return b
+}
+
+const offer = `{"type":"choose-pod","protocol":"kubernetes","channel":"terminal","pods":["web-0","web-1"],"cut":false}`
+
+// offered opens a terminal up to the choice.
+func (b *bench) offered(session string, ttl int) *terminal {
+	b.t.Helper()
+	term, err := b.attach(b.ticket(session, ttl))
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	if kind, data, err := term.read(); err != nil || kind != websocket.MessageText || data != offer {
+		b.t.Fatalf("offered %q %v; %s", data, err, b.audit.all())
+	}
+	return term
+}
+
+func (t *terminal) say(text string) {
+	t.t.Helper()
+	if err := t.conn.Write(context.Background(), websocket.MessageText, []byte(text)); err != nil {
+		t.t.Fatal(err)
+	}
+}
+
+// asked says whether anything but the rights and the list was asked of the cluster.
+func (b *bench) askedMore() bool { return len(b.cluster.Requests()) > 2 }
+
+// ADR-0238 §8: the operator chooses in the list, and the shell opens there.
+func TestTerminal_ThePodIsChosenInTheList(t *testing.T) {
+	b := choosing(t)
+	term := b.offered("s1", 600)
+	time.Sleep(50 * time.Millisecond)
+	if b.askedMore() || b.audit.all() != "" {
+		t.Fatalf("before the choice: %v, %s", b.cluster.Requests(), b.audit.all())
+	}
+	term.say(`{"type":"choose-pod","pod":"web-1"}`)
+	if _, data, err := term.read(); err != nil || !strings.Contains(data, `"ready"`) {
+		t.Fatalf("%q %v; %s", data, err, b.audit.all())
+	}
+	term.see("/ # ")
+	term.typeIn("id\r")
+	term.see("id\r")
+	if got := b.audit.all(); got != "opened container=app namespace=shop pod=web-1 pod_selector=app=web pod_uid=uid-1 service_account=web" {
+		t.Errorf("audit %q", got)
+	}
+	if got := b.recorder.all(); !strings.HasPrefix(got, "kubernetes shell in shop/web-1 container app;") || !strings.HasSuffix(got, "; id") {
+		t.Errorf("recorded %q", got)
+	}
+	if got := strings.Join(b.cluster.Requests()[2:], ","); got != "GET /api/v1/namespaces/shop/pods/web-1,GET /api/v1/namespaces/shop/pods/web-1/exec,GET /api/v1/namespaces/shop/pods/web-1" {
+		t.Errorf("asked %s", got)
+	}
+}
+
+// A pod that was not offered does not open, even named by hand; nor does anything that is no choice.
+func TestTerminal_WhatIsNotInTheListDoesNotOpen(t *testing.T) {
+	for name, tc := range map[string]struct {
+		kind   websocket.MessageType
+		text   string
+		detail string
+	}{
+		"another pod of the namespace": {websocket.MessageText, `{"type":"choose-pod","pod":"db-0"}`, "not one of the pods offered"},
+		"a pod that does not exist":    {websocket.MessageText, `{"type":"choose-pod","pod":"web-9"}`, "not one of the pods offered"},
+		"another namespace":            {websocket.MessageText, `{"type":"choose-pod","pod":"web-1","namespace":"bank"}`, "not a choice"},
+		"a path":                       {websocket.MessageText, `{"type":"choose-pod","pod":"web-1/exec"}`, "not a choice"},
+		"a resize":                     {websocket.MessageText, `{"type":"resize","cols":80,"rows":24}`, "not a choice"},
+		"a key typed":                  {websocket.MessageBinary, `{"type":"choose-pod","pod":"web-1"}`, "not a choice"},
+	} {
+		b := choosing(t)
+		term := b.offered("s1", 600)
+		if err := term.conn.Write(context.Background(), tc.kind, []byte(tc.text)); err != nil {
+			t.Fatal(err)
+		}
+		if got := term.end(); got != "pod_not_chosen" {
+			t.Errorf("%s: ended %q", name, got)
+		}
+		b.eventually(name, func() bool {
+			return b.audit.all() == "refused detail="+tc.detail+" reason=pod_not_chosen; session.terminate false"
+		})
+		if b.askedMore() {
+			t.Errorf("%s: asked %v", name, b.cluster.Requests())
+		}
+	}
+}
+
+func TestTerminal_ThePodChosenMustStillBeTheOneOffered(t *testing.T) {
+	for name, tc := range map[string]struct {
+		pods  []string
+		code  string
+		typed string
+	}{
+		"replaced since the list":           {[]string{clustertest.Single("web-1", "uid-9", `{"app":"web"}`)}, "pod_replaced", ""},
+		"its label gone since the list":     {[]string{clustertest.Single("web-1", "uid-1", `{"app":"db"}`)}, "pod_unavailable", ""},
+		"its label gone during the opening": {[]string{clustertest.Single("web-1", "uid-1", `{"app":"web"}`), clustertest.Single("web-1", "uid-1", `{}`)}, "pod_unavailable", "\x03\x04"},
+	} {
+		b := choosing(t)
+		b.cluster.Pods = tc.pods
+		term := b.offered("s1", 600)
+		term.say(`{"type":"choose-pod","pod":"web-1"}`)
+		if got := term.end(); got != tc.code || b.cluster.Typed() != tc.typed {
+			t.Errorf("%s: ended %q, typed %q", name, got, b.cluster.Typed())
+		}
+		if got := b.audit.all(); strings.Contains(got, "opened") {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+}
+
+// Whatever ends the session while the operator chooses is said, and nothing opens afterwards.
+func TestTerminal_AChoiceThatDoesNotCome(t *testing.T) {
+	for name, tc := range map[string]struct {
+		ttl   int
+		do    func(*bench, *terminal)
+		code  string
+		audit string
+	}{
+		"too late": {600, func(*bench, *terminal) {}, "pod_not_chosen", "refused detail=no answer in time reason=pod_not_chosen; session.terminate false"},
+		"revoked": {600, func(b *bench, _ *terminal) {
+			b.post("/internal/v1/revoke-session", `{"session_id":"s1","ttl_seconds":60}`)
+		}, codeRevoked,
+			"session.revoked true; session.terminate true"},
+		"expired":        {1, func(*bench, *terminal) {}, codeExpired, "session.expire true; session.terminate true"},
+		"stopped":        {600, func(b *bench, _ *terminal) { b.shells.Stop(context.Background()) }, codeStopping, "session.terminate false"},
+		"the tab closed": {600, func(_ *bench, term *terminal) { _ = term.conn.CloseNow() }, "", "session.terminate true"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b := choosing(t)
+			if name == "too late" {
+				b.shells.ChoiceTimeout = 300 * time.Millisecond
+			}
+			term := b.offered("s1", tc.ttl)
+			tc.do(b, term)
+			if tc.code != "" {
+				if got := term.end(); got != tc.code {
+					t.Errorf("ended %q", got)
+				}
+			}
+			b.eventually("the end", func() bool { return b.audit.all() == tc.audit })
+			if b.askedMore() {
+				t.Errorf("asked %v", b.cluster.Requests())
+			}
+		})
+	}
+}
+
+// The time the operator takes is not taken from the cluster's.
+func TestTerminal_ASlowChoiceStillOpens(t *testing.T) {
+	b := choosing(t)
+	b.shells.OpenTimeout = 700 * time.Millisecond
+	term := b.offered("s1", 600)
+	time.Sleep(900 * time.Millisecond)
+	term.say(`{"type":"choose-pod","pod":"web-1"}`)
+	if _, data, err := term.read(); err != nil || !strings.Contains(data, `"ready"`) {
+		t.Fatalf("%q %v; %s", data, err, b.audit.all())
+	}
+}

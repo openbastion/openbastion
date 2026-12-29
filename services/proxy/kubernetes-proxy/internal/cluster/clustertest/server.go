@@ -49,10 +49,17 @@ type Server struct {
 	Rights string
 	// Pods are the answers to the reads of the pod, in order; the last one goes on.
 	Pods []string
+	// List are the pods of the namespace, as Pod writes them; the answer keeps none back.
+	List []string
+	// Continue is what the list says of the pods it leaves out.
+	Continue string
 	// Before, when set, answers instead, if it returns true.
 	Before func(w http.ResponseWriter, r *http.Request) bool
 	// Exec serves the shell. Nil is a shell that echoes, ends on "exit\r", and on Ctrl-D.
 	Exec func(ctx context.Context, conn *websocket.Conn)
+
+	// Others are the names that are served as web-0 is: Pods say what they are.
+	Others []string
 
 	mu       sync.Mutex
 	requests []string
@@ -119,7 +126,13 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"kind":"Status"}`, http.StatusUnauthorized)
 		return
 	}
-	switch r.Method + " " + r.URL.Path {
+	path := r.URL.Path
+	for _, name := range s.Others {
+		path = strings.Replace(path, "/pods/"+name, "/pods/web-0", 1)
+	}
+	switch r.Method + " " + path {
+	case "GET /api/v1/namespaces/shop/pods":
+		_, _ = fmt.Fprintf(w, `{"kind":"PodList","metadata":{"continue":%q},"items":[%s]}`, s.Continue, strings.Join(s.List, ","))
 	case "POST /apis/authorization.k8s.io/v1/selfsubjectrulesreviews":
 		w.WriteHeader(http.StatusCreated)
 		_, _ = io.WriteString(w, s.Rights)
@@ -187,4 +200,15 @@ func (s *Server) Echo(ctx context.Context, conn *websocket.Conn, obeys bool) {
 			return
 		}
 	}
+}
+
+// Labelled is a running pod of that name, with labels as JSON.
+func Labelled(name, uid, labels, more string) string {
+	pod := strings.Replace(Pod(uid, "", more), `"name":"web-0"`, fmt.Sprintf(`"name":%q,"labels":%s`, name, labels), 1)
+	return strings.Replace(pod, `"kind":"Pod",`, "", 1) // as the items of a list are written
+}
+
+// Single is Labelled as the cluster answers it alone.
+func Single(name, uid, labels string) string {
+	return strings.Replace(Labelled(name, uid, labels, ""), "{", `{"kind":"Pod",`, 1)
 }

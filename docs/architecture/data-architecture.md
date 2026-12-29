@@ -652,7 +652,7 @@ CREATE INDEX IF NOT EXISTS sessions_after_use_owed_idx ON sessions (id) WHERE af
 
 ### Comptes Kubernetes (ADR-0238)
 
-`services/vault/password-vault/migrations/023_kubernetes_accounts.sql` ajoute à `privileged_accounts` une colonne `kubernetes` (JSONB) : l'autorité et le nom du cluster, le namespace, le pod, le conteneur, le shell, et l'accès au nœud, refusé par défaut. Elle est exigée pour ce protocole et `NULL` pour les autres. Le jeton est chiffré comme tout secret. Les comptes existants ne changent pas.
+`services/vault/password-vault/migrations/023_kubernetes_accounts.sql` ajoute à `privileged_accounts` une colonne `kubernetes` (JSONB) : l'autorité et le nom du cluster, le namespace, le pod (`pod`) ou les étiquettes de ceux au choix (`podSelector`, l'un ou l'autre, contrôlé par le Vault à l'écriture et à la lecture), le conteneur, le shell, et l'accès au nœud, refusé par défaut. Elle est exigée pour ce protocole et `NULL` pour les autres. Le jeton est chiffré comme tout secret. Les comptes existants ne changent pas.
 
 Aucune table nouvelle côté enregistrement : une ligne tapée dans un pod est une entrée de `session_command_entries`, comme en SSH.
 

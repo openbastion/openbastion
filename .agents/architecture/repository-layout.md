@@ -28,7 +28,7 @@ services/
   proxy/ssh-proxy/               premier proxy réel (golang.org/x/crypto/ssh) ; sshcodec/
   proxy/rdp-vnc-proxy/           proxy écran VNC et RDP (RDP ouvert par défaut, ADR-0088) ; internal/engine/
   proxy/database-proxy/          atelier de base de données (ADR-0237) ; PostgreSQL, MySQL, MariaDB, Redis, Valkey, MongoDB, SQL Server ; internal/engine/, internal/pgclient/, internal/mysqlclient/, internal/redisclient/, internal/mongoclient/, internal/tdsclient/
-  proxy/kubernetes-proxy/        shell enregistré dans un pod (ADR-0238), éteint par défaut ; internal/cluster/ : les trois requêtes vers le cluster
+  proxy/kubernetes-proxy/        shell enregistré dans un pod (ADR-0238), éteint par défaut ; internal/cluster/ : les quatre requêtes vers le cluster
   vault/password-vault/          comptes, secrets (chiffrés), scopes à usage unique
   recording-audit/
     audit-service/               journal chaîné par hash, signé

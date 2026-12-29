@@ -442,6 +442,20 @@ describe("a shell in a pod (ADR-0238)", () => {
     expect(button(/Rouvrir/)).toBeTruthy();
   });
 
+  it("asks in which pod to open, then opens there", async () => {
+    render(<Portal api={pod().api} />);
+    await waitFor(() => expect(mocks.sockets).toHaveLength(1));
+    await act(async () => { mocks.sockets[0].open(); mocks.sockets[0].message(JSON.stringify({ type: "choose-pod", protocol: "kubernetes", channel: "terminal", pods: ["web-0", "web-1"], cut: true })); });
+    const group = await screen.findByRole("group", { name: "Dans quel pod ouvrir le shell ?" });
+    expect(group.textContent).toContain("Seuls 2 pods sont montrés");
+    expect(mocks.attaches).toHaveLength(0);
+    fireEvent.click(button(/^web-1$/));
+    expect(mocks.sockets[0].sent.at(-1)).toBe(JSON.stringify({ type: "choose-pod", pod: "web-1" }));
+    expect(screen.queryByRole("group", { name: "Dans quel pod ouvrir le shell ?" })).toBeNull();
+    await act(async () => mocks.sockets[0].message(ack("kubernetes")));
+    await waitFor(() => expect(mocks.attaches).toHaveLength(1));
+  });
+
   it("says why it did not open, and refuses the acknowledgement of another protocol", async () => {
     render(<Portal api={pod().api} />);
     await waitFor(() => expect(mocks.sockets).toHaveLength(1));

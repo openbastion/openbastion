@@ -70,6 +70,31 @@ export function validTerminalAttachAck(data: unknown, { attachId, protocol }: Pi
   } catch { return false; }
 }
 
+/** The pods the proxy offers before it opens anything (ADR-0238 §8), as pkg/terminalstream bounds them. */
+export interface PodOffer {
+  pods: string[];
+  // The selection has more pods than these.
+  cut: boolean;
+}
+
+const MAX_PODS = 100;
+const podName = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$/;
+
+export function validPodOffer(data: unknown, { protocol }: Pick<TerminalAttach, "protocol">): PodOffer | null {
+  if (protocol !== "kubernetes" || typeof data !== "string" || data.length > 32 * 1024) return null;
+  try {
+    const value: unknown = JSON.parse(data);
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    const v = value as Record<string, unknown>;
+    if (!onlyKeys(v, ["type", "protocol", "channel", "pods", "cut"]) || v.type !== "choose-pod" || v.protocol !== protocol || v.channel !== "terminal" || typeof v.cut !== "boolean") return null;
+    if (!Array.isArray(v.pods) || v.pods.length === 0 || v.pods.length > MAX_PODS || new Set(v.pods).size !== v.pods.length) return null;
+    if (!v.pods.every((name) => typeof name === "string" && name.length <= 253 && podName.test(name))) return null;
+    return { pods: v.pods as string[], cut: v.cut };
+  } catch { return null; }
+}
+
+export const podChoice = (pod: string): string => JSON.stringify({ type: "choose-pod", pod });
+
 // One binary frame of a terminal, as the Gateway bounds it (pkg/terminalstream, MaxFrameBytes).
 export const MAX_FRAME_BYTES = 64 * 1024;
 
