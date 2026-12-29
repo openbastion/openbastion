@@ -274,6 +274,7 @@ func TestPostgresFlow_TwoInstallations_NothingOfOneOpensTheOther(t *testing.T) {
 				}
 				before := state()
 				checked := 0
+				dsn, password := withPassword(t, other.dsn)
 				for service, env := range mine.env {
 					if service == mtls.SSHProxy {
 						continue // it has no database
@@ -281,13 +282,13 @@ func TestPostgresFlow_TwoInstallations_NothingOfOneOpensTheOther(t *testing.T) {
 					checked++
 					ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 					cmd := exec.CommandContext(ctx, mine.bins[service])
-					cmd.Env = append(append(buildEnv(root), "PORT=21199"), mine.p.env(service, append(env, "DATABASE_URL="+other.dsn)...)...)
+					cmd.Env = append(append(buildEnv(root), "PORT=21199"), mine.p.env(service, append(env, "DATABASE_URL="+dsn)...)...)
 					out, err := cmd.CombinedOutput()
 					cancel()
 					if err == nil || ctx.Err() == context.DeadlineExceeded || !strings.Contains(string(out), `belongs to another installation: it is "`+other.name+`"`) {
 						t.Errorf("%s: %v\n%s", service, err, out)
 					}
-					if strings.Contains(string(out), url.UserPassword("", passwordOf(t, other.dsn)).String()) {
+					if strings.Contains(string(out), ":"+password+"@") {
 						t.Errorf("%s wrote the password of the database", service)
 					}
 				}
@@ -348,14 +349,20 @@ func TestPostgresFlow_TwoInstallations_NothingOfOneOpensTheOther(t *testing.T) {
 	}
 }
 
-func passwordOf(t *testing.T, dsn string) string {
+// withPassword is dsn with the password in it. A server that asks for none, as on a local socket,
+// is given one that it ignores: the test then has something to look for.
+func withPassword(t *testing.T, dsn string) (string, string) {
 	t.Helper()
 	u, err := url.Parse(dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pw, _ := u.User.Password()
-	return pw
+	if pw, ok := u.User.Password(); ok && pw != "" {
+		return dsn, u.User.String()[strings.Index(u.User.String(), ":")+1:]
+	}
+	const canary = "canary-of-the-database"
+	u.User = url.UserPassword(u.User.Username(), canary)
+	return u.String(), canary
 }
 
 func caKey(t *testing.T, ca *pki.CA) []byte {
