@@ -6,6 +6,7 @@ import { AdminPage } from "../../shared/ui/AdminPage";
 import { ScreenProfileDialog } from "./ScreenProfileDialog";
 import { BrowserSFTPPolicyDialog } from "./BrowserSFTPPolicyDialog";
 import { DatabaseModeDialog } from "./DatabaseModeDialog";
+import { KubernetesAuthorityDialog, KubernetesNodeAccessDialog } from "./KubernetesDialogs";
 import { SSHTunnelPolicyDialog } from "./SSHTunnelPolicyDialog";
 import { CommandPolicyDialog } from "./CommandPolicyDialog";
 import { KerberosDialog } from "./KerberosDialog";
@@ -118,6 +119,7 @@ export function Accounts({
   const [browserSFTPPolicyFor, setBrowserSFTPPolicyFor] = useState<Account>();
   const [sshTunnelPolicyFor, setSSHTunnelPolicyFor] = useState<Account>();
   const [databaseModeFor, setDatabaseModeFor] = useState<Account>();
+  const [kubernetesFor, setKubernetesFor] = useState<{ setting: "authority" | "node"; account: Account }>();
   const [commandPolicyFor, setCommandPolicyFor] = useState<Account>();
   const [kerberosFor, setKerberosFor] = useState<Account>();
   const [authorityLineFor, setAuthorityLineFor] = useState<Account>();
@@ -328,6 +330,16 @@ export function Accounts({
       setOk(undefined);
       setDatabaseModeFor(a);
     },
+    kubernetesAuthority(account) {
+      setError(undefined);
+      setOk(undefined);
+      setKubernetesFor({ setting: "authority", account });
+    },
+    kubernetesNodeAccess(account) {
+      setError(undefined);
+      setOk(undefined);
+      setKubernetesFor({ setting: "node", account });
+    },
     commandPolicy(a) {
       setError(undefined);
       setOk(undefined);
@@ -410,6 +422,21 @@ export function Accounts({
     </div>
   );
 
+  const dialogError = error instanceof ApiError ? `${error.status} — ${error.message}` : error ? String((error as Error)?.message ?? error) : undefined;
+  async function saveKubernetes(setting: "kubernetes-authority" | "kubernetes-node-access", body: object, notice: "accounts.notices.kubernetesAuthority" | "accounts.notices.kubernetesNodeAllowed" | "accounts.notices.kubernetesNodeRefused"): Promise<boolean> {
+    const id = kubernetesFor!.account.id;
+    try {
+      await api.request("PUT", `${accountPath(id)}/${setting}`, body);
+      setOk(t(notice, { id }));
+      setError(undefined);
+      load();
+      return true;
+    } catch (err) {
+      setError(err);
+      return false;
+    }
+  }
+
   return (
     <AdminPage
       title={t("accounts.title")}
@@ -435,7 +462,7 @@ export function Accounts({
       }
       hints={[t("accounts.hints.rotation"), t("accounts.hints.hostKey"), t("accounts.hints.tls")]}
     >
-      <Notice error={accountAction || screenProfileFor || browserSFTPPolicyFor || sshTunnelPolicyFor || databaseModeFor || commandPolicyFor || kerberosFor || convertFor || approvalDecision ? undefined : error} ok={accountAction || screenProfileFor || browserSFTPPolicyFor || sshTunnelPolicyFor || databaseModeFor || commandPolicyFor || kerberosFor || convertFor || approvalDecision ? undefined : ok} />
+      <Notice error={accountAction || screenProfileFor || browserSFTPPolicyFor || sshTunnelPolicyFor || databaseModeFor || kubernetesFor || commandPolicyFor || kerberosFor || convertFor || approvalDecision ? undefined : error} ok={accountAction || screenProfileFor || browserSFTPPolicyFor || sshTunnelPolicyFor || databaseModeFor || kubernetesFor || commandPolicyFor || kerberosFor || convertFor || approvalDecision ? undefined : ok} />
       {onboardOpen && can("accounts.onboard") ? (
         <div id="onboard-account">
           <OnboardAccount
@@ -783,6 +810,22 @@ export function Accounts({
               return false;
             }
           }}
+        />
+      ) : null}
+      {kubernetesFor?.setting === "authority" ? (
+        <KubernetesAuthorityDialog
+          account={kubernetesFor.account}
+          error={dialogError}
+          onCancel={() => setKubernetesFor(undefined)}
+          onSave={(body) => saveKubernetes("kubernetes-authority", body, "accounts.notices.kubernetesAuthority")}
+        />
+      ) : null}
+      {kubernetesFor?.setting === "node" ? (
+        <KubernetesNodeAccessDialog
+          account={kubernetesFor.account}
+          error={dialogError}
+          onCancel={() => setKubernetesFor(undefined)}
+          onSave={(nodeAccessAllowed) => saveKubernetes("kubernetes-node-access", { nodeAccessAllowed }, nodeAccessAllowed ? "accounts.notices.kubernetesNodeAllowed" : "accounts.notices.kubernetesNodeRefused")}
         />
       ) : null}
       {commandPolicyFor ? (

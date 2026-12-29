@@ -25,21 +25,24 @@ func (d *SSHTerminalWebSocketDialer) Dial(ctx context.Context, endpoint, ticket 
 }
 
 // DialChannel selects a distinct private endpoint and subprotocol for each
-// browser SSH channel. A terminal ticket cannot be used to attach SFTP.
+// browser channel, and the only service that may answer at it. A terminal ticket cannot be used to
+// attach SFTP, nor be sent to the proxy of another protocol.
 func (d *SSHTerminalWebSocketDialer) DialChannel(ctx context.Context, endpoint, ticket, channel string) (*websocket.Conn, error) {
 	if d == nil || d.Runtime == nil || ticket == "" {
 		return nil, ErrSSHTerminalDialInvalid
 	}
-	path, subprotocol, readLimit := "", "", int64(0)
+	service, path, subprotocol, readLimit := mtls.SSHProxy, "", "", int64(0)
 	switch channel {
 	case "terminal":
 		path, subprotocol, readLimit = "/internal/v1/terminal", terminalstream.ProxySubprotocol, terminalstream.MaxFrameBytes
+	case KubernetesAttachChannel:
+		service, path, subprotocol, readLimit = mtls.KubernetesProxy, "/internal/v1/terminal", terminalstream.KubernetesProxySubprotocol, terminalstream.MaxFrameBytes
 	case "sftp":
 		path, subprotocol, readLimit = "/internal/v1/sftp", sftpstream.ProxySubprotocol, sftpstream.MaxFrameBytes
 	default:
 		return nil, ErrSSHTerminalDialInvalid
 	}
-	proxy, err := d.Runtime.UpstreamAt(mtls.SSHProxy, endpoint)
+	proxy, err := d.Runtime.UpstreamAt(service, endpoint)
 	if err != nil {
 		return nil, ErrSSHTerminalDialInvalid
 	}

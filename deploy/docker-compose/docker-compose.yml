@@ -604,6 +604,39 @@ services:
       audit-service: {condition: service_healthy}
       command-recorder: {condition: service_healthy}
 
+  # Opens a shell in the pods of Kubernetes clusters (ADR-0238). The CA of each cluster is in its account.
+  kubernetes-proxy:
+    profiles: [kubernetes]
+    <<: *service
+    entrypoint: ["/usr/local/bin/kubernetes-proxy"]
+    environment:
+      <<: *tls
+      VAULT_URL: unix:///run/openbastion/password-vault/internal.sock
+      AUDIT_URL: unix:///run/openbastion/audit-service/internal.sock
+      COMMAND_RECORDER_URL: unix:///run/openbastion/command-recorder/internal.sock
+      KUBERNETES_ENABLED: ${KUBERNETES_ENABLED:-false}
+      KUBERNETES_MAX_SESSIONS: ${KUBERNETES_MAX_SESSIONS:-100}
+      # The addresses a target may have (ADR-0222): exceptions to what is refused by default, and more to refuse.
+      TARGET_ALLOWED_CIDRS: ${TARGET_ALLOWED_CIDRS:-}
+      TARGET_DENIED_CIDRS: ${TARGET_DENIED_CIDRS:-}
+    volumes:
+      - {type: volume, source: pki, target: /pki, read_only: true, volume: {subpath: kubernetes-proxy}}
+      - {type: volume, source: sockets, target: /run/openbastion/kubernetes-proxy, volume: {subpath: kubernetes-proxy}}
+      - {type: volume, source: sockets, target: /run/openbastion/password-vault, read_only: true, volume: {subpath: password-vault}}
+      - {type: volume, source: sockets, target: /run/openbastion/command-recorder, read_only: true, volume: {subpath: command-recorder}}
+      - {type: volume, source: sockets, target: /run/openbastion/audit-service, read_only: true, volume: {subpath: audit-service}}
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/kubernetes-proxy", "probe", "--path", "/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 10s
+    depends_on:
+      pki: {condition: service_completed_successfully}
+      password-vault: {condition: service_started}
+      audit-service: {condition: service_healthy}
+      command-recorder: {condition: service_healthy}
+
   workflow-service:
     <<: *service
     entrypoint: ["/usr/local/bin/workflow-service"]
@@ -646,6 +679,7 @@ services:
       SSH_PROXY_URL: unix:///run/openbastion/ssh-proxy/internal.sock
       RDP_VNC_PROXY_URL: unix:///run/openbastion/rdp-vnc-proxy/internal.sock
       DATABASE_PROXY_URL: unix:///run/openbastion/database-proxy/internal.sock
+      KUBERNETES_PROXY_URL: unix:///run/openbastion/kubernetes-proxy/internal.sock
       # A user's current state and roles, asked again at connect and while a session is open (ADR-0223).
       AUTHENTICATION_URL: unix:///run/openbastion/authentication/internal.sock
       SESSION_REEVALUATION_SECONDS: ${SESSION_REEVALUATION_SECONDS:-60}
@@ -676,6 +710,7 @@ services:
       - {type: volume, source: sockets, target: /run/openbastion/ssh-proxy, read_only: true, volume: {subpath: ssh-proxy}}
       - {type: volume, source: sockets, target: /run/openbastion/rdp-vnc-proxy, read_only: true, volume: {subpath: rdp-vnc-proxy}}
       - {type: volume, source: sockets, target: /run/openbastion/database-proxy, read_only: true, volume: {subpath: database-proxy}}
+      - {type: volume, source: sockets, target: /run/openbastion/kubernetes-proxy, read_only: true, volume: {subpath: kubernetes-proxy}}
       - {type: volume, source: sockets, target: /run/openbastion/audit-service, read_only: true, volume: {subpath: audit-service}}
     healthcheck:
       test: ["CMD", "/usr/local/bin/session-broker", "probe", "--path", "/healthz"]
@@ -757,6 +792,7 @@ services:
       - {type: volume, source: sockets, target: /run/openbastion/ssh-proxy, read_only: true, volume: {subpath: ssh-proxy}}
       - {type: volume, source: sockets, target: /run/openbastion/rdp-vnc-proxy, read_only: true, volume: {subpath: rdp-vnc-proxy}}
       - {type: volume, source: sockets, target: /run/openbastion/database-proxy, read_only: true, volume: {subpath: database-proxy}}
+      - {type: volume, source: sockets, target: /run/openbastion/kubernetes-proxy, read_only: true, volume: {subpath: kubernetes-proxy}}
       - {type: volume, source: sockets, target: /run/openbastion/command-recorder, read_only: true, volume: {subpath: command-recorder}}
       - {type: volume, source: sockets, target: /run/openbastion/video-recorder, read_only: true, volume: {subpath: video-recorder}}
       - {type: volume, source: sockets, target: /run/openbastion/audit-service, read_only: true, volume: {subpath: audit-service}}

@@ -14,6 +14,9 @@ const databases: Record<string, { maxLength: number; pattern?: string; hint: "ac
   sqlserver: { maxLength: 128, hint: "accounts.onboard.sqlserverHint" },
 };
 
+// A shell and its arguments, one per line: an argument may hold a space, and nothing here is quoted.
+export const commandWords = (text: string): string[] => text.split("\n").map((word) => word.replace(/\r$/, "")).filter((word) => word.trim() !== "");
+
 // Onboarding one privileged account: the target, how its secret rotates, the identity its target
 // must present, and the secret — typed once, sent once, never shown again (the API never returns
 // it). A VNC or RDP account has no host key and no rotation; its TLS pin comes next, by its own
@@ -35,12 +38,19 @@ export function OnboardAccount({ onDone }: { onDone: (id: string, certificate: b
     rotationIntervalDays: "30",
     sshAuthentication: "password",
     databaseName: "",
+    certificateAuthority: "",
+    serverName: "",
+    namespace: "",
+    pod: "",
+    container: "",
+    command: "/bin/sh",
   });
   const [approvalRequired, setApprovalRequired] = useState(false);
   const [error, setError] = useState<unknown>();
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const ssh = f.protocol === "ssh";
   const database = isDatabase(f.protocol) ? databases[f.protocol] : undefined;
+  const kubernetes = f.protocol === "kubernetes";
   const certificate = ssh && f.sshAuthentication === "certificate";
 
   async function submit(e: FormEvent) {
@@ -59,10 +69,10 @@ export function OnboardAccount({ onDone }: { onDone: (id: string, certificate: b
         return;
       }
       // Only a scheduled account takes an interval (ADR-0040): the Vault refuses one elsewhere.
-      const { rotationIntervalDays, sshAuthentication: _, databaseName, ...rest } = f;
+      const { rotationIntervalDays, sshAuthentication: _, databaseName, certificateAuthority, serverName, namespace, pod, container, command, ...rest } = f;
       const schedule = f.rotationPolicy === "scheduled" ? { rotationIntervalDays: Number(rotationIntervalDays) } : {};
       // A VNC or RDP account has no host key and no rotation; its TLS pin comes next, by its own route.
-      const shape = ssh ? { ...rest, ...schedule } : { ...rest, rotationPolicy: "manual", reconciliationAccountId: "", hostKey: "", ...(database ? { databaseName } : {}) };
+      const shape = ssh ? { ...rest, ...schedule } : { ...rest, rotationPolicy: "manual", reconciliationAccountId: "", hostKey: "", ...(database ? { databaseName } : {}), ...(kubernetes ? { kubernetes: { certificateAuthority, serverName, namespace, pod, container, command: commandWords(command) } } : {}) };
       await api.request("POST", "/vault/accounts", { ...shape, approvalRequired, initialSecret: btoa(bin) });
       setF({ ...f, id: "", name: "", initialSecret: "", hostKey: "" });
       onDone(f.id, false);
@@ -88,7 +98,7 @@ export function OnboardAccount({ onDone }: { onDone: (id: string, certificate: b
       <FormField id="onboard-target" label={t("accounts.onboard.target")} required>
         <Input value={f.targetHost} onChange={set("targetHost")} />
       </FormField>
-      <FormField id="onboard-username" label={t("accounts.onboard.username")} required>
+      <FormField id="onboard-username" label={t(kubernetes ? "accounts.onboard.serviceAccount" : "accounts.onboard.username")} required>
         <Input value={f.username} onChange={set("username")} />
       </FormField>
       <FormField id="onboard-protocol" label={t("accounts.onboard.protocol")}>
@@ -102,6 +112,29 @@ export function OnboardAccount({ onDone }: { onDone: (id: string, certificate: b
             <Input value={f.databaseName} onChange={set("databaseName")} maxLength={database.maxLength} pattern={database.pattern} autoComplete="off" spellCheck={false} />
           </FormField>
           <p data-slot="hint" className={`${hintClass} wide`}>{t(database.hint)}</p>
+        </>
+      ) : null}
+      {kubernetes ? (
+        <>
+          <FormField id="onboard-namespace" label={t("accounts.onboard.namespace")} required>
+            <Input value={f.namespace} onChange={set("namespace")} maxLength={63} autoComplete="off" spellCheck={false} />
+          </FormField>
+          <FormField id="onboard-pod" label={t("accounts.onboard.pod")} required>
+            <Input value={f.pod} onChange={set("pod")} maxLength={253} autoComplete="off" spellCheck={false} />
+          </FormField>
+          <FormField id="onboard-container" label={t("accounts.onboard.container")} required>
+            <Input value={f.container} onChange={set("container")} maxLength={63} autoComplete="off" spellCheck={false} />
+          </FormField>
+          <FormField id="onboard-command" label={t("accounts.onboard.command")} description={t("accounts.onboard.commandHint")} required>
+            <Textarea value={f.command} onChange={set("command")} rows={2} spellCheck={false} />
+          </FormField>
+          <FormField id="onboard-server-name" label={t("accounts.onboard.serverName")} description={t("accounts.onboard.serverNameHint")} required>
+            <Input value={f.serverName} onChange={set("serverName")} maxLength={253} autoComplete="off" spellCheck={false} />
+          </FormField>
+          <FormField id="onboard-authority" label={t("accounts.onboard.certificateAuthority")} required className="wide">
+            <Textarea value={f.certificateAuthority} onChange={set("certificateAuthority")} rows={4} spellCheck={false} placeholder="-----BEGIN CERTIFICATE-----" />
+          </FormField>
+          <p data-slot="hint" className={`${hintClass} wide`}>{t("accounts.onboard.kubernetesHint")}</p>
         </>
       ) : null}
       {ssh ? (
@@ -137,7 +170,7 @@ export function OnboardAccount({ onDone }: { onDone: (id: string, certificate: b
         <FormField id="onboard-host-key" label={t("accounts.onboard.hostKey")} required className="wide">
           <Textarea value={f.hostKey} onChange={set("hostKey")} rows={2} spellCheck={false} placeholder="ssh-ed25519 AAAA…" />
         </FormField>
-      ) : (
+      ) : kubernetes ? null : (
         <p data-slot="hint" className={`${hintClass} wide`}>{t("accounts.onboard.tlsHint")}</p>
       )}
       <Label className="check">
@@ -145,7 +178,7 @@ export function OnboardAccount({ onDone }: { onDone: (id: string, certificate: b
         {t("accounts.onboard.approval")}
       </Label>
       {certificate ? null : (
-        <FormField id="onboard-secret" label={t("accounts.onboard.initialSecret")} required>
+        <FormField id="onboard-secret" label={t(kubernetes ? "accounts.onboard.token" : "accounts.onboard.initialSecret")} required>
           <Input type="password" autoComplete="new-password" value={f.initialSecret} onChange={set("initialSecret")} />
         </FormField>
       )}

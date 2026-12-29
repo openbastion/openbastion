@@ -40,6 +40,10 @@ require github.com/openbastion/openbastion/pkg/hostkey v0.0.0
 
 replace github.com/openbastion/openbastion/pkg/hostkey => ../../../pkg/hostkey
 
+require github.com/openbastion/openbastion/pkg/kubetarget v0.0.0
+
+replace github.com/openbastion/openbastion/pkg/kubetarget => ../../../pkg/kubetarget
+
 // Clés gardées par Transit (ADR-0049). Un replace local explicite, comme pour pkg/mtls.
 require github.com/openbastion/openbastion/pkg/transit v0.0.0
 

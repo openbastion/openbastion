@@ -30,6 +30,15 @@ var (
 	// exception (ADR-0237 §21). A request that says otherwise could never start.
 	ErrBreakGlassNotForDatabases = errors.New("break-glass is not available for database sessions: their recording cannot be waived")
 
+	// ErrBreakGlassNotForKubernetes: the same rule, for a shell in a pod (ADR-0238 §4).
+	ErrBreakGlassNotForKubernetes = errors.New("break-glass is not available for Kubernetes sessions: their recording cannot be waived")
+
+	// ErrKubernetesDisabled: the Kubernetes Proxy opens no session until it is turned on (ADR-0238 §3).
+	ErrKubernetesDisabled = errors.New("Kubernetes sessions are not enabled on the platform")
+
+	// ErrNotKubernetes: the connection asked for is one of a Kubernetes session, and this is not one.
+	ErrNotKubernetes = errors.New("the session is not a Kubernetes one")
+
 	// ErrDatabaseEngineDisabled: no Database Proxy serves the engine of the account.
 	ErrDatabaseEngineDisabled = errors.New("this database engine is not served by the platform")
 
@@ -40,7 +49,8 @@ var (
 	ErrNotADatabase = errors.New("the session is not a database's")
 
 	// ErrConnectTransport: a database opens in the workbench (ADR-0237 §1), or a PostgreSQL one with a
-	// native client that is asked for as such (ADR-0139); neither opens anything else.
+	// native client that is asked for as such (ADR-0139), and a shell in a pod in the web terminal
+	// (ADR-0238 §1); none opens anything else.
 	ErrConnectTransport = errors.New("this session does not open with this transport")
 
 	// ErrBreakGlassNotForScreens: a graphical session's recording cannot be waived (ADR-0069

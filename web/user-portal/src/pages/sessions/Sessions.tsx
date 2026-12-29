@@ -4,7 +4,7 @@ import { ApiError, type Api } from "../../shared/api";
 import { conditionsProblem } from "../../shared/conditions";
 import { text } from "../../shared/text";
 import { localeCode } from "../../shared/i18n/language";
-import { holderOf, isScreenProtocol, isWorkbenchProtocol, loadPage, validPage, remainingMinutes, sessionStatuses, statusTone, validSession, validTicket, validShadowRequestNotice, type ShadowRequestNotice, type MySession, type SshTicket } from "./sessions";
+import { holderOf, isPodProtocol, isScreenProtocol, isWorkbenchProtocol, loadPage, validPage, remainingMinutes, sessionStatuses, statusTone, validSession, validTicket, validShadowRequestNotice, type ShadowRequestNotice, type MySession, type SshTicket } from "./sessions";
 import { TicketPanel } from "./TicketPanel";
 import { useScreenWorkspace } from "../../app/ScreenWorkspace";
 import { portalActionsClass, portalConfirmClass, portalLinkButtonClass, portalPageClass, portalSearchClass, portalSectionHeadClass, portalSessionsLayoutClass, portalSessionsMainClass, portalShadowActionsClass, portalShadowNoticeClass, portalTableActionsClass, portalTableCardClass, portalTableContainerClass } from "../../app/portal-classes";
@@ -415,6 +415,8 @@ function SessionActions({ s, busy, confirming, onConnect, onOpenTerminal, termin
         </Button>
       ) : isWorkbenchProtocol(s.protocol) ? (
         <Button type="button" variant="primary" disabled={working} aria-label={text.workbench.openLabel(label)} onClick={onOpenWorkbench}>{text.workbench.open}</Button>
+      ) : isPodProtocol(s.protocol) ? (
+        <Button type="button" variant="primary" disabled={working} aria-label={text.terminal.openLabel(label)} onClick={onOpenTerminal}>{text.terminal.open}</Button>
       ) : null}
       <Button type="button" variant="ghost" disabled={working} aria-label={text.sessions.terminateLabel(label)} onClick={onAskTerminate}>{text.sessions.terminate}</Button>
     </div>

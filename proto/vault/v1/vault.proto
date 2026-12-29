@@ -34,6 +34,8 @@ service VaultAccountAdmin {
   rpc RotateSecret(RotateSecretRequest) returns (RotateSecretResponse);
   rpc SetHostKey(SetHostKeyRequest) returns (SetHostKeyResponse);   // épingle ou ré-épingle la clé SSH (ADR-0039), audité avant
   rpc SetDatabaseMode(SetDatabaseModeRequest) returns (SetDatabaseModeResponse); // ce que les sessions d'un compte de base peuvent faire (ADR-0237), audité avant
+  rpc SetKubernetesAuthority(SetKubernetesAuthorityRequest) returns (SetKubernetesAuthorityResponse); // autorité et nom du cluster (ADR-0238), audité avant
+  rpc SetKubernetesNodeAccess(SetKubernetesNodeAccessRequest) returns (SetKubernetesNodeAccessResponse); // conteneurs qui atteignent leur nœud (ADR-0238), audité avant
   rpc SetTLSPin(SetTLSPinRequest) returns (SetTLSPinResponse);       // épingle ou ré-épingle le certificat TLS et le nom de cible (ADR-0071), audité avant
   rpc GetShadowPolicy(GetShadowPolicyRequest) returns (ShadowPolicy); // lecture de la politique pour l'Admin UI/API Gateway
   rpc SetShadowPolicy(SetShadowPolicyRequest) returns (ShadowPolicy); // politique Shadow du compte, audité avant persistance (ADR-0205)
@@ -76,6 +78,18 @@ message FetchCredentialResponse {
   string windows_logon_domain = 11; // domaine NetBIOS Windows de TS_INFO_PACKET.Domain, distinct du realm DNS
   string database_name = 12;       // la base qu'un compte postgresql, mysql, redis, mongodb ou sqlserver ouvre (ADR-0237) ; vide pour tout autre
   string database_mode = 13;       // "read_only" ou "read_write" : ce que la session peut y faire
+  KubernetesTarget kubernetes = 14; // compte "kubernetes" seulement (ADR-0238)
+}
+
+// La seule chose qu'une session d'un compte "kubernetes" ouvre, et comment son cluster se prouve (ADR-0238).
+message KubernetesTarget {
+  string certificate_authority = 1; // PEM de l'autorité du cluster, la seule acceptée
+  string server_name = 2;           // nom ou adresse IP exacts du certificat de l'API server
+  string namespace = 3;
+  string pod = 4;                   // nom exact
+  string container = 5;
+  repeated string command = 6;      // le shell et ses arguments
+  bool node_access_allowed = 7;     // faux : un conteneur qui atteint son nœud est refusé
 }
 
 message OnboardAccountRequest {
@@ -84,7 +98,7 @@ message OnboardAccountRequest {
   string name = 3;
   string username = 4;
   string target_host = 5;
-  string protocol = 6;             // "ssh" | "vnc" | "rdp" (ADR-0071) | "postgresql" | "mysql" | "redis" | "mongodb" | "sqlserver" (ADR-0237)
+  string protocol = 6;             // "ssh" | "vnc" | "rdp" (ADR-0071) | "postgresql" | "mysql" | "redis" | "mongodb" | "sqlserver" (ADR-0237) | "kubernetes" (ADR-0238)
   string rotation_policy = 7;      // "manual" | "post_use" | "scheduled"
   bytes initial_secret = 8;        // vide = généré automatiquement (même règle que RotateSecretRequest.new_secret)
   string host_key = 9;             // obligatoire pour SSH ; vide pour VNC/RDP, où SetTLSPin est requis (ADR-0071)
@@ -92,6 +106,7 @@ message OnboardAccountRequest {
   int32 rotation_interval_days = 11;     // 1..365 pour "scheduled", 0 sinon (ADR-0040)
   string ssh_authentication = 12;  // "password" (défaut) | "certificate" : aucun secret stocké, SSH et "manual" seulement (ADR-0226)
   string database_name = 13;       // obligatoire pour "postgresql", "mysql", "redis", "mongodb" et "sqlserver", refusé pour les autres (ADR-0237)
+  KubernetesTarget kubernetes = 14; // obligatoire pour "kubernetes", refusé pour les autres (ADR-0238)
 }
 
 message GetAccountRequest {
@@ -122,6 +137,7 @@ message PrivilegedAccount {
   string ssh_authority_line = 17;     // compte "certificate" : la ligne à installer sur la cible
   string database_name = 18;          // compte "postgresql", "mysql", "redis", "mongodb" ou "sqlserver" (ADR-0237)
   string database_mode = 19;          // "read_only" | "read_write"
+  KubernetesTarget kubernetes = 20;   // compte "kubernetes" (ADR-0238)
 }
 
 message SetHostKeyRequest {
@@ -149,6 +165,28 @@ message SetDatabaseModeRequest {
 
 message SetDatabaseModeResponse {
   string database_mode = 1;
+}
+
+message SetKubernetesAuthorityRequest {
+  openbastion.common.v1.RequestContext context = 1;
+  string account_id = 2;
+  string certificate_authority = 3;
+  string server_name = 4;
+}
+
+message SetKubernetesAuthorityResponse {
+  string certificate_authority = 1;
+  string server_name = 2;
+}
+
+message SetKubernetesNodeAccessRequest {
+  openbastion.common.v1.RequestContext context = 1;
+  string account_id = 2;
+  bool node_access_allowed = 3;
+}
+
+message SetKubernetesNodeAccessResponse {
+  bool node_access_allowed = 1;
 }
 
 message SetTLSPinResponse {

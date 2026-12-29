@@ -12,7 +12,7 @@ import { Resources } from "../pages/resources/Resources";
 import { ResourceDetail } from "../pages/resources/ResourceDetail";
 import { useCatalogue } from "../pages/resources/useCatalogue";
 import { Sessions } from "../pages/sessions/Sessions";
-import { workbenchPath } from "../pages/sessions/sessions";
+import { terminalPath, workbenchPath } from "../pages/sessions/sessions";
 import { SessionDetail } from "../pages/sessions/SessionDetail";
 import { Requests } from "../pages/requests/Requests";
 import { RequestDetail } from "../pages/requests/RequestDetail";
@@ -48,7 +48,6 @@ const pageRoutes: ReadonlyArray<{ path: string; destination: Destination }> = [
   { path: "/profile", destination: "profile" },
 ];
 
-const terminalPath = (sessionId: string) => `/sessions/${encodeURIComponent(sessionId)}/terminal`;
 
 function PortalPage({ api, destination, who, theme, onTheme, onSignOut, onNavigate, onTerminal, children }: {
   api: Api;
@@ -68,7 +67,7 @@ function PortalPage({ api, destination, who, theme, onTheme, onSignOut, onNaviga
 function TerminalRoute({ api, requester, accountNames }: { api: Api; requester: string; accountNames: ReadonlyMap<string, string> }) {
   const { sessionId } = useParams();
   const navigate = useNavigate();
-  return sessionId ? <Suspense fallback={<p role="status">{text.terminal.connecting}</p>}><TerminalView api={api} sessionId={sessionId} requester={requester} accountNames={accountNames} onShow={(id) => navigate(terminalPath(id))} onClose={() => navigate("/sessions")} /></Suspense> : <Navigate to="/sessions" replace />;
+  return sessionId ? <Suspense fallback={<p role="status">{text.terminal.connecting}</p>}><TerminalView api={api} sessionId={sessionId} requester={requester} accountNames={accountNames} protocols={webTerminalEnabled ? ["ssh", "kubernetes"] : ["kubernetes"]} onShow={(id) => navigate(terminalPath(id))} onClose={() => navigate("/sessions")} /></Suspense> : <Navigate to="/sessions" replace />;
 }
 
 function SFTPRoute({ api }: { api: Api }) {
@@ -152,7 +151,8 @@ export function AppRouter({ api, navigate: externalNavigate }: { api: Api; navig
         <Route path="/requests/:requestId" element={who ? frame("requests", <RequestDetail api={api} requester={who.sub} accountNames={accountNames} onSignOut={signOut} onBack={() => routerNavigate("/requests")} onSessions={() => routerNavigate("/sessions")} />) : <Navigate to="/" replace />} />
         <Route path="/security/mfa" element={who ? frame("security", <SecurityMfa api={api} me={who.sub} onSignOut={signOut} />) : <Navigate to="/" replace />} />
         <Route path="/security/devices" element={who ? frame("security", <SecurityDevices api={api} onSignOut={signOut} />) : <Navigate to="/" replace />} />
-        {webTerminalEnabled ? <Route path="/sessions/:sessionId/terminal" element={who ? frame("sessions", <TerminalRoute api={api} requester={who.sub} accountNames={accountNames} />, true) : <Navigate to="/" replace />} /> : null}
+        {/* Always there: a shell in a pod has no other way in (ADR-0238). The option hides the SSH one, and the Gateway decides on both. */}
+        <Route path="/sessions/:sessionId/terminal" element={who ? frame("sessions", <TerminalRoute api={api} requester={who.sub} accountNames={accountNames} />, true) : <Navigate to="/" replace />} />
         {webSFTPEnabled ? <Route path="/sessions/:sessionId/sftp" element={frame("sessions", <SFTPRoute api={api} />)} /> : null}
         <Route path="/sessions/:sessionId/workbench" element={who ? frame("sessions", <WorkbenchRoute api={api} requester={who.sub} accountNames={accountNames} />) : <Navigate to="/" replace />} />
         <Route path="/sessions/:sessionId" element={who ? frame("sessions", <SessionDetail api={api} requester={who.sub} accountNames={accountNames} onSignOut={signOut} onBack={() => routerNavigate("/sessions")} onSessions={() => routerNavigate("/sessions")} />) : <Navigate to="/" replace />} />

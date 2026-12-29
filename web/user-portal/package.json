@@ -23,6 +23,7 @@
     "@openbastion/design-tokens": "file:../packages/design-tokens",
     "@openbastion/icons": "file:../packages/icons",
     "@openbastion/screen": "file:../packages/screen",
+    "@openbastion/terminal": "file:../packages/terminal",
     "@openbastion/ui": "file:../packages/ui",
     "@openbastion/workbench": "file:../packages/workbench",
     "@radix-ui/react-accordion": "1.3.6",

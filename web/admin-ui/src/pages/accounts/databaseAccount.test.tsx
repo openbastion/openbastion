@@ -57,7 +57,7 @@ describe("ADR-0237 a database session", () => {
 
   it.each(["postgresql", "mysql", "redis", "mongodb", "sqlserver"])("of %s opens its workbench for its holder alone", (protocol) => {
     const open = vi.fn();
-    const detail = (open: () => void) => <SessionDetail session={{ ...session, protocol }} onOpenScreen={vi.fn()} onOpenWorkbench={open} onTerminate={vi.fn()} />;
+    const detail = (open: () => void) => <SessionDetail session={{ ...session, protocol }} onOpenScreen={vi.fn()} onOpenWorkbench={open} onOpenTerminal={vi.fn()} onTerminate={vi.fn()} />;
     const button = () => screen.getByRole("button", { name: "Ouvrir l'atelier" }) as HTMLButtonElement;
     const other = signedIn(fakeApi({}).api, detail(open), "bob");
     expect(button().disabled).toBe(true);

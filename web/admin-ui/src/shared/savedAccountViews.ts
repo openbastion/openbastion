@@ -119,9 +119,9 @@ export function writeSavedAccountViews(
 }
 
 export function accountMatchesFilterRule(account: Account, rule: AccountFilterRule): boolean {
-  const identityPinned = account.protocol === "ssh"
-    ? Boolean(account.hostKeyFingerprint)
-    : Boolean(account.tlsCertificateSha256);
+  const identityPinned = account.protocol === "kubernetes" ? Boolean(account.kubernetes)
+    : account.protocol === "ssh" ? Boolean(account.hostKeyFingerprint)
+      : Boolean(account.tlsCertificateSha256);
   let matches = false;
   switch (rule.field) {
     case "protocol": matches = account.protocol === rule.value; break;

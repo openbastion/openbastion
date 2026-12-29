@@ -9,6 +9,7 @@ import (
 	"log"
 
 	"github.com/openbastion/openbastion/pkg/hostkey"
+	"github.com/openbastion/openbastion/pkg/kubetarget"
 
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/domain"
 )
@@ -61,16 +62,22 @@ type OnboardInput struct {
 	SSHAuthentication string
 	// DatabaseName: required for an account that opens a database, refused for any other (ADR-0237).
 	DatabaseName string
+	// Kubernetes: required for an account of a Kubernetes cluster, refused for any other (ADR-0238).
+	Kubernetes *kubetarget.Target
 }
 
 // OnboardPinned validates the protocol-specific onboarding identity. SSH requires a valid host key;
-// VNC/RDP and databases are created without a pin and cannot receive a scope until SetTLSPin succeeds.
+// VNC/RDP and databases are created without a pin and cannot receive a scope until SetTLSPin succeeds;
+// a Kubernetes account names its cluster's authority from the start.
 func (s *VaultService) OnboardPinned(ctx context.Context, actorRoles []string, in OnboardInput) error {
 	if err := s.checkSSHAuthentication(&in); err != nil {
 		return err
 	}
 	if !domain.IsDatabase(in.Protocol) && in.DatabaseName != "" {
 		return ErrNotDatabase
+	}
+	if in.Protocol != domain.ProtocolKubernetes && in.Kubernetes != nil {
+		return ErrNotKubernetes
 	}
 	var key string
 	switch in.Protocol {
@@ -80,7 +87,12 @@ func (s *VaultService) OnboardPinned(ctx context.Context, actorRoles []string, i
 		if err != nil {
 			return err
 		}
-	case "vnc", "rdp", domain.ProtocolPostgreSQL, domain.ProtocolMySQL, domain.ProtocolRedis, domain.ProtocolMongoDB, domain.ProtocolSQLServer:
+	case "vnc", "rdp", domain.ProtocolKubernetes, domain.ProtocolPostgreSQL, domain.ProtocolMySQL, domain.ProtocolRedis, domain.ProtocolMongoDB, domain.ProtocolSQLServer:
+		if in.Protocol == domain.ProtocolKubernetes {
+			if err := checkKubernetes(&in); err != nil {
+				return err
+			}
+		}
 		if domain.IsDatabase(in.Protocol) {
 			if err := domain.CheckDatabaseName(in.Protocol, in.DatabaseName); err != nil {
 				return err
@@ -110,7 +122,7 @@ func (s *VaultService) OnboardPinned(ctx context.Context, actorRoles []string, i
 		ID: in.ID, Name: in.Name, Username: in.Username, TargetHost: in.TargetHost, Protocol: in.Protocol, RotationPolicy: in.Policy,
 		ReconciliationAccountID: in.ReconciliationAccountID, HostKey: key, RotationIntervalDays: in.RotationIntervalDays,
 		ApprovalRequired: in.ApprovalRequired, SSHAuthentication: in.SSHAuthentication,
-		DatabaseName: in.DatabaseName, DatabaseMode: domain.DatabaseReadOnly,
+		DatabaseName: in.DatabaseName, DatabaseMode: domain.DatabaseReadOnly, Kubernetes: in.Kubernetes,
 	}, in.InitialSecret)
 }
 
@@ -161,6 +173,8 @@ type Delivered struct {
 	// DatabaseName and DatabaseMode of an account that opens a database (ADR-0237).
 	DatabaseName string
 	DatabaseMode string
+	// Kubernetes is the cluster and the container of a Kubernetes account (ADR-0238), nil for any other.
+	Kubernetes *kubetarget.Target
 	// Kerberos: the account's realm and KDCs, for a session that authenticates with Kerberos alone
 	// (ADR-0100); nil: NTLMv2.
 	Kerberos *domain.KerberosSettings

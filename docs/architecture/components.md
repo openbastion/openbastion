@@ -42,7 +42,7 @@ C4Component
         Component(tel, "Telnet/Serial-IPMI Proxy", "Go")
         Component(winrm, "WinRM Proxy", "Go")
         Component(db, "Database Proxy", "Go", "Ateliers de la console ; PostgreSQL, MySQL, MariaDB, Redis, Valkey, MongoDB, SQL Server (ADR-0237)")
-        Component(k8s, "Kubernetes Proxy", "Go")
+        Component(k8s, "Kubernetes Proxy", "Go", "Shell enregistré dans un pod (ADR-0238)")
         Component(docker, "Docker Proxy", "Go")
         Component(hyp, "Hypervisor Console Proxy", "Go")
         Component(web, "HTTP/HTTPS Web Proxy", "Go")

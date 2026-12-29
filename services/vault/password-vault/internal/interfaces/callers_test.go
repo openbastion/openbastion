@@ -22,6 +22,9 @@ func TestCallerRules(t *testing.T) {
 		mtlstest.Deny("rdp-vnc-proxy", "POST", "/vault/v1/authorize-scope"),
 		mtlstest.Allow("database-proxy", "POST", "/vault/v1/fetch-credential"),
 		mtlstest.Deny("database-proxy", "POST", "/vault/v1/authorize-scope"),
+		mtlstest.Allow("kubernetes-proxy", "POST", "/vault/v1/fetch-credential"),
+		mtlstest.Deny("kubernetes-proxy", "POST", "/vault/v1/authorize-scope"),
+		mtlstest.Deny("kubernetes-proxy", "PUT", "/vault/v1/accounts/pod/kubernetes-node-access"),
 		mtlstest.Deny("ssh-proxy", "POST", "/vault/v1/authorize-scope"),
 		// the Gateway, the control plane's front door, is neither
 		mtlstest.Deny("api-gateway", "POST", "/vault/v1/fetch-credential"),

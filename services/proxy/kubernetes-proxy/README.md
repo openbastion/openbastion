@@ -1,0 +1,47 @@
+# Kubernetes Proxy
+
+Le seul service qui parle à un cluster Kubernetes (ADR-0238). Il ouvre un shell enregistré dans un conteneur qui existe, depuis le terminal web des deux consoles, et rien d'autre : ni `kubectl`, ni redirection de port, ni copie de fichiers.
+
+```text
+navigateur ──► Gateway ──► Kubernetes Proxy ──► API du cluster (autorité et nom épinglés)
+                               ├──► Password Vault    octroi à usage unique : cluster, pod, conteneur, shell, jeton
+                               ├──► Command Recorder  chaque ligne avant son Entrée
+                               └──► Audit Service     ouverture, refus, coupure, programme qui peut rester
+```
+
+## Ce qu'il garantit
+
+- **Trois requêtes au cluster**, écrites dans le code : les droits du jeton, la lecture du pod, `exec`.
+- **Rien ne vient du navigateur** sauf la frappe et la taille de l'écran : le reste vient du Vault.
+- **Le jeton ne part qu'au cluster épinglé** : autorité, nom et usage « serveur » vérifiés, TLS 1.2 au moins, aucune redirection suivie.
+- **Un jeton qui peut plus qu'ouvrir un shell est refusé**, dans l'espace du compte.
+- **Le pod ouvert est celui qui a été vérifié** : relu après l'ouverture, avant la première touche.
+- **Un conteneur qui atteint son nœud est refusé**, sauf réglage du compte.
+- **Enregistrer, puis transmettre** : sans acquittement du Command Recorder, la ligne ne part pas et la session se termine.
+- **À la coupure**, plus rien ne passe ; le shell reçoit Ctrl-C puis Ctrl-D. S'il ne dit pas sa fin en 2 s, l'audit écrit `session.process_may_remain`.
+
+## Les paquets
+
+| Paquet | Rôle |
+|---|---|
+| `cmd/kubernetes-proxy` | configuration et démarrage |
+| `internal/interfaces` | établissement et révocation d'une session, terminal |
+| `internal/cluster` | les trois requêtes, le jugement des droits et du pod, le protocole d'`exec` ; `clustertest` est un faux cluster pour les tests |
+| `internal/domain` | tickets à usage unique |
+| `internal/infrastructure` | clients mTLS de l'Audit et des autres services |
+
+La cible d'un compte est décrite dans `pkg/kubetarget`, partagé avec le Vault.
+
+## Réglages
+
+Éteint tant que `KUBERNETES_ENABLED` ne vaut pas `true`. Sous mTLS, il écoute sur sa socket, ou sur le port que `PORT` donne (8093 d'habitude), à ne jamais publier. Les variables sont dans [la configuration](../../../docs/deployment/configuration.md) ; le rôle à créer dans le cluster, dans [les comptes privilégiés](../../../docs/administration/privileged-accounts.md).
+
+## Tests
+
+```sh
+go test ./services/proxy/kubernetes-proxy/...
+make fuzz FUZZ_PACKAGES=./services/proxy/kubernetes-proxy/internal/cluster
+go test ./test/integration -run '^TestKubernetes' -v    # vrai k3s, processus réels, mTLS, navigateur
+```
+
+Le dernier demande Docker et l'image de k3s, que `scripts/ci/fetch-kubernetes-test-images.sh` télécharge ; le parcours du navigateur demande aussi `make ui-build`. Sans eux les tests se sautent, sauf avec `OPENBASTION_KUBERNETES_REQUIRED=1`.

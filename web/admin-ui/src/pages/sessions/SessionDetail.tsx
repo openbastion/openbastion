@@ -30,6 +30,7 @@ export function SessionDetail({
   session,
   onOpenScreen,
   onOpenWorkbench,
+  onOpenTerminal,
   onConnectSsh,
   connectingSsh = false,
   sshTicket,
@@ -41,6 +42,7 @@ export function SessionDetail({
   session: Session;
   onOpenScreen: (sessionId: string, choice?: ScreenChoice) => void;
   onOpenWorkbench: (sessionId: string) => void;
+  onOpenTerminal: (sessionId: string) => void;
   onConnectSsh?: (sessionId: string) => void;
   connectingSsh?: boolean;
   sshTicket?: { sessionId: string; ticket: SshTicket };
@@ -154,6 +156,11 @@ export function SessionDetail({
             {isDatabase(session.protocol) ? (
               <span title={mayOpen ? undefined : t("workbench.requesterOnly")}>
                 <Button variant="primary" disabled={!mayOpen} onClick={() => onOpenWorkbench(session.id)}>{t("workbench.open")}</Button>
+              </span>
+            ) : null}
+            {session.protocol === "kubernetes" ? (
+              <span title={mayOpen ? undefined : t("terminal.requesterOnly")}>
+                <Button variant="primary" disabled={!mayOpen} onClick={() => onOpenTerminal(session.id)}>{t("terminal.open")}</Button>
               </span>
             ) : null}
             <GatedButton capability="sessions.terminate" extraAllowed={isSessionParty(session, who?.sub)} variant="danger" onClick={() => onTerminate(session)}>

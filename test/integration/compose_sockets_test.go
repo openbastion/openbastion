@@ -24,7 +24,7 @@ import (
 var (
 	socketMount   = regexp.MustCompile(`^- \{type: volume, source: sockets, target: (\S+?)(, read_only: true)?, volume: \{subpath: (\S+?)\}\}$`)
 	socketAddress = regexp.MustCompile(`unix://(/[^\s"]*)`)
-	portSetting   = regexp.MustCompile(`^(PORT|GRPC_PORT|INTERNAL_LISTEN|GRPC_LISTEN|INTERNAL_SOCKET_DIR|RDP_VNC_PROXY_PUBLIC_ENDPOINT|DATABASE_PROXY_PUBLIC_ENDPOINT):`)
+	portSetting   = regexp.MustCompile(`^(PORT|GRPC_PORT|INTERNAL_LISTEN|GRPC_LISTEN|INTERNAL_SOCKET_DIR|RDP_VNC_PROXY_PUBLIC_ENDPOINT|DATABASE_PROXY_PUBLIC_ENDPOINT|KUBERNETES_PROXY_PUBLIC_ENDPOINT):`)
 	hostAndPort   = regexp.MustCompile(`(?:tcp|https?)://([a-z0-9-]+):\d+`)
 )
 

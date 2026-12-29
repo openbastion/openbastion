@@ -50,14 +50,5 @@ func (s *VaultService) SetDatabaseMode(ctx context.Context, actorID string, acto
 }
 
 func (s *VaultService) emitDatabaseMode(ctx context.Context, actorID, accountID, mode string, success bool) error {
-	if s.audit == nil {
-		return ErrAuditUnavailable
-	}
-	const action = "vault.database_mode_set"
-	if detailed, ok := s.audit.(interface {
-		EmitEventWithDetails(context.Context, string, string, string, string, map[string]string, bool) error
-	}); ok {
-		return detailed.EmitEventWithDetails(ctx, actorID, action, "account", accountID, map[string]string{"mode": mode}, success)
-	}
-	return s.audit.EmitEvent(ctx, actorID, action, "account", accountID, success)
+	return s.emitWithDetails(ctx, actorID, "vault.database_mode_set", accountID, map[string]string{"mode": mode}, success)
 }

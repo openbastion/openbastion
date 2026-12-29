@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/openbastion/openbastion/pkg/cmdpolicy"
+	"github.com/openbastion/openbastion/pkg/kubetarget"
+	"github.com/openbastion/openbastion/pkg/kubetarget/kubetest"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/domain"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/infrastructure"
@@ -1150,5 +1152,69 @@ func TestPostgresStore_DatabaseAccount_RoundTripsAndIsConstrained(t *testing.T) 
 		if err := store.Create(ctx, account(change)); err == nil {
 			t.Errorf("%s was stored", name)
 		}
+	}
+}
+
+// ADR-0238: a Kubernetes account keeps its cluster and its container; the schema refuses the mixtures.
+func TestPostgresStore_KubernetesAccount_RoundTripsAndIsConstrained(t *testing.T) {
+	db := testDB(t)
+	store, ctx := infrastructure.NewPostgresStore(db), context.Background()
+	target, err := kubetarget.Target{Authority: kubetest.New(t, true).PEM, ServerName: "k8s.internal", Namespace: "shop", Pod: "web-0", Container: "app", Command: []string{"/bin/bash", "-l"}}.Normalized()
+	if err != nil {
+		t.Fatal(err)
+	}
+	account := func(protocol string, target *kubetarget.Target) *domain.PrivilegedAccount {
+		id := uniqueID("acc")
+		return &domain.PrivilegedAccount{ID: id, Name: id, Username: "bastion", TargetHost: id + ":6443", Protocol: protocol, RotationPolicy: domain.RotationManual, Kubernetes: target}
+	}
+	a := account(domain.ProtocolKubernetes, &target)
+	if err := store.Create(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want kubetarget.Target) {
+		t.Helper()
+		if got, err := store.Get(ctx, a.ID); err != nil || got.Kubernetes == nil || !reflect.DeepEqual(*got.Kubernetes, want) {
+			t.Fatalf("Get: %+v, %v", got, err)
+		}
+		for page := 1; ; page++ {
+			items, _, err := store.List(ctx, page, 100)
+			if err != nil || len(items) == 0 {
+				t.Fatalf("not listed: %v", err)
+			}
+			for _, i := range items {
+				if i.ID == a.ID {
+					if i.Kubernetes == nil || !reflect.DeepEqual(*i.Kubernetes, want) {
+						t.Fatalf("List: %+v", i)
+					}
+					return
+				}
+			}
+		}
+	}
+	check(target)
+	// Each setting leaves the other as it is: two administrators at once never undo each other.
+	target.NodeAccess = true
+	if err := store.SetKubernetesNodeAccess(ctx, a.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	check(target)
+	target.Authority, target.ServerName = kubetest.New(t, true).PEM, "other.internal"
+	if err := store.SetKubernetesAuthority(ctx, a.ID, target.Authority, target.ServerName); err != nil {
+		t.Fatal(err)
+	}
+	check(target)
+	target.NodeAccess = false
+	if err := store.SetKubernetesNodeAccess(ctx, a.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	check(target)
+	if err := store.SetKubernetesNodeAccess(ctx, uniqueID("none"), true); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("an unknown account: %v", err)
+	}
+	if err := store.Create(ctx, account(domain.ProtocolKubernetes, nil)); err == nil {
+		t.Error("a Kubernetes account without a cluster was stored")
+	}
+	if err := store.Create(ctx, account("ssh", &target)); err == nil {
+		t.Error("an SSH account with a cluster was stored")
 	}
 }

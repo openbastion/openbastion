@@ -27,6 +27,9 @@
       "@lezer/*": [
         "./node_modules/@lezer/*"
       ],
+      "@xterm/*": [
+        "./node_modules/@xterm/*"
+      ],
       "@openbastion/*": [
         "./node_modules/@openbastion/*"
       ]

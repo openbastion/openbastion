@@ -8,7 +8,7 @@ go 1.26.0
 require github.com/openbastion/openbastion/pkg/mtls v0.0.0
 
 require (
-	github.com/coder/websocket v1.8.14
+	github.com/coder/websocket v1.8.17
 	github.com/lib/pq v1.12.3
 	github.com/openbastion/openbastion/pkg/dbpool v0.0.0
 	github.com/openbastion/openbastion/pkg/migrate v0.0.0
