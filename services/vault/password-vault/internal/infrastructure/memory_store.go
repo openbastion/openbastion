@@ -40,7 +40,15 @@ func (s *InMemoryStore) Get(ctx context.Context, id string) (*domain.PrivilegedA
 	if !ok {
 		return nil, domain.ErrNotFound
 	}
-	return copyAccount(a), nil
+	return s.read(a), nil
+}
+
+// read is copyAccount, with what the versions of the secret say of the last rotation. The caller holds
+// the lock.
+func (s *InMemoryStore) read(a *domain.PrivilegedAccount) *domain.PrivilegedAccount {
+	cp := copyAccount(a)
+	cp.RotationUnconfirmedSince = s.unconfirmedSince(a.ID)
+	return cp
 }
 
 // copyAccount is what a caller gets: its own copy, as from a database, never the store's
@@ -90,7 +98,7 @@ func (s *InMemoryStore) List(ctx context.Context, page, pageSize int) ([]*domain
 	active := make([]*domain.PrivilegedAccount, 0, len(s.accounts))
 	for _, a := range s.accounts {
 		if a.DisabledAt == nil {
-			active = append(active, copyAccount(a))
+			active = append(active, s.read(a))
 		}
 	}
 	sort.Slice(active, func(i, j int) bool { return active[i].ID < active[j].ID })
@@ -407,7 +415,9 @@ func (s *InMemoryStore) AddPending(ctx context.Context, sv *domain.SecretVersion
 		}
 	}
 	cp := *sv
-	cp.Pending, cp.CreatedAt = true, time.Now().UTC()
+	now := time.Now().UTC()
+	held := now.Add(domain.RotationLease)
+	cp.Pending, cp.CreatedAt, cp.HeldUntil = true, now, &held
 	s.secrets[sv.PrivilegedAccountID] = append(s.secrets[sv.PrivilegedAccountID], &cp)
 	return nil
 }
@@ -423,6 +433,62 @@ func (s *InMemoryStore) PendingVersion(ctx context.Context, accountID string) (*
 		}
 	}
 	return nil, nil
+}
+
+// TakePending is domain.SecretRepository.TakePending.
+func (s *InMemoryStore) TakePending(ctx context.Context, accountID string) (*domain.SecretVersion, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	for _, v := range s.secrets[accountID] {
+		if !v.Pending {
+			continue
+		}
+		if v.HeldUntil != nil && v.HeldUntil.After(now) {
+			return nil, domain.ErrRotationInProgress
+		}
+		held := now.Add(domain.RotationLease)
+		v.HeldUntil = &held
+		cp := *v
+		return &cp, nil
+	}
+	return nil, nil
+}
+
+// ReleasePending is domain.SecretRepository.ReleasePending.
+func (s *InMemoryStore) ReleasePending(ctx context.Context, accountID string, version int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, v := range s.secrets[accountID] {
+		if v.Pending && v.Version == version {
+			v.HeldUntil = nil
+		}
+	}
+	return nil
+}
+
+// unconfirmedSince is when the pending version of id nobody holds was written, or nil. The caller
+// holds the lock.
+func (s *InMemoryStore) unconfirmedSince(id string) *time.Time {
+	for _, v := range s.secrets[id] {
+		if v.Pending && (v.HeldUntil == nil || !v.HeldUntil.After(time.Now())) {
+			at := v.CreatedAt
+			return &at
+		}
+	}
+	return nil
+}
+
+// SetOwner is domain.AccountRepository.SetOwner.
+func (s *InMemoryStore) SetOwner(ctx context.Context, id, owner string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, ok := s.accounts[id]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	a.Owner = owner
+	return nil
 }
 
 // PromotePending is domain.SecretRepository.PromotePending, under the store's lock.
@@ -512,9 +578,12 @@ func (s *InMemoryStore) ConsumeIfValid(ctx context.Context, token, callingProxyI
 	return g, nil
 }
 
-// memoryDue is PostgresStore's condition (ADR-0040, ADR-0044), on a record of this store.
-func memoryDue(a *domain.PrivilegedAccount, now time.Time, retryAfter time.Duration, scheduled bool) (bool, time.Time) {
+// due is PostgresStore's condition (ADR-0040, ADR-0044, ADR-0127), on a record of this store.
+func (s *InMemoryStore) due(a *domain.PrivilegedAccount, now time.Time, retryAfter time.Duration, scheduled bool) (bool, time.Time) {
 	due, at := a.RotationDue(now, scheduled)
+	if since := s.unconfirmedSince(a.ID); !due && since != nil && a.DisabledAt == nil {
+		due, at = true, *since
+	}
 	if !due {
 		return false, at
 	}
@@ -531,8 +600,8 @@ func (s *InMemoryStore) ListDueForRotation(ctx context.Context, now time.Time, r
 	}
 	var due []waiting
 	for _, a := range s.accounts {
-		if ok, at := memoryDue(a, now, retryAfter, scheduled); ok {
-			due = append(due, waiting{copyAccount(a), at})
+		if ok, at := s.due(a, now, retryAfter, scheduled); ok {
+			due = append(due, waiting{s.read(a), at})
 		}
 	}
 	sort.Slice(due, func(i, j int) bool {
@@ -575,7 +644,7 @@ func (s *InMemoryStore) ClaimRotation(ctx context.Context, id string, now time.T
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a, ok := s.accounts[id]
-	if due, _ := memoryDue(a, now, retryAfter, true); !ok || !due {
+	if due, _ := s.due(a, now, retryAfter, true); !ok || !due {
 		return false, nil
 	}
 	at := now

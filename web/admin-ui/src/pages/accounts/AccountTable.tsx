@@ -12,6 +12,8 @@ export interface AccountActions {
   pinKey: (account: Account) => void;
   pinTls: (account: Account) => void;
   toggleApproval: (account: Account) => void;
+  // Who answers for the account (ADR-0127).
+  owner: (account: Account) => void;
   // The screen profile of an RDP account (ADR-0132).
   screenProfile: (account: Account) => void;
   // Per-direction browser SFTP grants for an SSH account (ADR-0202).
@@ -79,6 +81,7 @@ export function AccountTable({ accounts, actions }: { accounts: Account[]; actio
               <td>
                 <strong className={referenceIdentifierClass}>{a.name || a.id}</strong>
                 <span className={referenceCellNoteClass}><code>{a.id}</code></span>
+                {a.owner ? <span className={referenceCellNoteClass}>{t("accounts.table.owner", { owner: a.owner })}</span> : null}
               </td>
               <td>
                 <code className={referenceAddressClass}>{a.targetHost}</code>
@@ -114,6 +117,9 @@ export function AccountTable({ accounts, actions }: { accounts: Account[]; actio
                   )}
                   <GatedButton capability="accounts.approval" onClick={() => actions.toggleApproval(a)}>
                     {a.approvalRequired ? t("accounts.table.noApproval") : t("accounts.table.requireApproval")}
+                  </GatedButton>
+                  <GatedButton capability="accounts.owner" onClick={() => actions.owner(a)}>
+                    {a.owner ? t("accounts.table.changeOwner") : t("accounts.table.nameOwner")}
                   </GatedButton>
                   {a.protocol === "rdp" ? (
                     <GatedButton capability="accounts.screenProfile" onClick={() => actions.screenProfile(a)}>
@@ -215,7 +221,8 @@ function TargetIdentity({ account: a }: { account: Account }) {
 }
 
 // The rotation a secret is under, and what the Vault reports about it: a cadence (ADR-0040), a
-// rotation owed after a session (ADR-0044), and scheduled rotations that keep failing (ADR-0041).
+// rotation owed after a session (ADR-0044), one whose outcome is unknown (ADR-0127), and scheduled
+// rotations that keep failing (ADR-0041).
 function Rotation({ account: a }: { account: Account }) {
   const { t } = useAppTranslation();
   // No stored secret, so no rotation to report (ADR-0226).
@@ -233,6 +240,15 @@ function Rotation({ account: a }: { account: Account }) {
           title={t("accounts.table.rotationOwedTitle", { since: a.rotationOwedSince })}
         >
           {t("accounts.table.rotationOwed")}
+        </Badge>
+      ) : null}
+      {a.rotationUnconfirmedSince ? (
+        <Badge
+          className={cn(referencePillClass, referenceNotePillClass)}
+          tone="warning"
+          title={t("accounts.table.rotationUnconfirmedTitle", { since: a.rotationUnconfirmedSince })}
+        >
+          {t("accounts.table.rotationUnconfirmed")}
         </Badge>
       ) : null}
       {a.rotationFailures ? (

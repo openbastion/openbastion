@@ -206,8 +206,8 @@ func rotateEvery(svc *application.VaultService, every time.Duration) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		res, err := svc.RotateDue(ctx)
 		cancel()
-		if res.Rotated > 0 || res.Failed > 0 {
-			log.Printf("password-vault: scheduled rotations: %d rotated, %d failed", res.Rotated, res.Failed)
+		if res.Rotated > 0 || res.Failed > 0 || res.Reconciled > 0 {
+			log.Printf("password-vault: scheduled rotations: %d rotated, %d reconciled, %d failed", res.Rotated, res.Reconciled, res.Failed)
 		}
 		if err != nil {
 			log.Printf("password-vault: the scheduled rotation sweep stopped: %v", err)

@@ -107,6 +107,7 @@ message OnboardAccountRequest {
   string ssh_authentication = 12;  // "password" (défaut) | "certificate" : aucun secret stocké, SSH et "manual" seulement (ADR-0226)
   string database_name = 13;       // obligatoire pour "postgresql", "mysql", "redis", "mongodb" et "sqlserver", refusé pour les autres (ADR-0237)
   KubernetesTarget kubernetes = 14; // obligatoire pour "kubernetes", refusé pour les autres (ADR-0238)
+  string owner = 15;               // qui répond du compte ; affiché seulement, 128 caractères au plus (ADR-0127)
 }
 
 message GetAccountRequest {
@@ -138,6 +139,8 @@ message PrivilegedAccount {
   string database_name = 18;          // compte "postgresql", "mysql", "redis", "mongodb" ou "sqlserver" (ADR-0237)
   string database_mode = 19;          // "read_only" | "read_write"
   KubernetesTarget kubernetes = 20;   // compte "kubernetes" (ADR-0238)
+  google.protobuf.Timestamp rotation_unconfirmed_since = 21; // résultat de la dernière rotation inconnu depuis (ADR-0127)
+  string owner = 22;                  // qui répond du compte ; affiché seulement (ADR-0127)
 }
 
 message SetHostKeyRequest {

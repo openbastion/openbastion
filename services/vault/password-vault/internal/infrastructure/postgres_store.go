@@ -75,9 +75,9 @@ func (s *PostgresStore) Create(ctx context.Context, a *domain.PrivilegedAccount)
 		kubernetes = string(raw)
 	}
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO privileged_accounts (id, name, username, target_host, protocol, rotation_policy, created_at, reconciliation_account_id, host_key, rotation_interval_days, approval_required, tls_certificate_sha256, target_domain, ssh_authentication, database_name, database_mode, kubernetes)
-		VALUES ($1, $2, $3, $4, $5, $6, now(), $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb)`,
-		a.ID, a.Name, a.Username, a.TargetHost, a.Protocol, string(a.RotationPolicy), a.ReconciliationAccountID, a.HostKey, a.RotationIntervalDays, a.ApprovalRequired, a.TLSCertificateSHA256, a.TargetDomain, sshAuthentication, a.DatabaseName, databaseMode, kubernetes)
+		INSERT INTO privileged_accounts (id, name, username, target_host, protocol, rotation_policy, created_at, reconciliation_account_id, host_key, rotation_interval_days, approval_required, tls_certificate_sha256, target_domain, ssh_authentication, database_name, database_mode, kubernetes, owner)
+		VALUES ($1, $2, $3, $4, $5, $6, now(), $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17)`,
+		a.ID, a.Name, a.Username, a.TargetHost, a.Protocol, string(a.RotationPolicy), a.ReconciliationAccountID, a.HostKey, a.RotationIntervalDays, a.ApprovalRequired, a.TLSCertificateSHA256, a.TargetDomain, sshAuthentication, a.DatabaseName, databaseMode, kubernetes, a.Owner)
 	var pqErr *pq.Error
 	if errors.As(err, &pqErr) && pqErr.Code == "23505" { // unique_violation
 		return domain.ErrAlreadyExists
@@ -88,14 +88,14 @@ func (s *PostgresStore) Create(ctx context.Context, a *domain.PrivilegedAccount)
 func (s *PostgresStore) Get(ctx context.Context, id string) (*domain.PrivilegedAccount, error) {
 	var a domain.PrivilegedAccount
 	var rotationPolicy string
-	var lastRotatedAt, disabledAt, attemptedAt, owedSince sql.NullTime
+	var lastRotatedAt, disabledAt, attemptedAt, owedSince, unconfirmed sql.NullTime
 	var profile, kerberos, tunnelPolicy, commandPolicy, kubernetes []byte
 	row := s.db.QueryRowContext(ctx, `
 		SELECT id, name, username, target_host, protocol, rotation_policy, last_rotated_at, created_at, disabled_at, reconciliation_account_id, host_key,
-		       rotation_interval_days, rotation_attempted_at, rotation_failures, rotation_owed_since, approval_required, tls_certificate_sha256, target_domain, screen_profile, kerberos, browser_sftp_upload_enabled, browser_sftp_download_enabled, ssh_tunnel_policy, command_policy, shadow_enabled, shadow_consent_required, shadow_default_duration_minutes, takeover_max_minutes, ssh_authentication, database_name, database_mode, kubernetes
+		       rotation_interval_days, rotation_attempted_at, rotation_failures, rotation_owed_since, approval_required, tls_certificate_sha256, target_domain, screen_profile, kerberos, browser_sftp_upload_enabled, browser_sftp_download_enabled, ssh_tunnel_policy, command_policy, shadow_enabled, shadow_consent_required, shadow_default_duration_minutes, takeover_max_minutes, ssh_authentication, database_name, database_mode, kubernetes, owner, `+unconfirmedSince+`
 		FROM privileged_accounts WHERE id = $1`, id)
 	if err := row.Scan(&a.ID, &a.Name, &a.Username, &a.TargetHost, &a.Protocol, &rotationPolicy, &lastRotatedAt, &a.CreatedAt, &disabledAt, &a.ReconciliationAccountID, &a.HostKey,
-		&a.RotationIntervalDays, &attemptedAt, &a.RotationFailures, &owedSince, &a.ApprovalRequired, &a.TLSCertificateSHA256, &a.TargetDomain, &profile, &kerberos, &a.BrowserSFTPPolicy.UploadEnabled, &a.BrowserSFTPPolicy.DownloadEnabled, &tunnelPolicy, &commandPolicy, &a.ShadowPolicy.Enabled, &a.ShadowPolicy.ConsentRequired, &a.ShadowPolicy.DefaultDurationMinutes, &a.ShadowPolicy.TakeoverMaxMinutes, &a.SSHAuthentication, &a.DatabaseName, &a.DatabaseMode, &kubernetes); err != nil {
+		&a.RotationIntervalDays, &attemptedAt, &a.RotationFailures, &owedSince, &a.ApprovalRequired, &a.TLSCertificateSHA256, &a.TargetDomain, &profile, &kerberos, &a.BrowserSFTPPolicy.UploadEnabled, &a.BrowserSFTPPolicy.DownloadEnabled, &tunnelPolicy, &commandPolicy, &a.ShadowPolicy.Enabled, &a.ShadowPolicy.ConsentRequired, &a.ShadowPolicy.DefaultDurationMinutes, &a.ShadowPolicy.TakeoverMaxMinutes, &a.SSHAuthentication, &a.DatabaseName, &a.DatabaseMode, &kubernetes, &a.Owner, &unconfirmed); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, domain.ErrNotFound
 		}
@@ -131,6 +131,9 @@ func (s *PostgresStore) Get(ctx context.Context, id string) (*domain.PrivilegedA
 	if owedSince.Valid {
 		a.RotationOwedSince = &owedSince.Time
 	}
+	if unconfirmed.Valid {
+		a.RotationUnconfirmedSince = &unconfirmed.Time
+	}
 	return &a, nil
 }
 
@@ -148,7 +151,7 @@ func (s *PostgresStore) List(ctx context.Context, page, pageSize int) ([]*domain
 
 	offset := (page - 1) * pageSize
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, name, username, target_host, protocol, rotation_policy, last_rotated_at, created_at, disabled_at, host_key, rotation_interval_days, rotation_failures, approval_required, tls_certificate_sha256, target_domain, screen_profile, kerberos, browser_sftp_upload_enabled, browser_sftp_download_enabled, ssh_tunnel_policy, command_policy, shadow_enabled, shadow_consent_required, shadow_default_duration_minutes, takeover_max_minutes, ssh_authentication, database_name, database_mode, kubernetes
+		SELECT id, name, username, target_host, protocol, rotation_policy, last_rotated_at, created_at, disabled_at, host_key, rotation_interval_days, rotation_failures, approval_required, tls_certificate_sha256, target_domain, screen_profile, kerberos, browser_sftp_upload_enabled, browser_sftp_download_enabled, ssh_tunnel_policy, command_policy, shadow_enabled, shadow_consent_required, shadow_default_duration_minutes, takeover_max_minutes, ssh_authentication, database_name, database_mode, kubernetes, owner, `+unconfirmedSince+`
 		FROM privileged_accounts WHERE disabled_at IS NULL
 		ORDER BY id
 		LIMIT $1 OFFSET $2`, pageSize, offset)
@@ -161,9 +164,9 @@ func (s *PostgresStore) List(ctx context.Context, page, pageSize int) ([]*domain
 	for rows.Next() {
 		var a domain.PrivilegedAccount
 		var rotationPolicy string
-		var lastRotatedAt, disabledAt sql.NullTime
+		var lastRotatedAt, disabledAt, unconfirmed sql.NullTime
 		var profile, kerberos, tunnelPolicy, commandPolicy, kubernetes []byte
-		if err := rows.Scan(&a.ID, &a.Name, &a.Username, &a.TargetHost, &a.Protocol, &rotationPolicy, &lastRotatedAt, &a.CreatedAt, &disabledAt, &a.HostKey, &a.RotationIntervalDays, &a.RotationFailures, &a.ApprovalRequired, &a.TLSCertificateSHA256, &a.TargetDomain, &profile, &kerberos, &a.BrowserSFTPPolicy.UploadEnabled, &a.BrowserSFTPPolicy.DownloadEnabled, &tunnelPolicy, &commandPolicy, &a.ShadowPolicy.Enabled, &a.ShadowPolicy.ConsentRequired, &a.ShadowPolicy.DefaultDurationMinutes, &a.ShadowPolicy.TakeoverMaxMinutes, &a.SSHAuthentication, &a.DatabaseName, &a.DatabaseMode, &kubernetes); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &a.Username, &a.TargetHost, &a.Protocol, &rotationPolicy, &lastRotatedAt, &a.CreatedAt, &disabledAt, &a.HostKey, &a.RotationIntervalDays, &a.RotationFailures, &a.ApprovalRequired, &a.TLSCertificateSHA256, &a.TargetDomain, &profile, &kerberos, &a.BrowserSFTPPolicy.UploadEnabled, &a.BrowserSFTPPolicy.DownloadEnabled, &tunnelPolicy, &commandPolicy, &a.ShadowPolicy.Enabled, &a.ShadowPolicy.ConsentRequired, &a.ShadowPolicy.DefaultDurationMinutes, &a.ShadowPolicy.TakeoverMaxMinutes, &a.SSHAuthentication, &a.DatabaseName, &a.DatabaseMode, &kubernetes, &a.Owner, &unconfirmed); err != nil {
 			return nil, 0, err
 		}
 		var err error
@@ -188,6 +191,9 @@ func (s *PostgresStore) List(ctx context.Context, page, pageSize int) ([]*domain
 		}
 		if disabledAt.Valid {
 			a.DisabledAt = &disabledAt.Time
+		}
+		if unconfirmed.Valid {
+			a.RotationUnconfirmedSince = &unconfirmed.Time
 		}
 		accounts = append(accounts, &a)
 	}
@@ -631,10 +637,10 @@ func (s *PostgresStore) CurrentVersion(ctx context.Context, accountID string) (*
 // again, and is refused.
 func (s *PostgresStore) insertSecret(ctx context.Context, sv *domain.SecretVersion, pending bool) error {
 	res, err := s.db.ExecContext(ctx, `
-		INSERT INTO vault_secrets (id, privileged_account_id, encrypted_material, encryption_key_id, version, created_at, pending)
-		SELECT $1, id, $3, $4, $5, now(), $6 FROM privileged_accounts
+		INSERT INTO vault_secrets (id, privileged_account_id, encrypted_material, encryption_key_id, version, created_at, pending, rotation_held_until)
+		SELECT $1, id, $3, $4, $5, now(), $6, CASE WHEN $6 THEN now() + $7 * interval '1 second' END FROM privileged_accounts
 		WHERE id = $2 AND ssh_authentication <> 'certificate' FOR SHARE`,
-		sv.ID, sv.PrivilegedAccountID, sv.EncryptedMaterial, sv.EncryptionKeyID, sv.Version, pending)
+		sv.ID, sv.PrivilegedAccountID, sv.EncryptedMaterial, sv.EncryptionKeyID, sv.Version, pending, domain.RotationLease.Seconds())
 	if err != nil {
 		return err
 	}
@@ -684,6 +690,47 @@ func (s *PostgresStore) PendingVersion(ctx context.Context, accountID string) (*
 	}
 	v.Pending = true
 	return &v, nil
+}
+
+// TakePending is domain.SecretRepository.TakePending: one UPDATE, by the database's clock, so that of
+// two Vaults one holds the version.
+func (s *PostgresStore) TakePending(ctx context.Context, accountID string) (*domain.SecretVersion, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE vault_secrets v SET rotation_held_until = now() + $2 * interval '1 second'
+		WHERE privileged_account_id = $1 AND pending AND `+pendingFree, accountID, domain.RotationLease.Seconds())
+	if err != nil {
+		return nil, err
+	}
+	taken, err := res.RowsAffected()
+	if err != nil {
+		return nil, err
+	}
+	pending, err := s.PendingVersion(ctx, accountID)
+	if err != nil || pending == nil {
+		return nil, err
+	}
+	if taken == 0 {
+		return nil, domain.ErrRotationInProgress
+	}
+	return pending, nil
+}
+
+// ReleasePending is domain.SecretRepository.ReleasePending.
+func (s *PostgresStore) ReleasePending(ctx context.Context, accountID string, version int) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE vault_secrets SET rotation_held_until = NULL
+		WHERE privileged_account_id = $1 AND version = $2 AND pending`, accountID, version)
+	return err
+}
+
+// SetOwner is domain.AccountRepository.SetOwner.
+func (s *PostgresStore) SetOwner(ctx context.Context, id, owner string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE privileged_accounts SET owner = $2 WHERE id = $1`, id, owner)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
 }
 
 // PromotePending is domain.SecretRepository.PromotePending: one transaction.
@@ -739,13 +786,17 @@ func (s *PostgresStore) ConsumeIfValid(ctx context.Context, token, callingProxyI
 	return &g, nil
 }
 
-// The conditions of an account to be rotated at $1 and not taken since $2 (ADR-0040, ADR-0044):
-// it owes a rotation, or its schedule is due. The time it has waited since orders them.
+// The conditions of an account to be rotated at $1 and not taken since $2 (ADR-0040, ADR-0044,
+// ADR-0127): it owes a rotation, the outcome of its last one is unknown — a pending version nobody
+// holds —, or its schedule is due. The time it has waited since orders them.
 const (
+	pendingFree      = `(v.rotation_held_until IS NULL OR v.rotation_held_until <= now())`
+	unconfirmedSince = `(SELECT v.created_at FROM vault_secrets v WHERE v.privileged_account_id = privileged_accounts.id AND v.pending AND ` + pendingFree + `)`
+
 	rotationDueAt  = `COALESCE(last_rotated_at, created_at) + rotation_interval_days * interval '1 day'`
 	rotationWaited = `COALESCE(rotation_owed_since, ` + rotationDueAt + `)`
 	notTaken       = `disabled_at IS NULL AND (rotation_attempted_at IS NULL OR rotation_attempted_at <= $2)`
-	owed           = `rotation_owed_since IS NOT NULL`
+	owed           = `(rotation_owed_since IS NOT NULL OR ` + unconfirmedSince + ` IS NOT NULL)`
 	scheduleDue    = `(rotation_policy = 'scheduled' AND rotation_interval_days > 0 AND ` + rotationDueAt + ` <= $1)`
 	dueForRotation = notTaken + ` AND (` + owed + ` OR ` + scheduleDue + `)`
 	owedOnly       = notTaken + ` AND ` + owed + ` AND $1::timestamptz IS NOT NULL`
