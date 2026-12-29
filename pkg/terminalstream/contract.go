@@ -1,5 +1,5 @@
 // Package terminalstream defines the bounded WebSocket wire contract shared by
-// the API Gateway and SSH Proxy for browser terminal sessions (ADR-0201).
+// the API Gateway and the proxies that open a terminal: SSH (ADR-0201) and Kubernetes (ADR-0238).
 package terminalstream
 
 import (
@@ -16,6 +16,8 @@ const (
 	BrowserSubprotocol = "openbastion.terminal.v1"
 	// ProxySubprotocol is negotiated only between API Gateway and SSH Proxy.
 	ProxySubprotocol = "openbastion.ssh-terminal.v1"
+	// KubernetesProxySubprotocol is negotiated only between API Gateway and Kubernetes Proxy (ADR-0238).
+	KubernetesProxySubprotocol = "openbastion.kubernetes-terminal.v1"
 
 	// MaxFrameBytes bounds each binary PTY frame in either direction.
 	MaxFrameBytes = 64 << 10
@@ -33,7 +35,22 @@ const (
 	MaxConcurrentAttachesPerSession       = 4
 	HandshakeTimeoutSeconds               = 5
 	ProxyReadyTimeoutSeconds              = 5
+	// KubernetesReadyTimeoutSeconds leaves the proxy the time of five requests to the cluster.
+	KubernetesReadyTimeoutSeconds = 15
 )
+
+// kubernetesEndCodes is every reason the Kubernetes Proxy gives for a terminal it ended (ADR-0238). The
+// browser is told one of them, and nothing else the proxy, or a cluster, may have written.
+var kubernetesEndCodes = map[string]bool{
+	"pin_mismatch": true, "target_auth_failed": true, "target_refused": true, "cluster_unreachable": true,
+	"cluster_answer": true, "cluster_forbidden": true, "token_too_broad": true, "pod_unavailable": true,
+	"pod_replaced": true, "node_access": true, "shell_unavailable": true, "configuration": true,
+	"too_many_connections": true, "proxy_stopping": true, "audit_unavailable": true, "recording_unavailable": true,
+	"session_revoked": true, "session_expired": true, "session_unavailable": true,
+}
+
+// KnownKubernetesEnd says whether code is one of the reasons a browser may be told.
+func KnownKubernetesEnd(code string) bool { return kubernetesEndCodes[code] }
 
 var (
 	ErrMalformedControl = errors.New("terminalstream: malformed control message")
@@ -127,12 +144,17 @@ func rejectDuplicateKeys(data []byte) error {
 // ParseWebTerminalRate parses SSH_WEB_TERMINAL_MAX_BYTES_PER_SECOND. An absent
 // value selects the bounded default; zero and malformed values are rejected.
 func ParseWebTerminalRate(raw string) (int64, error) {
+	return ParseRate("SSH_WEB_TERMINAL_MAX_BYTES_PER_SECOND", raw)
+}
+
+// ParseRate is ParseWebTerminalRate for the variable name of another proxy.
+func ParseRate(name, raw string) (int64, error) {
 	if raw == "" {
 		return DefaultMaxBytesPerSecond, nil
 	}
 	n, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || n < MinMaxBytesPerSecond || n > MaxMaxBytesPerSecond {
-		return 0, fmt.Errorf("SSH_WEB_TERMINAL_MAX_BYTES_PER_SECOND must be an integer from %d to %d bytes/s, got %q", MinMaxBytesPerSecond, MaxMaxBytesPerSecond, raw)
+		return 0, fmt.Errorf("%s must be an integer from %d to %d bytes/s, got %q", name, MinMaxBytesPerSecond, MaxMaxBytesPerSecond, raw)
 	}
 	return n, nil
 }

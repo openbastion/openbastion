@@ -32,15 +32,17 @@ import (
 	"github.com/openbastion/openbastion/pkg/hostkey"
 	"github.com/openbastion/openbastion/pkg/hostkey/sshcert"
 	"github.com/openbastion/openbastion/pkg/proxycore"
+	"github.com/openbastion/openbastion/pkg/terminalstream"
 )
+
+// TerminalResize is a size the operator's terminal asks for.
+type TerminalResize = terminalstream.Resize
+
+type terminalResizeSource interface{ TerminalResizes() <-chan TerminalResize }
 
 // Codec relays one interactive SSH shell session. A new Codec is
 // constructed per connection by the connection handler, once the
 // connection ticket has resolved which target/account it belongs to.
-type TerminalResize struct{ Columns, Rows int }
-
-type terminalResizeSource interface{ TerminalResizes() <-chan TerminalResize }
-
 type Codec struct {
 	// OnReady is called only after the target SSH shell and PTY are established.
 	// It lets the internal WebSocket peer acknowledge readiness without exposing
@@ -279,7 +281,7 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 					if !open {
 						return
 					}
-					if err := session.WindowChange(size.Rows, size.Columns); err != nil {
+					if err := session.WindowChange(size.Rows, size.Cols); err != nil {
 						return
 					}
 				}

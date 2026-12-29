@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { MAX_FRAME_BYTES, PASTE_PREVIEW_CHARS, pasteNeedsConfirmation, pastePreview, safeProgramStatusText, safeTerminalLink, terminalAttachSocket, terminalInputFrames, terminalWebSocketURL, validSnippet, validSnippetList, validSnippetListResponse, validTerminalAttach, validTerminalAttachAck, validTerminalAttachTicket } from "./terminal";
+import { MAX_FRAME_BYTES, PASTE_PREVIEW_CHARS, pasteNeedsConfirmation, pastePreview, safeProgramStatusText, safeTerminalLink, terminalAttachSocket, terminalInputFrames, terminalWebSocketURL, validTerminalAttach, validTerminalAttachAck, validTerminalAttachTicket, terminalEnd, terminalEnds, describeEnd } from "@openbastion/terminal";
+import { validSnippet, validSnippetList, validSnippetListResponse } from "./terminal";
 
 const id = "a".repeat(32);
+const ssh = { attachId: id, protocol: "ssh" } as const;
+const pod = { attachId: id, protocol: "kubernetes" } as const;
 const future = new Date(Date.now() + 10_000).toISOString();
 
 describe("ADR-0201 terminal transport contract", () => {
@@ -18,18 +21,44 @@ describe("ADR-0201 terminal transport contract", () => {
 
   it("binds a short-lived attach ticket to the exact terminal attachId", () => {
     const ticket = "T".repeat(43);
-    expect(validTerminalAttachTicket({ ticket, attachId: id, protocol: "ssh", channel: "terminal", expiresAt: future }, id)).not.toBeNull();
-    expect(validTerminalAttachTicket({ ticket, attachId: "b".repeat(32), protocol: "ssh", channel: "terminal", expiresAt: future }, id)).toBeNull();
-    expect(validTerminalAttachTicket({ ticket, attachId: id, protocol: "ssh", channel: "screen", expiresAt: future }, id)).toBeNull();
-    expect(validTerminalAttachTicket({ ticket, attachId: id, protocol: "ssh", channel: "terminal", expiresAt: new Date(Date.now() + 60_000).toISOString() }, id)).toBeNull();
-    expect(validTerminalAttachTicket({ ticket, attachId: id, protocol: "ssh", channel: "terminal", expiresAt: future, proxyTicket: "unexpected" }, id)).toBeNull();
+    expect(validTerminalAttachTicket({ ticket, attachId: id, protocol: "ssh", channel: "terminal", expiresAt: future }, ssh)).not.toBeNull();
+    expect(validTerminalAttachTicket({ ticket, attachId: "b".repeat(32), protocol: "ssh", channel: "terminal", expiresAt: future }, ssh)).toBeNull();
+    expect(validTerminalAttachTicket({ ticket, attachId: id, protocol: "ssh", channel: "screen", expiresAt: future }, ssh)).toBeNull();
+    expect(validTerminalAttachTicket({ ticket, attachId: id, protocol: "ssh", channel: "terminal", expiresAt: new Date(Date.now() + 60_000).toISOString() }, ssh)).toBeNull();
+    expect(validTerminalAttachTicket({ ticket, attachId: id, protocol: "ssh", channel: "terminal", expiresAt: future, proxyTicket: "unexpected" }, ssh)).toBeNull();
   });
 
   it("requires the matching positive acknowledgement before attach activation", () => {
-    expect(validTerminalAttachAck(JSON.stringify({ type: "attached", protocol: "ssh", channel: "terminal", attachId: id }), id)).toBe(true);
-    expect(validTerminalAttachAck(JSON.stringify({ type: "attached", protocol: "ssh", channel: "terminal", attachId: "b".repeat(32) }), id)).toBe(false);
-    expect(validTerminalAttachAck("not-json", id)).toBe(false);
-    expect(validTerminalAttachAck(JSON.stringify({ type: "attached", protocol: "ssh", channel: "terminal", attachId: id, ticket: "unexpected" }), id)).toBe(false);
+    expect(validTerminalAttachAck(JSON.stringify({ type: "attached", protocol: "ssh", channel: "terminal", attachId: id }), ssh)).toBe(true);
+    expect(validTerminalAttachAck(JSON.stringify({ type: "attached", protocol: "ssh", channel: "terminal", attachId: "b".repeat(32) }), ssh)).toBe(false);
+    expect(validTerminalAttachAck("not-json", ssh)).toBe(false);
+    expect(validTerminalAttachAck(JSON.stringify({ type: "attached", protocol: "ssh", channel: "terminal", attachId: id, ticket: "unexpected" }), ssh)).toBe(false);
+  });
+
+  it("opens a shell in a pod the same way, and never one protocol under the ticket of the other", () => {
+    const attach = { channel: "terminal", attach: "/sessions/s-1/terminal", attachId: id, expiresAt: future };
+    expect(validTerminalAttach({ ...attach, protocol: "kubernetes" }, "s-1")?.protocol).toBe("kubernetes");
+    for (const protocol of ["postgresql", "vnc", "", 1, undefined]) expect(validTerminalAttach({ ...attach, protocol }, "s-1")).toBeNull();
+    const ticket = { ticket: "T".repeat(43), attachId: id, channel: "terminal", expiresAt: future };
+    expect(validTerminalAttachTicket({ ...ticket, protocol: "kubernetes" }, pod)).not.toBeNull();
+    expect(validTerminalAttachTicket({ ...ticket, protocol: "ssh" }, pod)).toBeNull();
+    expect(validTerminalAttachTicket({ ...ticket, protocol: "kubernetes" }, ssh)).toBeNull();
+    const ack = (protocol: string) => JSON.stringify({ type: "attached", protocol, channel: "terminal", attachId: id });
+    expect(validTerminalAttachAck(ack("kubernetes"), pod)).toBe(true);
+    expect(validTerminalAttachAck(ack("ssh"), pod)).toBe(false);
+  });
+
+  it("explains only the ends of the closed list, and only those of a pod", () => {
+    for (const end of terminalEnds) {
+      expect(terminalEnd("kubernetes", { code: 1008, reason: end })).toBe(end);
+      expect(describeEnd(end, "fr")).toBeTruthy();
+      expect(describeEnd(end, "en")).toBeTruthy();
+      expect(describeEnd(end, "en")).not.toBe(describeEnd(end, "fr"));
+    }
+    expect(terminalEnd("kubernetes", { code: 1008, reason: "pods \"web-0\" is forbidden" })).toBeNull();
+    expect(terminalEnd("kubernetes", { code: 1000, reason: "session_revoked" })).toBeNull();
+    expect(terminalEnd("ssh", { code: 1008, reason: "session_revoked" })).toBeNull();
+    expect(describeEnd(null, "fr")).toBeUndefined();
   });
 
   it("creates a same-origin WebSocket URL and rejects query-string credentials", () => {

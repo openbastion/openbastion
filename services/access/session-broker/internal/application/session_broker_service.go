@@ -131,10 +131,11 @@ type ScreenActorProxyClient interface {
 	EstablishScreenSession(ctx context.Context, sessionID, requesterID, accountID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (proxyEndpoint, connectionTicket string, err error)
 }
 
-// DatabaseProxyClient opens the sessions of databases. The proxy is told who the session is for, to
-// bound what one person holds, and nothing of the target: it learns that from the Vault (ADR-0237 §18).
-type DatabaseProxyClient interface {
-	EstablishDatabaseSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration) (proxyEndpoint, connectionTicket string, err error)
+// VaultTargetProxyClient opens the sessions whose proxy is told who they are for, to bound what one
+// person holds, and nothing of the target: it learns that from the Vault. They are those of databases
+// (ADR-0237 §18) and of Kubernetes (ADR-0238 §5).
+type VaultTargetProxyClient interface {
+	EstablishVaultTargetSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration) (proxyEndpoint, connectionTicket string, err error)
 }
 
 // NativeDatabaseProxyClient gives the ticket of a native client, for the public address of the proxy
@@ -199,7 +200,10 @@ type WorkflowApprovalClient interface {
 // revocation for that session either way.
 type ProxySelector struct{}
 
-const databaseProxy = "database-proxy"
+const (
+	databaseProxy   = "database-proxy"
+	kubernetesProxy = "kubernetes-proxy"
+)
 
 func (ProxySelector) Select(protocol string) (proxyServiceID string, err error) {
 	switch protocol {
@@ -209,6 +213,8 @@ func (ProxySelector) Select(protocol string) (proxyServiceID string, err error) 
 		return "rdp-vnc-proxy", nil
 	case "postgresql", "mysql", "redis", "mongodb", "sqlserver":
 		return databaseProxy, nil
+	case "kubernetes":
+		return kubernetesProxy, nil
 	default:
 		return "", fmt.Errorf("no proxy available for protocol %q", protocol)
 	}
@@ -602,10 +608,13 @@ func (s *SessionBrokerService) createSession(ctx context.Context, requestedBy st
 		_ = s.audit.EmitEvent(ctx, requestedBy, "session.breakglass_requested", "session", sess.ID, false)
 		return nil, domain.ErrBreakGlassNotForScreens
 	}
-	if family, _ := s.proxies.Select(protocol); breakGlass && family == databaseProxy {
+	if family, _ := s.proxies.Select(protocol); breakGlass && (family == databaseProxy || family == kubernetesProxy) {
 		sess.Status = domain.StatusDenied
 		_ = s.sessions.Save(ctx, sess)
 		_ = s.audit.EmitEvent(ctx, requestedBy, "session.breakglass_requested", "session", sess.ID, false)
+		if family == kubernetesProxy {
+			return nil, domain.ErrBreakGlassNotForKubernetes
+		}
 		return nil, domain.ErrBreakGlassNotForDatabases
 	}
 	if breakGlass {
@@ -1012,7 +1021,7 @@ func (s *SessionBrokerService) ConnectDetails(ctx context.Context, sessionID, ca
 // ConnectWorkbench opens one connection of a database session (ADR-0237). A session may have several:
 // each has its own Vault scope and its own ticket.
 func (s *SessionBrokerService) ConnectWorkbench(ctx context.Context, sessionID, callerID string) (proxyEndpoint, connectionTicket, protocol string, expiresAt time.Time, err error) {
-	return s.connectDetails(ctx, sessionID, callerID, domain.ScreenChoice{}, domain.BrowserSFTPPolicy{}, nil, &databaseConnection{})
+	return s.connectDetails(ctx, sessionID, callerID, domain.ScreenChoice{}, domain.BrowserSFTPPolicy{}, nil, &vaultTargetConnection{service: databaseProxy})
 }
 
 // NativeDatabaseAccess is what a native client needs to connect: every field goes to the person.
@@ -1032,7 +1041,7 @@ func (s *SessionBrokerService) ConnectNativeDatabase(ctx context.Context, sessio
 	if service, err := s.proxies.Select(sess.Protocol); err != nil || service != databaseProxy {
 		return NativeDatabaseAccess{}, domain.ErrNotADatabase
 	}
-	connection := &databaseConnection{native: true}
+	connection := &vaultTargetConnection{service: databaseProxy, native: true}
 	endpoint, ticket, protocol, expiresAt, err := s.connectDetails(ctx, sessionID, callerID, domain.ScreenChoice{}, domain.BrowserSFTPPolicy{}, nil, connection)
 	if err != nil {
 		return NativeDatabaseAccess{}, err
@@ -1040,16 +1049,31 @@ func (s *SessionBrokerService) ConnectNativeDatabase(ctx context.Context, sessio
 	return NativeDatabaseAccess{Endpoint: endpoint, Ticket: ticket, Protocol: protocol, ExpiresAt: expiresAt, Role: connection.role, Database: connection.database}, nil
 }
 
-// databaseConnection is a connection to a database: of the workbench, or of a native client, whose
-// account is then read into it.
-type databaseConnection struct {
+// ConnectKubernetes opens the shell of a Kubernetes session, in the web terminal and nowhere else
+// (ADR-0238 §1). A session that is not one is domain.ErrNotKubernetes. The endpoint is the internal one
+// of the proxy that gave the ticket.
+func (s *SessionBrokerService) ConnectKubernetes(ctx context.Context, sessionID, callerID string) (proxyEndpoint, connectionTicket, protocol string, expiresAt time.Time, err error) {
+	sess, err := s.sessions.Get(ctx, sessionID)
+	if err != nil {
+		return "", "", "", time.Time{}, err
+	}
+	if service, err := s.proxies.Select(sess.Protocol); err != nil || service != kubernetesProxy {
+		return "", "", "", time.Time{}, domain.ErrNotKubernetes
+	}
+	return s.connectDetails(ctx, sessionID, callerID, domain.ScreenChoice{}, domain.BrowserSFTPPolicy{}, nil, &vaultTargetConnection{service: kubernetesProxy})
+}
+
+// vaultTargetConnection is a connection whose proxy learns the target from the Vault. Of a native client
+// of a database, the account is read into it.
+type vaultTargetConnection struct {
+	service        string // the only one that may serve it
 	native         bool
 	role, database string
 }
 
 // connectDetails opens the session. right is what the caller has just asked for the holder's right; nil,
-// it is asked here. database is nil unless the connection is one to a database.
-func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, callerID string, choice domain.ScreenChoice, browserSFTPPolicy domain.BrowserSFTPPolicy, right *ruling, database *databaseConnection) (proxyEndpoint, connectionTicket, protocol string, expiresAt time.Time, err error) {
+// it is asked here. connection is nil unless its proxy learns the target from the Vault.
+func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, callerID string, choice domain.ScreenChoice, browserSFTPPolicy domain.BrowserSFTPPolicy, right *ruling, connection *vaultTargetConnection) (proxyEndpoint, connectionTicket, protocol string, expiresAt time.Time, err error) {
 	sess, err := s.sessions.Get(ctx, sessionID)
 	if err != nil {
 		return "", "", "", time.Time{}, err
@@ -1074,7 +1098,8 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 	if err != nil {
 		return "", "", "", time.Time{}, err
 	}
-	if (database != nil) != (proxyServiceID == databaseProxy) {
+	learnsTarget := proxyServiceID == databaseProxy || proxyServiceID == kubernetesProxy
+	if (connection != nil) != learnsTarget || (connection != nil && connection.service != proxyServiceID) {
 		return "", "", "", time.Time{}, domain.ErrConnectTransport
 	}
 	// The right that opened the session may be gone since (ADR-0223 §2).
@@ -1098,12 +1123,12 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 	}
 
 	var targetHost, targetUser string
-	if database != nil && database.native {
-		if database.role, database.database, err = s.accounts.GetDatabaseIdentity(ctx, sess.PrivilegedAccountID); err != nil {
+	if connection != nil && connection.native {
+		if connection.role, connection.database, err = s.accounts.GetDatabaseIdentity(ctx, sess.PrivilegedAccountID); err != nil {
 			return "", "", "", time.Time{}, fmt.Errorf("resolving account: %w", err)
 		}
 	}
-	if database == nil {
+	if connection == nil {
 		if targetHost, targetUser, err = s.accounts.GetAccount(ctx, sess.PrivilegedAccountID); err != nil {
 			return "", "", "", time.Time{}, fmt.Errorf("resolving account: %w", err)
 		}
@@ -1179,18 +1204,18 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 	waiver := sess.BreakGlass && s.breakGlassMaxMinutes > 0 && approved
 	clipboard := domain.ClipboardRights{ToTarget: sess.ClipboardToTarget, FromTarget: sess.ClipboardFromTarget}
 	expiresAt = s.clock().Add(ttl)
-	if database != nil && database.native {
+	if connection != nil && connection.native {
 		proxy, ok := s.proxy.(NativeDatabaseProxyClient)
 		if !ok {
 			return "", "", "", time.Time{}, fmt.Errorf("%w: no database proxy", domain.ErrUnavailable)
 		}
 		proxyEndpoint, connectionTicket, expiresAt, err = proxy.EstablishNativeDatabaseSession(ctx, sess.ID, sess.Holder(), sess.Protocol, scopeToken, ttl)
-	} else if database != nil {
-		proxy, ok := s.proxy.(DatabaseProxyClient)
+	} else if connection != nil {
+		proxy, ok := s.proxy.(VaultTargetProxyClient)
 		if !ok {
-			return "", "", "", time.Time{}, fmt.Errorf("%w: no database proxy", domain.ErrUnavailable)
+			return "", "", "", time.Time{}, fmt.Errorf("%w: no proxy", domain.ErrUnavailable)
 		}
-		proxyEndpoint, connectionTicket, err = proxy.EstablishDatabaseSession(ctx, sess.ID, sess.Holder(), sess.Protocol, scopeToken, ttl)
+		proxyEndpoint, connectionTicket, err = proxy.EstablishVaultTargetSession(ctx, sess.ID, sess.Holder(), sess.Protocol, scopeToken, ttl)
 	} else if sess.Protocol == "ssh" {
 		proxy := s.proxy.(SSHTunnelProxyClient)
 		proxyEndpoint, connectionTicket, err = proxy.EstablishSessionWithSSHTunnelPolicy(ctx, sess.ID, sess.Protocol, targetHost, targetUser, scopeToken, ttl, waiver, clipboard, screen, browserSFTPPolicy, sess.Holder(), sess.PrivilegedAccountID, sess.SSHTunnelAllowed, sshTunnelPolicy, commandPolicy)
@@ -1220,7 +1245,7 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 		details["command_rule_count"] = strconv.Itoa(len(commandPolicy.Rules))
 		details["command_policy_sha256"] = commandPolicyDigest
 	}
-	if database != nil && database.native {
+	if connection != nil && connection.native {
 		details["transport"] = "native"
 	}
 	if screen != (domain.ScreenChoice{}) {

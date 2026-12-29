@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { Api } from "../../shared/api";
 import { App } from "../../app/App";
@@ -34,6 +34,9 @@ function fakeApi(routes: Record<string, Handler | Answer | (Handler | Answer)[]>
   });
   return { api, calls };
 }
+
+// Its own tests are in pages/sessions; here, only the way to it.
+vi.mock("../sessions/TerminalView", () => ({ TerminalView: ({ sessionId }: { sessionId: string }) => <p>terminal of {sessionId}</p> }));
 
 const enc = (o: unknown) => btoa(JSON.stringify(o)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
 const tokenOf = (username: string) => `${enc({ alg: "HS256" })}.${enc({ sub: `u_${username}`, username, roles: ["dba"], exp: 9999999999 })}.sig`;
@@ -388,6 +391,29 @@ describe("User Portal — UP-02, home and resources", () => {
     expect(await screen.findByText("one-time-ticket")).toBeTruthy();
     expect(calls.some((call) => call.path === "/sessions/session_db1/connect" && call.method === "POST")).toBe(true);
     expect(window.localStorage.getItem("openbastion.portal.favorites.v1:u_alice")).toBeNull();
+  });
+
+  it("resumes a shell in a pod in its terminal, with no ticket asked for (ADR-0238)", async () => {
+    const active = {
+      id: "session_pod", status: "active", protocol: "kubernetes", requestedBy: "u_alice", privilegedAccountId: "acc_db1",
+      justification: "maintenance", breakGlass: false, expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    };
+    const pods = { ...catalogue, accounts: catalogue.accounts.map((a) => (a.id === "acc_db1" ? { ...a, protocol: "kubernetes" } : a)) };
+    const { api, calls } = fakeApi({
+      ...login,
+      "GET /me/accounts": { body: pods },
+      "GET /me/sessions?limit=50&status=active": { body: { sessions: [active], next: "" } },
+      "GET /me/sessions?limit=50&status=pending_approval": { body: { sessions: [], next: "" } },
+    });
+    render(<App api={api} />);
+    signIn();
+    await screen.findByText(/3 comptes utilisables/);
+    expect(await screen.findByRole("button", { name: "Ouvrir le terminal de Base de prod" })).toBeTruthy();
+    openResources();
+    await screen.findByRole("table");
+    fireEvent.click(await screen.findByRole("button", { name: "Ouvrir le terminal de Base de prod" }));
+    expect(await screen.findByText("terminal of session_pod")).toBeTruthy();
+    expect(calls.some((call) => call.path.endsWith("/connect"))).toBe(false);
   });
 
   it("prefills the access request from the selected resource without putting secrets in the URL", async () => {

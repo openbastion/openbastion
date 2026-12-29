@@ -25,6 +25,14 @@ Chaque requête est enregistrée **mot pour mot**, chiffrée, avant de partir ve
 
 La relecture, ses droits et son audit sont ceux des sessions SSH, comme [la recherche](audit-and-compliance.md) (`GET /recordings/search`).
 
+## Sessions Kubernetes (ADR-0238)
+
+Même enregistrement que le terminal SSH : chaque ligne est chiffrée et acquittée avant que l'Entrée parte vers le pod. La première entrée dit où le shell s'est ouvert. `RECORDING_POLICY` ne s'applique pas : l'enregistrement est toujours exigé.
+
+- **Ce qu'un script lance n'est pas enregistré**, seulement la ligne qui l'a lancé.
+- **Pour rapprocher les deux journaux** : l'audit du cluster porte l'identifiant de session dans son `auditID` et dans l'agent client.
+- **`session.process_may_remain`** : la session est coupée, mais le cluster n'a pas confirmé la fin du shell. Un programme peut tourner encore dans le pod et le conteneur nommés. Seul le cluster peut l'arrêter.
+
 ## Enregistrement graphique (ADR-0070)
 
 Le Video Recorder est un service séparé. Il stocke des segments d'images PNG chiffrés dans un stockage objet S3-compatible et leurs métadonnées dans PostgreSQL. La clé de données est enveloppée par Transit en déploiement ; une KEK locale explicite n'est admise que pour le développement. Authorization décide `recording:session:read` et l'Audit Service reçoit `recording.read` avant chaque segment servi.

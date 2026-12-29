@@ -18,6 +18,9 @@ const (
 	ProtocolSQLServer  = "sqlserver"
 )
 
+// ProtocolKubernetes is the protocol of the accounts that open a shell in a pod (ADR-0238).
+const ProtocolKubernetes = "kubernetes"
+
 // What a session may do to the database of an account (ADR-0237 §13).
 const (
 	DatabaseReadOnly  = "read_only"

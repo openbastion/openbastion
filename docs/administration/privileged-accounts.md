@@ -408,6 +408,68 @@ GRANT SHOWPLAN TO shop_ro;   -- facultatif : le plan d'exécution
 
 Une base est refusée au break-glass, comme un écran. Ce que ce mode ne couvre pas est dans les [limites connues](../security/known-limitations.md).
 
+## Compte Kubernetes (ADR-0238)
+
+Une session de ce compte ouvre un shell dans **un conteneur d'un pod**, désigné par son nom exact. Prenez un pod à nom stable, comme celui d'un StatefulSet : `web-0`. Un nom de Deployment change à chaque redémarrage.
+
+**Avant tout, regardez les droits du pod.** Qui entre dans un pod en obtient les droits, et peut copier son jeton. Si le pod n'en a pas besoin, mettez `automountServiceAccountToken: false`.
+
+1. **Dans le cluster**, créez un compte de service qui ne peut que lire ce pod et y ouvrir un shell. Un jeton qui peut plus est refusé à l'ouverture.
+
+```yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: openbastion, namespace: shop}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: openbastion-shell, namespace: shop}
+rules:
+  - {apiGroups: [""], resources: [pods], resourceNames: [web-0], verbs: [get]}
+  - {apiGroups: [""], resources: [pods/exec], resourceNames: [web-0], verbs: [get, create]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: openbastion-shell, namespace: shop}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: openbastion-shell}
+subjects: [{kind: ServiceAccount, name: openbastion, namespace: shop}]
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: openbastion-token
+  namespace: shop
+  annotations: {kubernetes.io/service-account.name: openbastion}
+type: kubernetes.io/service-account-token
+```
+
+2. **Relevez l'autorité et le jeton** :
+
+```sh
+kubectl -n shop get secret openbastion-token -o jsonpath='{.data.ca\.crt}' | base64 -d > ca.pem
+JETON=$(kubectl -n shop get secret openbastion-token -o jsonpath='{.data.token}' | base64 -d)
+```
+
+3. **Enregistrez le compte** : onglet **Comptes** de l'Admin UI, protocole Kubernetes, ou par l'API. La rotation est `manual`.
+
+```sh
+jq -n --rawfile ca ca.pem --arg jeton "$(printf %s "$JETON" | base64 -w0)" '{
+  name: "prod-web-0", username: "openbastion", targetHost: "10.0.5.10:6443", protocol: "kubernetes",
+  rotationPolicy: "manual", initialSecret: $jeton,
+  kubernetes: {certificateAuthority: $ca, serverName: "kubernetes.default.svc",
+    namespace: "shop", pod: "web-0", container: "app", command: ["/bin/sh"]}}' |
+curl -X POST https://bastion.example.com/api/v1/vault/accounts \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" -d @-
+```
+
+`serverName` est un nom, ou une adresse IP, que porte le certificat du serveur d'API ; `openssl s_client -connect 10.0.5.10:6443 </dev/null | openssl x509 -noout -ext subjectAltName` les montre.
+
+**Ce qui se change ensuite.** L'autorité et le nom, par le bouton **Autorité du cluster** ou `PUT /vault/accounts/{accountId}/kubernetes-authority`. Le pod, le conteneur, le shell et le jeton ne se changent pas : créez un autre compte.
+
+**Conteneur qui atteint son nœud.** Mode privilégié, espaces ou répertoires du nœud, capacités comme `SYS_ADMIN` : la session est refusée. Le bouton **Permettre l'accès au nœud**, ou `PUT /vault/accounts/{accountId}/kubernetes-node-access` avec `{"nodeAccessAllowed": true}`, l'autorise. Il demande le droit `vault:account:kubernetes-node-access`, est inscrit à l'audit avant d'avoir effet, et vaut pour les connexions suivantes. **En sortir revient à prendre la machine.**
+
+Un pod est refusé au break-glass. Ce que ces sessions ne couvrent pas est dans les [limites connues](../security/known-limitations.md).
+
 ## rsync (ADR-0082)
 
 `rsync` passe par le proxy, dans les deux sens, avec le même ticket :

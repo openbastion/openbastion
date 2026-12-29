@@ -650,6 +650,12 @@ CREATE INDEX IF NOT EXISTS sessions_after_use_owed_idx ON sessions (id) WHERE af
 
 `services/vault/password-vault/migrations/012_ssh_tunnel_policy.sql` ajoute à `privileged_accounts` une politique JSONB `{ "destinations": [{"host": "db.internal", "port": 5432}] }`. La liste est vide par défaut, limitée à 32 destinations exactes et sans joker/plage. `services/access/session-broker/migrations/012_ssh_tunnel_capability.sql` ajoute `sessions.ssh_tunnel_allowed`, une capacité de session vérifiée par Authorization à la création et incluse comme queue facultative `0x02` dans le MAC ADR-0116 : `FALSE` conserve exactement l'encodage des anciennes lignes ; `TRUE` ajoute le marqueur signé. Le Broker transmet au ticket proxy l'acteur, le compte, le droit et l'instantané normalisé de la liste ; le proxy ne fait confiance ni au client SSH ni à une destination non présente dans cette liste.
 
+### Comptes Kubernetes (ADR-0238)
+
+`services/vault/password-vault/migrations/023_kubernetes_accounts.sql` ajoute à `privileged_accounts` une colonne `kubernetes` (JSONB) : l'autorité et le nom du cluster, le namespace, le pod, le conteneur, le shell, et l'accès au nœud, refusé par défaut. Elle est exigée pour ce protocole et `NULL` pour les autres. Le jeton est chiffré comme tout secret. Les comptes existants ne changent pas.
+
+Aucune table nouvelle côté enregistrement : une ligne tapée dans un pod est une entrée de `session_command_entries`, comme en SSH.
+
 ### Comptes de base de données (ADR-0237)
 
 `services/vault/password-vault/migrations/018_database_accounts.sql` ajoute à `privileged_accounts` les colonnes `database_name` (63 octets au plus, obligatoire pour `postgresql`, vide sinon) et `database_mode` (`read_only` par défaut, ou `read_write`), et permet l'épinglage TLS à ce protocole. Les comptes existants ne changent pas. `019_mysql_accounts.sql` ajoute le protocole `mysql`, pour MySQL comme pour MariaDB : même épinglage, même mode, un nom de base de 64 caractères au plus. `020_redis_accounts.sql` ajoute le protocole `redis`, pour Redis comme pour Valkey : la base y est un numéro. `021_mongodb_accounts.sql` ajoute le protocole `mongodb` : un nom de 63 octets au plus, sans les caractères que MongoDB refuse. `022_sqlserver_accounts.sql` ajoute le protocole `sqlserver` : un nom de 128 caractères au plus.

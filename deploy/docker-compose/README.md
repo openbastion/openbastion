@@ -112,9 +112,26 @@ Off by default. With them, a person opens a PostgreSQL, MySQL, MariaDB, Redis, V
 
 A renewed certificate is read when `database-proxy` restarts, which closes the connections that are open.
 
+## Kubernetes sessions (ADR-0238)
+
+The `kubernetes` profile starts the Kubernetes Proxy, which opens a recorded shell in a pod from the web terminal of both consoles. It opens nothing until `KUBERNETES_ENABLED=true`, and it does not relay the Kubernetes API: `kubectl` does not go through it.
+
+1. In `.env`: `KUBERNETES_ENABLED=true` and `WEB_SSH_TERMINAL_ENABLED=true`. The second one keeps its name from the SSH terminal, but it is the Gateway's switch for every web terminal: without it, no pod terminal opens. An installation from before the Redis secrets runs `init-redis.sh` first.
+2. If the API server has a private address, name its network in `TARGET_ALLOWED_CIDRS` when the [address policy](../../docs/deployment/configuration.md) refuses it.
+3. Start with the profile:
+
+   ```sh
+   docker compose --env-file deploy/docker-compose/.env \
+     -f deploy/docker-compose/docker-compose.yml --profile kubernetes up -d --build --wait
+   ```
+
+4. Onboard a `kubernetes` account, with the authority of its cluster: see [privileged accounts](../../docs/administration/privileged-accounts.md). An installation from before this profile needs its certificate: the `pki` job issues it at this `up`.
+
+The proxy opens no port on the host.
+
 ## Internal addresses
 
-The eleven internal services open no port. Each listens on `/run/openbastion/<service>/internal.sock` (the Video Recorder's gRPC on `grpc.sock`), under the same mutual TLS as before, and a container sees only the sockets of the services whose `callers.go` admits it.
+The internal services open no port. Each listens on `/run/openbastion/<service>/internal.sock` (the Video Recorder's gRPC on `grpc.sock`), under the same mutual TLS as before, and a container sees only the sockets of the services whose `callers.go` admits it.
 
 What still listens on a port: the Gateway (8080) and the SSH proxy (2222), published on `127.0.0.1`; and, on the internal network only and under TLS, PostgreSQL, Redis and, with `--profile recording`, SeaweedFS. PostgreSQL and Redis speak no TLS on a Unix socket.
 
@@ -322,7 +339,9 @@ available Redis endpoint with the same TLS, ACL, namespace and no-fallback guara
 | `TRUSTED_PROXY_CIDRS` | unset | The reverse proxies in front of the Gateway, as it sees them, or `none` if there is none ([client address](../../docs/deployment/configuration.md)). Unset, no policy limited to a network opens anything (ADR-0236). Before writing `none`, check that Docker does not rewrite the source address of the published port: every client would then have the address of the bridge |
 | `OB_CERT_TTL` | `720h` | lifetime of the services' certificates |
 | `AUDIT_ARCHIVE_DIR`, `AUDIT_RETENTION_MONTHS` | off | audit retention (ADR-0032): `/var/lib/openbastion/archives` and a number of months |
-| `WEB_SSH_TERMINAL_ENABLED` | `false` | enable the browser SSH terminal after Redis secrets are initialized |
+| `WEB_SSH_TERMINAL_ENABLED` | `false` | enable the browser terminals, SSH and Kubernetes, after Redis secrets are initialized |
+| `KUBERNETES_ENABLED` | `false` | let the Kubernetes Proxy (profile `kubernetes`) open sessions; anything but `true` or `false` stops it at startup |
+| `KUBERNETES_MAX_SESSIONS` | `100` | shells open at once on this proxy, 1 to 1000 |
 | `WEB_SSH_SFTP_ENABLED` | `false` | enable the browser SFTP route in Gateway; requires `WEB_SSH_TERMINAL_ENABLED=true` |
 | `SSH_WEB_SFTP_ENABLED` | `false` | enable the private SFTP subsystem in SSH Proxy; per-account direction grants remain required |
 | `SSH_WEB_SFTP_MAX_BYTES_PER_SECOND` | `1048576` | maximum transfer throughput per SFTP direction, bounded by the proxy |

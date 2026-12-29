@@ -29,7 +29,7 @@ Le script ajoute uniquement PG_PASSWORD_API_GATEWAY au fichier .env existant, sa
 
 Les adresses privées habituelles (`10.…`, `172.16.…`, `192.168.…`) ne changent pas.
 
-Pour garder une de ces cibles, donnez la même valeur à `ssh-proxy`, `rdp-vnc-proxy`, `database-proxy` et `password-vault`. Avec Docker Compose, une ligne dans `.env` suffit :
+Pour garder une de ces cibles, donnez la même valeur à `ssh-proxy`, `rdp-vnc-proxy`, `database-proxy`, `kubernetes-proxy` et `password-vault`. Avec Docker Compose, une ligne dans `.env` suffit :
 
 ```sh
 TARGET_ALLOWED_CIDRS=100.64.0.0/10
@@ -208,3 +208,9 @@ Même ordre, et `mongodb=…` à ajouter aux deux mêmes variables ; sans cela, 
 ## ADR-0237 (j) — clients natifs SQL Server
 
 Même ordre, et `sqlserver=…` à ajouter aux deux mêmes variables ; sans cela, rien ne change. Le fichier Compose `docker-compose.native-database.yml` publie aussi ce port (`11433`).
+
+## ADR-0238 (a) — shell dans un pod Kubernetes
+
+Rien ne change tant que vous n'allumez pas le service. Pour l'allumer : émettez le certificat `kubernetes-proxy`, mettez à jour `password-vault` (migration 023), `audit-service` et `command-recorder`, démarrez `kubernetes-proxy`, puis `session-broker`, `api-gateway` et les consoles. Dans un autre ordre, la connexion est refusée ; rien ne s'ouvre à moitié. Les variables sont dans [la configuration](configuration.md).
+
+La migration ne touche aucun compte existant. Un ancien Vault remis en service après elle ne connaît pas ce protocole : désactivez ces comptes avant de revenir en arrière.

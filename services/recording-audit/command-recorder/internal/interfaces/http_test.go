@@ -184,6 +184,7 @@ func TestHTTP_AProxyRecordsItsOwnKindOfEntries(t *testing.T) {
 		want          int
 	}{
 		{"ssh-proxy", line, 202}, {"ssh-proxy", statement, 403}, {"ssh-proxy", outcome, 403}, {"ssh-proxy", line + "," + statement, 403},
+		{"kubernetes-proxy", line, 202}, {"kubernetes-proxy", statement, 403}, {"kubernetes-proxy", outcome, 403},
 		{"database-proxy", line, 403}, {"database-proxy", statement, 202}, {"database-proxy", outcome, 202}, {"", statement, 202},
 		{"database-proxy", head + `"kind":"outcome","statement":1,"outcome":{"state":"ok","duration_ms":9223372036854775807,"rows":2}}`, 202},
 	} {

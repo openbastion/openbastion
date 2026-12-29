@@ -103,7 +103,7 @@ Neuf domaines fonctionnels structurent le système : **Périmètre & Accès**, *
 | Serveurs (legacy) + accès matériel série | Telnet, console série IPMI (SOL) | **Telnet/Serial-IPMI Proxy** |
 | Serveurs Windows (administration) | WinRM | **WinRM Proxy** |
 | Bases de données | PostgreSQL, MySQL, MariaDB, Redis, Valkey, MongoDB et SQL Server, par l'atelier de la console (livrés, ADR-0237) | **Database Proxy** |
-| Conteneurs / orchestration | Kubernetes exec, port-forward, API server | **Kubernetes Proxy** |
+| Conteneurs / orchestration | Kubernetes : un shell dans un pod désigné par son nom (livré, ADR-0238) ; ni `port-forward`, ni relais de l'API | **Kubernetes Proxy** |
 | Conteneurs / orchestration | Docker exec/attach | **Docker Proxy** |
 | Hyperviseurs / cloud privé | Consoles VMware, Hyper-V, Proxmox, OpenStack | **Hypervisor Console Proxy** |
 | Consoles web | HTTP/HTTPS avec injection de credential côté proxy | **HTTP/HTTPS Web Proxy** |

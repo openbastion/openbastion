@@ -4,14 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/coder/websocket"
 	"github.com/openbastion/openbastion/pkg/proxycore"
@@ -66,98 +64,6 @@ func (s *HTTPServer) handleSSHTerminal(w http.ResponseWriter, r *http.Request) {
 	s.SSH.serveWebTerminal(attachCtx, conn, pending)
 }
 
-type sshTerminalStream struct {
-	ctx        context.Context
-	conn       *websocket.Conn
-	mu         sync.Mutex
-	pending    []byte
-	resizes    chan sshcodec.TerminalResize
-	ready      chan struct{}
-	readyOnce  sync.Once
-	lastResize time.Time
-}
-
-func newSSHTerminalStream(ctx context.Context, conn *websocket.Conn) *sshTerminalStream {
-	return &sshTerminalStream{ctx: ctx, conn: conn, resizes: make(chan sshcodec.TerminalResize, 1), ready: make(chan struct{})}
-}
-
-// MarkReady opens the outbound PTY gate only after the Gateway-facing ready
-// control frame has been written successfully.
-func (s *sshTerminalStream) MarkReady()                                      { s.readyOnce.Do(func() { close(s.ready) }) }
-func (s *sshTerminalStream) TerminalResizes() <-chan sshcodec.TerminalResize { return s.resizes }
-func (s *sshTerminalStream) Read(p []byte) (int, error) {
-	for {
-		s.mu.Lock()
-		if len(s.pending) > 0 {
-			n := copy(p, s.pending)
-			s.pending = s.pending[n:]
-			s.mu.Unlock()
-			return n, nil
-		}
-		s.mu.Unlock()
-		typ, data, err := s.conn.Read(s.ctx)
-		if err != nil {
-			return 0, err
-		}
-		switch typ {
-		case websocket.MessageBinary:
-			if err := terminalstream.ValidateBinaryFrame(data); err != nil {
-				return 0, err
-			}
-			if !utf8.Valid(data) {
-				return 0, fmt.Errorf("terminal input is not valid UTF-8")
-			}
-			s.mu.Lock()
-			s.pending = data
-			s.mu.Unlock()
-		case websocket.MessageText:
-			r, err := terminalstream.DecodeResize(data)
-			if err != nil {
-				return 0, err
-			}
-			if !s.lastResize.IsZero() && time.Since(s.lastResize) < time.Second {
-				return 0, fmt.Errorf("terminal resize rate exceeded")
-			}
-			s.lastResize = time.Now()
-			select {
-			case s.resizes <- sshcodec.TerminalResize{Columns: r.Cols, Rows: r.Rows}:
-			case <-s.ctx.Done():
-				return 0, s.ctx.Err()
-			default:
-				return 0, fmt.Errorf("terminal resize queue is full")
-			}
-		default:
-			return 0, terminalstream.ErrUnsupportedFrame
-		}
-	}
-}
-func (s *sshTerminalStream) Write(p []byte) (int, error) {
-	select {
-	case <-s.ready:
-	case <-s.ctx.Done():
-		return 0, s.ctx.Err()
-	}
-	if len(p) == 0 {
-		return 0, nil
-	}
-	written := 0
-	for len(p) > 0 {
-		n := len(p)
-		if n > terminalstream.MaxFrameBytes {
-			n = terminalstream.MaxFrameBytes
-		}
-		ctx, cancel := context.WithTimeout(s.ctx, 5*time.Second)
-		err := s.conn.Write(ctx, websocket.MessageBinary, p[:n])
-		cancel()
-		if err != nil {
-			return written, err
-		}
-		written += n
-		p = p[n:]
-	}
-	return written, nil
-}
-
 func (s *SSHServer) serveWebTerminal(ctx context.Context, ws *websocket.Conn, pending *infrastructure.PendingSession) {
 	if pending == nil || s.Listener == nil || s.Pending == nil || s.WebTerminalMaxBytesPerSecond < terminalstream.MinMaxBytesPerSecond || s.WebTerminalMaxBytesPerSecond > terminalstream.MaxMaxBytesPerSecond {
 		_ = ws.Close(websocket.StatusPolicyViolation, "invalid session")
@@ -181,7 +87,7 @@ func (s *SSHServer) serveWebTerminal(ctx context.Context, ws *websocket.Conn, pe
 		return
 	}
 	defer target.Close()
-	stream := newSSHTerminalStream(ctx, ws)
+	stream := terminalstream.NewStream(ctx, ws)
 	ready := make(chan struct{})
 	var readyOnce sync.Once
 	codec := &sshcodec.Codec{TargetUser: pending.TargetUser, AccountID: pending.AccountID, SessionID: pending.SessionID, SecretInputRecorder: tap, SecretTyperReady: s.SecretTyperReady, Recorder: tap, OutputObserver: tap.Output(), DialTimeout: s.DialTimeout, TargetHost: pending.TargetHost, MaxBytesPerSecond: s.WebTerminalMaxBytesPerSecond, Events: tap, Commands: s.commandPolicy(pending), OnReady: func() {
@@ -223,5 +129,3 @@ func (s *SSHServer) serveWebTerminal(ctx context.Context, ws *websocket.Conn, pe
 	case <-ctx.Done():
 	}
 }
-
-var _ io.ReadWriter = (*sshTerminalStream)(nil)

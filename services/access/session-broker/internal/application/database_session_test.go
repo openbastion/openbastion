@@ -18,7 +18,7 @@ type databaseProxy struct {
 	err  error
 }
 
-func (p *databaseProxy) EstablishDatabaseSession(_ context.Context, sessionID, holderID, protocol, scopeToken string, _ time.Duration) (string, string, error) {
+func (p *databaseProxy) EstablishVaultTargetSession(_ context.Context, sessionID, holderID, protocol, scopeToken string, _ time.Duration) (string, string, error) {
 	p.told = append(p.told, sessionID, holderID, protocol, scopeToken)
 	return "database-proxy:8092", "ticket", p.err
 }

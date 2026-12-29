@@ -46,6 +46,14 @@ func TestAccountLookup_CheckAccount(t *testing.T) {
 	if err := check(http.StatusOK, `{"id":"vnc-1","protocol":"vnc","targetDomain":"vnc.example.test"}`); !errors.Is(err, domain.ErrAccountTLSNotPinned) {
 		t.Fatalf("VNC account without TLS pin: %v", err)
 	}
+	if err := check(http.StatusOK, `{"id":"k","protocol":"kubernetes","kubernetes":{"certificateAuthority":"PEM","serverName":"kubernetes"}}`); err != nil || protocol != "kubernetes" {
+		t.Fatalf("a pinned cluster: protocol=%q err=%v", protocol, err)
+	}
+	for _, body := range []string{`{"protocol":"kubernetes"}`, `{"protocol":"kubernetes","kubernetes":{"serverName":"kubernetes"}}`, `{"protocol":"kubernetes","kubernetes":{"certificateAuthority":"PEM"}}`} {
+		if err := check(http.StatusOK, body); !errors.Is(err, domain.ErrAccountTLSNotPinned) {
+			t.Fatalf("a cluster not pinned, %s: %v", body, err)
+		}
+	}
 	if err := check(http.StatusNotFound, "account not found"); !errors.Is(err, domain.ErrAccountNotFound) {
 		t.Fatalf("unknown: %v", err)
 	}

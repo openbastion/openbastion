@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/openbastion/openbastion/pkg/cmdpolicy"
+	"github.com/openbastion/openbastion/pkg/kubetarget"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/domain"
 )
@@ -58,6 +59,7 @@ func copyAccount(a *domain.PrivilegedAccount) *domain.PrivilegedAccount {
 	if cp.DatabaseMode == "" {
 		cp.DatabaseMode = domain.DatabaseReadOnly // the default of the column
 	}
+	cp.Kubernetes = a.Kubernetes.Clone()
 	return &cp
 }
 
@@ -209,6 +211,27 @@ func (s *InMemoryStore) SetDatabaseMode(ctx context.Context, id, mode string) er
 		return domain.ErrNotFound
 	}
 	a.DatabaseMode = mode
+	return nil
+}
+
+// SetKubernetesAuthority is domain.AccountRepository.SetKubernetesAuthority.
+func (s *InMemoryStore) SetKubernetesAuthority(ctx context.Context, id, authority, serverName string) error {
+	return s.changeKubernetes(id, func(t *kubetarget.Target) { t.Authority, t.ServerName = authority, serverName })
+}
+
+// SetKubernetesNodeAccess is domain.AccountRepository.SetKubernetesNodeAccess.
+func (s *InMemoryStore) SetKubernetesNodeAccess(ctx context.Context, id string, allowed bool) error {
+	return s.changeKubernetes(id, func(t *kubetarget.Target) { t.NodeAccess = allowed })
+}
+
+func (s *InMemoryStore) changeKubernetes(id string, change func(*kubetarget.Target)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, ok := s.accounts[id]
+	if !ok || a.Kubernetes == nil {
+		return domain.ErrNotFound
+	}
+	change(a.Kubernetes)
 	return nil
 }
 

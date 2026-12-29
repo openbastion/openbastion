@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	neturl "net/url"
+	"slices"
 	"time"
 
 	"github.com/coder/websocket"
@@ -35,7 +36,7 @@ func (g *GatewayServer) WithWorkbench(d interface {
 // attachWorkbench keeps the ticket of the proxy, and gives the browser the cookie of the session and
 // the name of the connection: neither opens anything without the other, nor without its own ticket.
 func (g *GatewayServer) attachWorkbench(w http.ResponseWriter, r *http.Request, sessionID, callerID string, ticket brokerConnectionTicket) {
-	if ticket.Protocol == "ssh" || ticket.Protocol == "vnc" || ticket.Protocol == "rdp" || ticket.Ticket == "" || ticket.ProxyEndpoint == "" || !ticket.ExpiresAt.After(time.Now()) {
+	if !slices.Contains(databaseProtocols, ticket.Protocol) || ticket.Ticket == "" || ticket.ProxyEndpoint == "" || !ticket.ExpiresAt.After(time.Now()) {
 		http.Error(w, "database workbench unavailable", http.StatusServiceUnavailable)
 		return
 	}

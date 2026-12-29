@@ -2024,11 +2024,15 @@ func (g *GatewayServer) handleConnectAction(w http.ResponseWriter, r *http.Reque
 				return
 			}
 		}
-		if ticket.Protocol != "ssh" || g.sshTerminalSessions == nil || g.sshTerminalDialer == nil || ticket.Ticket == "" || ticket.ProxyControlEndpoint == "" || !ticket.ExpiresAt.After(time.Now()) {
+		stored := channel
+		if ticket.Protocol == kubernetesProtocol && channel == "terminal" {
+			stored = gatewayinfra.KubernetesAttachChannel // the same terminal, another proxy (ADR-0238)
+		}
+		if (ticket.Protocol != "ssh" && stored != gatewayinfra.KubernetesAttachChannel) || g.sshTerminalSessions == nil || g.sshTerminalDialer == nil || ticket.Ticket == "" || ticket.ProxyControlEndpoint == "" || !ticket.ExpiresAt.After(time.Now()) {
 			http.Error(w, "SSH browser channel unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		attachID, err := g.sshTerminalSessions.RegisterConnection(r.Context(), gatewayinfra.SSHTerminalAttach{SessionID: sessionID, UserID: callerID, Channel: channel, Endpoint: ticket.ProxyControlEndpoint, Ticket: ticket.Ticket, ExpiresAt: ticket.ExpiresAt})
+		attachID, err := g.sshTerminalSessions.RegisterConnection(r.Context(), gatewayinfra.SSHTerminalAttach{SessionID: sessionID, UserID: callerID, Channel: stored, Endpoint: ticket.ProxyControlEndpoint, Ticket: ticket.Ticket, ExpiresAt: ticket.ExpiresAt})
 		if err != nil {
 			http.Error(w, "SSH web terminal unavailable", http.StatusServiceUnavailable)
 			return
@@ -2049,7 +2053,7 @@ func (g *GatewayServer) handleConnectAction(w http.ResponseWriter, r *http.Reque
 		http.SetCookie(w, &http.Cookie{Name: "ob_session_attach", Value: cookie, Path: "/sessions/" + neturl.PathEscape(sessionID), Expires: cookieExpires, MaxAge: maxAge, HttpOnly: true, Secure: g.screenCookieSecure, SameSite: http.SameSiteStrictMode})
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(terminalAttachResponse{Protocol: "ssh", Channel: channel, Attach: attachPath, AttachID: attachID, ExpiresAt: ticket.ExpiresAt, BrowserSFTPPolicy: ticket.BrowserSFTPPolicy})
+		_ = json.NewEncoder(w).Encode(terminalAttachResponse{Protocol: ticket.Protocol, Channel: channel, Attach: attachPath, AttachID: attachID, ExpiresAt: ticket.ExpiresAt, BrowserSFTPPolicy: ticket.BrowserSFTPPolicy})
 		return
 	}
 	if choice.Transport == "workbench" {
@@ -2637,6 +2641,48 @@ func (g *GatewayServer) handleVaultAccountItem(w http.ResponseWriter, r *http.Re
 		g.forwardJSON(w, r.Context(), http.MethodPut, g.vaultURL+"/vault/v1/accounts/"+neturl.PathEscape(accountID)+"/database-mode", map[string]any{
 			"databaseMode": body.DatabaseMode, "actorRoles": id.Roles, "actorId": id.UserID,
 		})
+		return
+	}
+
+	// PUT /vault/accounts/{id}/kubernetes-authority pins the authority and the name of the cluster of a
+	// kubernetes account, and .../kubernetes-node-access says whether its container may reach the node
+	// (ADR-0238). The Vault checks both, and audits before persisting.
+	for _, action := range []string{"kubernetes-authority", "kubernetes-node-access"} {
+		accountID, ok := strings.CutSuffix(rest, "/"+action)
+		if !ok {
+			continue
+		}
+		if r.Method != http.MethodPut {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if accountID == "" || strings.Contains(accountID, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		if !g.admitVaultAccountAction(w, id) {
+			return
+		}
+		var body struct {
+			CertificateAuthority string `json:"certificateAuthority"`
+			ServerName           string `json:"serverName"`
+			NodeAccessAllowed    *bool  `json:"nodeAccessAllowed"`
+		}
+		dec := json.NewDecoder(io.LimitReader(r.Body, 80<<10))
+		dec.DisallowUnknownFields()
+		err := dec.Decode(&body)
+		sent := map[string]any{"actorRoles": id.Roles, "actorId": id.UserID}
+		authority := body.CertificateAuthority != "" && body.ServerName != ""
+		switch {
+		case err == nil && action == "kubernetes-authority" && authority && body.NodeAccessAllowed == nil:
+			sent["certificateAuthority"], sent["serverName"] = body.CertificateAuthority, body.ServerName
+		case err == nil && action == "kubernetes-node-access" && body.NodeAccessAllowed != nil && body.CertificateAuthority == "" && body.ServerName == "":
+			sent["nodeAccessAllowed"] = *body.NodeAccessAllowed
+		default:
+			http.Error(w, "the body requires certificateAuthority and serverName, or nodeAccessAllowed", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPut, g.vaultURL+"/vault/v1/accounts/"+neturl.PathEscape(accountID)+"/"+action, sent)
 		return
 	}
 

@@ -14,7 +14,7 @@ import (
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 )
 
-func TestEstablishDatabaseSession_SendsFiveFieldsAndReadsTheRefusals(t *testing.T) {
+func TestEstablishVaultTargetSession_SendsFiveFieldsAndReadsTheRefusals(t *testing.T) {
 	var sent map[string]any
 	status, answer := http.StatusOK, `{"proxy_endpoint":"db:8092","connection_ticket":"t"}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -34,7 +34,7 @@ func TestEstablishDatabaseSession_SendsFiveFieldsAndReadsTheRefusals(t *testing.
 		t.Fatal(err)
 	}
 	establish := func(protocol string) (string, string, error) {
-		return router.EstablishDatabaseSession(context.Background(), "s1", "alice", protocol, "scope", time.Minute)
+		return router.EstablishVaultTargetSession(context.Background(), "s1", "alice", protocol, "scope", time.Minute)
 	}
 	if endpoint, ticket, err := establish("postgresql"); err != nil || endpoint != "db:8092" || ticket != "t" {
 		t.Fatalf("%q %q %v", endpoint, ticket, err)
@@ -74,6 +74,7 @@ func TestEstablishDatabaseSession_SendsFiveFieldsAndReadsTheRefusals(t *testing.
 	}{
 		{http.StatusServiceUnavailable, "recording unavailable\n", domain.ErrRecordingUnavailable},
 		{http.StatusConflict, "database engine disabled\n", domain.ErrDatabaseEngineDisabled},
+		{http.StatusConflict, "kubernetes sessions disabled\n", domain.ErrKubernetesDisabled},
 		{http.StatusServiceUnavailable, "no backend", nil},
 		{http.StatusOK, `{"proxy_endpoint":"db:8092"}`, nil},
 	} {

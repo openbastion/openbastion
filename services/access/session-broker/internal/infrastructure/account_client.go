@@ -237,6 +237,10 @@ func (c *AccountLookupHTTPClient) CheckAccount(ctx context.Context, accountID st
 		TLSCertificateSHA256 string `json:"tlsCertificateSha256"`
 		TargetDomain         string `json:"targetDomain"`
 		ApprovalRequired     bool   `json:"approvalRequired"`
+		Kubernetes           *struct {
+			CertificateAuthority string `json:"certificateAuthority"`
+			ServerName           string `json:"serverName"`
+		} `json:"kubernetes"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&out); err != nil {
 		return false, "", err
@@ -248,6 +252,10 @@ func (c *AccountLookupHTTPClient) CheckAccount(ctx context.Context, accountID st
 		}
 	case "vnc", "rdp", "postgresql", "mysql", "redis", "mongodb", "sqlserver":
 		if out.TLSCertificateSHA256 == "" || out.TargetDomain == "" {
+			return false, "", domain.ErrAccountTLSNotPinned
+		}
+	case "kubernetes":
+		if out.Kubernetes == nil || out.Kubernetes.CertificateAuthority == "" || out.Kubernetes.ServerName == "" {
 			return false, "", domain.ErrAccountTLSNotPinned
 		}
 	default:

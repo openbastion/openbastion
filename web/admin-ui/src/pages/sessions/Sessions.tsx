@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { FormEvent, Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, Page, ScreenChoice, Session, SessionAlertSummary, SshTicket, sessionPath, validSshTicket, isSessionParty } from "../../shared/api";
 import {
   alertTabBadgeClass, decisionActionsClass, detailClass, detailHeadingClass, emptyClass, emptyIconClass, itemAccountClass, itemClass,
@@ -33,6 +33,9 @@ import { useAppTranslation } from "../../shared/i18n";
 import { useCapabilities } from "../../shared/capabilities";
 import { GatedButton } from "../../shared/ui/GatedButton";
 import { referenceMetricsClass, referencePillClass, referenceTabCountClass, referenceTabsClass } from "../../shared/ui/reference-classes";
+
+// xterm comes with it, and only with it.
+const TerminalPanel = lazy(() => import("./TerminalPanel"));
 
 export type View = "live" | "mine" | "history" | "recordings" | "alerts" | "reviews" | "commands";
 
@@ -84,6 +87,8 @@ export function Sessions({
   const [screen, setScreen] = useState<AttachedScreen>();
   // The session whose workbench is open: leaving it, for another session or for its end, closes it.
   const [workbench, setWorkbench] = useState<string>();
+  // The session whose terminal is open, under the same rule.
+  const [terminal, setTerminal] = useState<string>();
   const [sshTicket, setSshTicket] = useState<{ sessionId: string; ticket: SshTicket }>();
   const [sshTicketBusy, setSshTicketBusy] = useState(false);
   const sshTicketBusyRef = useRef(false);
@@ -153,6 +158,19 @@ export function Sessions({
     setView("live");
     setFound(session);
     openWorkbench(session.id);
+  }
+
+  function openTerminal(sessionId: string) {
+    setError(undefined);
+    setOk(undefined);
+    setTerminal(sessionId);
+  }
+
+  function openInspectionTerminal(session: Session) {
+    closeInspection();
+    setView("live");
+    setFound(session);
+    openTerminal(session.id);
   }
 
   const load = useCallback(() => {
@@ -318,6 +336,9 @@ export function Sessions({
     </Button>
   );
 
+  // What is shown beside the queue takes the width of the page.
+  const wide = Boolean(screen || (found && (workbench === found.id || terminal === found.id)));
+
   return (
     <AdminPage
       title={header.title}
@@ -386,7 +407,7 @@ export function Sessions({
         </TabsList>
 
         <TabsContent value="live">
-          <div data-slot="sessions-live-workspace" data-screen={screen || workbench === found?.id && workbench ? "true" : undefined} className={workspaceClass}>
+          <div data-slot="sessions-live-workspace" data-screen={wide ? "true" : undefined} className={workspaceClass}>
             <section data-slot="sessions-live-queue" className={queueClass} aria-labelledby="sessions-live-queue-title">
               <div className={panelHeadingClass}>
                 <div>
@@ -436,7 +457,7 @@ export function Sessions({
               {pending?.truncated ? <p className={truncatedClass}>{t("sessions.pending.truncated")}</p> : null}
             </section>
 
-            <section className={detailClass(Boolean(screen || (workbench && workbench === found?.id)))} aria-labelledby="sessions-live-detail-title">
+            <section className={detailClass(wide)} aria-labelledby="sessions-live-detail-title">
               {found ? (
                 <>
                   <header className={detailHeadingClass}>
@@ -447,7 +468,7 @@ export function Sessions({
                     </div>
                     <StatusBadge status={found.status} />
                   </header>
-                  <SessionDetail session={found} onOpenScreen={openScreen} onOpenWorkbench={openWorkbench} onConnectSsh={openSshTicket} connectingSsh={sshTicketBusy} sshTicket={sshTicket} onHideSshTicket={discardSshTicket} onTerminate={askDecision.bind(null, "terminate")} onConflict={(err) => void refreshAfterConflict(found.id, err)} />
+                  <SessionDetail session={found} onOpenScreen={openScreen} onOpenWorkbench={openWorkbench} onOpenTerminal={openTerminal} onConnectSsh={openSshTicket} connectingSsh={sshTicketBusy} sshTicket={sshTicket} onHideSshTicket={discardSshTicket} onTerminate={askDecision.bind(null, "terminate")} onConflict={(err) => void refreshAfterConflict(found.id, err)} />
                   {found.status === "pending_approval" ? (
                     // The Broker's rule (decide): neither the requester nor the person the session is for
                     // approves the request (ADR-0207),
@@ -468,6 +489,7 @@ export function Sessions({
                     )
                   ) : null}
                   {workbench === found.id && found.status === "active" ? <WorkbenchPanel key={found.id} sessionId={found.id} onClose={() => setWorkbench(undefined)} /> : null}
+                  {terminal === found.id && found.status === "active" ? <Suspense fallback={<p role="status">{t("terminal.connecting")}</p>}><TerminalPanel key={found.id} sessionId={found.id} onClose={() => setTerminal(undefined)} /></Suspense> : null}
                   {screen ? (
                     <ScreenViewer
                       key={screen.key}
@@ -527,6 +549,7 @@ export function Sessions({
         onClose={closeInspection}
         onOpenScreen={openInspectionScreen}
         onOpenWorkbench={openInspectionWorkbench}
+        onOpenTerminal={openInspectionTerminal}
         onTerminate={askDecision.bind(null, "terminate")}
         onConflict={refreshAfterConflict}
         onOpenRecording={(sessionId) => {

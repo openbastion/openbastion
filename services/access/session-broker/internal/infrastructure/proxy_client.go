@@ -180,7 +180,7 @@ func (c *ProxyClientHTTPClient) establishSessionWithPolicies(ctx context.Context
 	return out.ProxyEndpoint, out.ConnectionTicket, nil
 }
 
-type establishDatabaseSessionRequestBody struct {
+type establishVaultTargetSessionRequestBody struct {
 	SessionID       string `json:"session_id"`
 	ActorID         string `json:"actor_id"`
 	Protocol        string `json:"protocol"`
@@ -189,26 +189,26 @@ type establishDatabaseSessionRequestBody struct {
 	Native          bool   `json:"native,omitempty"`
 }
 
-type establishDatabaseSessionResponseBody struct {
+type establishVaultTargetSessionResponseBody struct {
 	ProxyEndpoint    string    `json:"proxy_endpoint"`
 	ConnectionTicket string    `json:"connection_ticket"`
 	TicketExpiresAt  time.Time `json:"ticket_expires_at"`
 	Native           bool      `json:"native"`
 }
 
-// EstablishDatabaseSession asks a Database Proxy for a ticket. It is told nothing of the target
-// (ADR-0237 §18).
-func (c *ProxyClientHTTPClient) EstablishDatabaseSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration) (string, string, error) {
-	out, err := c.establishDatabase(ctx, establishDatabaseSessionRequestBody{sessionID, holderID, protocol, scopeToken, int(ttl.Seconds()), false})
+// EstablishVaultTargetSession asks a Database or Kubernetes Proxy for a ticket. It is told nothing of the
+// target (ADR-0237 §18, ADR-0238 §5).
+func (c *ProxyClientHTTPClient) EstablishVaultTargetSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration) (string, string, error) {
+	out, err := c.establishVaultTarget(ctx, establishVaultTargetSessionRequestBody{sessionID, holderID, protocol, scopeToken, int(ttl.Seconds()), false})
 	if err != nil {
 		return "", "", err
 	}
 	return out.ProxyEndpoint, out.ConnectionTicket, nil
 }
 
-// EstablishNativeDatabaseSession is EstablishDatabaseSession, for a native client (ADR-0139).
+// EstablishNativeDatabaseSession is EstablishVaultTargetSession, for a native client (ADR-0139).
 func (c *ProxyClientHTTPClient) EstablishNativeDatabaseSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration) (string, string, time.Time, error) {
-	out, err := c.establishDatabase(ctx, establishDatabaseSessionRequestBody{sessionID, holderID, protocol, scopeToken, int(ttl.Seconds()), true})
+	out, err := c.establishVaultTarget(ctx, establishVaultTargetSessionRequestBody{sessionID, holderID, protocol, scopeToken, int(ttl.Seconds()), true})
 	if err != nil {
 		return "", "", time.Time{}, err
 	}
@@ -220,7 +220,7 @@ func (c *ProxyClientHTTPClient) EstablishNativeDatabaseSession(ctx context.Conte
 	return out.ProxyEndpoint, out.ConnectionTicket, out.TicketExpiresAt, nil
 }
 
-func (c *ProxyClientHTTPClient) establishDatabase(ctx context.Context, asked establishDatabaseSessionRequestBody) (*establishDatabaseSessionResponseBody, error) {
+func (c *ProxyClientHTTPClient) establishVaultTarget(ctx context.Context, asked establishVaultTargetSessionRequestBody) (*establishVaultTargetSessionResponseBody, error) {
 	body, err := json.Marshal(asked)
 	if err != nil {
 		return nil, err
@@ -243,12 +243,14 @@ func (c *ProxyClientHTTPClient) establishDatabase(ctx context.Context, asked est
 			return nil, fmt.Errorf("%w: establish-session refused by the proxy", domain.ErrRecordingUnavailable)
 		case resp.StatusCode == http.StatusConflict && strings.HasPrefix(string(detail), "database engine disabled"):
 			return nil, domain.ErrDatabaseEngineDisabled
+		case resp.StatusCode == http.StatusConflict && strings.HasPrefix(string(detail), "kubernetes sessions disabled"):
+			return nil, domain.ErrKubernetesDisabled
 		case resp.StatusCode == http.StatusConflict && strings.HasPrefix(string(detail), "native database clients disabled"):
 			return nil, domain.ErrNativeClientsDisabled
 		}
 		return nil, fmt.Errorf("establish-session: status %d", resp.StatusCode)
 	}
-	var out establishDatabaseSessionResponseBody
+	var out establishVaultTargetSessionResponseBody
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&out); err != nil {
 		return nil, err
 	}

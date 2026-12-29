@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/openbastion/openbastion/pkg/cmdpolicy"
+	"github.com/openbastion/openbastion/pkg/kubetarget"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 )
 
@@ -89,6 +90,9 @@ type PrivilegedAccount struct {
 	// and DatabaseReadOnly or DatabaseReadWrite. The name is empty for any other account.
 	DatabaseName string
 	DatabaseMode string
+
+	// Kubernetes is the cluster and the container of a Kubernetes account (ADR-0238); nil for any other.
+	Kubernetes *kubetarget.Target
 
 	// Kerberos, set on an RDP account, makes its sessions authenticate with Kerberos alone, never
 	// NTLM (ADR-0100); nil: NTLMv2, as before.

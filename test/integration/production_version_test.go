@@ -26,6 +26,7 @@ func TestVersion_AllProductionExecutablesExposeTheSameSideEffectFreeCommand(t *t
 		{"ssh-proxy", "./services/proxy/ssh-proxy/cmd/ssh-proxy"},
 		{"rdp-vnc-proxy", "./services/proxy/rdp-vnc-proxy/cmd/rdp-vnc-proxy"},
 		{"database-proxy", "./services/proxy/database-proxy/cmd/database-proxy"},
+		{"kubernetes-proxy", "./services/proxy/kubernetes-proxy/cmd/kubernetes-proxy"},
 		{"password-vault", "./services/vault/password-vault/cmd/password-vault"},
 		{"audit-service", "./services/recording-audit/audit-service/cmd/audit-service"},
 		{"command-recorder", "./services/recording-audit/command-recorder/cmd/command-recorder"},

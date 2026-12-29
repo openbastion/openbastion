@@ -187,6 +187,11 @@ export function validScreenAttachTicket(v: unknown, attach: Pick<ScreenAttach, "
 export const isWorkbenchProtocol = (protocol: string): boolean => protocol === "postgresql" || protocol === "mysql" || protocol === "redis" || protocol === "mongodb" || protocol === "sqlserver";
 export const workbenchPath = (sessionId: string): string => `/sessions/${encodeURIComponent(sessionId)}/workbench`;
 
+// The sessions the web terminal alone opens (ADR-0238): there is no ticket for a client of one's own.
+// Kept here for the same reason as the databases: xterm is loaded only with its page.
+export const isPodProtocol = (protocol: string): boolean => protocol === "kubernetes";
+export const terminalPath = (sessionId: string): string => `/sessions/${encodeURIComponent(sessionId)}/terminal`;
+
 export const isScreenProtocol = (protocol: string): protocol is "rdp" | "vnc" => protocol === "rdp" || protocol === "vnc";
 
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"time"
@@ -60,13 +61,20 @@ func (g *GatewayServer) handleSSHTerminalAttachTicket(w http.ResponseWriter, r *
 	if !ok {
 		return
 	}
+	protocol := "ssh"
 	ticket, expires, err := g.sshTerminalSessions.IssueAttachTicketForChannel(r.Context(), cookie.Value, sessionID, id.UserID, body.AttachID, channel, time.Now())
+	if err != nil && channel == infrastructure.SSHTerminalAttachChannel {
+		// The route is the terminal's: which proxy opens it was settled when the connection was
+		// registered, and a refused channel spends nothing.
+		protocol = kubernetesProtocol
+		ticket, expires, err = g.sshTerminalSessions.IssueAttachTicketForChannel(r.Context(), cookie.Value, sessionID, id.UserID, body.AttachID, infrastructure.KubernetesAttachChannel, time.Now())
+	}
 	if err != nil {
 		http.Error(w, "attach ticket unavailable", http.StatusConflict)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(terminalAttachTicketResponse{Ticket: ticket, AttachID: body.AttachID, Protocol: "ssh", Channel: channel, ExpiresAt: expires})
+	_ = json.NewEncoder(w).Encode(terminalAttachTicketResponse{Ticket: ticket, AttachID: body.AttachID, Protocol: protocol, Channel: channel, ExpiresAt: expires})
 }
 
 // handleScreenAttachTicket delivers the one-use ticket of a screen or workbench connection the caller
@@ -155,7 +163,8 @@ func (g *GatewayServer) handleSSHTerminalAttach(w http.ResponseWriter, r *http.R
 		return
 	}
 	attach, err := g.sshTerminalSessions.Consume(r.Context(), cookie.Value, ticket, sessionID, time.Now())
-	if err != nil || attach.Channel != channel {
+	kubernetes := err == nil && channel == infrastructure.SSHTerminalAttachChannel && attach.Channel == infrastructure.KubernetesAttachChannel
+	if err != nil || (attach.Channel != channel && !kubernetes) {
 		if err == nil {
 			_ = g.sshTerminalSessions.Release(r.Context(), sessionID, attach.AttachID)
 		}
@@ -187,16 +196,20 @@ func (g *GatewayServer) handleSSHTerminalAttach(w http.ResponseWriter, r *http.R
 	defer g.sshTerminalRelays.Release(sessionID, attach.AttachID)
 	dialCtx, dialCancel := context.WithTimeout(sessionCtx, terminalstream.HandshakeTimeoutSeconds*time.Second)
 	var upstream *websocket.Conn
-	if channel == "sftp" {
+	protocol, readyTimeout := "ssh", terminalstream.ProxyReadyTimeoutSeconds*time.Second
+	if kubernetes {
+		protocol, readyTimeout = kubernetesProtocol, terminalstream.KubernetesReadyTimeoutSeconds*time.Second
+	}
+	if channel == "sftp" || kubernetes {
 		dialer, ok := g.sshTerminalDialer.(interface {
 			DialChannel(context.Context, string, string, string) (*websocket.Conn, error)
 		})
 		if !ok {
 			dialCancel()
-			_ = client.Close(websocket.StatusTryAgainLater, "SSH proxy unavailable")
+			_ = client.Close(websocket.StatusTryAgainLater, "proxy unavailable")
 			return
 		}
-		upstream, err = dialer.DialChannel(dialCtx, attach.Endpoint, attach.Ticket, channel)
+		upstream, err = dialer.DialChannel(dialCtx, attach.Endpoint, attach.Ticket, attach.Channel)
 	} else {
 		upstream, err = g.sshTerminalDialer.Dial(dialCtx, attach.Endpoint, attach.Ticket)
 	}
@@ -207,19 +220,22 @@ func (g *GatewayServer) handleSSHTerminalAttach(w http.ResponseWriter, r *http.R
 	}
 	defer upstream.Close(websocket.StatusNormalClosure, "gateway relay ended")
 	upstream.SetReadLimit(terminalstream.MaxControlBytes)
-	readyCtx, readyCancel := context.WithTimeout(sessionCtx, terminalstream.ProxyReadyTimeoutSeconds*time.Second)
+	readyCtx, readyCancel := context.WithTimeout(sessionCtx, readyTimeout)
 	defer readyCancel()
 	readyType, readyData, err := upstream.Read(readyCtx)
+	if kubernetes && closeWithKubernetesEnd(client, err) {
+		return
+	}
 	if err != nil || readyType != websocket.MessageText {
 		_ = client.Close(websocket.StatusTryAgainLater, "SSH proxy not ready")
 		return
 	}
 	var ready terminalProxyReady
-	if decodeTerminalJSON(readyData, &ready) != nil || ready.Type != "ready" || ready.Protocol != "ssh" || ready.Channel != channel {
+	if decodeTerminalJSON(readyData, &ready) != nil || ready.Type != "ready" || ready.Protocol != protocol || ready.Channel != channel {
 		_ = client.Close(websocket.StatusTryAgainLater, "SSH proxy not ready")
 		return
 	}
-	ack, _ := json.Marshal(terminalAttachAck{Type: "attached", Protocol: "ssh", Channel: channel, AttachID: attach.AttachID})
+	ack, _ := json.Marshal(terminalAttachAck{Type: "attached", Protocol: protocol, Channel: channel, AttachID: attach.AttachID})
 	if err := client.Write(sessionCtx, websocket.MessageText, ack); err != nil {
 		return
 	}
@@ -230,7 +246,9 @@ func (g *GatewayServer) handleSSHTerminalAttach(w http.ResponseWriter, r *http.R
 		client.SetReadLimit(terminalstream.MaxFrameBytes)
 		upstream.SetReadLimit(terminalstream.MaxFrameBytes)
 	}
-	if channel == "sftp" {
+	if kubernetes {
+		relayKubernetesTerminal(sessionCtx, client, upstream)
+	} else if channel == "sftp" {
 		_ = relaySSHSFTPWebSockets(sessionCtx, client, upstream) // SFTP payloads are opaque binary protocol data.
 	} else {
 		_ = relaySSHTerminalWebSockets(sessionCtx, client, upstream) // never log tickets or terminal payloads.
@@ -327,7 +345,51 @@ func relaySSHSFTPWebSockets(ctx context.Context, client, upstream *websocket.Con
 	return err
 }
 
+const kubernetesProtocol = "kubernetes"
+
+// closeWithKubernetesEnd tells the browser why the Kubernetes Proxy ended the terminal, when err is its
+// closing with a reason of the closed list; anything else is left to the caller.
+func closeWithKubernetesEnd(client *websocket.Conn, err error) bool {
+	var closed websocket.CloseError
+	if !errors.As(err, &closed) || !terminalstream.KnownKubernetesEnd(closed.Reason) {
+		return false
+	}
+	_ = client.Close(websocket.StatusPolicyViolation, closed.Reason)
+	return true
+}
+
 func relaySSHTerminalWebSockets(ctx context.Context, client, upstream *websocket.Conn) error {
+	return relayTerminalWebSockets(ctx, ctx, client, upstream, func(error) {})
+}
+
+// kubernetesEndWait is how long the proxy has, once the Gateway cut a terminal, to say why it ended.
+const kubernetesEndWait = time.Second
+
+// relayKubernetesTerminal carries the terminal of a pod until either side or the session ends. A session
+// ended through this Gateway is cut here while the proxy still writes its reason: nothing typed nor shown
+// crosses any more, and the browser is told that reason, not only that its connection is lost.
+func relayKubernetesTerminal(session context.Context, client, upstream *websocket.Conn) {
+	ctx, stop := context.WithCancel(context.WithoutCancel(session))
+	defer stop()
+	defer context.AfterFunc(session, func() {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(kubernetesEndWait):
+		}
+		reason := "session_unavailable"
+		if errors.Is(session.Err(), context.DeadlineExceeded) {
+			reason = "session_expired"
+		}
+		_ = client.Close(websocket.StatusPolicyViolation, reason)
+		stop()
+	})()
+	_ = relayTerminalWebSockets(ctx, session, client, upstream, func(err error) { closeWithKubernetesEnd(client, err) })
+}
+
+// relayTerminalWebSockets carries a terminal until either side ends, and nothing once session is over. ended is called with what ended the
+// proxy's side while the browser's is still open.
+func relayTerminalWebSockets(ctx, session context.Context, client, upstream *websocket.Conn, ended func(error)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	errs := make(chan error, 2)
@@ -360,6 +422,9 @@ func relaySSHTerminalWebSockets(ctx context.Context, client, upstream *websocket
 				errs <- terminalstream.ErrUnsupportedFrame
 				return
 			}
+			if session.Err() != nil {
+				continue
+			}
 			if err := upstream.Write(ctx, typ, data); err != nil {
 				errs <- err
 				return
@@ -370,12 +435,16 @@ func relaySSHTerminalWebSockets(ctx context.Context, client, upstream *websocket
 		for {
 			typ, data, err := upstream.Read(ctx)
 			if err != nil {
+				ended(err)
 				errs <- err
 				return
 			}
 			if typ != websocket.MessageBinary || terminalstream.ValidateBinaryFrame(data) != nil {
 				errs <- terminalstream.ErrUnsupportedFrame
 				return
+			}
+			if session.Err() != nil {
+				continue
 			}
 			if err := client.Write(ctx, websocket.MessageBinary, data); err != nil {
 				errs <- err

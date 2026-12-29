@@ -9,6 +9,7 @@ use (
 	./pkg/command
 	./pkg/dbpool
 	./pkg/hostkey
+	./pkg/kubetarget
 	./pkg/migrate
 	./pkg/mtls
 	./pkg/mtls/cmd/openbastion-pki
@@ -35,6 +36,7 @@ use (
 	./services/access/session-broker
 	./services/access/workflow-service
 	./services/proxy/database-proxy
+	./services/proxy/kubernetes-proxy
 	./services/proxy/rdp-vnc-proxy
 	./services/proxy/ssh-proxy
 	./services/recording-audit/audit-service

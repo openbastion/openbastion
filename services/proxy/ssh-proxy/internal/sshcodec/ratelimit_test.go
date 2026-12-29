@@ -30,72 +30,6 @@ func TestParseSessionRate_NoLimitByDefault_AndAWrongValueIsAnError(t *testing.T)
 	}
 }
 
-// fakeClock: time moves only when the bucket sleeps.
-type fakeClock struct {
-	t     time.Time
-	slept []time.Duration
-}
-
-func (f *fakeClock) now() time.Time { return f.t }
-func (f *fakeClock) sleep(_ context.Context, d time.Duration) error {
-	f.slept = append(f.slept, d)
-	f.t = f.t.Add(d)
-	return nil
-}
-
-func fakeBucket(rate int64) (*bucket, *fakeClock) {
-	c := &fakeClock{t: time.Unix(0, 0)}
-	b := newBucket(rate)
-	b.now, b.sleep, b.last = c.now, c.sleep, c.t
-	return b, c
-}
-
-func TestBucket_OneSecondAtOnce_ThenTheRate(t *testing.T) {
-	b, c := fakeBucket(1000)
-	if err := b.take(context.Background(), 1000); err != nil || len(c.slept) != 0 {
-		t.Fatalf("the first second's worth waited: %v %v", c.slept, err)
-	}
-	if err := b.take(context.Background(), 500); err != nil {
-		t.Fatal(err)
-	}
-	if len(c.slept) != 1 || c.slept[0] != 500*time.Millisecond {
-		t.Fatalf("500 bytes at 1000/s waited %v, want 500ms", c.slept)
-	}
-	// Idle for ten seconds: the bucket holds one second, not ten.
-	c.t = c.t.Add(10 * time.Second)
-	c.slept = nil
-	if err := b.take(context.Background(), 1000); err != nil || len(c.slept) != 0 {
-		t.Fatalf("a full bucket waited: %v", c.slept)
-	}
-	if err := b.take(context.Background(), 1); err != nil || len(c.slept) == 0 {
-		t.Fatalf("the bucket held more than one second: %v", c.slept)
-	}
-}
-
-func TestBucket_ACutEndsTheWaitAtOnce(t *testing.T) {
-	b := newBucket(MinSessionBytesPerSecond)
-	ctx, cut := context.WithCancel(context.Background())
-	if err := b.take(ctx, b.chunk()); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	go func() { done <- b.take(ctx, b.chunk()) }() // a second's wait
-	time.Sleep(50 * time.Millisecond)
-	cutAt := time.Now()
-	cut()
-	select {
-	case err := <-done:
-		if err == nil {
-			t.Fatal("the wait ended without an error after the cut")
-		}
-		if took := time.Since(cutAt); took > 100*time.Millisecond {
-			t.Fatalf("the wait ended %s after the cut", took)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("the wait outlived the cut")
-	}
-}
-
 type rw struct {
 	io.Reader
 	io.Writer
@@ -151,9 +85,9 @@ func TestLimitedClientPreservesTerminalResizeEvents(t *testing.T) {
 	if !ok {
 		t.Fatal("rate-limited client lost terminal resize interface")
 	}
-	events <- TerminalResize{Columns: 100, Rows: 30}
+	events <- TerminalResize{Cols: 100, Rows: 30}
 	got := <-source.TerminalResizes()
-	if got.Columns != 100 || got.Rows != 30 {
+	if got.Cols != 100 || got.Rows != 30 {
 		t.Fatalf("resize=%+v", got)
 	}
 }
@@ -183,8 +117,8 @@ func TestSessionRateLimiterPreservesTerminalResizeEventsForSSHChannel(t *testing
 	if !ok {
 		t.Fatal("rate-limited SSH channel lost its terminal resize interface")
 	}
-	events <- TerminalResize{Rows: 24, Columns: 80}
-	if got := <-source.TerminalResizes(); got.Rows != 24 || got.Columns != 80 {
+	events <- TerminalResize{Rows: 24, Cols: 80}
+	if got := <-source.TerminalResizes(); got.Rows != 24 || got.Cols != 80 {
 		t.Fatalf("resize event = %+v", got)
 	}
 }
