@@ -11,6 +11,11 @@ export function askHostKey(a: Account): string | null {
   );
 }
 
+// Who answers for the account (ADR-0127). Null: nothing is sent; empty: nobody is named any more.
+export function askOwner(a: Account): string | null {
+  return window.prompt(translate("accounts.prompts.owner", { id: a.id }), a.owner ?? "")?.trim() ?? null;
+}
+
 // The same decision for a graphical target: this certificate, for this name, gets the secret.
 export function askTlsPin(a: Account): { fingerprint: string; domain: string } | null {
   const fingerprint = window.prompt(

@@ -446,6 +446,56 @@ func TestApproval_OverHTTP(t *testing.T) {
 	}
 }
 
+// ADR-0127 over HTTP: the owner is given at onboarding, changed by PUT /owner, and read back; a value
+// that cannot be shown on one line is refused.
+func TestOwner_OverHTTP(t *testing.T) {
+	const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC4DoGHWLAW6lDc2nUPEk0OinOIhont/UMnJzJUQCiKK"
+	kms, _ := infrastructure.NewLocalKMS()
+	store := infrastructure.NewInMemoryStore()
+	svc := application.NewVaultService(store, store, store, kms, allowAll{}).WithRotation(noTarget{}, &okAudit{})
+	srv := interfaces.NewHTTPServer(svc)
+	call := func(method, path string, body any) *httptest.ResponseRecorder {
+		b, _ := json.Marshal(body)
+		rec := httptest.NewRecorder()
+		srv.Routes().ServeHTTP(rec, httptest.NewRequest(method, path, bytes.NewReader(b)))
+		return rec
+	}
+	onboard := func(id, owner string) int {
+		return call(http.MethodPost, "/vault/v1/onboard-account", map[string]any{"id": id, "name": id, "username": "app", "targetHost": "10.0.0.1:22",
+			"protocol": "ssh", "rotationPolicy": "manual", "initialSecret": []byte("s3cret"), "hostKey": key, "owner": owner, "actorRoles": []string{"vault-admin"}}).Code
+	}
+	if code := onboard("bad", "a\nb"); code != http.StatusBadRequest {
+		t.Fatalf("a line break at onboarding: %d", code)
+	}
+	if code := onboard("acc1", "Équipe bases"); code != http.StatusCreated {
+		t.Fatalf("onboard: %d", code)
+	}
+	owner := func() any {
+		var got map[string]any
+		_ = json.Unmarshal(call(http.MethodGet, "/vault/v1/accounts/acc1", nil).Body.Bytes(), &got)
+		return got["owner"]
+	}
+	if owner() != "Équipe bases" {
+		t.Fatalf("read back %v", owner())
+	}
+	put := func(id string, body map[string]any) int {
+		body["actorId"], body["actorRoles"] = "u", []string{"vault-admin"}
+		return call(http.MethodPut, "/vault/v1/accounts/"+id+"/owner", body).Code
+	}
+	if code := put("acc1", map[string]any{}); code != http.StatusBadRequest {
+		t.Fatalf("without the field: %d", code)
+	}
+	if code := put("acc1", map[string]any{"owner": " x"}); code != http.StatusBadRequest || owner() != "Équipe bases" {
+		t.Fatalf("blanks: %d, then %v", code, owner())
+	}
+	if code := put("nobody", map[string]any{"owner": "x"}); code != http.StatusNotFound {
+		t.Fatalf("an unknown account: %d", code)
+	}
+	if code := put("acc1", map[string]any{"owner": ""}); code != http.StatusOK || owner() != nil {
+		t.Fatalf("removing it: %d, then %v", code, owner())
+	}
+}
+
 // ADR-0202 over HTTP: the two browser SFTP directions are independent, disabled by default,
 // and visible on the account read model after an audited update.
 func TestBrowserSFTPPolicy_OverHTTP(t *testing.T) {

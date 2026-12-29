@@ -2789,6 +2789,35 @@ func (g *GatewayServer) handleVaultAccountItem(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	// PUT /vault/accounts/{id}/owner says who answers for the account, as the screens show it (ADR-0127).
+	// Only the owner is the client's; the Vault checks it, and audits before persisting.
+	if accountID, ok := strings.CutSuffix(rest, "/owner"); ok {
+		if r.Method != http.MethodPut {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if accountID == "" || strings.Contains(accountID, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		if !g.admitVaultAccountAction(w, id) {
+			return
+		}
+		var body struct {
+			Owner *string `json:"owner"`
+		}
+		dec := json.NewDecoder(io.LimitReader(r.Body, 16<<10))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&body); err != nil || body.Owner == nil {
+			http.Error(w, "the body requires owner, empty for nobody", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPut, g.vaultURL+"/vault/v1/accounts/"+neturl.PathEscape(accountID)+"/owner", map[string]any{
+			"owner": *body.Owner, "actorRoles": id.Roles, "actorId": id.UserID,
+		})
+		return
+	}
+
 	// PUT /vault/accounts/{id}/approval says whether a session on the account waits for another
 	// person's approval (ADR-0067). The setting only is the client's; who sets it is the token's.
 	if accountID, ok := strings.CutSuffix(rest, "/approval"); ok {

@@ -646,6 +646,13 @@ ALTER TABLE sessions ADD COLUMN IF NOT EXISTS after_use_owed BOOLEAN NOT NULL DE
 CREATE INDEX IF NOT EXISTS sessions_after_use_owed_idx ON sessions (id) WHERE after_use_owed;
 ```
 
+### Rotation au résultat inconnu, et responsable d'un compte (ADR-0127)
+
+`services/vault/password-vault/migrations/024_rotation_reconciliation.sql` ajoute deux colonnes :
+
+- `vault_secrets.rotation_held_until` : jusqu'à quand une rotation tient sa version en attente (deux minutes). Personne d'autre ne la règle d'ici là. `NULL` ou passé : le résultat est inconnu et le balayage interroge la cible. Le défaut de la colonne vaut aussi deux minutes, pour qu'une version écrite par un Vault pas encore mis à jour soit tenue.
+- `privileged_accounts.owner` : le responsable affiché, 128 caractères au plus, vide par défaut.
+
 ### Tunnels locaux SSH (ADR-0204)
 
 `services/vault/password-vault/migrations/012_ssh_tunnel_policy.sql` ajoute à `privileged_accounts` une politique JSONB `{ "destinations": [{"host": "db.internal", "port": 5432}] }`. La liste est vide par défaut, limitée à 32 destinations exactes et sans joker/plage. `services/access/session-broker/migrations/012_ssh_tunnel_capability.sql` ajoute `sessions.ssh_tunnel_allowed`, une capacité de session vérifiée par Authorization à la création et incluse comme queue facultative `0x02` dans le MAC ADR-0116 : `FALSE` conserve exactement l'encodage des anciennes lignes ; `TRUE` ajoute le marqueur signé. Le Broker transmet au ticket proxy l'acteur, le compte, le droit et l'instantané normalisé de la liste ; le proxy ne fait confiance ni au client SSH ni à une destination non présente dans cette liste.

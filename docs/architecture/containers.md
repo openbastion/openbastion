@@ -19,7 +19,7 @@ C4Container
 
         Container(access, "Accès & Session", "Go", "Authentification, autorisation, orchestration de session (Authn, Authz, Session Broker)")
         Container(proxy, "Couche Proxy", "Go", "9 proxies protocolaires — seuls composants détenant un secret en mémoire, transitoirement")
-        Container(vault, "Vault & Secrets", "Go", "Password Vault + Secrets Manager, rotation et secrets dynamiques")
+        Container(vault, "Vault & Secrets", "Go", "Password Vault, rotation et secrets dynamiques ; Secrets Manager planifié")
         Container(rec, "Enregistrement & Audit", "Go", "Session/Video/Command Recorder, Audit Service, Search Engine, Reporting")
         Container(gov, "Gouvernance", "Go", "Workflow Service, Approval Engine, Notification Service")
         Container(sec, "Sécurité & Intelligence", "Go", "MFA Service, Anomaly Detection / Risk Engine")

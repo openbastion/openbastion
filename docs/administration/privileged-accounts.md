@@ -82,6 +82,16 @@ curl -X POST https://bastion.example.com/api/v1/vault/accounts/{accountId}/rotat
   -H "Authorization: Bearer $ADMIN_TOKEN"
 ```
 
+**Résultat inconnu (ADR-0127)** : si la cible ne confirme pas (connexion coupée, cible muette), le Vault ne dit ni « réussi » ni « échoué ». Il garde les deux secrets, l'Admin UI montre « résultat inconnu », et son balayage demande plus tard à la cible lequel ouvre. Il n'y change rien. L'audit le dit : `vault.rotate` en échec avec `outcome=unknown`, puis soit un `vault.rotate` réussi, soit `outcome=not_applied`.
+
+**Responsable du compte (ADR-0127)** : le nom de la personne ou de l'équipe qui en répond, donné à l'enregistrement (`owner`) ou changé ensuite. Il est affiché, et ne donne aucun droit.
+
+```sh
+curl -X PUT https://bastion.example.com/api/v1/vault/accounts/{accountId}/owner \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"owner":"Équipe bases de données"}'
+```
+
 **Rappel** : l'API ne renvoie jamais le secret lui-même, à aucun moment, pour aucun rôle — cohérent avec ADR-0003. Un administrateur configure des comptes, il n'en consulte jamais les mots de passe.
 
 ## Transferts de fichiers : SFTP et SCP (ADR-0038)

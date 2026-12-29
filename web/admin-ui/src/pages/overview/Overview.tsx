@@ -98,7 +98,7 @@ export function Overview({ onNavigate }: { onNavigate?: (tab: "accounts" | "sess
 
   const accountItems = accounts.data?.items ?? [];
   const rotationAttention = useMemo(() => accountItems.filter((account) =>
-    Boolean(account.rotationOwedSince) || (account.rotationFailures ?? 0) > 0 ||
+    Boolean(account.rotationOwedSince) || Boolean(account.rotationUnconfirmedSince) || (account.rotationFailures ?? 0) > 0 ||
     (account.rotationPolicy === "scheduled" && Boolean(account.nextRotationAt) && new Date(account.nextRotationAt!).getTime() < Date.now()),
   ).length, [accountItems]);
   const unpinnedTargets = useMemo(() => accountItems.filter((account) =>
