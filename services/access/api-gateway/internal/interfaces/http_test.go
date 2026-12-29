@@ -597,6 +597,46 @@ func TestHandleVaultAccountItem_SetApprovalTakesOnlyTheSettingFromTheClient(t *t
 	}
 }
 
+// PUT /vault/accounts/{id}/owner (ADR-0127): the owner is the client's, who writes it is the verified
+// token's, and the change spends the budget of the account changes.
+func TestHandleVaultAccountItem_SetOwner(t *testing.T) {
+	authSrv := newFakeTokenVerifierServer(t, "tok-admin", "user_admin", "admin1", []string{"operator"})
+	defer authSrv.Close()
+	broker := newCapturingSessionBroker(t)
+	defer broker.srv.Close()
+	vault := newCapturingVault(t)
+	defer vault.srv.Close()
+	gw := newTestGateway(t, authSrv.URL, broker.srv.URL, vault.srv.URL, "").
+		WithVaultAccountActionLimiter(application.NewVaultAccountActionLimiter(5, 6))
+	call := func(method, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer tok-admin")
+		rec := httptest.NewRecorder()
+		gw.Routes().ServeHTTP(rec, req)
+		return rec
+	}
+	for _, body := range []string{`{}`, `{"owner":"x","actorId":"user_root"}`, `{"owner":"x","actorRoles":["vault-admin"]}`} {
+		if rec := call(http.MethodPut, "/vault/accounts/acc1/owner", body); rec.Code != http.StatusBadRequest || vault.lastPinPath != "" {
+			t.Fatalf("%s: %d, forwarded to %q", body, rec.Code, vault.lastPinPath)
+		}
+	}
+	if rec := call(http.MethodPost, "/vault/accounts/acc1/owner", `{"owner":"x"}`); rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST: %d", rec.Code)
+	}
+	for _, owner := range []string{"Équipe bases", ""} {
+		body, _ := json.Marshal(map[string]string{"owner": owner})
+		rec := call(http.MethodPut, "/vault/accounts/acc1/owner", string(body))
+		roles, _ := vault.lastPin["actorRoles"].([]any)
+		if rec.Code != http.StatusOK || vault.lastPinPath != "/vault/v1/accounts/acc1/owner" || vault.lastPin["owner"] != owner ||
+			vault.lastPin["actorId"] != "user_admin" || len(roles) != 1 || roles[0] != "operator" {
+			t.Fatalf("%d, forwarded to %q: %v", rec.Code, vault.lastPinPath, vault.lastPin)
+		}
+	}
+	if rec := call(http.MethodPut, "/vault/accounts/acc1/owner", `{"owner":"x"}`); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("past the budget: %d", rec.Code)
+	}
+}
+
 func TestHandleVaultAccountItem_ApprovalChangesAreRateLimitedPerVerifiedUser(t *testing.T) {
 	authMux := http.NewServeMux()
 	authMux.HandleFunc("/auth/v1/verify", func(w http.ResponseWriter, r *http.Request) {

@@ -452,6 +452,7 @@ message OnboardAccountRequest {
   string reconciliation_account_id = 10; // ADR-0037 ; obligatoire pour "scheduled"
   int32 rotation_interval_days = 11;     // 1..365 pour "scheduled", 0 sinon (ADR-0040)
   string ssh_authentication = 12;        // "password" (défaut) | "certificate" : aucun secret stocké (ADR-0226)
+  string owner = 15;                     // qui répond du compte ; affiché seulement, 128 caractères au plus (ADR-0127)
 }
 
 message GetAccountRequest {
@@ -478,6 +479,8 @@ message PrivilegedAccount {
   int32 rotation_failures = 13;          // rotations planifiées échouées d'affilée (ADR-0041)
   string tls_certificate_sha256 = 14; // empreinte SHA-256 du certificat TLS feuille (vide avant pinning)
   string target_domain = 15;          // nom DNS/IP attendu dans le certificat TLS (vide avant pinning)
+  google.protobuf.Timestamp rotation_unconfirmed_since = 21; // résultat de la dernière rotation inconnu depuis (ADR-0127)
+  string owner = 22;                  // qui répond du compte (ADR-0127)
 }
 
 message SetHostKeyRequest {

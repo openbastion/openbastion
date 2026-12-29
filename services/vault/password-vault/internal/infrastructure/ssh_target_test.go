@@ -22,6 +22,7 @@ import (
 
 	"github.com/openbastion/openbastion/pkg/targetdial"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/application"
+	"github.com/openbastion/openbastion/services/vault/password-vault/internal/domain"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/infrastructure"
 )
 
@@ -33,6 +34,14 @@ type sshTarget struct {
 	pw       map[string]string
 	sudoers  map[string]bool
 	commands []string
+	// afterCommand is called once a command ran, before its status is sent.
+	afterCommand func(*ssh.ServerConn)
+}
+
+func (tgt *sshTarget) password(user string) string {
+	tgt.mu.Lock()
+	defer tgt.mu.Unlock()
+	return tgt.pw[user]
 }
 
 func newSigner() ssh.Signer {
@@ -99,6 +108,9 @@ func (tgt *sshTarget) serve(c net.Conn, cfg *ssh.ServerConfig) {
 				_ = r.Reply(true, nil)
 				cmd := string(r.Payload[4:])
 				status := tgt.run(user, cmd, ch)
+				if tgt.afterCommand != nil {
+					tgt.afterCommand(conn)
+				}
 				_, _ = ch.SendRequest("exit-status", false, binary.BigEndian.AppendUint32(nil, status))
 				return
 			}
@@ -291,5 +303,52 @@ func TestSSHTargetChanger_ARefusedAddressReceivesNothing(t *testing.T) {
 	defer tgt.mu.Unlock()
 	if len(tgt.commands) != 0 || tgt.pw["app"] == "new-1" {
 		t.Fatalf("the target was reached: %v", tgt.commands)
+	}
+}
+
+// What SetPassword's error says is known of the change (ADR-0127): a rotation decides on it whether the
+// new secret may be forgotten.
+func TestSSHTargetChanger_AnErrorSaysWhatIsKnown(t *testing.T) {
+	ctx := context.Background()
+	c := infrastructure.SSHTargetChanger{Policy: loopback(t)}
+	set := func(ctx context.Context, tgt *sshTarget, admin, secret string) error {
+		return c.SetPassword(ctx, tgt.addr, tgt.hostKey, admin, []byte(secret), "app", []byte("new-pw"))
+	}
+	tgt := startSSHTarget(t)
+	if err := set(ctx, tgt, "root", "wrong"); !errors.Is(err, domain.ErrTargetUnreached) {
+		t.Fatalf("the administrator is refused: %v", err)
+	}
+	if err := set(ctx, tgt, "nobody", "n-pw"); !errors.Is(err, domain.ErrTargetCommandFailed) || errors.Is(err, domain.ErrTargetUnreached) {
+		t.Fatalf("the command fails: %v", err)
+	}
+	if got := tgt.password("app"); got != "old-pw" {
+		t.Fatalf("the password changed: %q", got)
+	}
+
+	lost := startSSHTarget(t)
+	lost.afterCommand = func(conn *ssh.ServerConn) { conn.Close() }
+	if err := set(ctx, lost, "root", "root-pw"); err == nil || errors.Is(err, domain.ErrTargetCommandFailed) || errors.Is(err, domain.ErrTargetUnreached) {
+		t.Fatalf("an answer that was lost is said to be known: %v", err)
+	}
+	if got := lost.password("app"); got != "new-pw" {
+		t.Fatalf("the target of this test took nothing: %q", got)
+	}
+
+	// A target that takes the secret and never answers holds the rotation no longer than its context.
+	silent := startSSHTarget(t)
+	block := make(chan struct{})
+	defer close(block)
+	silent.afterCommand = func(*ssh.ServerConn) { <-block }
+	short, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- set(short, silent, "root", "root-pw") }()
+	select {
+	case err := <-done:
+		if err == nil || errors.Is(err, domain.ErrTargetCommandFailed) || errors.Is(err, domain.ErrTargetUnreached) {
+			t.Fatalf("a silent target: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a silent target holds the rotation for ever")
 	}
 }

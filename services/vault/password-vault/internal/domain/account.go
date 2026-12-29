@@ -110,6 +110,13 @@ type PrivilegedAccount struct {
 	// RotationOwedSince is when a session on this account ended and left a rotation owed
 	// (ADR-0044); nil: nothing is owed. Any rotation that succeeds clears it.
 	RotationOwedSince *time.Time
+	// RotationUnconfirmedSince is when the rotation whose outcome on the target is unknown began
+	// (ADR-0127): its new secret is kept, not injected, until the target settles it. Nil: none is.
+	RotationUnconfirmedSince *time.Time
+
+	// Owner is who answers for the account, as its administrator wrote it (ADR-0127): shown, never
+	// used to decide anything.
+	Owner string
 }
 
 // RotationDue says whether the account is to be rotated at now (ADR-0040, ADR-0044): it owes a
@@ -158,7 +165,14 @@ type SecretVersion struct {
 	// Pending is a new secret written beside the current one during a rotation, not yet
 	// set and verified on the target (ADR-0037): never injected until it becomes current.
 	Pending bool
+	// HeldUntil is until when one rotation alone may touch a pending version (ADR-0127); nil or past:
+	// nobody is working on it, and what the target took is unknown.
+	HeldUntil *time.Time
 }
+
+// RotationLease is how long one rotation holds a pending version. A rotation gives up well before:
+// a Vault that dies during one leaves the version to the next sweep.
+const RotationLease = 2 * time.Minute
 
 // ScopeGrant mirrors the authorization issued by AuthorizeScope
 // (proto/vault/v1/vault.proto) — single-use, tied to one proxy identity.

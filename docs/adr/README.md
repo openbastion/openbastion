@@ -378,7 +378,7 @@ Traçabilité des écrans, supervision, workflow, secrets dynamiques, alertes et
 | 4 | [ADR-0124](0124-infrastructure-sante.md) | La santé des composants est agrégée sans exposer les routes internes | Proposé |
 | 5 | [ADR-0125](0125-sessions-replay.md) | Les sessions et relectures exposent uniquement les capacités réellement acquittées | Proposé |
 | 6 | [ADR-0126](0126-workflow-approbations.md) | Les workflows d’accès imposent une approbation explicite et vérifiable | Proposé |
-| 7 | [ADR-0127](0127-secrets-dynamiques.md) | Les secrets dynamiques restent confinés au Vault et au proxy autorisé | Proposé |
+| 7 | [ADR-0127](0127-secrets-dynamiques.md) | Les secrets dynamiques restent confinés au Vault et au proxy autorisé | Accepté |
 | 8 | [ADR-0128](0128-risque-forensics.md) | La détection de risque utilise des signaux minimisés et des règles explicables | Proposé |
 | 9 | [ADR-0129](0129-tracabilite-ui-roadmap.md) | Les écrans roadmap distinguent les capacités livrées des capacités planifiées | Proposé |
 | 10 | [ADR-0130](0130-connecteurs-protocoles.md) | Les connecteurs et protocoles ne sont visibles qu’après preuve de disponibilité | Proposé |
