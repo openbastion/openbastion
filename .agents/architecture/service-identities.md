@@ -23,7 +23,7 @@ session-broker ──mTLS──► workflow-service (création idempotente, list
                ├──────► audit-service (emit-event)
                └──────► ssh-proxy (establish-session)
 ssh-proxy ──► password-vault (fetch-credential) · audit-service · command-recorder
-ssh-proxy ──► session-broker (revue d'une commande, ADR-0228 (c))
+ssh-proxy, kubernetes-proxy ──► session-broker (revue d'une commande, ADR-0228 (c), ADR-0238)
 password-vault, command-recorder ──► authorization
 authorization, authentication, password-vault ──► session-broker (reevaluate-sessions, ADR-0223)
 command-recorder, video-recorder ──► audit-service
@@ -50,6 +50,6 @@ Ports habituels, pris par défaut avec `INTERNAL_TLS=disabled` : Gateway 8080, V
 - Gateway : seul `api-gateway` appelle les routes internes de gestion de hiérarchie.
 - Session Broker : seul `session-broker` appelle les routes internes de création idempotente, de lecture de file et de décision d'approbation ; le dispatch est alimenté par son outbox durable.
 - Session Broker, `POST /internal/v1/reevaluate-sessions` (ADR-0223) : `authorization` pour `policy`, `authentication` pour `user`, `password-vault` pour `account`, et rien d'autre ; l'appel ne porte aucune décision et n'est jamais nécessaire à l'émetteur.
-- Session Broker, `/internal/v1/command-reviews` (ADR-0228 (c)) : `ssh-proxy` seul demande, réclame et abandonne la revue d'une ligne ; `/command-reviews` : `api-gateway` seul. Le proxy n'appelle jamais le Workflow Service, et la consommation d'une approbation est réservée à `session-broker`.
+- Session Broker, `/internal/v1/command-reviews` (ADR-0228 (c)) : `ssh-proxy` et `kubernetes-proxy` seuls demandent, réclament et abandonnent la revue d'une ligne, chacun pour ses propres sessions ; `/command-reviews` : `api-gateway` seul. Le proxy n'appelle jamais le Workflow Service, et la consommation d'une approbation est réservée à `session-broker`.
 - Command Recorder, `GET /recorder/v1/sessions/{id}/reviewed-lines` : `api-gateway` seul, sous le droit `command-review:account:{id}`.
 - Aucun accès SQL inter-service ; chaque service garde sa propre base.

@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/openbastion/openbastion/pkg/cmdguard"
+	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/kubetarget"
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/pkg/targetdial"
@@ -36,6 +38,10 @@ type Shells struct {
 	Listener *proxycore.Listener
 	Dial     cluster.DialFunc
 	Audit    Auditor
+	// Commands and Reviews are the audit of a command policy and the Session Broker: a session under a
+	// policy that needs one that is missing is not established (ADR-0228).
+	Commands cmdguard.Auditor
+	Reviews  cmdguard.Reviewer
 	// Max is how many shells this instance serves at once.
 	Max int
 	// BytesPerSecond bounds what one terminal sends, and what it receives.
@@ -71,6 +77,11 @@ const (
 
 	auditTimeout = 5 * time.Second
 )
+
+// applies says whether this proxy can apply a command policy.
+func (s *Shells) applies(policy cmdpolicy.Policy) bool {
+	return s.Commands != nil && (s.Reviews != nil || !policy.Reviews())
+}
 
 var errStopping = &proxycore.ScreenFailure{Code: codeStopping, Err: errors.New("the proxy stops")}
 
@@ -146,7 +157,7 @@ func (s *Shells) serve(ctx, connCtx context.Context, conn *websocket.Conn, pendi
 	}
 	meta := proxycore.SessionMetadata{SessionID: pending.SessionID, ActorID: pending.ActorID, ScopeToken: string(pending.ScopeToken), ExpiresAt: pending.ExpiresAt, Admission: admission}
 	return s.Listener.ServeRecorded(ctx, meta, func(ctx context.Context, cred *proxycore.Credential) error {
-		return s.relay(ctx, connCtx, conn, pending.SessionID, cred, tap)
+		return s.relay(ctx, connCtx, conn, pending, cred, tap)
 	})
 }
 
@@ -159,7 +170,8 @@ type opened struct {
 }
 
 // relay opens the shell of the account, and carries the terminal until either side ends, or ctx does.
-func (s *Shells) relay(ctx, connCtx context.Context, conn *websocket.Conn, sessionID string, cred *proxycore.Credential, tap *proxycore.RecordingTap) error {
+func (s *Shells) relay(ctx, connCtx context.Context, conn *websocket.Conn, pending domain.PendingSession, cred *proxycore.Credential, tap *proxycore.RecordingTap) error {
+	sessionID := pending.SessionID
 	o, err := s.openShell(ctx, sessionID, cred, func(ctx context.Context, pods []string, cut bool) (string, error) {
 		return s.choosePod(ctx, connCtx, conn, pods, cut)
 	})
@@ -174,17 +186,39 @@ func (s *Shells) relay(ctx, connCtx context.Context, conn *websocket.Conn, sessi
 	defer end()
 	// The stream has the context of the connection: websocket closes a connection whose read or
 	// write is cancelled, and the operator would never be told why the session ended.
-	err = s.carry(carryCtx, connCtx, conn, terminalstream.NewStream(connCtx, conn), o, tap, sessionID)
-	// Nothing typed nor written crosses any more; then the shell is told to end.
+	stream := terminalstream.NewStream(connCtx, conn)
+	limited := terminalstream.Limit(carryCtx, stream, s.BytesPerSecond)
+	screen := cmdguard.NewSyncWriter(limited)
+	guard, err := cmdguard.New(carryCtx, screen, cmdguard.Session{SessionID: sessionID, AccountID: pending.AccountID, Recorder: tap,
+		Commands: cmdguard.Policy{Policy: pending.Commands, Audit: s.Commands, ActorID: pending.ActorID, Reviews: s.Reviews}})
+	input := cmdguard.NewInput(&target{carryCtx, o.shell}, guard, tap)
+	if err == nil {
+		err = s.carry(carryCtx, connCtx, conn, stream, limited, screen, guard.Blocking(), input, o, tap, sessionID)
+	}
+	// Nothing typed nor written crosses any more; then the shell is told to end, without what the operator
+	// had left on its line.
 	end()
 	o.output.close()
+	erased, said := input.Leave(o.shell)
+	within(StopWait, erased)
 	if !o.shell.Stop(StopWait) {
 		s.mayRemain(ctx, sessionID, o.pod)
 	}
+	within(StopWait, said)
 	if cause := context.Cause(ctx); cause != nil {
 		return cause
 	}
 	return err
+}
+
+// within waits for done, but not longer than limit.
+func within(limit time.Duration, done <-chan struct{}) {
+	late := time.NewTimer(limit)
+	defer late.Stop()
+	select {
+	case <-done:
+	case <-late.C:
+	}
 }
 
 // errLeft: the operator closed the terminal instead of choosing a pod.
@@ -317,7 +351,7 @@ func (s *Shells) openShell(ctx context.Context, sessionID string, cred *proxycor
 	return o, nil
 }
 
-func (s *Shells) carry(ctx, connCtx context.Context, conn *websocket.Conn, stream *terminalstream.Stream, o *opened, tap *proxycore.RecordingTap, sessionID string) error {
+func (s *Shells) carry(ctx, connCtx context.Context, conn *websocket.Conn, stream *terminalstream.Stream, operator io.Reader, screen io.Writer, blocking bool, input *cmdguard.Input, o *opened, tap *proxycore.RecordingTap, sessionID string) error {
 	// Written before anything can be typed, or nothing is (ADR-0238 §11).
 	if err := s.Audit.AuditOpened(ctx, sessionID, o.pod); err != nil {
 		return &proxycore.ScreenFailure{Code: codeAuditUnavailable, Err: err}
@@ -337,11 +371,14 @@ func (s *Shells) carry(ctx, connCtx context.Context, conn *websocket.Conn, strea
 		return err
 	}
 	stream.MarkReady()
-	limited := terminalstream.Limit(ctx, stream, s.BytesPerSecond)
-	o.output.open(limited, tap.Output())
+	if blocking {
+		_, _ = io.WriteString(screen, cmdguard.Notice)
+	}
+	o.output.open(screen, tap.Output())
 
-	typed := make(chan error, 1)
-	go func() { typed <- typeInto(ctx, o.shell, limited, tap) }()
+	typed, resized := make(chan error, 1), make(chan error, 1)
+	go func() { typed <- typeInto(ctx, input, operator) }()
+	go func() { resized <- resizeWith(ctx, input, stream, o.shell) }() // it may wait for a line
 	for {
 		select {
 		case <-ctx.Done():
@@ -362,18 +399,52 @@ func (s *Shells) carry(ctx, connCtx context.Context, conn *websocket.Conn, strea
 				return &proxycore.ScreenFailure{Code: codeSession, Err: err}
 			}
 			return nil
-		case size := <-stream.TerminalResizes():
-			if err := o.shell.Resize(size); err != nil {
-				return &proxycore.ScreenFailure{Code: codeSession, Err: err}
+		case err := <-resized:
+			if ctx.Err() != nil {
+				return context.Cause(ctx)
 			}
+			return &proxycore.ScreenFailure{Code: codeSession, Err: err}
 		}
 	}
 }
 
 var errShell = errors.New("the connection to the cluster is lost")
 
-// typeInto sends what the operator types: a line is recorded before its Enter leaves.
-func typeInto(ctx context.Context, shell io.Writer, operator io.Reader, tap io.Writer) error {
+// target is the shell for what the operator types: nothing more of it leaves once the session is cut, a
+// line that was being recorded or judged meanwhile included.
+type target struct {
+	ctx   context.Context
+	shell io.Writer
+}
+
+func (t *target) Write(p []byte) (int, error) {
+	if t.ctx.Err() != nil {
+		return 0, context.Cause(t.ctx)
+	}
+	n, err := t.shell.Write(p)
+	if err != nil {
+		return n, fmt.Errorf("%w: %w", errShell, err)
+	}
+	return n, nil
+}
+
+// resizeWith gives the shell the size of the operator's terminal, until the session ends.
+func resizeWith(ctx context.Context, input *cmdguard.Input, stream *terminalstream.Stream, shell *cluster.Shell) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		case size := <-stream.TerminalResizes():
+			if err := input.Resize(func() error { return shell.Resize(size) }); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// typeInto sends what the operator types: a line is recorded, and judged if the account has a command
+// policy, before its Enter leaves.
+func typeInto(ctx context.Context, input io.Writer, operator io.Reader) error {
 	buffer := make([]byte, 32<<10)
 	for {
 		n, err := operator.Read(buffer)
@@ -381,14 +452,8 @@ func typeInto(ctx context.Context, shell io.Writer, operator io.Reader, tap io.W
 			if ctx.Err() != nil {
 				return context.Cause(ctx)
 			}
-			if _, err := tap.Write(buffer[:n]); err != nil {
+			if _, err := input.Write(buffer[:n]); err != nil {
 				return err
-			}
-			if ctx.Err() != nil {
-				return context.Cause(ctx) // cut while the line was being recorded
-			}
-			if _, err := shell.Write(buffer[:n]); err != nil {
-				return fmt.Errorf("%w: %w", errShell, err)
 			}
 		}
 		if err != nil {

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 )
 
@@ -33,8 +34,9 @@ func TestEstablishVaultTargetSession_SendsFiveFieldsAndReadsTheRefusals(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
+	var commands domain.AccountCommands
 	establish := func(protocol string) (string, string, error) {
-		return router.EstablishVaultTargetSession(context.Background(), "s1", "alice", protocol, "scope", time.Minute)
+		return router.EstablishVaultTargetSession(context.Background(), "s1", "alice", protocol, "scope", time.Minute, commands)
 	}
 	if endpoint, ticket, err := establish("postgresql"); err != nil || endpoint != "db:8092" || ticket != "t" {
 		t.Fatalf("%q %q %v", endpoint, ticket, err)
@@ -49,7 +51,22 @@ func TestEstablishVaultTargetSession_SendsFiveFieldsAndReadsTheRefusals(t *testi
 	if _, _, _, err := native("postgresql"); err == nil || sent["native"] != true || len(sent) != 6 {
 		t.Fatalf("%v, sent %v", err, sent)
 	}
+	// ADR-0238 (c): a command policy goes whole, and a proxy that does not say that it applies it opens nothing.
+	commands = domain.AccountCommands{AccountID: "acc1", Policy: cmdpolicy.Policy{Rules: []cmdpolicy.Rule{{Command: "reboot", Outcome: cmdpolicy.Deny}}, Otherwise: cmdpolicy.Allow}}
+	if _, ticket, err := establish("postgresql"); err == nil || ticket != "" || len(sent) != 7 || sent["account_id"] != "acc1" || sent["command_policy"] == nil {
+		t.Fatalf("%q %v, sent %v", ticket, err, sent)
+	}
+	digest, _ := commands.Policy.Digest()
 	workbenchAnswer := answer
+	answer = `{"proxy_endpoint":"db:8092","connection_ticket":"t","command_policy_sha256":"` + digest + `"}`
+	if _, ticket, err := establish("postgresql"); err != nil || ticket != "t" {
+		t.Fatalf("%q %v", ticket, err)
+	}
+	commands = domain.AccountCommands{AccountID: "acc1", Policy: cmdpolicy.Policy{Otherwise: cmdpolicy.Allow}}
+	if _, _, err := establish("postgresql"); err == nil || len(sent) != 5 {
+		t.Fatalf("a policy that was not asked for: %v, sent %v", err, sent)
+	}
+	commands = domain.AccountCommands{}
 	answer = `{"proxy_endpoint":"public:5433","connection_ticket":"n","ticket_expires_at":"2030-01-02T03:04:05Z","native":true}`
 	if endpoint, ticket, ends, err := native("postgresql"); err != nil || endpoint != "public:5433" || ticket != "n" || ends.Year() != 2030 {
 		t.Fatalf("%q %q %v %v", endpoint, ticket, ends, err)

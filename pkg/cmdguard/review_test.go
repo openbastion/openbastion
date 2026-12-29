@@ -1,4 +1,4 @@
-package sshcodec
+package cmdguard
 
 import (
 	"context"
@@ -23,7 +23,7 @@ type reviewDesk struct {
 	askErr    error
 	claimErr  error
 	cancelErr error
-	asked     []CommandReview
+	asked     []Review
 	claims    int
 	cancelled []string
 	unbounded bool
@@ -36,7 +36,7 @@ func (d *reviewDesk) called(ctx context.Context) {
 	}
 }
 
-func (d *reviewDesk) RequestCommandReview(ctx context.Context, r CommandReview) error {
+func (d *reviewDesk) RequestCommandReview(ctx context.Context, r Review) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.called(ctx)
@@ -97,11 +97,11 @@ func newReviewBench(t *testing.T, p cmdpolicy.Policy) (*rankedBench, *reviewDesk
 	desk := &reviewDesk{status: ReviewPending}
 	b := &rankedBench{guardBench: &guardBench{clock: time.Unix(1000, 0)}, rank: 10}
 	b.tap = proxycore.NewRequiredRecordingTap(b, "s1")
-	c := &Codec{SessionID: "s1", AccountID: "acc", Recorder: b.tap, Commands: CommandPolicy{Policy: p, Audit: b.guardBench, ActorID: "alice", Reviews: desk}}
+	c := Session{SessionID: "s1", AccountID: "acc", Recorder: b.tap, Commands: Policy{Policy: p, Audit: b.guardBench, ActorID: "alice", Reviews: desk}}
 	ctx, cut := context.WithCancel(context.Background())
 	t.Cleanup(cut)
 	var err error
-	if b.guard, err = c.newCommandGuard(ctx, &b.operator); err != nil {
+	if b.guard, err = New(ctx, &b.operator, c); err != nil {
 		t.Fatal(err)
 	}
 	b.guard.now = func() time.Time { return b.clock }
@@ -170,7 +170,7 @@ func TestReview_AnApprovedLineRunsOnceAndNothingTypedMeanwhile(t *testing.T) {
 	}
 	r := desk.asked[0]
 	digest, _ := held.Digest()
-	if len(desk.asked) != 1 || len(r.ID) != 32 || r != (CommandReview{ID: r.ID, SessionID: "s1", Rule: 1, Program: "reboot", PolicySHA256: digest, FirstSequence: 12, LastSequence: 12}) {
+	if len(desk.asked) != 1 || len(r.ID) != 32 || r != (Review{ID: r.ID, SessionID: "s1", Rule: 1, Program: "reboot", PolicySHA256: digest, FirstSequence: 12, LastSequence: 12}) {
 		t.Errorf("asked %+v", desk.asked)
 	}
 	if len(b.events()) != 0 || len(desk.cancelled) != 0 || desk.unbounded {
@@ -315,7 +315,7 @@ func TestReview_ALineGivenUpIsNotClaimed(t *testing.T) {
 	for range 50 {
 		b, desk, _ := newReviewBench(t, held)
 		b.guard.lock.Lock()
-		h := &heldLine{review: CommandReview{ID: "r", SessionID: "s1"}, over: make(chan struct{}), ended: reviewAbandoned}
+		h := &heldLine{review: Review{ID: "r", SessionID: "s1"}, over: make(chan struct{}), ended: reviewAbandoned}
 		close(h.over)
 		b.guard.lock.Unlock()
 		b.guard.reviewEvery = time.Nanosecond
@@ -376,7 +376,7 @@ func TestReview_OneAtATime(t *testing.T) {
 
 func TestReview_ASecretIsNotTypedWhileALineWaits(t *testing.T) {
 	b, _, _ := newReviewBench(t, held)
-	in := &serializedSSHInput{writer: b, guard: b.guard}
+	in := NewInput(b, b.guard, nil)
 	b.press(t, "reboot\r")
 	if err := in.TypeSecret(context.Background(), []byte("hunter2")); !errors.Is(err, proxycore.ErrSecretInjectionInvalid) {
 		t.Errorf("the secret was typed: %v", err)
@@ -476,10 +476,86 @@ func TestReview_ACorrectedLineIsTypedAgain(t *testing.T) {
 	}
 }
 
+// The line that is approved is the one that runs, whatever the target lost of it meanwhile.
+func TestReview_AResizeWhileTheLineWaits(t *testing.T) {
+	for _, resize := range []bool{false, true} {
+		b, desk, _ := newReviewBench(t, held)
+		in := NewInput(b, b.guard, nil)
+		b.press(t, "reb", "oot now", "\r")
+		waitClaims(t, desk, 1)
+		want := "reboot now\r"
+		if resize {
+			_ = in.Resize(func() error { return nil })
+			want = "reboot now" + erased + "reboot now\r"
+		}
+		desk.set(func(d *reviewDesk) { d.status = ReviewGranted })
+		b.settled(t)
+		b.read(func() {
+			if got := b.sent(); got != want {
+				t.Errorf("resized %t: sent %q, want %q", resize, got, want)
+			}
+		})
+	}
+}
+
+// An approved line is sent whole before the terminal changes size.
+func TestReview_AResizeWaitsForAnApprovedLine(t *testing.T) {
+	b, desk, _ := newReviewBench(t, held)
+	in := NewInput(b, b.guard, nil)
+	resized := make(chan struct{})
+	b.guard.lock.Lock()
+	err := b.guard.write([]byte("reboot\r"), writerFunc(func(p []byte) (int, error) {
+		go func() { _ = in.Resize(func() error { close(resized); return nil }) }()
+		select {
+		case <-resized:
+			t.Error("the size changed while the line was being sent")
+		case <-time.After(100 * time.Millisecond):
+		}
+		return b.Write(p)
+	}))
+	b.guard.lock.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitClaims(t, desk, 1)
+	desk.set(func(d *reviewDesk) { d.status = ReviewGranted })
+	select {
+	case <-resized:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the size never changed")
+	}
+	b.read(func() {
+		if got := b.sent(); got != "reboot\r" {
+			t.Errorf("sent %q", got)
+		}
+	})
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+func TestReview_ALineThatWaitsIsErasedWhenTheProxyLeaves(t *testing.T) {
+	b, desk, _ := newReviewBench(t, held)
+	in := NewInput(b, b.guard, nil)
+	b.press(t, "reboot", "\r")
+	waitClaims(t, desk, 1)
+	first, last := in.Leave(b)
+	<-first
+	<-last
+	b.settled(t)
+	if got := b.sent(); got != "reboot"+discarded {
+		t.Errorf("sent %q", got)
+	}
+	if got := b.events(); len(got) != 1 || !strings.Contains(got[0], "review_session_ended") {
+		t.Errorf("audited %q", got)
+	}
+}
+
 func TestReview_ASessionWithoutTheBrokerDoesNotStart(t *testing.T) {
 	b := &guardBench{}
-	c := &Codec{SessionID: "s1", AccountID: "acc", Recorder: proxycore.NewRequiredRecordingTap(b, "s1"), Commands: CommandPolicy{Policy: held, Audit: b, ActorID: "alice"}}
-	if g, err := c.newCommandGuard(context.Background(), io.Discard); err == nil || g != nil {
+	c := Session{SessionID: "s1", AccountID: "acc", Recorder: proxycore.NewRequiredRecordingTap(b, "s1"), Commands: Policy{Policy: held, Audit: b, ActorID: "alice"}}
+	if g, err := New(context.Background(), io.Discard, c); err == nil || g != nil {
 		t.Errorf("%v %v", g, err)
 	}
 }

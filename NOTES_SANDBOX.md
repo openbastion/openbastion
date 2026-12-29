@@ -8668,3 +8668,15 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Limites** : le jeton d'un compte par étiquettes ouvre tout le namespace, qui est la vraie frontière ; qui peut étiqueter un pod peut l'ajouter à la liste. Au-delà de 100 pods, la liste est coupée, sans recherche.
 - **Deux tests instables corrigés au passage** (PR de l'incrément (a)) : `docker exec` lancé pendant que k3s prépare ses cgroups, et un ticket commençant par « - » lu comme une option par `mongosh`.
 - **Reste** : politiques de commande (c).
+
+## 29 décembre 2026 — Les politiques de commande s'appliquent dans un pod (ADR-0238 c)
+
+- **Livré**, incrément (c), le dernier de l'ADR : la politique de commande d'ADR-0228, `review` compris, s'applique au shell d'un pod. Le garde-fou est sorti du proxy SSH vers `pkg/cmdguard`, que les deux proxies appellent. Mêmes règles, même écran (« Commandes »), même essai, mêmes approbateurs. Aucune migration, aucune dépendance nouvelle ; une variable de plus au Kubernetes Proxy, `SESSION_BROKER_URL`.
+- **Trouvé avec un vrai busybox, corrigé pour SSH aussi** : quand la fenêtre change de taille, ce shell peut perdre la ligne en cours de frappe. Taper `x`, changer la taille, puis taper `reboot` exécutait `reboot`, alors que le proxy avait jugé `xreboot`. La ligne est maintenant retapée entière, et aucun changement de taille ne passe entre la décision et l'Entrée.
+- **Un proxy n'agit que sur ses propres sessions** : le Broker répond `404` au proxy qui nomme une session d'un autre protocole.
+- **Alertes de session** : catalogue v4, deux règles de plus pour les commandes signalées et refusées dans un pod.
+- **Prouvé contre un vrai k3s v1.34.2**, par processus réels sous mTLS (`TestKubernetesCommands_*`) : commandes refusées sous plusieurs écritures, alerte écrite avant l'exécution, attaque par changement de taille, ligne approuvée, rejetée, coupée pendant l'attente ; Workflow Service puis Audit Service arrêtés. Les parcours SSH d'ADR-0228 passent toujours, avec un vrai bash.
+- **Suites** : Admin UI 876 tests, User Portal 429. **Mutations** : 54. Une première passe en laissait vivre par manque de tests, ajoutés ; 53 sont tuées, et la dernière visait un contrôle inutile, retiré.
+- **Test instable corrigé au passage** (PR de l'incrément (b)) : sous charge, le cluster tue parfois lui-même le shell quand le proxy se déconnecte (4 fois sur 45). Le test exigeait que le programme survive ; il n'exige plus que l'avertissement.
+- **Limites** : si le pod apprend le changement de taille avec plus d'une seconde de retard, la ligne n'est pas retapée. Celles d'ADR-0228 valent aussi dans un pod.
+- **Vu en route, non corrigé** : dans le proxy SSH, `ssh_terminal.go` écrit encore vers le navigateur avec le contexte de la session. Coupée pendant cette écriture, la page peut ne pas dire pourquoi.

@@ -94,7 +94,7 @@ type AccountLookup interface {
 	GetBrowserSFTPPolicy(ctx context.Context, accountID string) (domain.BrowserSFTPPolicy, error)
 	// GetSSHTunnelPolicy returns the account allowlist for SSH local forwarding (ADR-0204).
 	GetSSHTunnelPolicy(ctx context.Context, accountID string) (sshtunnel.Policy, error)
-	// GetCommandPolicy returns the command policy of an SSH account (ADR-0228). A Vault that does
+	// GetCommandPolicy returns the command policy of an SSH or Kubernetes account (ADR-0228). A Vault that does
 	// not say is an error, never "no policy".
 	GetCommandPolicy(ctx context.Context, accountID string) (cmdpolicy.Policy, error)
 	// GetDatabaseIdentity returns the role and the database of a database account: a native client has
@@ -135,7 +135,8 @@ type ScreenActorProxyClient interface {
 // person holds, and nothing of the target: it learns that from the Vault. They are those of databases
 // (ADR-0237 §18) and of Kubernetes (ADR-0238 §5).
 type VaultTargetProxyClient interface {
-	EstablishVaultTargetSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration) (proxyEndpoint, connectionTicket string, err error)
+	// The command policy is that of an account whose proxy applies one, and is sent as for SSH.
+	EstablishVaultTargetSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration, commands domain.AccountCommands) (proxyEndpoint, connectionTicket string, err error)
 }
 
 // NativeDatabaseProxyClient gives the ticket of a native client, for the public address of the proxy
@@ -707,7 +708,6 @@ func (s *SessionBrokerService) grant(ctx context.Context, sess *domain.Session) 
 	sess.ReviewOwed = sess.BreakGlass
 	details := accessDetails(sess.Access, protocolDetail(sess.Protocol))
 	if sess.Protocol == "ssh" {
-		details["account_id"] = sess.PrivilegedAccountID
 		details["ssh_tunnel_allowed"] = strconv.FormatBool(sess.SSHTunnelAllowed)
 	}
 	if err := s.emitAudit(ctx, sess.RequesterID, "session.create", "session", sess.ID, details, true); err != nil {
@@ -1155,8 +1155,10 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 		if err != nil {
 			return "", "", "", time.Time{}, fmt.Errorf("%w: cannot fingerprint the SSH tunnel policy", domain.ErrUnavailable)
 		}
-		// Every SSH session is under the command policy of its account, break-glass included
-		// (ADR-0228 § 7): one that cannot be read refuses the connection.
+	}
+	if sess.Protocol == "ssh" || sess.Protocol == "kubernetes" {
+		// Every session of a shell is under the command policy of its account, break-glass included
+		// (ADR-0228 § 7, ADR-0238 § 15): one that cannot be read refuses the connection.
 		if commandPolicy, err = s.accounts.GetCommandPolicy(ctx, sess.PrivilegedAccountID); err != nil {
 			return "", "", "", time.Time{}, fmt.Errorf("%w: reading the account's command policy: %v", domain.ErrUnavailable, err)
 		}
@@ -1215,7 +1217,7 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 		if !ok {
 			return "", "", "", time.Time{}, fmt.Errorf("%w: no proxy", domain.ErrUnavailable)
 		}
-		proxyEndpoint, connectionTicket, err = proxy.EstablishVaultTargetSession(ctx, sess.ID, sess.Holder(), sess.Protocol, scopeToken, ttl)
+		proxyEndpoint, connectionTicket, err = proxy.EstablishVaultTargetSession(ctx, sess.ID, sess.Holder(), sess.Protocol, scopeToken, ttl, domain.AccountCommands{AccountID: sess.PrivilegedAccountID, Policy: commandPolicy})
 	} else if sess.Protocol == "ssh" {
 		proxy := s.proxy.(SSHTunnelProxyClient)
 		proxyEndpoint, connectionTicket, err = proxy.EstablishSessionWithSSHTunnelPolicy(ctx, sess.ID, sess.Protocol, targetHost, targetUser, scopeToken, ttl, waiver, clipboard, screen, browserSFTPPolicy, sess.Holder(), sess.PrivilegedAccountID, sess.SSHTunnelAllowed, sshTunnelPolicy, commandPolicy)
@@ -1238,10 +1240,12 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 	// The screen the session was opened with is on the record (ADR-0132).
 	details := right.explain(sess, protocolDetail(sess.Protocol))
 	if sess.Protocol == "ssh" {
-		details["account_id"] = sess.PrivilegedAccountID
 		details["ssh_tunnel_allowed"] = strconv.FormatBool(sess.SSHTunnelAllowed)
 		details["ssh_tunnel_destination_count"] = strconv.Itoa(len(sshTunnelPolicy.Destinations))
 		details["ssh_tunnel_policy_sha256"] = sshTunnelPolicyDigest
+	}
+	if commandPolicyDigest != "" {
+		details["account_id"] = sess.PrivilegedAccountID
 		details["command_rule_count"] = strconv.Itoa(len(commandPolicy.Rules))
 		details["command_policy_sha256"] = commandPolicyDigest
 	}

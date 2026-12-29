@@ -70,12 +70,12 @@ func (r *ProtocolProxyRouter) EstablishScreenSession(ctx context.Context, sessio
 
 // EstablishVaultTargetSession routes to the pool of the protocol, whose proxy learns the target from the
 // Vault, and to no other family.
-func (r *ProtocolProxyRouter) EstablishVaultTargetSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration) (string, string, error) {
+func (r *ProtocolProxyRouter) EstablishVaultTargetSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration, commands domain.AccountCommands) (string, string, error) {
 	pool := r.pools[protocol]
 	if pool == nil || protocol == "ssh" || protocol == "rdp" || protocol == "vnc" {
 		return "", "", fmt.Errorf("no such proxy pool for protocol %q", protocol)
 	}
-	return pool.EstablishVaultTargetSession(ctx, sessionID, holderID, protocol, scopeToken, ttl)
+	return pool.EstablishVaultTargetSession(ctx, sessionID, holderID, protocol, scopeToken, ttl, commands)
 }
 
 // EstablishNativeDatabaseSession routes to the pool of the protocol, whose proxy knows which engines

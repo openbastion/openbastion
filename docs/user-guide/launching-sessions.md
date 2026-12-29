@@ -23,6 +23,7 @@ Pour une session Kubernetes active, **« Ouvrir le terminal »** affiche le shel
 - **Chaque ligne est enregistrée** avant d'être envoyée, y compris un mot de passe écrit dans une commande : évitez-le.
 - **Plusieurs pods possibles ?** La page vous montre la liste. Choisissez dans la minute ; rien n'est ouvert avant.
 - **Fermer le terminal ferme le shell.** Un programme mis en arrière-plan peut continuer dans le pod.
+- **Une commande peut être refusée ou attendre une approbation**, si votre administrateur l'a décidé : le terminal le dit, et la session continue. Tab, flèches et historique peuvent alors être inactifs.
 - **Si le shell ne s'ouvre pas**, la page dit pourquoi : pod absent ou remplacé, conteneur sans shell, cluster non reconnu, jeton trop large, accès au nœud non permis. Votre administrateur trouve le détail à l'audit.
 - Pas de copie de fichiers, de redirection de port ni de journaux du pod.
 

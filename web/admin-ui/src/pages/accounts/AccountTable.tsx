@@ -130,7 +130,7 @@ export function AccountTable({ accounts, actions }: { accounts: Account[]; actio
                       {t("accounts.table.sshTunnelPolicy")}
                     </GatedButton>
                   ) : null}
-                  {a.protocol === "ssh" ? (
+                  {a.protocol === "ssh" || a.protocol === "kubernetes" ? (
                     <GatedButton capability="accounts.commandPolicy" onClick={() => actions.commandPolicy(a)}>
                       {t("accounts.table.commandPolicy")}
                     </GatedButton>

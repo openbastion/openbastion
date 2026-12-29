@@ -50,7 +50,8 @@ type event struct {
 type auditor struct {
 	mu     sync.Mutex
 	events []event
-	deaf   string // the action it does not take
+	deaf   string        // the action it does not take
+	slow   time.Duration // before it takes the event of a command
 }
 
 func (a *auditor) add(action string, details map[string]string) error {

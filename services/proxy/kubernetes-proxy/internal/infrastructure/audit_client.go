@@ -26,6 +26,11 @@ type emitEventRequestBody struct {
 	Details      map[string]string `json:"details,omitempty"`
 }
 
+// EmitEventWithDetails writes an event of a command policy (ADR-0228), in the name of actorID.
+func (c *AuditClient) EmitEventWithDetails(ctx context.Context, actorID, action, resourceType, resourceID string, details map[string]string, success bool) error {
+	return c.send(ctx, emitEventRequestBody{ActorID: actorID, Action: action, ResourceType: resourceType, ResourceID: resourceID, Success: success, Details: details})
+}
+
 // AuditTargetRefused writes session.target_refused: the proxy did not connect to the target's address
 // (ADR-0222).
 func (c *AuditClient) AuditTargetRefused(ctx context.Context, sessionID string, details map[string]string) error {
@@ -54,7 +59,11 @@ func (c *AuditClient) AuditTargetPolicy(ctx context.Context, details map[string]
 }
 
 func (c *AuditClient) emit(ctx context.Context, action, resourceType, resourceID string, success bool, details map[string]string) error {
-	body, err := json.Marshal(emitEventRequestBody{Action: action, ResourceType: resourceType, ResourceID: resourceID, Success: success, Details: details})
+	return c.send(ctx, emitEventRequestBody{Action: action, ResourceType: resourceType, ResourceID: resourceID, Success: success, Details: details})
+}
+
+func (c *AuditClient) send(ctx context.Context, event emitEventRequestBody) error {
+	body, err := json.Marshal(event)
 	if err != nil {
 		return err
 	}

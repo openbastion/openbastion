@@ -227,7 +227,7 @@ message ReportShadowEndedResponse {
   uint32 overrun_seconds = 3; // non nul si le proxy a dépassé le créneau réservé
 }
 
-// CommandReviews : revue d'une ligne de commande SSH (ADR-0228 (c)). SSH Proxy uniquement, en HTTP/JSON
+// CommandReviews : revue d'une ligne de commande (ADR-0228 (c)). SSH Proxy et Kubernetes Proxy uniquement, en HTTP/JSON
 // sous mTLS (ADR-0050). Aucun message ne porte la ligne, ni rien à exécuter.
 service CommandReviews {
   rpc RequestCommandReview(RequestCommandReviewRequest) returns (CommandReviewStatus);

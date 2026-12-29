@@ -614,6 +614,7 @@ services:
       VAULT_URL: unix:///run/openbastion/password-vault/internal.sock
       AUDIT_URL: unix:///run/openbastion/audit-service/internal.sock
       COMMAND_RECORDER_URL: unix:///run/openbastion/command-recorder/internal.sock
+      SESSION_BROKER_URL: unix:///run/openbastion/session-broker/internal.sock # asked for the review of a command line (ADR-0228)
       KUBERNETES_ENABLED: ${KUBERNETES_ENABLED:-false}
       KUBERNETES_MAX_SESSIONS: ${KUBERNETES_MAX_SESSIONS:-100}
       # The addresses a target may have (ADR-0222): exceptions to what is refused by default, and more to refuse.
@@ -622,6 +623,7 @@ services:
     volumes:
       - {type: volume, source: pki, target: /pki, read_only: true, volume: {subpath: kubernetes-proxy}}
       - {type: volume, source: sockets, target: /run/openbastion/kubernetes-proxy, volume: {subpath: kubernetes-proxy}}
+      - {type: volume, source: sockets, target: /run/openbastion/session-broker, read_only: true, volume: {subpath: session-broker}}
       - {type: volume, source: sockets, target: /run/openbastion/password-vault, read_only: true, volume: {subpath: password-vault}}
       - {type: volume, source: sockets, target: /run/openbastion/command-recorder, read_only: true, volume: {subpath: command-recorder}}
       - {type: volume, source: sockets, target: /run/openbastion/audit-service, read_only: true, volume: {subpath: audit-service}}

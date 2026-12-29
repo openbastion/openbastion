@@ -6,7 +6,7 @@ import (
 	"github.com/openbastion/openbastion/services/recording-audit/audit-service/internal/domain"
 )
 
-const SessionAlertCatalogVersion = "v3"
+const SessionAlertCatalogVersion = "v4"
 
 type SessionAlertRule struct {
 	ID           string
@@ -52,6 +52,16 @@ func SessionAlertRulesForVersion(version string) ([]SessionAlertRule, bool) {
 				ResourceType: "session", Severity: domain.AlertHigh, Summary: "A command that the account's policy signals was run"},
 			SessionAlertRule{ID: "session.command-refused", Version: "v3", Emitter: mtls.SSHProxy, Action: "session.command_refused",
 				ResourceType: "session", Severity: domain.AlertMedium, Summary: "A command was refused by the account's policy"}), true
+	case "v4": // v3, and the same policy on a Kubernetes account (ADR-0238)
+		rules, _ := SessionAlertRulesForVersion("v3")
+		for i := range rules {
+			rules[i].Version = "v4"
+		}
+		return append(rules,
+			SessionAlertRule{ID: "session.command-alerted.kubernetes", Version: "v4", Emitter: mtls.KubernetesProxy, Action: "session.command_alerted",
+				ResourceType: "session", Severity: domain.AlertHigh, Summary: "A command that the account's policy signals was run in a pod"},
+			SessionAlertRule{ID: "session.command-refused.kubernetes", Version: "v4", Emitter: mtls.KubernetesProxy, Action: "session.command_refused",
+				ResourceType: "session", Severity: domain.AlertMedium, Summary: "A command was refused in a pod by the account's policy"}), true
 	default:
 		return nil, false
 	}

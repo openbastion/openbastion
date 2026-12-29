@@ -27,13 +27,13 @@ function show(api: Api, allowed = true) {
 async function openDialog(routes: Parameters<typeof fakeApi>[0], account: object = ssh) {
   const fake = fakeApi({ "GET /vault/accounts": page([account]), ...routes });
   show(fake.api);
-  fireEvent.click(await screen.findByRole("button", { name: "Commandes SSH" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Commandes" }));
   return { ...fake, form: within(await screen.findByRole("dialog")) };
 }
 
 const type = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
 
-describe("ADR-0228 command policy of an SSH account", () => {
+describe("ADR-0228 command policy of an account", () => {
   it("saves the rules in their order and says that a refusal changes the terminal", async () => {
     const { calls, form } = await openDialog({ [put]: { body: {} } });
     expect(form.getByText("Aucune règle.")).toBeTruthy();
@@ -145,10 +145,17 @@ describe("ADR-0228 command policy of an SSH account", () => {
     expect((form.getByLabelText("Règle 1 : commande") as HTMLInputElement).value).toBe("/sbin/reboot");
   });
 
-  it("is offered on SSH accounts only, and greyed without the right", async () => {
+  it("is offered on Kubernetes accounts too, and saved there", async () => {
+    const pod = { ...withRules, id: "acc_pod", protocol: "kubernetes", kubernetes: { namespace: "shop", pod: "web-0", container: "app", command: ["/bin/sh"] } };
+    const { calls, form } = await openDialog({ "PUT /vault/accounts/acc_pod/command-policy": { body: {} } }, pod);
+    fireEvent.click(form.getByRole("button", { name: "Enregistrer la politique" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "PUT")?.path).toBe("/vault/accounts/acc_pod/command-policy"));
+  });
+
+  it("is offered on accounts with a shell only, and greyed without the right", async () => {
     const rdp = { ...ssh, id: "acc_rdp", protocol: "rdp" };
     show(fakeApi({ "GET /vault/accounts": page([rdp, ssh]) }).api, false);
-    const buttons = await screen.findAllByRole("button", { name: "Commandes SSH" });
+    const buttons = await screen.findAllByRole("button", { name: "Commandes" });
     expect(buttons).toHaveLength(1);
     expect((buttons[0] as HTMLButtonElement).disabled).toBe(true);
   });

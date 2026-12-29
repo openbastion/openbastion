@@ -645,7 +645,7 @@ const fr = {
   },
   commandReviews: {
     title: "Commandes à approuver",
-    intro: "Des lignes SSH retenues par la politique de leur compte. Elles attendent cinq minutes au plus : lisez la ligne, puis décidez. La lecture et la décision sont enregistrées à votre nom.",
+    intro: "Des lignes de commande retenues par la politique de leur compte. Elles attendent cinq minutes au plus : lisez la ligne, puis décidez. La lecture et la décision sont enregistrées à votre nom.",
     reload: "Actualiser les commandes",
     loading: "Chargement des commandes à approuver…",
     empty: "Aucune commande ne vous attend.",

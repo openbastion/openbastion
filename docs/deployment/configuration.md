@@ -235,7 +235,7 @@ Le Session Broker vérifie de nouveau, à chaque connexion, à l'approbation d'u
 |---|---|
 | `SESSION_BROKER_URL` | Adresse du Session Broker (sa socket par défaut), à qui chacun signale ce qui peut retirer un droit : politique `deny`, rôles changés à la connexion, compte désactivé. La vérification a alors lieu aussitôt, sans attendre l'intervalle. |
 
-| Variable du SSH Proxy | Rôle |
+| Variable du SSH Proxy et du Kubernetes Proxy | Rôle |
 |---|---|
 | `SESSION_BROKER_URL` | Adresse du Session Broker (sa socket par défaut), à qui le proxy demande l'approbation d'une ligne de commande (ADR-0228). Sans réponse, une ligne sous `review` est refusée ; le reste de la session continue. |
 

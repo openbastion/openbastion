@@ -65,7 +65,7 @@ func TestSetCommandPolicyIsAuthorizedAuditedAndSSHOnly(t *testing.T) {
 	if policy().Rules[0].Command != "systemctl stop" {
 		t.Fatal("in-memory account copies share the stored rules")
 	}
-	if _, err := svc.SetCommandPolicy(ctx, "operator", adminRoles, "desk", want); !errors.Is(err, application.ErrNotSSH) {
+	if _, err := svc.SetCommandPolicy(ctx, "operator", adminRoles, "desk", want); !errors.Is(err, application.ErrNoShell) {
 		t.Fatalf("RDP account accepted command policy: %v", err)
 	}
 	if got := policy(); len(got.Rules) != 2 {

@@ -11,7 +11,7 @@ La roadmap décrit les jalons de livraison ; elle ne signifie pas qu'une fonctio
 - **Recherche plein texte (ADR-0080)** : les deux vues Admin UI sont livrées. `Sessions > Historique` recherche les métadonnées de session avec filtres et curseur ; `Sessions > Enregistrements` recherche les commandes SSH, annonce la troncature et ouvre le replay. La recherche reste bornée (31 jours, 200 sessions pour les commandes), sans index en clair ni OpenSearch.
 - **Sécurité de l'injection (ADR-0097/0115/0116/0133)** : ADR-0115 (durcissement des processus Linux), ADR-0116 (HMAC, tête Audit, contrôle de rollback, rotation et rôles séparés) et ADR-0133 (saisie opérateur VNC/RDP) ont leurs incréments livrés. La réconciliation `outcome_unknown` et l'archivage après redémarrage passent en CI. La révocation concurrente au milieu d'une frappe (SI-02) est clôturée par le test TigerVNC réel en CI (PR #279, run `45153071885`) ; les limites mémoire et focus restent explicites.
 - **Bases de données (ADR-0237)** : une base PostgreSQL, MySQL, MariaDB, Redis, Valkey, MongoDB ou SQL Server s'interroge depuis la console, dans le User Portal et l'Admin UI (incréments (a) à (e), 26 et 27 décembre 2026) ; PostgreSQL aussi depuis `psql` ou un autre client natif (f), Redis et Valkey depuis `redis-cli` (g), MySQL et MariaDB depuis leurs clients (h), MongoDB depuis `mongosh` (i), SQL Server depuis `sqlcmd` (j).
-- **Kubernetes (ADR-0238)** : un shell enregistré s'ouvre depuis le User Portal et l'Admin UI, dans un pod désigné par son nom (incrément (a), 27 décembre 2026) ou choisi par étiquettes ((b), 29 décembre 2026). Suivent les politiques de commande (c).
+- **Kubernetes (ADR-0238)** : un shell enregistré s'ouvre depuis le User Portal et l'Admin UI, dans un pod désigné par son nom (incrément (a), 27 décembre 2026) ou choisi par étiquettes ((b), 29 décembre 2026). Les politiques de commande d'ADR-0228 s'y appliquent ((c), 29 décembre 2026).
 - **VNC** : parcours de bout en bout validé avec TigerVNC 1.13.1, incluant Gateway, Broker, Vault, proxy écran et Video Recorder. Le replay est disponible par API et dans l'Admin UI (lecteur d'écran enregistré, page « Enregistrements ») ; plusieurs fonctions de redirection restent à faire.
 - **Marqueurs de relecture vidéo (ADR-0111)** : contrat Protobuf, stockage append-only, RPC mTLS, raccordement à l’injection Vault VNC/RDP et affichage dans la timeline Admin UI sont livrés. Les parcours d’intégration vérifient les marqueurs `secret_injection_started` et l’absence de fuite du secret.
 - **File d’alertes de session (ADR-0117/0122)** : backend Audit Service, routes publiques Gateway, permissions ABAC dédiées, acquittement signé/transactionnel et intégration Admin UI livrés. `Sessions > Alertes` affiche les compteurs cohérents du résumé, une liste paginée filtrable par état/sévérité et l’état de durabilité ; l’acquittement est confirmé, utilise la révision affichée et rafraîchit la file. Les refus `403`, conflits `409` et indisponibilités `503` sont explicités. Le catalogue reste limité aux signaux vérifiés ; les détections comportementales, géographiques et horaires ne sont pas activées.
@@ -151,7 +151,7 @@ Ces écrans n'ont pas encore de maquette : elle est à produire dans le fichier 
 | Workflows d'approbation | Demandes, double validation, tickets, échéances | ADR-0067, ADR-0074, ADR-0126 |
 | Secrets dynamiques | Secrets dynamiques, TTL, rotation et révocation | ADR-0005, ADR-0040, ADR-0127 |
 | Identités et fédération | Fournisseurs, fédération et provisioning | ADR-0061, ADR-0076, contrats SCIM/SAML |
-| Accès bases de données et Kubernetes | Accès proxifiés DB et Kubernetes | Database Proxy : ateliers SQL, Redis et MongoDB (ADR-0237), clients natifs (ADR-0139), Kubernetes Proxy : shell dans un pod (ADR-0238 (a) et (b)) |
+| Accès bases de données et Kubernetes | Accès proxifiés DB et Kubernetes | Database Proxy : ateliers SQL, Redis et MongoDB (ADR-0237), clients natifs (ADR-0139), Kubernetes Proxy : shell dans un pod (ADR-0238) |
 
 ### v0.0.2 — nouveaux écrans proposés
 
@@ -180,7 +180,7 @@ Ces écrans n'ont pas encore de maquette : elle est à produire dans le fichier 
 | SSH/SFTP/SCP Proxy | ✅ | | |
 | RDP/VNC Proxy | | ✅ VNC E2E ; RDP ouvert par défaut depuis le 13 novembre 2026 (`RDP_ENABLED`, ADR-0088) | RDP : glyphes, ordres, canaux virtuels, protocoles (ADR-0090) |
 | Database Proxy | | 🟡 PostgreSQL, MySQL, MariaDB, Redis, Valkey, MongoDB et SQL Server livrés par l'atelier de la console (ADR-0237 (a) à (e)) ; clients natifs : PostgreSQL (f), Redis et Valkey (g), MySQL et MariaDB (h), MongoDB (i), SQL Server (j) livrés | |
-| Kubernetes Proxy | | 🟡 shell dans un pod désigné par son nom ou choisi par étiquettes livré (ADR-0238 (a) et (b)) ; politiques de commande à venir | |
+| Kubernetes Proxy | | 🟡 shell dans un pod désigné par son nom ou choisi par étiquettes livré avec les politiques de commande (ADR-0238) | |
 | Docker Proxy | | | ✅ |
 | Hypervisor Console Proxy | | | ✅ |
 | WinRM Proxy | | | ✅ |

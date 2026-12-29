@@ -295,6 +295,15 @@ func TestCommandReview_Cancelled(t *testing.T) {
 	f.ask(t, rid(2), "sess-1") // its place is free
 }
 
+// ADR-0238 (c): a line of a pod is reviewed as one of a host.
+func TestCommandReview_InAPod(t *testing.T) {
+	f := newReviewFixture(t)
+	f.save(t, "sess-pod", func(s *domain.Session) { s.Protocol = "kubernetes" })
+	f.ask(t, rid(1), "sess-pod")
+	f.decided(t, rid(1), true)
+	f.claims(t, rid(1), "sess-pod", "granted")
+}
+
 func TestCommandReview_WhatIsNotAsked(t *testing.T) {
 	ctx := context.Background()
 	for name, c := range map[string]struct {

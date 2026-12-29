@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 )
 
 var (
@@ -34,6 +36,10 @@ type PendingSession struct {
 	ActorID    string
 	ScopeToken []byte
 	ExpiresAt  time.Time
+	// AccountID and Commands are the command policy the account had when the session was connected
+	// (ADR-0228), and what its events name; both are empty when it changes nothing.
+	AccountID  string
+	Commands   cmdpolicy.Policy
 	ticketEnds time.Time
 }
 
@@ -91,6 +97,7 @@ func (s *TicketStore) Issue(session PendingSession) (string, time.Time, error) {
 		return "", time.Time{}, ErrTicketCapacity
 	}
 	session.ScopeToken = append([]byte(nil), session.ScopeToken...)
+	session.Commands = session.Commands.Clone()
 	session.ticketEnds = now.Add(MaxTicketLifetime)
 	if session.ExpiresAt.Before(session.ticketEnds) {
 		session.ticketEnds = session.ExpiresAt

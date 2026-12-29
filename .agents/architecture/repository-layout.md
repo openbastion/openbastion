@@ -58,7 +58,8 @@ tools/sbx/                       worktree et microVM sbx par agent (sbx-env.sh, 
 
 Une page de la documentation n'existe que si son contenu est réel ; ce qui est prévu est listé dans le `README.md` de la section, avec le point de la feuille de route qui le couvre.
 
-- `pkg/cmdpolicy` : politique de commande SSH (ADR-0228), partagée par le Vault, la Gateway, le Broker et le SSH Proxy ; `judge` lit une ligne et est le seul paquet à importer `mvdan.cc/sh/v3`.
+- `pkg/cmdguard` : le garde-fou qui applique cette politique entre l'opérateur et le shell, commun au SSH Proxy et au Kubernetes Proxy (ADR-0238).
+- `pkg/cmdpolicy` : politique de commande (ADR-0228), partagée par le Vault, la Gateway, le Broker, le SSH Proxy et le Kubernetes Proxy ; `judge` lit une ligne et est le seul paquet à importer `mvdan.cc/sh/v3`.
 - `pkg/accesschange` : outbox des changements d'accès signalés au Session Broker (Authorization, Authentication, Password Vault) — ADR-0223 §4 ; stdlib seulement.
 - `pkg/objectlock` : client S3 d'un bucket verrouillé (ADR-0219, ADR-0230), utilisé par le Video Recorder et l'Audit Service ; seul paquet qui importe `minio-go`, hors tests.
 - `pkg/tlspin` : primitives de pinning TLS des cibles ; la configuration pin-only est disponible uniquement dans les builds `development`.

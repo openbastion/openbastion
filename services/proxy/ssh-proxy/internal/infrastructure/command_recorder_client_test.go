@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -395,5 +396,26 @@ func TestCommandRecorderHTTPClient_Ready(t *testing.T) {
 	srv.Close()
 	if err := c.Ready(context.Background()); err == nil {
 		t.Fatal("an unreachable recorder must mean not ready")
+	}
+}
+
+func TestSyncRecorder_SaysTheRankOfTheLastEntry(t *testing.T) {
+	answer := `{"last_sequences":{"s1":7}}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = io.WriteString(w, answer)
+	}))
+	defer srv.Close()
+	var r proxycore.SequencedRecorder = &SyncRecorder{Sender: &CommandRecorderHTTPClient{BaseURL: srv.URL}}
+	batch := []proxycore.CommandEntry{entryFor("ls")}
+	if last, err := r.RecordSequencedBatch(context.Background(), batch); err != nil || last["s1"] != 7 {
+		t.Errorf("%v %v", last, err)
+	}
+	answer = "" // a Command Recorder from before the ranks: recorded all the same
+	if last, err := r.RecordSequencedBatch(context.Background(), batch); err != nil || len(last) != 0 {
+		t.Errorf("%v %v", last, err)
+	}
+	if last, err := (&SyncRecorder{Sender: &classifiedSender{}}).RecordSequencedBatch(context.Background(), batch); err != nil || last != nil {
+		t.Errorf("%v %v", last, err)
 	}
 }

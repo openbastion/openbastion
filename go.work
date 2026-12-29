@@ -5,6 +5,7 @@ use (
 	./pkg/accesschange
 	./pkg/accesscontext
 	./pkg/buildinfo
+	./pkg/cmdguard
 	./pkg/cmdpolicy
 	./pkg/command
 	./pkg/dbpool

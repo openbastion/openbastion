@@ -30,6 +30,7 @@ La relecture, ses droits et son audit sont ceux des sessions SSH, comme [la rech
 Même enregistrement que le terminal SSH : chaque ligne est chiffrée et acquittée avant que l'Entrée parte vers le pod. La première entrée dit où le shell s'est ouvert. `RECORDING_POLICY` ne s'applique pas : l'enregistrement est toujours exigé.
 
 - **Ce qu'un script lance n'est pas enregistré**, seulement la ligne qui l'a lancé.
+- **Une ligne refusée par la politique de commande** est enregistrée, suivie d'une marque de refus : elle n'a pas été exécutée.
 - **Pour rapprocher les deux journaux** : l'audit du cluster porte l'identifiant de session dans son `auditID` et dans l'agent client.
 - **`session.process_may_remain`** : la session est coupée, mais le cluster n'a pas confirmé la fin du shell. Un programme peut tourner encore dans le pod et le conteneur nommés. Seul le cluster peut l'arrêter.
 

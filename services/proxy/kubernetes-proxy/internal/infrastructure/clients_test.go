@@ -69,6 +69,12 @@ func TestRecorder_SendsAgainOnlyWhatWasNotStored(t *testing.T) {
 			t.Errorf("%s: sent %s", name, p.sent()[0])
 		}
 	}
+	// The rank by which a review names a line; without it the line is recorded all the same.
+	for body, rank := range map[string]int64{`{"last_sequences":{"s1":7}}`: 7, "": 0, "<html>": 0} {
+		if last, err := (&RecorderClient{BaseURL: answers(t, []int{202}, body).URL}).RecordSequencedBatch(context.Background(), entries); err != nil || last["s1"] != rank {
+			t.Errorf("%q: %v %v", body, last, err)
+		}
+	}
 	gone := answers(t, []int{202}, "")
 	gone.Close()
 	if err := (&RecorderClient{BaseURL: gone.URL}).RecordBatch(context.Background(), entries); err == nil {
@@ -115,7 +121,8 @@ func TestAudit_AnEventThatIsNotStoredIsAnError(t *testing.T) {
 	p := answers(t, []int{200}, "")
 	c, pod := &AuditClient{BaseURL: p.URL}, map[string]string{"pod": "web-0"}
 	for _, err := range []error{c.EmitEvent(ctx, "session.revoked", "session", "s1", true), c.AuditOpened(ctx, "s1", pod), c.AuditRefused(ctx, "s1", map[string]string{"reason": "node_access"}),
-		c.AuditProcessMayRemain(ctx, "s1", pod), c.AuditTargetRefused(ctx, "s1", map[string]string{"category": "loopback"}), c.AuditTargetPolicy(ctx, nil)} {
+		c.AuditProcessMayRemain(ctx, "s1", pod), c.AuditTargetRefused(ctx, "s1", map[string]string{"category": "loopback"}), c.AuditTargetPolicy(ctx, nil),
+		c.EmitEventWithDetails(ctx, "ann", "session.command_refused", "session", "s1", map[string]string{"rule": "1"}, false)} {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -127,6 +134,7 @@ func TestAudit_AnEventThatIsNotStoredIsAnError(t *testing.T) {
 		`{"actor_id":"","action":"session.process_may_remain","resource_type":"session","resource_id":"s1","success":false,"details":{"pod":"web-0"}}`,
 		`{"actor_id":"","action":"session.target_refused","resource_type":"session","resource_id":"s1","success":false,"details":{"category":"loopback"}}`,
 		`{"actor_id":"","action":"proxy.target_policy_loaded","resource_type":"service","resource_id":"kubernetes-proxy","success":true}`,
+		`{"actor_id":"ann","action":"session.command_refused","resource_type":"session","resource_id":"s1","success":false,"details":{"rule":"1"}}`,
 	}
 	for i, body := range want {
 		if p.sent()[i] != "POST /audit/v1/emit-event "+body {

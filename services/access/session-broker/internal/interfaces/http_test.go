@@ -554,7 +554,7 @@ type podProxy struct {
 	err error
 }
 
-func (p podProxy) EstablishVaultTargetSession(context.Context, string, string, string, string, time.Duration) (string, string, error) {
+func (p podProxy) EstablishVaultTargetSession(context.Context, string, string, string, string, time.Duration, domain.AccountCommands) (string, string, error) {
 	return "kubernetes-proxy:8093", "pod-ticket", p.err
 }
 

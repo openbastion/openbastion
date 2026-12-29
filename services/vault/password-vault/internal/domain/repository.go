@@ -92,7 +92,7 @@ type AccountRepository interface {
 	SetBrowserSFTPPolicy(ctx context.Context, id string, policy BrowserSFTPPolicy) error
 	// SetSSHTunnelPolicy sets the account-scoped SSH local-forwarding allowlist (ADR-0204).
 	SetSSHTunnelPolicy(ctx context.Context, id string, policy sshtunnel.Policy) error
-	// SetCommandPolicy sets the command policy of an SSH account (ADR-0228).
+	// SetCommandPolicy sets the command policy of an SSH or Kubernetes account (ADR-0228).
 	SetCommandPolicy(ctx context.Context, id string, policy cmdpolicy.Policy) error
 	// SetDatabaseMode says whether the sessions of a database account may write (ADR-0237).
 	SetDatabaseMode(ctx context.Context, id, mode string) error
