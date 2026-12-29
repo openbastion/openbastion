@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"image/png"
 	"io"
+	mathrand "math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -812,14 +813,28 @@ func (b *lockedBuffer) String() string {
 	return b.buf.String()
 }
 
+// freePort is a port for a process that starts later. It is below the ports the kernel hands out by
+// itself: one of those can be taken by any outgoing connection before the process listens.
 func freePort(t *testing.T) string {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	for range 100 {
+		port := strconv.Itoa(22000 + mathrand.IntN(10000))
+		if l, err := net.Listen("tcp", ":"+port); err == nil { // on every address, as the process does
+			_ = l.Close()
+			return port
+		}
 	}
-	defer l.Close()
-	return strconv.Itoa(l.Addr().(*net.TCPAddr).Port)
+	t.Fatal("no free port")
+	return ""
+}
+
+func TestFreePort_IsNotOneTheKernelHandsOut(t *testing.T) {
+	for range 200 {
+		port, err := strconv.Atoi(freePort(t))
+		if err != nil || port < 22000 || port >= 32000 {
+			t.Fatalf("port %d, %v", port, err)
+		}
+	}
 }
 
 func waitFor(t *testing.T, limit time.Duration, what string, p *recorderProcess, ok func() bool) {
