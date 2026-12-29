@@ -77,6 +77,16 @@ export class Api {
     return this.request<unknown>("POST", `${sessionPath(sessionId)}/connect`, { transport: "native" });
   }
 
+  // A terminal (ADR-0201, ADR-0238): the same two calls and the same cookie, each answer held to its
+  // contract by the shared pane.
+  connectTerminal(sessionId: string): Promise<unknown> {
+    return this.request<unknown>("POST", `${sessionPath(sessionId)}/connect`, { transport: "web_terminal" }, "same-origin");
+  }
+
+  terminalAttachTicket(sessionId: string, attachId: string): Promise<unknown> {
+    return this.request<unknown>("POST", `${sessionPath(sessionId)}/attach-ticket`, { attachId }, "same-origin");
+  }
+
   // A connection of a database workbench (ADR-0237): the same two calls and the same cookie, each
   // answer held to its contract by the shared workbench.
   async connectWorkbench(sessionId: string): Promise<{ attach: string; ticket: string }> {
@@ -176,7 +186,7 @@ export interface Account {
   browserSftpPolicy?: BrowserSFTPPolicy;
   // Exact destinations for local SSH forwarding (ADR-0204); empty by default.
   sshTunnelPolicy?: SSHTunnelPolicy;
-  // Which commands of an SSH session are permitted, signalled or refused (ADR-0228).
+  // Which commands of an SSH or Kubernetes session are permitted, signalled or refused (ADR-0228).
   commandPolicy?: CommandPolicy;
   // How the proxy opens an SSH target (ADR-0226): "certificate" has no stored secret. The line is
   // what its target must hold; absent when the Vault has no authority.
@@ -185,6 +195,20 @@ export interface Account {
   // A database account (ADR-0237): the database it opens, and whether its sessions may write.
   databaseName?: string;
   databaseMode?: "read_only" | "read_write";
+  // A Kubernetes account (ADR-0238): the cluster it recognises and the container its shell opens in.
+  kubernetes?: KubernetesTarget;
+}
+
+export interface KubernetesTarget {
+  certificateAuthority: string;
+  serverName: string;
+  namespace: string;
+  // One of the two: the exact name of a pod, or the labels of those the person chooses among.
+  pod?: string;
+  podSelector?: string;
+  container: string;
+  command: string[];
+  nodeAccessAllowed: boolean;
 }
 
 export interface BrowserSFTPPolicy {

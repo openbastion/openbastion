@@ -1,6 +1,6 @@
 # ADR-0238 — Un shell dans un pod Kubernetes s'ouvre par un proxy dédié, qui n'envoie rien d'autre au cluster
 
-**Statut** `Accepté` · proposé et accepté le 27 décembre 2026 par le propriétaire du projet (« Accepter ADR-0238 »), avec les cinq propositions de fin de document ; non mis en œuvre. Demande d'origine : « ADR Kubernetes Proxy » · catégorie : Proxy Kubernetes
+**Statut** `Accepté` · proposé et accepté le 27 décembre 2026 par le propriétaire du projet (« Accepter ADR-0238 »), avec les cinq propositions de fin de document ; incrément (a) mis en œuvre à partir du même jour, (b) et (c) le 29 décembre 2026. Demande d'origine : « ADR Kubernetes Proxy » · catégorie : Proxy Kubernetes
 
 **Contexte** — La feuille de route prévoit un Kubernetes Proxy en v0.0.1. Relevé le 27 décembre 2026 : aucun code, aucun ADR dédié, et le mot n'apparaît dans aucun service. Aujourd'hui, `kubectl exec` échappe donc au bastion : pas d'enregistrement, et un fichier `kubeconfig` sur chaque poste.
 
@@ -134,3 +134,35 @@ Dans chaque incrément : autorité ou nom faux refusé avant l'envoi du jeton ; 
 | Épingler l'autorité du cluster et le nom, plutôt que le certificat ? | oui |
 | Refuser un jeton qui peut plus que nécessaire ? | oui ; réponse incomplète du cluster : ouvrir et l'écrire à l'audit |
 | Refuser par défaut les conteneurs qui touchent au nœud ? | oui, avec un réglage par compte sous un droit propre |
+
+**Précisions apportées par la mise en œuvre de l'incrément (a)** (27 décembre 2026)
+
+- **Livré** : un pod désigné par son nom, depuis le User Portal et l'Admin UI. Dans l'Admin UI, le terminal est un seul volet et ne sert que Kubernetes ; SSH reste dans le portail. Le terminal des deux consoles est désormais un paquet commun, `web/packages/terminal`.
+- **Point 7, ce qui est contrôlé** : les droits du jeton dans l'espace du compte. Un droit donné dans un autre espace ne se voit pas, car Kubernetes répond pour un espace à la fois. Un cluster qui donne à tous des droits de plus fait refuser le jeton ; l'audit dit lequel.
+- **Point 9** : la relecture vérifie aussi que le pod n'atteint pas le nœud.
+- **Point 10, plus strict que prévu** : sont aussi refusés les capacités qui ouvrent le nœud, `procMount` autre que `Default`, les processus hôtes de Windows, et un conteneur dont les processus sont partagés avec un voisin privilégié. À l'inverse, un répertoire du nœud caché derrière un `PersistentVolume` ne se voit pas dans le pod.
+- **Point 11** : une image sans shell est auditée comme ouverte, puis refusée : le cluster ne le dit qu'après l'ouverture.
+- **Point 14** : le démarrage manqué du shell se reconnaît aux mots de `runc`. Avec un autre moteur, l'audit dit par prudence qu'un programme peut rester.
+- **Un compte ne se déplace pas** : l'autorité, le nom du serveur et l'accès au nœud se règlent ; un autre pod, conteneur, shell ou jeton demande un autre compte.
+- **Au Vault**, chaque réglage n'écrit que ses propres champs : deux administrateurs en même temps ne s'annulent pas.
+- **Le jeton en mémoire** : son tampon est effacé une fois le shell ouvert, mais la bibliothèque HTTP en garde des copies que Go ne permet pas d'effacer.
+- **Délais** : 15 s pour ouvrir côté proxy, 25 s côté navigateur.
+
+**Précisions apportées par la mise en œuvre de l'incrément (b)** (29 décembre 2026)
+
+- **Livré** : un compte désigne un pod par son nom, **ou** des pods par leurs étiquettes, jamais les deux. Dans le second cas, l'opérateur choisit à chaque ouverture, même quand un seul pod convient : le choix dit où il entre.
+- **La sélection** : de 1 à 8 égalités `clé=valeur`, toutes exigées. Ni « différent de », ni « l'une de ces valeurs » : une sélection par exclusion prendrait des pods auxquels personne n'a pensé.
+- **La liste** : la requête prévue au point 1, bornée à 100 pods en cours d'exécution. Le proxy vérifie lui-même les étiquettes. Il ne montre que les pods qu'il pourrait ouvrir : un pod qui atteint son nœud n'apparaît pas si le compte ne le permet pas. Au-delà de 100, l'écran dit que la liste est coupée.
+- **Le choix** : un nom absent de la liste est refusé (`pod_not_chosen`), même si le jeton permettrait de l'ouvrir. L'identifiant du pod est retenu avec la liste : un homonyme recréé entre-temps est refusé, comme un pod qui a perdu son étiquette avant ou pendant l'ouverture.
+- **Une minute pour choisir**, puis refus. Fermer l'onglet sans choisir ferme la connexion sans refus à l'audit. Le délai d'ouverture de 15 s repart après le choix.
+- **Ce que voit l'opérateur** : les noms des pods, rien d'autre du cluster. L'audit d'ouverture écrit la sélection et le pod choisi.
+- **Conséquence rappelée par l'écran d'administration** : le jeton ouvre alors tout le namespace. Et **qui peut étiqueter un pod peut l'ajouter à la liste**.
+
+**Précisions apportées par la mise en œuvre de l'incrément (c)** (29 décembre 2026)
+
+- **Livré** : la politique de commande d'ADR-0228 s'applique au shell d'un pod, `review` compris. Même écran, mêmes issues, même essai, mêmes approbateurs. L'ADR est mis en œuvre en entier.
+- **Un seul code** : `pkg/cmdguard`, sorti du proxy SSH, est appelé par les deux proxies. Les règles n'ont pas changé.
+- **Au point 12** : le Kubernetes Proxy gagne un interlocuteur, le Session Broker, pour demander une approbation (`SESSION_BROKER_URL`). Sans réponse, une ligne sous `review` est refusée ; le reste de la session continue.
+- **Le changement de taille de la fenêtre** : le shell de busybox peut alors perdre la ligne en cours de frappe. Une fin de ligne permise pouvait donc s'exécuter seule. Le proxy retape la ligne entière avant l'Entrée quand la taille a changé pendant la frappe. Cela vaut aussi pour SSH.
+- **Une ligne non validée est effacée** à la coupure, avant Ctrl-C et Ctrl-D.
+- **Deux règles d'alerte de plus** (catalogue v4), pour les commandes signalées et refusées dans un pod.

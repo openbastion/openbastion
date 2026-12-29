@@ -1113,6 +1113,54 @@ func TestHandleVaultAccountItem_TheDatabaseMode(t *testing.T) {
 	}
 }
 
+// ADR-0238: the authority of a cluster and the access to its node are changed one at a time, by whom the
+// token says, within the budget of the account changes.
+func TestHandleVaultAccountItem_TheClusterOfAKubernetesAccount(t *testing.T) {
+	const validToken = "tok-admin"
+	authSrv := newFakeTokenVerifierServer(t, validToken, "user_admin", "admin1", []string{"operator"})
+	defer authSrv.Close()
+	broker := newCapturingSessionBroker(t)
+	defer broker.srv.Close()
+	vault := newCapturingVault(t)
+	defer vault.srv.Close()
+	gw := newTestGateway(t, authSrv.URL, broker.srv.URL, vault.srv.URL, "").
+		WithVaultAccountActionLimiter(application.NewVaultAccountActionLimiter(20, 1))
+	call := func(method, path, body string) int {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+validToken)
+		rec := httptest.NewRecorder()
+		gw.Routes().ServeHTTP(rec, req)
+		return rec.Code
+	}
+	const authority, access = "/vault/accounts/acc1/kubernetes-authority", "/vault/accounts/acc1/kubernetes-node-access"
+	for _, tc := range []struct {
+		method, path, body string
+		want               int
+	}{
+		{"POST", authority, `{"certificateAuthority":"PEM","serverName":"k"}`, 405},
+		{"PUT", "/vault/accounts/a/b/kubernetes-authority", `{"certificateAuthority":"PEM","serverName":"k"}`, 404},
+		{"PUT", authority, `{"certificateAuthority":"PEM"}`, 400},
+		{"PUT", authority, `{"certificateAuthority":"PEM","serverName":"k","nodeAccessAllowed":true}`, 400},
+		{"PUT", authority, `{"certificateAuthority":"PEM","serverName":"k","actorId":"root"}`, 400},
+		{"PUT", access, `{}`, 400},
+		{"PUT", access, `{"nodeAccessAllowed":true,"serverName":"k"}`, 400},
+	} {
+		if got := call(tc.method, tc.path, tc.body); got != tc.want || vault.lastPinPath != "" {
+			t.Errorf("%s %s %s: %d, forwarded to %q", tc.method, tc.path, tc.body, got, vault.lastPinPath)
+		}
+	}
+	for _, tc := range []struct{ path, body, want string }{
+		{authority, `{"certificateAuthority":"PEM","serverName":"k"}`, `{"actorId":"user_admin","actorRoles":["operator"],"certificateAuthority":"PEM","serverName":"k"}`},
+		{access, `{"nodeAccessAllowed":false}`, `{"actorId":"user_admin","actorRoles":["operator"],"nodeAccessAllowed":false}`},
+	} {
+		vault.lastPin = nil
+		got := call("PUT", tc.path, tc.body)
+		if sent, _ := json.Marshal(vault.lastPin); got != 200 || vault.lastPinPath != strings.Replace(tc.path, "/vault/", "/vault/v1/", 1) || string(sent) != tc.want {
+			t.Errorf("%s: %d, %q forwarded %s", tc.path, got, vault.lastPinPath, sent)
+		}
+	}
+}
+
 // ADR-0228: a trial takes the policy and the lines from the client, the roles from the token, and
 // spends nothing of the budget of the account changes.
 func TestHandleVaultAccountItem_ATrialOfACommandPolicy(t *testing.T) {

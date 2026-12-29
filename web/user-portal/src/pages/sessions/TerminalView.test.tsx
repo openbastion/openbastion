@@ -64,7 +64,7 @@ function Portal({ api, start = "s1" }: { api: Api; start?: string }) {
   const [at, setAt] = useState<string | null>(start);
   return (
     <TerminalWorkspaceProvider api={api} requester="user-1">
-      {at === null ? <><h1>Ailleurs</h1><OpenTerminals onReturn={setAt} /></> : <><TerminalView api={api} sessionId={at} requester="user-1" accountNames={names} onShow={setAt} onClose={() => setAt(null)} /><button onClick={() => setAt(null)}>partir</button></>}
+      {at === null ? <><h1>Ailleurs</h1><OpenTerminals onReturn={setAt} /></> : <><TerminalView api={api} sessionId={at} requester="user-1" accountNames={names} protocols={["ssh", "kubernetes"]} onShow={setAt} onClose={() => setAt(null)} /><button onClick={() => setAt(null)}>partir</button></>}
     </TerminalWorkspaceProvider>
   );
 }
@@ -186,7 +186,7 @@ describe("TerminalView personal snippets", () => {
   it("opens the snippets beside the terminal, in the same body: the terminal stays in view", async () => {
     const { api } = apiForSnippets();
     await readyTerminal(api);
-    const terminal = screen.getByRole("region", { name: "Sortie du terminal SSH" });
+    const terminal = screen.getByRole("region", { name: "Sortie du terminal" });
     const body = terminal.closest('[data-slot="terminal-body"]') as HTMLElement;
     expect(body).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Snippets" }));
@@ -424,6 +424,63 @@ describe("the panes of one session (ADR-0201)", () => {
   });
 });
 
+describe("a shell in a pod (ADR-0238)", () => {
+  const pod = () => gateway([row("s1", "acc_web", { protocol: "kubernetes" })], (_method, path) => {
+    if (path.endsWith("/connect")) return new Response(JSON.stringify({ protocol: "kubernetes", channel: "terminal", attach: "/sessions/s1/terminal", attachId: "a".repeat(32), expiresAt: inAnHour() }));
+    if (path.endsWith("/attach-ticket")) return new Response(JSON.stringify({ ticket: "T".repeat(43), attachId: "a".repeat(32), protocol: "kubernetes", channel: "terminal", expiresAt: new Date(Date.now() + 20_000).toISOString() }));
+    return undefined;
+  });
+  const ack = (protocol: string) => JSON.stringify({ type: "attached", protocol, channel: "terminal", attachId: "a".repeat(32) });
+
+  it("opens in the same pane, and says why the proxy ended it", async () => {
+    render(<Portal api={pod().api} />);
+    await waitFor(() => expect(mocks.sockets).toHaveLength(1));
+    await act(async () => { mocks.sockets[0].open(); mocks.sockets[0].message(ack("kubernetes")); });
+    await waitFor(() => expect(mocks.attaches).toHaveLength(1));
+    await act(async () => mocks.sockets[0].dispatch("close", { code: 1008, reason: "proxy_stopping" }));
+    expect(await screen.findByText(/Le bastion redémarre/)).toBeTruthy();
+    expect(button(/Rouvrir/)).toBeTruthy();
+  });
+
+  it("asks in which pod to open, then opens there", async () => {
+    render(<Portal api={pod().api} />);
+    await waitFor(() => expect(mocks.sockets).toHaveLength(1));
+    await act(async () => { mocks.sockets[0].open(); mocks.sockets[0].message(JSON.stringify({ type: "choose-pod", protocol: "kubernetes", channel: "terminal", pods: ["web-0", "web-1"], cut: true })); });
+    const group = await screen.findByRole("group", { name: "Dans quel pod ouvrir le shell ?" });
+    expect(group.textContent).toContain("Seuls 2 pods sont montrés");
+    expect(mocks.attaches).toHaveLength(0);
+    fireEvent.click(button(/^web-1$/));
+    expect(mocks.sockets[0].sent.at(-1)).toBe(JSON.stringify({ type: "choose-pod", pod: "web-1" }));
+    expect(screen.queryByRole("group", { name: "Dans quel pod ouvrir le shell ?" })).toBeNull();
+    await act(async () => mocks.sockets[0].message(ack("kubernetes")));
+    await waitFor(() => expect(mocks.attaches).toHaveLength(1));
+  });
+
+  it("says why it did not open, and refuses the acknowledgement of another protocol", async () => {
+    render(<Portal api={pod().api} />);
+    await waitFor(() => expect(mocks.sockets).toHaveLength(1));
+    await act(async () => { mocks.sockets[0].open(); mocks.sockets[0].dispatch("close", { code: 1008, reason: "node_access" }); });
+    expect(await screen.findByText(/peut agir sur le nœud/)).toBeTruthy();
+    fireEvent.click(button(/Rouvrir/));
+    await waitFor(() => expect(mocks.sockets).toHaveLength(2));
+    await act(async () => { mocks.sockets[1].open(); mocks.sockets[1].message(ack("ssh")); });
+    expect(await screen.findByText(/refusé le rattachement/)).toBeTruthy();
+    expect(mocks.attaches).toHaveLength(0);
+  });
+
+  it("is offered beside the SSH sessions, which are not when their terminal is off", async () => {
+    const rows = [row("s1", "acc_web"), row("s2", "acc_db", { protocol: "kubernetes" }), row("s3", "acc_ssh")];
+    for (const [protocols, names] of [[["ssh", "kubernetes"], ["Base de données", "acc_ssh"]], [["kubernetes"], ["Base de données"]]] as const) {
+      const { api } = gateway(rows);
+      const page = render(<TerminalWorkspaceProvider api={api} requester="user-1"><TerminalView api={api} sessionId="s1" requester="user-1" accountNames={new Map([["acc_db", "Base de données"]])} protocols={protocols} onShow={() => undefined} onClose={() => undefined} /></TerminalWorkspaceProvider>);
+      fireEvent.click(button("+ Nouvel onglet"));
+      const offered = await within(screen.getByRole("group", { name: "Ouvrir une session active dans un onglet" })).findAllByRole("button");
+      expect(offered.map((item) => item.textContent)).toEqual(names);
+      page.unmount();
+    }
+  });
+});
+
 describe("the tabs of the terminals (ADR-0201)", () => {
   it("offers the person's other active SSH sessions, and opens one in its own tab", async () => {
     const { api, calls } = gateway();
@@ -431,7 +488,7 @@ describe("the tabs of the terminals (ADR-0201)", () => {
     await live(0);
     await screen.findByRole("tab", { name: "Serveur web" });
     fireEvent.click(button("+ Nouvel onglet"));
-    const picker = screen.getByRole("group", { name: "Ouvrir une session SSH active dans un onglet" });
+    const picker = screen.getByRole("group", { name: "Ouvrir une session active dans un onglet" });
     const offered = await within(picker).findAllByRole("button");
     // Not the one already open, not the RDP one; and no field to type an address in.
     expect(offered.map((item) => item.textContent)).toEqual(["Base de données"]);
@@ -452,7 +509,7 @@ describe("the tabs of the terminals (ADR-0201)", () => {
     expect(element.isConnected).toBe(true);
     fireEvent.click(button("partir"));
     expect(screen.getByRole("heading", { name: "Ailleurs" })).toBeTruthy();
-    expect(screen.getByText("Un terminal SSH reste ouvert et enregistré.")).toBeTruthy();
+    expect(screen.getByText("Un terminal reste ouvert et enregistré.")).toBeTruthy();
     expect(element.isConnected).toBe(false);
     expect(socket.readyState).toBe(FakeSocket.OPEN);
     fireEvent.click(button("Revenir au terminal"));
@@ -489,7 +546,7 @@ describe("the tabs of the terminals (ADR-0201)", () => {
     function Deep() {
       const [at, setAt] = useState("s1");
       show = setAt;
-      return <TerminalWorkspaceProvider api={api} requester="user-1"><TerminalView api={api} sessionId={at} requester="user-1" accountNames={names} onShow={setAt} onClose={() => undefined} /></TerminalWorkspaceProvider>;
+      return <TerminalWorkspaceProvider api={api} requester="user-1"><TerminalView api={api} sessionId={at} requester="user-1" protocols={["ssh"]} accountNames={names} onShow={setAt} onClose={() => undefined} /></TerminalWorkspaceProvider>;
     }
     render(<Deep />);
     for (let n = 2; n <= 9; n++) act(() => show(`s${n}`));

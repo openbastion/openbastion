@@ -31,7 +31,7 @@ function renderDrawer(routes: Record<string, { status?: number; body?: unknown }
         <SessionInspectionDrawer
           sessionId="sess_inspect"
           onClose={onClose}
-          onOpenScreen={onOpenScreen} onOpenWorkbench={vi.fn()}
+          onOpenScreen={onOpenScreen} onOpenWorkbench={vi.fn()} onOpenTerminal={vi.fn()}
           onTerminate={onTerminate}
           onConflict={onConflict}
           onOpenRecording={onOpenRecording}

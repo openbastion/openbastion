@@ -1,4 +1,4 @@
-package sshcodec
+package cmdguard
 
 import (
 	"bytes"
@@ -21,8 +21,8 @@ import (
 // that another person approved the line. The Broker is given the ranks of the line in the recording,
 // never the line, and what it answers is a status: nothing it says can become something to run.
 
-// CommandReview is what the Session Broker is told of a line under review.
-type CommandReview struct {
+// Review is what the Session Broker is told of a line under review.
+type Review struct {
 	ID            string // 128 bits, in hexadecimal
 	SessionID     string
 	Rule          int
@@ -32,9 +32,9 @@ type CommandReview struct {
 	LastSequence  int64
 }
 
-// CommandReviewer is the Session Broker, for the reviews of one proxy.
-type CommandReviewer interface {
-	RequestCommandReview(ctx context.Context, review CommandReview) error
+// Reviewer is the Session Broker, for the reviews of one proxy.
+type Reviewer interface {
+	RequestCommandReview(ctx context.Context, review Review) error
 	// ClaimCommandReview says where the review stands. It answers ReviewGranted once.
 	ClaimCommandReview(ctx context.Context, reviewID, sessionID string) (status string, err error)
 	CancelCommandReview(ctx context.Context, reviewID, sessionID, reason string) error
@@ -70,11 +70,13 @@ const (
 
 // heldLine is a line that waits for its review.
 type heldLine struct {
-	review             CommandReview
-	keys               []byte // what is left to send, the Enter included
-	inConstruct, begun bool
-	over               chan struct{} // closed once the line is given up; ended says why
-	ended              string
+	review      Review
+	text        string // the line
+	keys        []byte // what is left to send, the Enter included
+	inConstruct bool
+	begun       time.Time     // when the first part of it was sent; zero if none was
+	over        chan struct{} // closed once the line is given up; ended says why
+	ended       string
 }
 
 // recordedBlock is the text a review is about: a line, or the lines of a construct.
@@ -110,9 +112,9 @@ func printable(text string) bool {
 }
 
 // reviewOf is the review a line waits for, or why nobody could decide of it.
-func (g *commandGuard) reviewOf(v judge.Verdict, line proxycore.SubmittedLine) (refusal string, review *CommandReview) {
+func (g *Guard) reviewOf(v judge.Verdict, line proxycore.SubmittedLine) (refusal string, review *Review) {
 	details := g.ruleDetails(v)
-	refused := func(reason, why string) (string, *CommandReview) {
+	refused := func(reason, why string) (string, *Review) {
 		details["reason"] = reason
 		g.auditRefusal(details)
 		return fmt.Sprintf("rule %d of the account's command policy wants another person to approve this command, and %s", v.Rule, why), nil
@@ -129,13 +131,13 @@ func (g *commandGuard) reviewOf(v judge.Verdict, line proxycore.SubmittedLine) (
 	if _, err := rand.Read(id[:]); err != nil {
 		return refused("review_unavailable", "the review could not be asked for")
 	}
-	return "", &CommandReview{ID: hex.EncodeToString(id[:]), SessionID: g.sessionID, Rule: v.Rule, Program: details["program"], PolicySHA256: g.digest,
+	return "", &Review{ID: hex.EncodeToString(id[:]), SessionID: g.sessionID, Rule: v.Rule, Program: details["program"], PolicySHA256: g.digest,
 		FirstSequence: g.block.first, LastSequence: g.block.last}
 }
 
 // hold keeps the line and asks for its review, away from the operator's input: Ctrl-C must be read
 // meanwhile, and what the target shows keeps coming.
-func (g *commandGuard) hold(h *heldLine, target io.Writer) {
+func (g *Guard) hold(h *heldLine, target io.Writer) {
 	h.over = make(chan struct{})
 	previous, done := g.last, make(chan struct{})
 	g.held, g.last, g.lastInput = h, done, g.now()
@@ -151,7 +153,7 @@ func (g *commandGuard) hold(h *heldLine, target io.Writer) {
 }
 
 // whileHeld reads what the operator types while a line waits: Ctrl-C, and nothing else.
-func (g *commandGuard) whileHeld(p []byte, target io.Writer) error {
+func (g *Guard) whileHeld(p []byte, target io.Writer) error {
 	if len(p) > 0 {
 		g.lastInput = g.now()
 	}
@@ -162,7 +164,7 @@ func (g *commandGuard) whileHeld(p []byte, target io.Writer) error {
 }
 
 // giveUp ends the wait. The line does not run, whatever is decided of it from now on.
-func (g *commandGuard) giveUp(reason string, target io.Writer) error {
+func (g *Guard) giveUp(reason string, target io.Writer) error {
 	h := g.held
 	g.held, h.ended = nil, reason
 	close(h.over)
@@ -170,9 +172,13 @@ func (g *commandGuard) giveUp(reason string, target io.Writer) error {
 }
 
 // stop is called when the session is over: a line that waits never runs.
-func (g *commandGuard) stop() {
+func (g *Guard) stop() {
 	g.lock.Lock()
 	defer g.lock.Unlock()
+	g.endHeld()
+}
+
+func (g *Guard) endHeld() {
 	if h := g.held; h != nil {
 		g.held, h.ended = nil, reviewSessionEnded
 		close(h.over)
@@ -180,13 +186,13 @@ func (g *commandGuard) stop() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(g.ctx), commandAuditTimeout)
 		defer cancel()
 		if err := g.lines.RecordEvent(ctx, notRunMark("the session ended before it was approved")); err != nil {
-			log.Printf("ssh-proxy: session %s: the recording does not say that a command under review was not run: %v", g.sessionID, err)
+			log.Printf("command-guard: session %s: the recording does not say that a command under review was not run: %v", g.sessionID, err)
 		}
 	}
 }
 
 // await asks for the review, then where it stands, until it is over.
-func (g *commandGuard) await(h *heldLine, target io.Writer) {
+func (g *Guard) await(h *heldLine, target io.Writer) {
 	base := context.WithoutCancel(g.ctx) // a review is given up even when the session is cut
 	call := func(do func(context.Context) error) error {
 		ctx, cancel := context.WithTimeout(base, reviewCallTimeout)
@@ -203,14 +209,14 @@ func (g *commandGuard) await(h *heldLine, target io.Writer) {
 				return
 			}
 			if attempt == 3 {
-				log.Printf("ssh-proxy: session %s: the command review %s was not given up, it ends by itself: %v", g.sessionID, h.review.ID, err)
+				log.Printf("command-guard: session %s: the command review %s was not given up, it ends by itself: %v", g.sessionID, h.review.ID, err)
 				return
 			}
 			time.Sleep(g.reviewEvery)
 		}
 	}
 	if err := call(func(ctx context.Context) error { return g.policy.Reviews.RequestCommandReview(ctx, h.review) }); err != nil {
-		log.Printf("ssh-proxy: session %s: the review of a command was not opened: %v", g.sessionID, err)
+		log.Printf("command-guard: session %s: the review of a command was not opened: %v", g.sessionID, err)
 		g.settle(h, "review_unavailable", "its review could not be asked for", target)
 		if !errors.Is(err, ErrReviewRefused) {
 			cancelReview(reviewAnswerLost)
@@ -244,7 +250,7 @@ func (g *commandGuard) await(h *heldLine, target io.Writer) {
 		})
 		switch {
 		case errors.Is(err, ErrReviewRefused):
-			log.Printf("ssh-proxy: session %s: the command review %s cannot be claimed: %v", g.sessionID, h.review.ID, err)
+			log.Printf("command-guard: session %s: the command review %s cannot be claimed: %v", g.sessionID, h.review.ID, err)
 			g.settle(h, "review_unavailable", "its review could not be read", target)
 			return
 		case err != nil || status == ReviewPending:
@@ -266,7 +272,7 @@ func (g *commandGuard) await(h *heldLine, target io.Writer) {
 }
 
 // release sends an approved line, unless it was given up or the session is cut.
-func (g *commandGuard) release(h *heldLine, target io.Writer) {
+func (g *Guard) release(h *heldLine, target io.Writer) {
 	g.lock.Lock()
 	defer g.lock.Unlock()
 	if g.held != h || g.ctx.Err() != nil {
@@ -275,14 +281,20 @@ func (g *commandGuard) release(h *heldLine, target io.Writer) {
 	g.held = nil
 	g.dropping = true // the rest of a paste that is still coming
 	_, _ = io.WriteString(g.operator, "\r\nopenbastion: approved.\r\n")
-	if err := g.send(h.keys, target); err != nil {
-		log.Printf("ssh-proxy: session %s: an approved command did not reach the target: %v", g.sessionID, err)
+	keys := h.keys
+	g.sizing.Lock()
+	defer g.sizing.Unlock()
+	if g.lost(h.begun) {
+		keys = g.retyped(h.text, h.keys[len(h.keys)-1])
 	}
-	g.shield = false
+	if err := g.send(keys, target); err != nil {
+		log.Printf("command-guard: session %s: an approved command did not reach the target: %v", g.sessionID, err)
+	}
+	g.shield, g.enteredAt = false, g.now()
 }
 
 // settle ends the wait of a line that is not approved.
-func (g *commandGuard) settle(h *heldLine, reason, why string, target io.Writer) {
+func (g *Guard) settle(h *heldLine, reason, why string, target io.Writer) {
 	g.lock.Lock()
 	defer g.lock.Unlock()
 	if g.held != h {
@@ -290,17 +302,17 @@ func (g *commandGuard) settle(h *heldLine, reason, why string, target io.Writer)
 	}
 	g.held = nil
 	if err := g.notRun(h, reason, why, target); err != nil {
-		log.Printf("ssh-proxy: session %s: a refused command could not be erased at the target, or marked in the recording: %v", g.sessionID, err)
+		log.Printf("command-guard: session %s: a refused command could not be erased at the target, or marked in the recording: %v", g.sessionID, err)
 	}
 }
 
-func (g *commandGuard) notRun(h *heldLine, reason, why string, target io.Writer) error {
+func (g *Guard) notRun(h *heldLine, reason, why string, target io.Writer) error {
 	// Erased first: the audit may take its time, and the line does not run whether it answers or not.
-	err := g.refuse(fmt.Sprintf("rule %d of the account's command policy wants another person to approve this command, and %s", h.review.Rule, why), h.inConstruct, h.begun, target)
+	err := g.refuse(fmt.Sprintf("rule %d of the account's command policy wants another person to approve this command, and %s", h.review.Rule, why), h.inConstruct, !h.begun.IsZero(), target)
 	g.auditRefusal(g.reviewDetails(h, reason))
 	return err
 }
 
-func (g *commandGuard) reviewDetails(h *heldLine, reason string) map[string]string {
+func (g *Guard) reviewDetails(h *heldLine, reason string) map[string]string {
 	return map[string]string{"rule": fmt.Sprint(h.review.Rule), "program": h.review.Program, "reason": reason, "review_id": h.review.ID}
 }

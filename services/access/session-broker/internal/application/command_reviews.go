@@ -34,10 +34,10 @@ const (
 	ReviewAnswerLost   = "answer_lost" // the proxy does not know whether the review was opened
 )
 
-// ErrInvalidCommandReview is a request that the SSH proxy does not make.
+// ErrInvalidCommandReview is a request that no proxy makes.
 var ErrInvalidCommandReview = errors.New("invalid command review")
 
-// CommandReviewRequest is what the SSH proxy says. It names neither the holder nor the account: those
+// CommandReviewRequest is what the proxy says. It names neither the holder nor the account: those
 // are read in the session.
 type CommandReviewRequest struct {
 	ReviewID     string // 128 bits drawn by the proxy, in hexadecimal
@@ -63,8 +63,8 @@ func (s *SessionBrokerService) RequestCommandReview(ctx context.Context, in Comm
 		return time.Time{}, err
 	}
 	now := s.clock()
-	if sess.EffectiveStatus(now) != domain.StatusActive || sess.Protocol != "ssh" {
-		return time.Time{}, fmt.Errorf("%w: the session is not an active SSH session", domain.ErrConflict)
+	if sess.EffectiveStatus(now) != domain.StatusActive || sess.Protocol != "ssh" && sess.Protocol != "kubernetes" {
+		return time.Time{}, fmt.Errorf("%w: the session is not an active session of a shell", domain.ErrConflict)
 	}
 	deadline := now.Add(CommandReviewWindow)
 	if sess.ExpiresAt.Before(deadline) {
@@ -311,6 +311,15 @@ func (s *SessionBrokerService) reviewOf(ctx context.Context, reviewID, sessionID
 		return nil, nil, fmt.Errorf("%w: a command review does not match its session", domain.ErrUnavailable)
 	}
 	return sess, request, nil
+}
+
+// ProxyOf names the service that relays a session: it alone holds its lines, and asks for their review.
+func (s *SessionBrokerService) ProxyOf(ctx context.Context, sessionID string) (string, error) {
+	sess, err := s.reviewedSession(ctx, sessionID)
+	if err != nil {
+		return "", err
+	}
+	return s.proxies.Select(sess.Protocol)
 }
 
 func (s *SessionBrokerService) reviewedSession(ctx context.Context, id string) (*domain.Session, error) {

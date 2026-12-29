@@ -35,7 +35,7 @@ RECORDER_URL ?= unix://$(SOCKET_DIR)/command-recorder/internal.sock
 tls = mkdir -p -m 0750 $(SOCKET_DIR)/$(1) && INTERNAL_SOCKET_DIR=$(SOCKET_DIR) INTERNAL_TLS=$(INTERNAL_TLS) TLS_CERT_FILE=$(PKI_DIR)/$(1)/cert.pem TLS_KEY_FILE=$(PKI_DIR)/$(1)/key.pem TLS_CA_FILE=$(PKI_DIR)/ca.pem
 endif
 
-.PHONY: build version version-check test fuzz test-rdp-interop test-rsync-interop test-rdp-recording test-rdp-windows test-video-restore test-integration test-postgres test-compose vuln scan-images scan-postgres-image ui-build ui-build-takeover ui-build-terminal ui-test ui-icons ui-tokens-test vet pki proto-tools proto-gen proto-lint db-pool-budget-check run-vault run-audit run-authorization run-authentication run-broker run-ssh-proxy run-rdp-vnc-proxy run-database-proxy run-recorder run-video-recorder run-workflow-service run-gateway clean license-check adr-index-check help help-check agent-tooling-test
+.PHONY: build version version-check test fuzz test-rdp-interop test-rsync-interop test-rdp-recording test-rdp-windows test-video-restore test-integration test-postgres test-compose vuln scan-images scan-postgres-image ui-build ui-build-takeover ui-build-terminal ui-test ui-icons ui-tokens-test vet pki proto-tools proto-gen proto-lint db-pool-budget-check run-vault run-audit run-authorization run-authentication run-broker run-ssh-proxy run-rdp-vnc-proxy run-database-proxy run-kubernetes-proxy run-recorder run-video-recorder run-workflow-service run-gateway clean license-check adr-index-check help help-check agent-tooling-test
 
 ## `make` seul affiche l'aide. Chaque cible se décrit sur sa propre ligne (`cible: … ## description`),
 ## et `make help-check` (lancé par `make agent-tooling-test`, en CI) refuse une cible sans description.
@@ -94,12 +94,15 @@ build: proto-gen ## Compile tous les modules, estampillés de leur version
 		./pkg/proxycore/... \
 		./pkg/sshtunnel/... \
 		./pkg/cmdpolicy/... \
+		./pkg/cmdguard/... \
 		./pkg/targetdial/... \
 		./pkg/rdp/... \
 		./pkg/vnc/... \
 		./pkg/tlspin/... \
 		./pkg/screenstream/... \
 		./pkg/workbench/... \
+		./pkg/terminalstream/... \
+		./pkg/kubetarget/... \
 		./pkg/mtls/... \
 		./pkg/mtls/cmd/openbastion-pki/... \
 		./cli/openbastion-cli/... \
@@ -122,6 +125,7 @@ build: proto-gen ## Compile tous les modules, estampillés de leur version
 		./services/proxy/ssh-proxy/... \
 		./services/proxy/rdp-vnc-proxy/... \
 		./services/proxy/database-proxy/... \
+		./services/proxy/kubernetes-proxy/... \
 		./services/vault/password-vault/... \
 		./services/recording-audit/audit-service/... \
 		./services/recording-audit/command-recorder/... \
@@ -139,12 +143,15 @@ vet: proto-gen ## go vet sur tous les modules
 	$(GO) vet ./pkg/proxycore/...
 	$(GO) vet ./pkg/sshtunnel/...
 	$(GO) vet ./pkg/cmdpolicy/...
+	$(GO) vet ./pkg/cmdguard/...
 	$(GO) vet ./pkg/targetdial/...
 	$(GO) vet ./pkg/rdp/...
 	$(GO) vet ./pkg/vnc/...
 	$(GO) vet ./pkg/tlspin/...
 	$(GO) vet ./pkg/screenstream/...
 	$(GO) vet ./pkg/workbench/...
+	$(GO) vet ./pkg/terminalstream/...
+	$(GO) vet ./pkg/kubetarget/...
 	$(GO) vet ./pkg/mtls/...
 	$(GO) vet ./pkg/mtls/cmd/openbastion-pki/...
 	$(GO) vet ./cli/openbastion-cli/...
@@ -169,6 +176,7 @@ vet: proto-gen ## go vet sur tous les modules
 	$(GO) vet ./services/proxy/ssh-proxy/...
 	$(GO) vet ./services/proxy/rdp-vnc-proxy/...
 	$(GO) vet ./services/proxy/database-proxy/...
+	$(GO) vet ./services/proxy/kubernetes-proxy/...
 	$(GO) vet ./services/vault/password-vault/...
 	$(GO) vet ./services/recording-audit/audit-service/...
 	$(GO) vet ./services/recording-audit/command-recorder/...
@@ -185,12 +193,15 @@ test: proto-gen ## Tests unitaires de tous les modules (hermétique ; PostgreSQL
 		./pkg/proxycore/... \
 		./pkg/sshtunnel/... \
 		./pkg/cmdpolicy/... \
+		./pkg/cmdguard/... \
 		./pkg/targetdial/... \
 		./pkg/rdp/... \
 		./pkg/vnc/... \
 		./pkg/tlspin/... \
 		./pkg/screenstream/... \
 		./pkg/workbench/... \
+		./pkg/terminalstream/... \
+		./pkg/kubetarget/... \
 		./pkg/mtls/... \
 		./pkg/mtls/cmd/openbastion-pki/... \
 		./cli/openbastion-cli/... \
@@ -215,6 +226,7 @@ test: proto-gen ## Tests unitaires de tous les modules (hermétique ; PostgreSQL
 		./services/proxy/ssh-proxy/... \
 		./services/proxy/rdp-vnc-proxy/... \
 		./services/proxy/database-proxy/... \
+		./services/proxy/kubernetes-proxy/... \
 		./services/vault/password-vault/... \
 		./services/recording-audit/audit-service/... \
 		./services/recording-audit/command-recorder/... \
@@ -270,8 +282,8 @@ test: proto-gen ## Tests unitaires de tous les modules (hermétique ; PostgreSQL
 ## Fuzz every parser a target or a browser feeds (ADR-0071, increment 4): each Fuzz target of the
 ## protocol packages, FUZZTIME each. A failure leaves its input in the package's testdata/fuzz.
 FUZZTIME ?= 30s
-FUZZ_PACKAGES ?= ./pkg/rdp ./pkg/vnc ./pkg/screenstream ./pkg/cmdpolicy/judge ./pkg/workbench ./services/proxy/database-proxy/internal/pgclient ./services/proxy/database-proxy/internal/pgwire ./services/proxy/database-proxy/internal/respwire ./services/proxy/database-proxy/internal/mysqlclient ./services/proxy/database-proxy/internal/mywire ./services/proxy/database-proxy/internal/redisclient ./services/proxy/database-proxy/internal/mongoclient ./services/proxy/database-proxy/internal/mongowire ./services/proxy/database-proxy/internal/tdsclient ./services/proxy/database-proxy/internal/tdswire ./services/proxy/database-proxy/internal/engine
-fuzz: ## Chaque fuzzer de pkg/rdp, pkg/vnc, pkg/screenstream, pkg/cmdpolicy, pkg/workbench et des clients PostgreSQL, MySQL, Redis, MongoDB et SQL Server, FUZZTIME (30s) chacun (ADR-0071, ADR-0228, ADR-0237)
+FUZZ_PACKAGES ?= ./pkg/rdp ./pkg/vnc ./pkg/screenstream ./pkg/cmdpolicy/judge ./pkg/workbench ./services/proxy/database-proxy/internal/pgclient ./services/proxy/database-proxy/internal/pgwire ./services/proxy/database-proxy/internal/respwire ./services/proxy/database-proxy/internal/mysqlclient ./services/proxy/database-proxy/internal/mywire ./services/proxy/database-proxy/internal/redisclient ./services/proxy/database-proxy/internal/mongoclient ./services/proxy/database-proxy/internal/mongowire ./services/proxy/database-proxy/internal/tdsclient ./services/proxy/database-proxy/internal/tdswire ./services/proxy/database-proxy/internal/engine ./services/proxy/kubernetes-proxy/internal/cluster
+fuzz: ## Chaque fuzzer de pkg/rdp, pkg/vnc, pkg/screenstream, pkg/cmdpolicy, pkg/workbench et des clients PostgreSQL, MySQL, Redis, MongoDB et SQL Server, et des réponses d'un cluster Kubernetes, FUZZTIME (30s) chacun (ADR-0071, ADR-0228, ADR-0237, ADR-0238)
 	@set -e; for p in $(FUZZ_PACKAGES); do \
 		for t in $$($(GO) test -list '^Fuzz' $$p | grep '^Fuzz'); do \
 			echo "fuzz $$p $$t ($(FUZZTIME))"; \
@@ -459,6 +471,10 @@ run-ssh-proxy: ## Lance le SSH Proxy en local (enregistrement requis : RECORDER_
 run-rdp-vnc-proxy: ## Lance le proxy RDP/VNC en local (TARGET_TLS_ROOTS_FILE explicite)
 	$(call tls,rdp-vnc-proxy) TARGET_TLS_ROOTS_FILE=$(TARGET_TLS_ROOTS_FILE) \
 		$(GO) run ./services/proxy/rdp-vnc-proxy/cmd/rdp-vnc-proxy
+# KUBERNETES_ENABLED=true : sans lui, le proxy refuse chaque session (ADR-0238).
+run-kubernetes-proxy: ## Lance le Kubernetes Proxy en local (shell dans un pod, ADR-0238)
+	$(call tls,kubernetes-proxy) KUBERNETES_ENABLED=true \
+		$(GO) run ./services/proxy/kubernetes-proxy/cmd/kubernetes-proxy
 # DATABASE_ENGINES nomme les moteurs servis ; vide, le proxy n'en ouvre aucun (ADR-0237). Les clients natifs
 # demandent en plus DATABASE_NATIVE_* (ADR-0139, docs/deployment/configuration.md), lues dans l'environnement.
 run-database-proxy: ## Lance le Database Proxy en local (PostgreSQL, MySQL, MariaDB, Redis, Valkey, MongoDB, SQL Server ; TARGET_TLS_ROOTS_FILE explicite, ADR-0237)

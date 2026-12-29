@@ -1,4 +1,4 @@
-package infrastructure
+package cmdguard
 
 import (
 	"bytes"
@@ -7,18 +7,16 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-
-	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/sshcodec"
 )
 
-// CommandReviewHTTPClient asks the Session Broker for the review of a command line (ADR-0228 (c);
+// ReviewClient asks the Session Broker for the review of a command line (ADR-0228 (c);
 // proto/access/v1/session_orchestration.proto, CommandReviews). It never sends the line.
-type CommandReviewHTTPClient struct {
+type ReviewClient struct {
 	BaseURL string
 	Client  *http.Client // nil means http.DefaultClient
 }
 
-var _ sshcodec.CommandReviewer = (*CommandReviewHTTPClient)(nil)
+var _ Reviewer = (*ReviewClient)(nil)
 
 type commandReviewRequest struct {
 	ReviewID      string `json:"review_id"`
@@ -43,29 +41,29 @@ type commandReviewCancel struct {
 	ReasonCode string `json:"reason_code"`
 }
 
-func (c *CommandReviewHTTPClient) RequestCommandReview(ctx context.Context, r sshcodec.CommandReview) error {
+func (c *ReviewClient) RequestCommandReview(ctx context.Context, r Review) error {
 	var answer commandReviewStatus
 	if err := c.post(ctx, "", http.StatusAccepted, commandReviewRequest{ReviewID: r.ID, SessionID: r.SessionID, Rule: r.Rule, Program: r.Program,
 		PolicySHA256: r.PolicySHA256, FirstSequence: r.FirstSequence, LastSequence: r.LastSequence}, &answer); err != nil {
 		return err
 	}
-	if answer.Status != sshcodec.ReviewPending {
+	if answer.Status != ReviewPending {
 		return fmt.Errorf("session-broker: a new command review is %q", answer.Status)
 	}
 	return nil
 }
 
-func (c *CommandReviewHTTPClient) ClaimCommandReview(ctx context.Context, reviewID, sessionID string) (string, error) {
+func (c *ReviewClient) ClaimCommandReview(ctx context.Context, reviewID, sessionID string) (string, error) {
 	var answer commandReviewStatus
 	err := c.post(ctx, "/"+reviewID+"/claim", http.StatusOK, commandReviewClaim{SessionID: sessionID}, &answer)
 	return answer.Status, err
 }
 
-func (c *CommandReviewHTTPClient) CancelCommandReview(ctx context.Context, reviewID, sessionID, reason string) error {
+func (c *ReviewClient) CancelCommandReview(ctx context.Context, reviewID, sessionID, reason string) error {
 	return c.post(ctx, "/"+reviewID+"/cancel", http.StatusNoContent, commandReviewCancel{SessionID: sessionID, ReasonCode: reason}, nil)
 }
 
-func (c *CommandReviewHTTPClient) post(ctx context.Context, path string, want int, body, answer any) error {
+func (c *ReviewClient) post(ctx context.Context, path string, want int, body, answer any) error {
 	payload, err := json.Marshal(body)
 	if err != nil {
 		return err
@@ -75,7 +73,11 @@ func (c *CommandReviewHTTPClient) post(ctx context.Context, path string, want in
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := orDefault(c.Client).Do(req)
+	client := c.Client
+	if client == nil {
+		client = http.DefaultClient
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}
@@ -84,7 +86,7 @@ func (c *CommandReviewHTTPClient) post(ctx context.Context, path string, want in
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
 		err := fmt.Errorf("session-broker: status %d: %s", resp.StatusCode, bytes.TrimSpace(msg))
 		if resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != http.StatusRequestTimeout && resp.StatusCode != http.StatusTooManyRequests {
-			return fmt.Errorf("%w: %w", sshcodec.ErrReviewRefused, err)
+			return fmt.Errorf("%w: %w", ErrReviewRefused, err)
 		}
 		return err
 	}

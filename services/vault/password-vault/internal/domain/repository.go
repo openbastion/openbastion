@@ -92,10 +92,14 @@ type AccountRepository interface {
 	SetBrowserSFTPPolicy(ctx context.Context, id string, policy BrowserSFTPPolicy) error
 	// SetSSHTunnelPolicy sets the account-scoped SSH local-forwarding allowlist (ADR-0204).
 	SetSSHTunnelPolicy(ctx context.Context, id string, policy sshtunnel.Policy) error
-	// SetCommandPolicy sets the command policy of an SSH account (ADR-0228).
+	// SetCommandPolicy sets the command policy of an SSH or Kubernetes account (ADR-0228).
 	SetCommandPolicy(ctx context.Context, id string, policy cmdpolicy.Policy) error
 	// SetDatabaseMode says whether the sessions of a database account may write (ADR-0237).
 	SetDatabaseMode(ctx context.Context, id, mode string) error
+	// What changes in the target of a Kubernetes account (ADR-0238). Each touches its own fields only: two
+	// administrators at once never undo each other.
+	SetKubernetesAuthority(ctx context.Context, id, authority, serverName string) error
+	SetKubernetesNodeAccess(ctx context.Context, id string, allowed bool) error
 	// GetShadowPolicy is the runtime-only read port used by Session Broker (ADR-0205).
 	GetShadowPolicy(ctx context.Context, id string) (ShadowPolicy, error)
 	// SetShadowPolicy persists the explicitly administered Shadow policy (ADR-0205).

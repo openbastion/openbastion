@@ -2,8 +2,12 @@ package interfaces_test
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/openbastion/openbastion/pkg/mtls"
+	"github.com/openbastion/openbastion/services/access/session-broker/internal/interfaces"
 )
 
 func TestCommandReviewsOverHTTP(t *testing.T) {
@@ -49,4 +53,39 @@ func TestCommandReviewsOverHTTP(t *testing.T) {
 	do("POST", internal+"/"+other+"/cancel", `{"session_id":"`+session+`","reason_code":"why"}`, 400, "")
 	do("POST", internal+"/"+other+"/cancel", `{"session_id":"`+session+`","reason_code":"operator_abandoned"}`, 204, "")
 	do("POST", internal+"/"+other+"/claim", claim, 200, `{"status":"cancelled"}`)
+}
+
+// ADR-0238 (c): a proxy asks for the review of the sessions it relays, and has no hand on those of another.
+func TestCommandReviews_OfItsOwnSessionsOnly(t *testing.T) {
+	svc := approvalService(allowAuthz{}, quietAudit{})
+	opened := send(svc, http.MethodPost, "/sessions", `{"requestedBy":"alice","actorRoles":["dba"],"targetAccountId":"acc1","protocol":"ssh","justification":"routine","durationMinutes":20}`)
+	_, rest, _ := strings.Cut(opened.Body.String(), `"id":"`)
+	session, _, _ := strings.Cut(rest, `"`)
+	id := strings.Repeat("0a", 16)
+	const internal = "/internal/v1/command-reviews"
+	as := func(caller, path, body string) int {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, internal+path, strings.NewReader(body))
+		interfaces.NewHTTPServer(svc).Routes().ServeHTTP(rec, req.WithContext(mtls.WithCaller(req.Context(), caller)))
+		return rec.Code
+	}
+	ask := `{"review_id":"` + id + `","session_id":"` + session + `","rule":1,"program":"reboot","policy_sha256":"` + strings.Repeat("ab", 32) + `","first_sequence":1,"last_sequence":1}`
+	claim, cancel := `{"session_id":"`+session+`"}`, `{"session_id":"`+session+`","reason_code":"operator_abandoned"}`
+	if code := as(mtls.KubernetesProxy, "", ask); code != http.StatusNotFound {
+		t.Errorf("asked by another proxy: %d", code)
+	}
+	if code := as(mtls.SSHProxy, "", ask); code != http.StatusAccepted {
+		t.Fatalf("asked by its proxy: %d", code)
+	}
+	for path, body := range map[string]string{"/" + id + "/claim": claim, "/" + id + "/cancel": cancel} {
+		if code := as(mtls.KubernetesProxy, path, body); code != http.StatusNotFound {
+			t.Errorf("%s by another proxy: %d", path, code)
+		}
+	}
+	if code := as(mtls.SSHProxy, "/"+id+"/claim", claim); code != http.StatusOK {
+		t.Errorf("claimed by its proxy: %d", code)
+	}
+	if code := as(mtls.SSHProxy, "/"+id+"/cancel", cancel); code != http.StatusNoContent {
+		t.Errorf("cancelled by its proxy: %d", code)
+	}
 }

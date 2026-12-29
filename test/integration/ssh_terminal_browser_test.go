@@ -205,7 +205,7 @@ func TestSSHWebTerminal_TabsAndPanesInAHeadlessBrowser_AcrossRealProcesses(t *te
 		page.waitTrue("the other session's answer", terminalPaneShows(1, "out:trois"), 10*time.Second)
 
 		page.eval(`document.querySelector('nav button[aria-label="Accueil"]').click(), true`)
-		page.waitTrue("the notice of the open terminals", `document.body.innerText.includes("2 terminaux SSH restent ouverts")`, 10*time.Second)
+		page.waitTrue("the notice of the open terminals", `document.body.innerText.includes("2 terminaux restent ouverts")`, 10*time.Second)
 		page.screenshot(page.dump, "terminal-elsewhere.png")
 		page.clickButton("Revenir au terminal")
 		page.waitTrue("the same terminal, as it was", terminalPaneShows(1, "out:trois"), 10*time.Second)

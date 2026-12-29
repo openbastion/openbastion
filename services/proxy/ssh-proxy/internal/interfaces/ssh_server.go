@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/openbastion/openbastion/pkg/cmdguard"
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/pkg/targetdial"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/infrastructure"
@@ -45,9 +46,9 @@ type SSHServer struct {
 	TunnelResolver SSHTunnelResolver
 	TunnelDialer   SSHTunnelDialer
 	// CommandAudit is mandatory for a session under a command policy (ADR-0228).
-	CommandAudit sshcodec.CommandAuditor
+	CommandAudit cmdguard.Auditor
 	// CommandReviews is the Session Broker, for a policy that holds a line for another person.
-	CommandReviews sshcodec.CommandReviewer
+	CommandReviews cmdguard.Reviewer
 	// Targets opens every connection to a target, and holds the policy the tunnels follow without
 	// its exceptions (ADR-0222). Nil is the strict default.
 	Targets *targetdial.Dialer
@@ -250,8 +251,8 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 }
 
 // commandPolicy is the command policy of a session, as its ticket froze it (ADR-0228).
-func (s *SSHServer) commandPolicy(pending *infrastructure.PendingSession) sshcodec.CommandPolicy {
-	return sshcodec.CommandPolicy{Policy: pending.CommandPolicy, Audit: s.CommandAudit, ActorID: pending.ActorID, Reviews: s.CommandReviews}
+func (s *SSHServer) commandPolicy(pending *infrastructure.PendingSession) cmdguard.Policy {
+	return cmdguard.Policy{Policy: pending.CommandPolicy, Audit: s.CommandAudit, ActorID: pending.ActorID, Reviews: s.CommandReviews}
 }
 
 // tell writes a message to the operator, once they have asked for a shell.

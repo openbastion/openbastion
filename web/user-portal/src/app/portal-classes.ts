@@ -272,7 +272,6 @@ export const portalTerminalPaneHeadClass = "flex flex-wrap items-center gap-2 [&
 export const portalTerminalHostClass = "min-w-0 flex-[1_1_auto] h-[min(60vh,32rem)] min-h-[12rem] [@media(min-width:64rem)]:h-0 [@media(min-width:64rem)]:min-h-0 overflow-hidden p-2 border border-edge rounded-md bg-[#101820]";
 
 // The element the terminal keeps for itself, moved from page to page inside a host.
-export const portalTerminalScreenClass = "h-full min-w-0 [&_.xterm]:h-full [&_.xterm-viewport]:overscroll-contain [&_.xterm-viewport]:overflow-hidden! [&_.xterm-viewport]:bg-transparent!";
 
 export const portalTerminalBarClass = "flex flex-wrap items-center gap-2 min-w-0 [&_[role=tablist]]:flex-wrap [&_[role=tablist]]:max-w-full";
 

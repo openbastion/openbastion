@@ -7,7 +7,7 @@ import (
 
 func TestProxySelectorOnlyAdvertisesImplementedProtocols(t *testing.T) {
 	selector := application.ProxySelector{}
-	for protocol, want := range map[string]string{"ssh": "ssh-proxy", "vnc": "rdp-vnc-proxy", "rdp": "rdp-vnc-proxy"} {
+	for protocol, want := range map[string]string{"ssh": "ssh-proxy", "vnc": "rdp-vnc-proxy", "rdp": "rdp-vnc-proxy", "sqlserver": "database-proxy", "kubernetes": "kubernetes-proxy"} {
 		got, err := selector.Select(protocol)
 		if err != nil || got != want {
 			t.Errorf("Select(%q)=(%q,%v), want %q", protocol, got, err, want)

@@ -239,6 +239,9 @@ func (s *HTTPServer) handleSessionsCollection(w http.ResponseWriter, r *http.Req
 	case errors.Is(err, domain.ErrBreakGlassNotForDatabases):
 		http.Error(w, domain.ErrBreakGlassNotForDatabases.Error(), http.StatusConflict)
 		return
+	case errors.Is(err, domain.ErrBreakGlassNotForKubernetes):
+		http.Error(w, domain.ErrBreakGlassNotForKubernetes.Error(), http.StatusConflict)
+		return
 	case errors.Is(err, domain.ErrBreakGlassNotForScreens):
 		http.Error(w, domain.ErrBreakGlassNotForScreens.Error(), http.StatusConflict)
 		return
@@ -598,7 +601,14 @@ func (s *HTTPServer) handleConnect(w http.ResponseWriter, r *http.Request, sessi
 		native, err = s.svc.ConnectNativeDatabase(ctx, sessionID, req.CallerID)
 		isDatabase = !errors.Is(err, domain.ErrNotADatabase)
 	}
-	if isDatabase {
+	isKubernetes := false
+	if req.Transport == "web_terminal" && req.Screen == nil {
+		proxyEndpoint, ticket, protocol, expiresAt, err = s.svc.ConnectKubernetes(ctx, sessionID, req.CallerID)
+		isKubernetes = !errors.Is(err, domain.ErrNotKubernetes)
+	}
+	if isKubernetes {
+		proxyControlEndpoint = proxyEndpoint
+	} else if isDatabase {
 		proxyEndpoint, ticket, protocol, expiresAt = native.Endpoint, native.Ticket, native.Protocol, native.ExpiresAt
 	} else if req.Transport == "workbench" {
 		if req.Screen != nil {
@@ -647,6 +657,8 @@ func (s *HTTPServer) handleConnect(w http.ResponseWriter, r *http.Request, sessi
 			http.Error(w, domain.ErrConnectTransport.Error(), http.StatusConflict)
 		case errors.Is(err, domain.ErrDatabaseEngineDisabled):
 			http.Error(w, domain.ErrDatabaseEngineDisabled.Error(), http.StatusConflict)
+		case errors.Is(err, domain.ErrKubernetesDisabled):
+			http.Error(w, domain.ErrKubernetesDisabled.Error(), http.StatusConflict)
 		case errors.Is(err, domain.ErrNativeClientsDisabled):
 			http.Error(w, domain.ErrNativeClientsDisabled.Error(), http.StatusConflict)
 		case errors.Is(err, domain.ErrBrowserSFTPDisabled):

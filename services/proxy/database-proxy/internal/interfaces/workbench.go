@@ -112,7 +112,7 @@ func (s socket) Write(ctx context.Context, data []byte) error {
 // serve runs one connection, from the credential to the end of what it opened.
 func (d *Databases) serve(ctx context.Context, stream application.Stream, pending domain.PendingSession) error {
 	meta := proxycore.SessionMetadata{SessionID: pending.SessionID, ActorID: pending.ActorID, ScopeToken: string(pending.ScopeToken), ExpiresAt: pending.ExpiresAt}
-	return d.Listener.ServeDatabase(ctx, meta, func(ctx context.Context, cred *proxycore.Credential) error {
+	return d.Listener.ServeRecorded(ctx, meta, func(ctx context.Context, cred *proxycore.Credential) error {
 		ctx, leave, err := d.enter(ctx, pending, cred)
 		if err != nil {
 			return err

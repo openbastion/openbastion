@@ -185,3 +185,58 @@ func TestSSHTerminalDialerUsesDedicatedSFTPPathAndSubprotocol(t *testing.T) {
 		t.Fatalf("unsupported channel error=%v", err)
 	}
 }
+
+// The ticket of a pod goes to the Kubernetes Proxy and to nobody else: a service that answers at its
+// address under another certificate never sees it (ADR-0238 §3).
+func TestTerminalDialer_ATicketOfAPodGoesToTheKubernetesProxyOnly(t *testing.T) {
+	const trustDomain = "gateway-kubernetes.integration"
+	pkiDir := t.TempDir()
+	ca, err := pki.InitDir(pkiDir, trustDomain, 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity := func(service string) *mtls.Runtime {
+		t.Helper()
+		if _, err := pki.IssueToDir(ca, pkiDir, service, pki.IssueOptions{TTL: time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+		rt, err := mtls.SetupWith(service, mtls.Settings{Mode: mtls.Required, TrustDomain: trustDomain, CertFile: pki.CertFile(pkiDir, service), KeyFile: pki.KeyFile(pkiDir, service), CAFile: pki.CAFile(pkiDir)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rt
+	}
+	seen := make(chan string, 4)
+	serve := func(service string) string {
+		t.Helper()
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv := identity(service).Server(ln.Addr().String(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			seen <- service + " " + r.URL.String() + " " + r.Header.Get("Authorization") + " " + r.Header.Get("Sec-WebSocket-Protocol")
+			if conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{terminalstream.KubernetesProxySubprotocol}}); err == nil {
+				_ = conn.Close(websocket.StatusNormalClosure, "")
+			}
+		}), []mtls.Rule{{Method: http.MethodGet, Path: "/internal/v1/terminal", Callers: []string{mtls.APIGateway}}})
+		go func() { _ = srv.ServeTLS(ln, "", "") }()
+		t.Cleanup(func() { _ = srv.Close() })
+		return ln.Addr().String()
+	}
+	d := &SSHTerminalWebSocketDialer{Runtime: identity(mtls.APIGateway)}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, other := range []string{mtls.SSHProxy, mtls.DatabaseProxy} {
+		if _, err := d.DialChannel(ctx, serve(other), "ticket", KubernetesAttachChannel); !errors.Is(err, ErrSSHTerminalDialInvalid) {
+			t.Errorf("%s: %v", other, err)
+		}
+	}
+	conn, err := d.DialChannel(ctx, serve(mtls.KubernetesProxy), "ticket", KubernetesAttachChannel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.CloseNow()
+	if got := <-seen; got != "kubernetes-proxy /internal/v1/terminal Bearer ticket "+terminalstream.KubernetesProxySubprotocol || len(seen) != 0 {
+		t.Fatalf("%s, and %d more", got, len(seen))
+	}
+}

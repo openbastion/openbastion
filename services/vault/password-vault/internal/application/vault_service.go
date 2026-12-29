@@ -230,6 +230,8 @@ func (s *VaultService) AuthorizeScope(ctx context.Context, sessionID, accountID,
 		expectedProxy = "rdp-vnc-proxy"
 	case domain.ProtocolPostgreSQL, domain.ProtocolMySQL, domain.ProtocolRedis, domain.ProtocolMongoDB, domain.ProtocolSQLServer:
 		expectedProxy = "database-proxy"
+	case domain.ProtocolKubernetes:
+		expectedProxy = "kubernetes-proxy"
 	}
 	if expectedProxy == "" {
 		return "", time.Time{}, ErrUnsupportedProtocol
@@ -245,6 +247,10 @@ func (s *VaultService) AuthorizeScope(ctx context.Context, sessionID, accountID,
 		}
 	case "vnc", "rdp", domain.ProtocolPostgreSQL, domain.ProtocolMySQL, domain.ProtocolRedis, domain.ProtocolMongoDB, domain.ProtocolSQLServer:
 		if account.TLSCertificateSHA256 == "" || account.TargetDomain == "" {
+			return "", time.Time{}, ErrNoTLSPin
+		}
+	case domain.ProtocolKubernetes:
+		if account.Kubernetes == nil { // its authority is part of it, and the store refuses one without
 			return "", time.Time{}, ErrNoTLSPin
 		}
 	default:
@@ -283,6 +289,10 @@ func (s *VaultService) FetchCredential(ctx context.Context, scopeToken, callingP
 		if account.TLSCertificateSHA256 == "" || account.TargetDomain == "" {
 			return Delivered{}, ErrNoTLSPin
 		}
+	case domain.ProtocolKubernetes:
+		if account.Kubernetes == nil {
+			return Delivered{}, ErrNoTLSPin
+		}
 	default:
 		return Delivered{}, ErrUnsupportedProtocol
 	}
@@ -305,6 +315,9 @@ func (s *VaultService) FetchCredential(ctx context.Context, scopeToken, callingP
 	plaintext, err := s.kms.Open(version.EncryptionKeyID, version.EncryptedMaterial)
 	if err != nil {
 		return Delivered{}, err
+	}
+	if account.Protocol == domain.ProtocolKubernetes {
+		return Delivered{Type: KubernetesCredentialType, Material: plaintext, TargetHost: account.TargetHost, TargetUser: account.Username, Kubernetes: account.Kubernetes}, nil
 	}
 	return Delivered{Type: "password", Material: plaintext, TargetHost: account.TargetHost, HostKey: account.HostKey, TargetUser: account.Username, TLSCertificateSHA256: account.TLSCertificateSHA256, TargetDomain: account.TargetDomain, DatabaseName: account.DatabaseName, DatabaseMode: account.DatabaseMode, Kerberos: account.Kerberos}, nil
 }

@@ -73,6 +73,7 @@ func runService() {
 	sshProxyURLs := proxyURLsFor(rt, mtls.SSHProxy, "SSH_PROXY_URLS", "SSH_PROXY_URL", rt.DefaultAddress(mtls.SSHProxy, "127.0.0.1:8085"))
 	vncProxyURLs := proxyURLsFor(rt, mtls.RDPVNCProxy, "RDP_VNC_PROXY_URLS", "RDP_VNC_PROXY_URL", rt.DefaultAddress(mtls.RDPVNCProxy, "127.0.0.1:8090"))
 	databaseProxyURLs := proxyURLsFor(rt, mtls.DatabaseProxy, "DATABASE_PROXY_URLS", "DATABASE_PROXY_URL", rt.DefaultAddress(mtls.DatabaseProxy, "127.0.0.1:8092"))
+	kubernetesProxyURLs := proxyURLsFor(rt, mtls.KubernetesProxy, "KUBERNETES_PROXY_URLS", "KUBERNETES_PROXY_URL", rt.DefaultAddress(mtls.KubernetesProxy, "127.0.0.1:8093"))
 
 	var poolDB *sql.DB
 	var poolConfig dbpool.Config
@@ -149,13 +150,17 @@ func runService() {
 	if err != nil {
 		log.Fatalf("session-broker: DATABASE_PROXY_URLS: %v", err)
 	}
+	kubernetesPool, err := infrastructure.NewProxyPool(proxyInstances(kubernetesProxyURLs, mtls.KubernetesProxy, upstream))
+	if err != nil {
+		log.Fatalf("session-broker: KUBERNETES_PROXY_URLS: %v", err)
+	}
 	// RDP and VNC share the same RDP/VNC Proxy fleet. The protocol key remains
 	// explicit so policy, audit and session metadata retain the negotiated protocol.
-	proxy, err := infrastructure.NewProtocolProxyRouter(map[string]*infrastructure.ProxyPool{"ssh": sshPool, "rdp": vncPool, "vnc": vncPool, "postgresql": databasePool, "mysql": databasePool, "redis": databasePool, "mongodb": databasePool, "sqlserver": databasePool})
+	proxy, err := infrastructure.NewProtocolProxyRouter(map[string]*infrastructure.ProxyPool{"ssh": sshPool, "rdp": vncPool, "vnc": vncPool, "postgresql": databasePool, "mysql": databasePool, "redis": databasePool, "mongodb": databasePool, "sqlserver": databasePool, "kubernetes": kubernetesPool})
 	if err != nil {
 		log.Fatalf("session-broker: proxy router: %v", err)
 	}
-	log.Printf("session-broker: proxy pools configured: SSH=%d, RDP=%d, VNC=%d, databases=%d", sshPool.Size(), vncPool.Size(), vncPool.Size(), databasePool.Size())
+	log.Printf("session-broker: proxy pools configured: SSH=%d, RDP=%d, VNC=%d, databases=%d, Kubernetes=%d", sshPool.Size(), vncPool.Size(), vncPool.Size(), databasePool.Size(), kubernetesPool.Size())
 
 	svc := application.NewSessionBrokerService(store, authz, vault, audit, accounts, proxy, users).
 		// A granted session ended: the Vault rotates the account if it is post_use (ADR-0037).

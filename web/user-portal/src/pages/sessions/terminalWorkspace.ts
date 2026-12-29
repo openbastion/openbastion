@@ -1,8 +1,8 @@
 import type { Api } from "../../shared/api";
 import { loadOwnSession, type MySession, type SessionRead } from "./sessions";
-import type { TerminalPane } from "./terminalPane";
+import type { TerminalPane } from "@openbastion/terminal";
 
-// The open terminals of the portal (ADR-0201): one tab per SSH session, two to four panes, one
+// The open terminals of the portal (ADR-0201): one tab per SSH or Kubernetes session, two to four panes, one
 // connection per pane. They live here, above the pages, as the remote screens do; leaving the page
 // of a terminal closes nothing, closing its tab closes its connections, and signing out closes all.
 // Nothing here imports xterm: a pane is made by the page of the terminal, which is loaded on demand.

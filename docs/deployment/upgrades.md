@@ -29,7 +29,7 @@ Le script ajoute uniquement PG_PASSWORD_API_GATEWAY au fichier .env existant, sa
 
 Les adresses privées habituelles (`10.…`, `172.16.…`, `192.168.…`) ne changent pas.
 
-Pour garder une de ces cibles, donnez la même valeur à `ssh-proxy`, `rdp-vnc-proxy`, `database-proxy` et `password-vault`. Avec Docker Compose, une ligne dans `.env` suffit :
+Pour garder une de ces cibles, donnez la même valeur à `ssh-proxy`, `rdp-vnc-proxy`, `database-proxy`, `kubernetes-proxy` et `password-vault`. Avec Docker Compose, une ligne dans `.env` suffit :
 
 ```sh
 TARGET_ALLOWED_CIDRS=100.64.0.0/10
@@ -117,7 +117,7 @@ Un client SSH ne reçoit plus le texte de l'erreur réseau (« connection refuse
 - **Mettez à jour dans cet ordre : Vault, tous les SSH Proxy, Session Broker, Gateway, Admin UI.** Un nouveau Broker devant un ancien Vault refuse **toute** connexion SSH, même sans politique. Devant un ancien proxy, il refuse les comptes qui ont une politique.
 - **N'enregistrez pas de politique avant la fin de la mise à jour** : un ancien Broker l'ignore, et la session s'ouvre sans elle.
 - La migration `017_command_policy.sql` ajoute au Vault une colonne avec valeur par défaut (tout est permis). Rien ne change pour les comptes existants.
-- Avant de mettre un `deny` sur un compte, prévenez ses opérateurs : complétion, historique, éditeurs et lettres accentuées ne passent plus. Voir [Politique de commande SSH](../administration/privileged-accounts.md#politique-de-commande-ssh-adr-0228).
+- Avant de mettre un `deny` sur un compte, prévenez ses opérateurs : complétion, historique, éditeurs et lettres accentuées ne passent plus. Voir [Politique de commande](../administration/privileged-accounts.md#politique-de-commande-adr-0228).
 
 ## ADR-0227 — le journal d'audit peut partir vers un SIEM
 
@@ -208,3 +208,22 @@ Même ordre, et `mongodb=…` à ajouter aux deux mêmes variables ; sans cela, 
 ## ADR-0237 (j) — clients natifs SQL Server
 
 Même ordre, et `sqlserver=…` à ajouter aux deux mêmes variables ; sans cela, rien ne change. Le fichier Compose `docker-compose.native-database.yml` publie aussi ce port (`11433`).
+
+## ADR-0238 (a) — shell dans un pod Kubernetes
+
+Rien ne change tant que vous n'allumez pas le service. Pour l'allumer : émettez le certificat `kubernetes-proxy`, mettez à jour `password-vault` (migration 023), `audit-service` et `command-recorder`, démarrez `kubernetes-proxy`, puis `session-broker`, `api-gateway` et les consoles. Dans un autre ordre, la connexion est refusée ; rien ne s'ouvre à moitié. Les variables sont dans [la configuration](configuration.md).
+
+La migration ne touche aucun compte existant. Un ancien Vault remis en service après elle ne connaît pas ce protocole : désactivez ces comptes avant de revenir en arrière.
+
+## ADR-0238 (b) — choix du pod par étiquettes
+
+Aucune migration, aucune variable. Mettez à jour `password-vault`, `kubernetes-proxy`, `api-gateway`, puis les consoles, **avant** d'enregistrer un compte par étiquettes. Un composant resté en arrière refuse ces comptes ou ces sessions ; il n'ouvre rien à leur place. Les comptes qui nomment leur pod ne changent pas.
+
+Avant de revenir en arrière, désactivez les comptes par étiquettes : l'ancien Vault ne sait pas les lire.
+
+## ADR-0238 (c) — politiques de commande dans un pod
+
+- **Donnez `SESSION_BROKER_URL` au Kubernetes Proxy**, et ouvrez-lui l'accès au Session Broker. Le fichier Compose livré le fait. Sans cela, toute ligne sous `review` est refusée ; rien d'autre ne change.
+- **Mettez à jour le Vault en dernier**, après `audit-service`, `kubernetes-proxy` et `session-broker` : lui seul permet de poser une politique sur un compte Kubernetes. Un proxy ancien ferait refuser la connexion à ces comptes.
+- Aucune migration. Les comptes sans politique ne changent pas.
+- **Avant de revenir en arrière, retirez ces politiques.** Un ancien Session Broker ne les lit pas : les sessions s'ouvriraient sans elles.

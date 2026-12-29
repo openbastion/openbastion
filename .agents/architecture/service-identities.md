@@ -2,7 +2,7 @@
 
 Le graphe d'appels entre services. La source de vérité des appelants autorisés est le `internal/interfaces/callers.go` de chaque service ; ce schéma la résume.
 
-Les noms de service sont ceux des SAN URI `spiffe://<domaine>/<service>` : `api-gateway`, `authentication`, `authorization`, `session-broker`, `workflow-service`, `ssh-proxy`, `password-vault`, `audit-service`, `command-recorder`, `video-recorder`, `seaweedfs`, `postgres`, `rdp-vnc-proxy`, `database-proxy` et `admin-cli`. `postgres` est un certificat serveur seulement : PostgreSQL n'appelle personne, et chaque service le vérifie par ce nom (`sslmode=verify-full`, ADR-0189).
+Les noms de service sont ceux des SAN URI `spiffe://<domaine>/<service>` : `api-gateway`, `authentication`, `authorization`, `session-broker`, `workflow-service`, `ssh-proxy`, `password-vault`, `audit-service`, `command-recorder`, `video-recorder`, `seaweedfs`, `postgres`, `rdp-vnc-proxy`, `database-proxy`, `kubernetes-proxy` et `admin-cli`. `postgres` est un certificat serveur seulement : PostgreSQL n'appelle personne, et chaque service le vérifie par ce nom (`sslmode=verify-full`, ADR-0189).
 
 ```
 utilisateur ──HTTP──► api-gateway ──► authentication (login, verify, profil de l'appelant ; ADR-0163)
@@ -23,7 +23,7 @@ session-broker ──mTLS──► workflow-service (création idempotente, list
                ├──────► audit-service (emit-event)
                └──────► ssh-proxy (establish-session)
 ssh-proxy ──► password-vault (fetch-credential) · audit-service · command-recorder
-ssh-proxy ──► session-broker (revue d'une commande, ADR-0228 (c))
+ssh-proxy, kubernetes-proxy ──► session-broker (revue d'une commande, ADR-0228 (c), ADR-0238)
 password-vault, command-recorder ──► authorization
 authorization, authentication, password-vault ──► session-broker (reevaluate-sessions, ADR-0223)
 command-recorder, video-recorder ──► audit-service
@@ -33,12 +33,14 @@ video-recorder ──► authorization · seaweedfs (S3/mTLS)
 rdp-vnc-proxy ──► video-recorder (flux gRPC)
 session-broker, api-gateway ──► database-proxy (establish-session et revoke-session ; atelier, ADR-0237)
 database-proxy ──► password-vault (fetch-credential) · audit-service · command-recorder
+session-broker, api-gateway ──► kubernetes-proxy (establish-session et revoke-session ; terminal, ADR-0238)
+kubernetes-proxy ──► password-vault (fetch-credential) · audit-service · command-recorder
 admin-cli ──► authentication (création utilisateur) · audit-service (vérification chaîne)
 ```
 
 **Sous mTLS, un service interne écoute sur `/run/openbastion/<service>/internal.sock` (gRPC du Video Recorder : `grpc.sock`), et n'ouvre un port que si `PORT` le demande (ADR-0235).** Ajouter un appelant dans `callers.go` demande son montage dans `deploy/docker-compose/docker-compose.yml` : `TestCompose_AServiceReachesOnlyTheSocketsOfThoseThatAdmitIt` compare les deux.
 
-Ports habituels, pris par défaut avec `INTERNAL_TLS=disabled` : Gateway 8080, Vault 8081, Audit 8082, Authorization 8083, Broker 8084, SSH Proxy 8085 (API) + 2222 (SSH), Authentication 8086, Command Recorder 8087, Video Recorder HTTP 8088/gRPC 8089, RDP/VNC Proxy 8090, Workflow Service 8091, Database Proxy 8092, SeaweedFS S3/TLS 8333, PostgreSQL 5432 (TLS 1.3 seul sur le réseau, ADR-0189). La source de vérité des appelants autorisés est `callers.go`, pas ce schéma.
+Ports habituels, pris par défaut avec `INTERNAL_TLS=disabled` : Gateway 8080, Vault 8081, Audit 8082, Authorization 8083, Broker 8084, SSH Proxy 8085 (API) + 2222 (SSH), Authentication 8086, Command Recorder 8087, Video Recorder HTTP 8088/gRPC 8089, RDP/VNC Proxy 8090, Workflow Service 8091, Database Proxy 8092, Kubernetes Proxy 8093, SeaweedFS S3/TLS 8333, PostgreSQL 5432 (TLS 1.3 seul sur le réseau, ADR-0189). La source de vérité des appelants autorisés est `callers.go`, pas ce schéma.
 
 ## Workflow Service (ADR-0138)
 
@@ -48,6 +50,6 @@ Ports habituels, pris par défaut avec `INTERNAL_TLS=disabled` : Gateway 8080, V
 - Gateway : seul `api-gateway` appelle les routes internes de gestion de hiérarchie.
 - Session Broker : seul `session-broker` appelle les routes internes de création idempotente, de lecture de file et de décision d'approbation ; le dispatch est alimenté par son outbox durable.
 - Session Broker, `POST /internal/v1/reevaluate-sessions` (ADR-0223) : `authorization` pour `policy`, `authentication` pour `user`, `password-vault` pour `account`, et rien d'autre ; l'appel ne porte aucune décision et n'est jamais nécessaire à l'émetteur.
-- Session Broker, `/internal/v1/command-reviews` (ADR-0228 (c)) : `ssh-proxy` seul demande, réclame et abandonne la revue d'une ligne ; `/command-reviews` : `api-gateway` seul. Le proxy n'appelle jamais le Workflow Service, et la consommation d'une approbation est réservée à `session-broker`.
+- Session Broker, `/internal/v1/command-reviews` (ADR-0228 (c)) : `ssh-proxy` et `kubernetes-proxy` seuls demandent, réclament et abandonnent la revue d'une ligne, chacun pour ses propres sessions ; `/command-reviews` : `api-gateway` seul. Le proxy n'appelle jamais le Workflow Service, et la consommation d'une approbation est réservée à `session-broker`.
 - Command Recorder, `GET /recorder/v1/sessions/{id}/reviewed-lines` : `api-gateway` seul, sous le droit `command-review:account:{id}`.
 - Aucun accès SQL inter-service ; chaque service garde sa propre base.

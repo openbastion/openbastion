@@ -23,6 +23,7 @@ import (
 	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/cmdpolicy/judge"
 	"github.com/openbastion/openbastion/pkg/hostkey/sshcert"
+	"github.com/openbastion/openbastion/pkg/kubetarget"
 	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/application"
@@ -105,6 +106,8 @@ type onboardAccountRequest struct {
 	SSHAuthentication string `json:"sshAuthentication"`
 	// DatabaseName: the database a postgresql account opens (ADR-0237); refused for any other.
 	DatabaseName string `json:"databaseName"`
+	// Kubernetes: the cluster and the container of a kubernetes account (ADR-0238); refused for any other.
+	Kubernetes *kubetarget.Target `json:"kubernetes"`
 }
 
 func (s *HTTPServer) handleOnboardAccount(w http.ResponseWriter, r *http.Request) {
@@ -116,7 +119,7 @@ func (s *HTTPServer) handleOnboardAccount(w http.ResponseWriter, r *http.Request
 	err := s.svc.OnboardPinned(r.Context(), req.ActorRoles, application.OnboardInput{ID: req.ID, Name: req.Name, Username: req.Username,
 		TargetHost: req.TargetHost, Protocol: req.Protocol, Policy: domain.RotationPolicy(req.RotationPolicy), InitialSecret: req.InitialSecret,
 		ReconciliationAccountID: req.ReconciliationAccountID, HostKey: req.HostKey, RotationIntervalDays: req.RotationIntervalDays,
-		ApprovalRequired: req.ApprovalRequired, SSHAuthentication: req.SSHAuthentication, DatabaseName: req.DatabaseName})
+		ApprovalRequired: req.ApprovalRequired, SSHAuthentication: req.SSHAuthentication, DatabaseName: req.DatabaseName, Kubernetes: req.Kubernetes})
 	if err != nil {
 		writeAdminError(w, "onboarding account "+req.ID, err)
 		return
@@ -208,9 +211,10 @@ func writeAdminError(w http.ResponseWriter, what string, err error) {
 		errors.Is(err, domain.ErrRotationInProgress), errors.Is(err, application.ErrRotationOff),
 		// What the target answered: an administrator configured it, and needs it to act.
 		errors.Is(err, application.ErrRotationRefused), errors.Is(err, application.ErrRotationUnverified),
-		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, domain.ErrInvalidShadowPolicy), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH),
+		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, domain.ErrInvalidShadowPolicy), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH), errors.Is(err, application.ErrNoShell),
 		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, application.ErrKerberosNeedsName), errors.Is(err, sshtunnel.ErrInvalidPolicy), errors.Is(err, cmdpolicy.ErrInvalidPolicy), errors.Is(err, judge.ErrInvalidTrial),
-		errors.Is(err, domain.ErrInvalidDatabaseName), errors.Is(err, domain.ErrInvalidDatabaseMode), errors.Is(err, application.ErrNotDatabase):
+		errors.Is(err, domain.ErrInvalidDatabaseName), errors.Is(err, domain.ErrInvalidDatabaseMode), errors.Is(err, application.ErrNotDatabase),
+		errors.Is(err, kubetarget.ErrInvalid), errors.Is(err, kubetarget.ErrInvalidToken), errors.Is(err, application.ErrBadClusterAddress), errors.Is(err, application.ErrNotKubernetes):
 		msg = err.Error()
 	default:
 		status, msg = http.StatusServiceUnavailable, "a dependency of the Vault is unavailable: nothing was changed, try again shortly"
@@ -244,9 +248,10 @@ func adminErrorStatus(err error) int {
 	case errors.Is(err, domain.ErrAlreadyExists):
 		return http.StatusConflict
 	case errors.Is(err, application.ErrBadSSHAuthentication), errors.Is(err, application.ErrErasureNotConfirmed), errors.Is(err, sshcert.ErrAccountID), errors.Is(err, application.ErrBadHostKey), errors.Is(err, application.ErrBadTLSPin), errors.Is(err, application.ErrBadTargetDomain), errors.Is(err, application.ErrUnsupportedProtocol), errors.Is(err, application.ErrBadRotationInterval),
-		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, domain.ErrInvalidShadowPolicy), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH),
+		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, domain.ErrInvalidShadowPolicy), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH), errors.Is(err, application.ErrNoShell),
 		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, sshtunnel.ErrInvalidPolicy), errors.Is(err, cmdpolicy.ErrInvalidPolicy), errors.Is(err, judge.ErrInvalidTrial),
-		errors.Is(err, domain.ErrInvalidDatabaseName), errors.Is(err, domain.ErrInvalidDatabaseMode), errors.Is(err, application.ErrNotDatabase):
+		errors.Is(err, domain.ErrInvalidDatabaseName), errors.Is(err, domain.ErrInvalidDatabaseMode), errors.Is(err, application.ErrNotDatabase),
+		errors.Is(err, kubetarget.ErrInvalid), errors.Is(err, kubetarget.ErrInvalidToken), errors.Is(err, application.ErrBadClusterAddress), errors.Is(err, application.ErrNotKubernetes):
 		return http.StatusBadRequest
 	case errors.Is(err, application.ErrAccessDenied):
 		return http.StatusForbidden
@@ -324,6 +329,8 @@ type fetchCredentialResponse struct {
 	// The database of the account, and whether a session may write to it (ADR-0237).
 	DatabaseName string `json:"database_name,omitempty"`
 	DatabaseMode string `json:"database_mode,omitempty"`
+	// The cluster and the container of a Kubernetes account (ADR-0238).
+	Kubernetes *kubetarget.Target `json:"kubernetes,omitempty"`
 }
 
 func (s *HTTPServer) handleFetchCredential(w http.ResponseWriter, r *http.Request) {
@@ -377,6 +384,7 @@ func (s *HTTPServer) handleFetchCredential(w http.ResponseWriter, r *http.Reques
 	if d.DatabaseName != "" {
 		response.DatabaseName, response.DatabaseMode = d.DatabaseName, d.DatabaseMode
 	}
+	response.Kubernetes = d.Kubernetes
 	if d.Kerberos != nil {
 		response.KerberosRealm, response.WindowsLogonDomain, response.KerberosKDCs = d.Kerberos.Realm, d.Kerberos.WindowsLogonDomain, d.Kerberos.KDCs
 	}
@@ -425,7 +433,7 @@ type accountResponse struct {
 	BrowserSFTPPolicy domain.BrowserSFTPPolicy `json:"browserSftpPolicy"`
 	// SSHTunnelPolicy: exact account-scoped TCP destinations allowed for local SSH forwarding (ADR-0204).
 	SSHTunnelPolicy sshtunnel.Policy `json:"sshTunnelPolicy"`
-	// CommandPolicy: which commands of an SSH session are permitted, signalled or refused (ADR-0228).
+	// CommandPolicy: which commands of an SSH or Kubernetes session are permitted, signalled or refused (ADR-0228).
 	CommandPolicy cmdpolicy.Policy `json:"commandPolicy"`
 	// Kerberos: the realm and KDCs of an RDP account that authenticates with Kerberos alone
 	// (ADR-0100); absent: NTLMv2.
@@ -437,6 +445,8 @@ type accountResponse struct {
 	// DatabaseName and DatabaseMode of an account that opens a database (ADR-0237); absent: it opens none.
 	DatabaseName string `json:"databaseName,omitempty"`
 	DatabaseMode string `json:"databaseMode,omitempty"`
+	// Kubernetes: the cluster and the container of a kubernetes account (ADR-0238); absent: another protocol.
+	Kubernetes *kubetarget.Target `json:"kubernetes,omitempty"`
 }
 
 // toAccountResponse is the single place that maps domain.PrivilegedAccount
@@ -454,7 +464,7 @@ func (s *HTTPServer) toAccountResponse(a *domain.PrivilegedAccount) accountRespo
 		HostKey: a.HostKey, HostKeyFingerprint: application.HostKeyFingerprint(a.HostKey),
 		TLSCertificateSHA256: a.TLSCertificateSHA256, TargetDomain: a.TargetDomain,
 		RotationIntervalDays: a.RotationIntervalDays, NextRotationAt: a.RotationDueAt(), RotationFailures: a.RotationFailures, RotationOwedSince: a.RotationOwedSince,
-		ApprovalRequired: a.ApprovalRequired, ScreenProfile: a.ScreenProfile, BrowserSFTPPolicy: a.BrowserSFTPPolicy, SSHTunnelPolicy: a.SSHTunnelPolicy, CommandPolicy: a.CommandPolicy, Kerberos: a.Kerberos,
+		ApprovalRequired: a.ApprovalRequired, ScreenProfile: a.ScreenProfile, BrowserSFTPPolicy: a.BrowserSFTPPolicy, SSHTunnelPolicy: a.SSHTunnelPolicy, CommandPolicy: a.CommandPolicy, Kerberos: a.Kerberos, Kubernetes: a.Kubernetes,
 	}
 	if a.Protocol == "ssh" {
 		out.SSHAuthentication, out.SSHAuthorityLine = a.SSHAuthentication, s.svc.SSHAuthorityLine(a)
@@ -501,6 +511,14 @@ func (s *HTTPServer) handleAccountItem(w http.ResponseWriter, r *http.Request) {
 	}
 	if accountID, ok := strings.CutSuffix(id, "/database-mode"); ok {
 		s.handleSetDatabaseMode(w, r, accountID)
+		return
+	}
+	if accountID, ok := strings.CutSuffix(id, "/kubernetes-authority"); ok {
+		s.handleSetKubernetesAuthority(w, r, accountID)
+		return
+	}
+	if accountID, ok := strings.CutSuffix(id, "/kubernetes-node-access"); ok {
+		s.handleSetKubernetesNodeAccess(w, r, accountID)
 		return
 	}
 	if accountID, ok := strings.CutSuffix(id, "/shadow-policy"); ok {
@@ -822,6 +840,67 @@ func (s *HTTPServer) handleSetDatabaseMode(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeJSON(w, map[string]string{"databaseMode": req.DatabaseMode})
+}
+
+// -- PUT /vault/v1/accounts/{id}/kubernetes-authority and /kubernetes-node-access (ADR-0238) --
+
+type setKubernetesAuthorityRequest struct {
+	Authority  string   `json:"certificateAuthority"`
+	ServerName string   `json:"serverName"`
+	ActorRoles []string `json:"actorRoles"`
+	ActorID    string   `json:"actorId"`
+}
+
+func (s *HTTPServer) handleSetKubernetesAuthority(w http.ResponseWriter, r *http.Request, accountID string) {
+	var req setKubernetesAuthorityRequest
+	if !decodeSetting(w, r, &req, "the body requires certificateAuthority and serverName") {
+		return
+	}
+	target, err := s.svc.SetKubernetesAuthority(r.Context(), req.ActorID, req.ActorRoles, accountID, req.Authority, req.ServerName)
+	if err != nil {
+		writeAdminError(w, "pinning the cluster of account "+accountID, err)
+		return
+	}
+	writeJSON(w, map[string]string{"certificateAuthority": target.Authority, "serverName": target.ServerName})
+}
+
+type setKubernetesNodeAccessRequest struct {
+	Allowed    *bool    `json:"nodeAccessAllowed"`
+	ActorRoles []string `json:"actorRoles"`
+	ActorID    string   `json:"actorId"`
+}
+
+func (s *HTTPServer) handleSetKubernetesNodeAccess(w http.ResponseWriter, r *http.Request, accountID string) {
+	const need = "the body requires nodeAccessAllowed, true or false"
+	var req setKubernetesNodeAccessRequest
+	if !decodeSetting(w, r, &req, need) {
+		return
+	}
+	if req.Allowed == nil {
+		http.Error(w, need, http.StatusBadRequest)
+		return
+	}
+	target, err := s.svc.SetKubernetesNodeAccess(r.Context(), req.ActorID, req.ActorRoles, accountID, *req.Allowed)
+	if err != nil {
+		writeAdminError(w, "setting the node access of account "+accountID, err)
+		return
+	}
+	writeJSON(w, map[string]bool{"nodeAccessAllowed": target.NodeAccess})
+}
+
+// decodeSetting reads the body of a PUT that sets one thing of an account, or answers.
+func decodeSetting(w http.ResponseWriter, r *http.Request, into any, need string) bool {
+	if r.Method != http.MethodPut {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return false
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(into); err != nil {
+		http.Error(w, need, http.StatusBadRequest)
+		return false
+	}
+	return true
 }
 
 // -- PUT /vault/v1/accounts/{id}/command-policy (ADR-0228) --------------------------

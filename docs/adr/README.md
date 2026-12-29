@@ -409,7 +409,7 @@ Ouvrir un shell enregistré dans un conteneur, sans donner l'API du cluster.
 
 | Ordre | ID | Titre | Statut |
 |---|---|---|---|
-| 1 | [ADR-0238](0238-un-shell-dans-un-pod-kubernetes-s-ouvre-par-un-proxy-qui-n-envoie-que-cela.md) | Un shell dans un pod Kubernetes s'ouvre par un proxy dédié, qui n'envoie rien d'autre au cluster | Accepté |
+| 1 | [ADR-0238](0238-un-shell-dans-un-pod-kubernetes-s-ouvre-par-un-proxy-qui-n-envoie-que-cela.md) | Un shell dans un pod Kubernetes s'ouvre par un proxy dédié, qui n'envoie rien d'autre au cluster | Accepté, mis en œuvre : (a), (b) et (c) |
 
 ## Index numérique
 
@@ -654,4 +654,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0235](0235-les-services-d-une-meme-machine-se-parlent-par-sockets-unix-sous-mtls.md) | Sur une même machine, les services se parlent par sockets Unix sous mTLS ; le port TCP se demande par son nom | Accepté | Communication entre services |
 | [ADR-0236](0236-une-politique-qui-donne-un-acces-peut-porter-des-conditions.md) | Une politique qui donne un accès peut porter des conditions : horaire, réseau, second facteur | Accepté, mis en œuvre | Invariants de sécurité transverses |
 | [ADR-0237](0237-une-base-de-donnees-s-interroge-depuis-la-console-et-le-proxy-parle-seul-a-la-cible.md) | Une base de données s'interroge depuis la console : le navigateur envoie une requête, et seul le Database Proxy parle à la cible | Accepté | Proxy base de données |
-| [ADR-0238](0238-un-shell-dans-un-pod-kubernetes-s-ouvre-par-un-proxy-qui-n-envoie-que-cela.md) | Un shell dans un pod Kubernetes s'ouvre par un proxy dédié, qui n'envoie rien d'autre au cluster | Accepté | Proxy Kubernetes |
+| [ADR-0238](0238-un-shell-dans-un-pod-kubernetes-s-ouvre-par-un-proxy-qui-n-envoie-que-cela.md) | Un shell dans un pod Kubernetes s'ouvre par un proxy dédié, qui n'envoie rien d'autre au cluster | Accepté, mis en œuvre : (a), (b) et (c) | Proxy Kubernetes |

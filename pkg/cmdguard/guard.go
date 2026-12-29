@@ -1,4 +1,4 @@
-package sshcodec
+package cmdguard
 
 import (
 	"bytes"
@@ -17,14 +17,14 @@ import (
 	"github.com/openbastion/openbastion/pkg/proxycore"
 )
 
-// CommandAuditor writes the events of a command policy (ADR-0228 § 9).
-type CommandAuditor interface {
+// Auditor writes the events of a command policy (ADR-0228 § 9).
+type Auditor interface {
 	EmitEventWithDetails(ctx context.Context, actorID, action, resourceType, resourceID string, details map[string]string, success bool) error
 }
 
-// CommandLines is what the guard needs of the Recording Tap: each byte is recorded as before, and
+// Lines is what the guard needs of the Recording Tap: each byte is recorded as before, and
 // the line it submits comes back to be judged.
-type CommandLines interface {
+type Lines interface {
 	Keystroke(b byte) (line proxycore.SubmittedLine, submitted bool, err error)
 	Pending() int
 	LastWord() int
@@ -32,12 +32,12 @@ type CommandLines interface {
 	RecordEvent(ctx context.Context, event string) error
 }
 
-// CommandPolicy is the command policy of a session (ADR-0228), frozen when it was connected.
-type CommandPolicy struct {
+// Policy is the command policy of a session (ADR-0228), frozen when it was connected.
+type Policy struct {
 	Policy  cmdpolicy.Policy
-	Audit   CommandAuditor
-	ActorID string          // whose session it is, from the Session Broker
-	Reviews CommandReviewer // mandatory for a policy with "review"
+	Audit   Auditor
+	ActorID string   // whose session it is, from the Session Broker
+	Reviews Reviewer // mandatory for a policy with "review"
 }
 
 const (
@@ -46,6 +46,11 @@ const (
 	// refusalQuiet is the silence that ends what follows a refusal: the rest of a paste comes
 	// faster, a person who reads the refusal does not.
 	refusalQuiet = 250 * time.Millisecond
+
+	// resizeAfterEnter is how long a resize waits for the line before it to be read, and resizeSettle how
+	// long the target may take to learn of a resize: nothing says when it did.
+	resizeAfterEnter = 100 * time.Millisecond
+	resizeSettle     = time.Second
 
 	// interruptSettle is how long a shell is left alone after Ctrl-C, to be done with it.
 	interruptSettle = 100 * time.Millisecond
@@ -56,26 +61,29 @@ const (
 // unfollowedKeys is why a line could not be read under a policy that only signals.
 const unfollowedKeys = "keys the proxy cannot follow were used"
 
+// resizedWithin is why else: a shell may have lost the beginning of the line (see write).
+const resizedWithin = "the terminal changed size while the line was typed"
+
 // eraseLine empties the line of a shell wherever its cursor is, without running it: Ctrl-U,
 // Ctrl-E, Ctrl-U. The first Ctrl-U also ends a chord or a search the shell was in; under a
 // blocking policy the cursor is at the end already.
 var eraseLine = []byte{ctrlU, 0x05, ctrlU}
 
-// commandGuardNotice is what the operator reads when a session opens under a blocking policy.
-const commandGuardNotice = "\r\nopenbastion: a command policy applies to this account. " +
+// Notice is what the operator reads when a session opens under a blocking policy.
+const Notice = "\r\nopenbastion: a command policy applies to this account. " +
 	"Completion, history, cursor keys, letters outside ASCII and full-screen programs are off; a line the proxy cannot read is refused.\r\n"
 
-// commandGuard stands between the operator and the target of a session under a command policy. It
-// is the only writer of the operator's keys, and is used under serializedSSHInput's lock.
-type commandGuard struct {
+// Guard stands between the operator and the target of a session under a command policy. It
+// is the only writer of the operator's keys, and is used under Input's lock.
+type Guard struct {
 	ctx       context.Context
-	policy    CommandPolicy
+	policy    Policy
 	digest    string
 	sessionID string
 	accountID string
 	blocking  bool
 	judge     *judge.Judge
-	lines     CommandLines
+	lines     Lines
 	operator  io.Writer
 	now       func() time.Time
 
@@ -89,11 +97,15 @@ type commandGuard struct {
 	interrupted     bool // Ctrl-C is the last thing sent
 	interruptedAt   time.Time
 	pause           func(time.Duration)
-	interruptedLine bool   // the line being typed is the first since Ctrl-C
-	shield          bool   // the line at the target begins with a space the operator did not type
-	everInterrupted bool   // a Ctrl-C was sent in this session
-	begun           bool   // a part of the line being typed is at the target
-	typed           []byte // its keys, erasures included, under a blocking policy
+	interruptedLine bool      // the line being typed is the first since Ctrl-C
+	shield          bool      // the line at the target begins with a space the operator did not type
+	everInterrupted bool      // a Ctrl-C was sent in this session
+	begun           time.Time // when the first part of the line being typed was sent; zero if none was
+	typed           []byte    // its keys, erasures included, under a blocking policy
+
+	sizing    sync.Mutex // no resize between the decision on a line and its Enter; taken after lock
+	resizedAt time.Time
+	enteredAt time.Time
 
 	lock  sync.Locker     // of the operator's input: write and the others run under it
 	held  *heldLine       // the line another person is deciding of; nothing is sent meanwhile
@@ -103,28 +115,37 @@ type commandGuard struct {
 	reviewEvery, reviewFor time.Duration
 }
 
-// newCommandGuard returns nil when the policy changes nothing to a session, and an error when it
-// cannot be applied: the session must then not start.
-func (c *Codec) newCommandGuard(ctx context.Context, operator io.Writer) (*commandGuard, error) {
+// Session is a session under a command policy.
+type Session struct {
+	SessionID, AccountID string
+	// Recorder is the Recording Tap of the session; one that is not Lines cannot serve a policy.
+	Recorder io.Writer
+	Commands Policy
+}
+
+// New returns nil when the policy changes nothing to a session, and an error when it cannot be
+// applied: the session must then not start. The guard tells the operator what it refuses through
+// operator, which must bear being written to by several goroutines (see SyncWriter).
+func New(ctx context.Context, operator io.Writer, c Session) (*Guard, error) {
 	policy, err := c.Commands.Policy.Normalized()
 	if err != nil {
-		return nil, fmt.Errorf("sshcodec: the command policy of the account: %w", err)
+		return nil, fmt.Errorf("cmdguard: the command policy of the account: %w", err)
 	}
 	if policy.Inert() {
 		return nil, nil
 	}
-	lines, ok := c.Recorder.(CommandLines)
+	lines, ok := c.Recorder.(Lines)
 	if !ok || c.Commands.Audit == nil || c.Commands.ActorID == "" || c.SessionID == "" || c.AccountID == "" {
-		return nil, errors.New("sshcodec: a command policy needs the recording tap, the audit, and the actor, session and account it is for")
+		return nil, errors.New("cmdguard: a command policy needs the recording tap, the audit, and the actor, session and account it is for")
 	}
 	if policy.Reviews() && c.Commands.Reviews == nil {
-		return nil, errors.New("sshcodec: a command policy with a review needs the Session Broker")
+		return nil, errors.New("cmdguard: a command policy with a review needs the Session Broker")
 	}
 	digest, err := policy.Digest()
 	if err != nil {
 		return nil, err
 	}
-	g := &commandGuard{ctx: ctx, policy: c.Commands, digest: digest, sessionID: c.SessionID, accountID: c.AccountID,
+	g := &Guard{ctx: ctx, policy: c.Commands, digest: digest, sessionID: c.SessionID, accountID: c.AccountID,
 		blocking: policy.Blocking(), judge: judge.New(policy), lines: lines, operator: operator, now: time.Now, pause: time.Sleep, lock: new(sync.Mutex), reviewEvery: reviewPoll, reviewFor: reviewLimit}
 	g.policy.Policy = policy
 	return g, nil
@@ -133,7 +154,7 @@ func (c *Codec) newCommandGuard(ctx context.Context, operator io.Writer) (*comma
 // write passes the operator's keys on to the target. A byte that submits a line is held until the
 // line is recorded, judged, and signalled if need be. An error ends the session: the recorder did
 // not acknowledge a line (ADR-0008), or the target is gone.
-func (g *commandGuard) write(p []byte, target io.Writer) error {
+func (g *Guard) write(p []byte, target io.Writer) error {
 	if g.held != nil {
 		return g.whileHeld(p, target)
 	}
@@ -196,7 +217,7 @@ func (g *commandGuard) write(p []byte, target io.Writer) error {
 		}
 		if b == ctrlC {
 			g.judge.Reset()
-			g.begun, g.typed = false, g.typed[:0]
+			g.newLine()
 			g.interruptedLine = true
 		}
 		if b == ctrlC || b == ctrlU {
@@ -207,24 +228,16 @@ func (g *commandGuard) write(p []byte, target io.Writer) error {
 			g.interruptedLine = false
 			inConstruct := g.judge.Open() && !line.Secret
 			begun := g.begun
-			keepsMore := begun && g.mayKeepMore(line)
-			g.begun, g.typed = false, g.typed[:0]
-			refusal, review := g.submitted(line, afterInterrupt, inConstruct)
-			if refusal != "" {
-				return g.refuse(refusal, inConstruct, begun, target)
-			}
-			if keepsMore {
-				g.shield = g.shield || g.everInterrupted
-				out = append(append(out[:0], g.discardKeys()...), line.Text...)
-			}
-			if review != nil {
-				g.hold(&heldLine{review: *review, keys: append(out, send...), inConstruct: inConstruct, begun: begun}, target)
-				return g.whileHeld(p[i+1:], target)
-			}
-			if err := g.send(append(out, send...), target); err != nil {
+			keepsMore := !begun.IsZero() && g.mayKeepMore(line)
+			review, err := g.enter(line, append(out, send...), keepsMore, afterInterrupt, inConstruct, target)
+			if err != nil || g.dropping {
 				return err
 			}
-			out, g.shield = out[:0], false
+			if review != nil {
+				g.hold(review, target)
+				return g.whileHeld(p[i+1:], target)
+			}
+			out = out[:0]
 			continue
 		}
 		out = append(out, send...)
@@ -235,12 +248,48 @@ func (g *commandGuard) write(p []byte, target io.Writer) error {
 	if ring {
 		_, _ = g.operator.Write([]byte{0x07})
 	}
-	g.begun = g.begun || len(out) > 0
+	if g.begun.IsZero() && len(out) > 0 {
+		g.begun = g.now()
+	}
 	return g.send(out, target)
 }
 
+// enter decides of a line that was submitted, whose keys that the target does not have yet end with Enter,
+// and sends them, or refuses the line, or returns it to be held for its review.
+func (g *Guard) enter(line proxycore.SubmittedLine, keys []byte, keepsMore, afterInterrupt, inConstruct bool, target io.Writer) (*heldLine, error) {
+	g.sizing.Lock()
+	defer g.sizing.Unlock()
+	begun := g.begun
+	losesSome := g.blocking && g.lost(begun) && (!line.Secret || g.losesRefused())
+	refusal, review := g.submitted(line, afterInterrupt, inConstruct)
+	g.newLine()
+	if refusal != "" {
+		return nil, g.refuse(refusal, inConstruct, !begun.IsZero(), target)
+	}
+	enter := keys[len(keys)-1]
+	switch {
+	case keepsMore:
+		g.shield = g.shield || g.everInterrupted
+		keys = append(append(g.discardKeys(), line.Text...), enter)
+	case losesSome:
+		keys = g.retyped(line.Text, enter)
+	}
+	if review != nil {
+		return &heldLine{review: *review, text: line.Text, keys: keys, inConstruct: inConstruct, begun: begun}, nil
+	}
+	err := g.send(keys, target)
+	g.shield, g.enteredAt = false, g.now()
+	return nil, err
+}
+
+// retyped is a line that the target may have lost a part of, typed again whole.
+func (g *Guard) retyped(text string, enter byte) []byte {
+	g.shield = g.shield || g.everInterrupted
+	return append(append(bytes.Clone(g.eraseKeys()), text...), enter)
+}
+
 // send gives accepted keys to the target.
-func (g *commandGuard) send(keys []byte, target io.Writer) error {
+func (g *Guard) send(keys []byte, target io.Writer) error {
 	if len(keys) == 0 {
 		return nil
 	}
@@ -255,7 +304,7 @@ func (g *commandGuard) send(keys []byte, target io.Writer) error {
 // Ctrl-C kept what was typed: the line is erased. And bash 5.2, interrupted while it handles a key,
 // runs the next line without its first character, however long one waits: "xreboot" would run
 // "reboot". The line therefore begins with a space, whose loss changes nothing.
-func (g *commandGuard) ready(target io.Writer) error {
+func (g *Guard) ready(target io.Writer) error {
 	if !g.interrupted {
 		return nil
 	}
@@ -267,15 +316,15 @@ func (g *commandGuard) ready(target io.Writer) error {
 }
 
 // shielded says whether the line begins, or will, with the space that ready puts there.
-func (g *commandGuard) shielded() bool { return g.shield || g.interrupted }
+func (g *Guard) shielded() bool { return g.shield || g.interrupted }
 
 // erase empties the line at the target.
-func (g *commandGuard) erase(target io.Writer) error {
+func (g *Guard) erase(target io.Writer) error {
 	_, err := target.Write(g.eraseKeys())
 	return err
 }
 
-func (g *commandGuard) eraseKeys() []byte {
+func (g *Guard) eraseKeys() []byte {
 	if g.shield {
 		return append(bytes.Clone(eraseLine), ' ')
 	}
@@ -287,12 +336,12 @@ func (g *commandGuard) eraseKeys() []byte {
 // Ctrl-U once a shell has started and ended its editor meanwhile. Only an interrupt character throws
 // that away. Ctrl-Z rather than Ctrl-C: a shell ignores it, and a program that was running is
 // suspended, not killed. The line is erased before it too: some command lines take Ctrl-Z as Enter.
-func (g *commandGuard) discard(target io.Writer) error {
+func (g *Guard) discard(target io.Writer) error {
 	_, err := target.Write(g.discardKeys())
 	return err
 }
 
-func (g *commandGuard) discardKeys() []byte {
+func (g *Guard) discardKeys() []byte {
 	return append(append(bytes.Clone(eraseLine), ctrlZ), g.eraseKeys()...)
 }
 
@@ -307,7 +356,7 @@ const (
 // corrected, and that the policy would not let pass unnoticed. What is typed ahead of a shell may be
 // out of reach of the corrections that follow (see discard): the text at the target is then what was
 // typed at some moment, followed by the rest. The line is in that case thrown away and typed again.
-func (g *commandGuard) mayKeepMore(line proxycore.SubmittedLine) bool {
+func (g *Guard) mayKeepMore(line proxycore.SubmittedLine) bool {
 	last := bytes.LastIndexAny(g.typed, string([]byte{del, ctrlU}))
 	if last < 0 {
 		return false
@@ -346,6 +395,48 @@ func (g *commandGuard) mayKeepMore(line proxycore.SubmittedLine) bool {
 	return false
 }
 
+// resize runs send, which changes the size of the target's terminal. The shell of BusyBox, waiting for a key,
+// then starts its line again from nothing: "x", a resize and "reboot" run "reboot". What a line of a resize
+// lost is therefore typed again (see lost), and no resize goes with an Enter: it could overtake the line.
+func (g *Guard) resize(send func() error) error {
+	g.sizing.Lock()
+	defer g.sizing.Unlock()
+	if wait := resizeAfterEnter - g.now().Sub(g.enteredAt); wait > 0 {
+		g.pause(wait)
+	}
+	g.resizedAt = g.now()
+	return send()
+}
+
+// lost says whether the target may have lost the beginning of a line of which a part was sent at begun: its
+// terminal changed size since, or so shortly before that it may have learned of it later.
+func (g *Guard) lost(begun time.Time) bool {
+	return !begun.IsZero() && !g.resizedAt.IsZero() && !g.resizedAt.Before(begun.Add(-resizeSettle))
+}
+
+// losesRefused says whether what remains at the target of a secret that lost its beginning is refused. A
+// secret is typed again only then: a program that reads one loses nothing.
+func (g *Guard) losesRefused() bool {
+	if len(g.typed) > maxTypedKeys {
+		return true
+	}
+	for i := range g.typed {
+		var rest []byte
+		for _, b := range g.typed[i:] {
+			rest = edited(rest, b)
+		}
+		if judge.New(g.policy.Policy).Secret(string(rest)).Outcome != cmdpolicy.Allow {
+			return true
+		}
+	}
+	return false
+}
+
+// newLine forgets how the line was typed.
+func (g *Guard) newLine() {
+	g.begun, g.typed = time.Time{}, g.typed[:0]
+}
+
 // edited is a line after a key that the guard sends.
 func edited(line []byte, b byte) []byte {
 	switch {
@@ -361,7 +452,7 @@ func edited(line []byte, b byte) []byte {
 }
 
 // beforeSecret leaves nothing before a secret that the proxy types.
-func (g *commandGuard) beforeSecret(target io.Writer) error {
+func (g *Guard) beforeSecret(target io.Writer) error {
 	if err := g.ready(target); err != nil || !g.shield {
 		return err
 	}
@@ -370,7 +461,7 @@ func (g *commandGuard) beforeSecret(target io.Writer) error {
 }
 
 // interrupt sends Ctrl-C after the keys already accepted.
-func (g *commandGuard) interrupt(keys []byte, target io.Writer) error {
+func (g *Guard) interrupt(keys []byte, target io.Writer) error {
 	if err := g.send(append(keys, ctrlC), target); err != nil {
 		return err
 	}
@@ -380,7 +471,7 @@ func (g *commandGuard) interrupt(keys []byte, target io.Writer) error {
 
 // submitted decides of a line that the recorder has acknowledged. It returns why the line is
 // refused, for the operator, or the review it waits for, or nothing when it may run.
-func (g *commandGuard) submitted(line proxycore.SubmittedLine, afterInterrupt, inConstruct bool) (refusal string, review *CommandReview) {
+func (g *Guard) submitted(line proxycore.SubmittedLine, afterInterrupt, inConstruct bool) (refusal string, review *Review) {
 	if !line.Secret {
 		g.block.add(line, inConstruct)
 	}
@@ -391,6 +482,9 @@ func (g *commandGuard) submitted(line proxycore.SubmittedLine, afterInterrupt, i
 		v = g.judge.Line(line.Text)
 		if line.Unfollowed && !g.blocking {
 			v.Unreadable = unfollowedKeys
+		}
+		if !g.blocking && !g.begun.IsZero() && !g.resizedAt.Before(g.begun) && v.Unreadable == "" {
+			v.Unreadable = resizedWithin
 		}
 		if afterInterrupt && !g.blocking && v.Outcome != cmdpolicy.Alert && line.Text != "" {
 			// No space was added under this policy (see ready): what a shell may run instead counts too.
@@ -439,7 +533,7 @@ func (g *commandGuard) submitted(line proxycore.SubmittedLine, afterInterrupt, i
 
 // ruleDetails names the rule, by its rank and its program. Both come from the policy: nothing the
 // operator typed is written, since a password typed at the wrong prompt is a line too.
-func (g *commandGuard) ruleDetails(v judge.Verdict) map[string]string {
+func (g *Guard) ruleDetails(v judge.Verdict) map[string]string {
 	if v.Rule == judge.Otherwise {
 		return map[string]string{"rule": "otherwise"}
 	}
@@ -447,25 +541,25 @@ func (g *commandGuard) ruleDetails(v judge.Verdict) map[string]string {
 }
 
 // auditRefusal writes a refusal. The line does not run whether the audit answers or not.
-func (g *commandGuard) auditRefusal(details map[string]string) {
+func (g *Guard) auditRefusal(details map[string]string) {
 	_ = g.emit("session.command_refused", details, false)
 }
 
-func (g *commandGuard) emit(action string, details map[string]string, success bool) error {
+func (g *Guard) emit(action string, details map[string]string, success bool) error {
 	// A session that is being cut still says what it did not run.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(g.ctx), commandAuditTimeout)
 	defer cancel()
 	details["account_id"], details["policy_sha256"] = g.accountID, g.digest
 	err := g.policy.Audit.EmitEventWithDetails(ctx, g.policy.ActorID, action, "session", g.sessionID, details, success)
 	if err != nil {
-		log.Printf("ssh-proxy: session %s: %s was not audited: %v", g.sessionID, action, err)
+		log.Printf("command-guard: session %s: %s was not audited: %v", g.sessionID, action, err)
 	}
 	return err
 }
 
 // refuse erases the line at the target, whose Enter is not sent, and tells the operator why. What
 // comes with the line, a paste most often, is dropped until the operator pauses.
-func (g *commandGuard) refuse(why string, inConstruct, begun bool, target io.Writer) error {
+func (g *Guard) refuse(why string, inConstruct, begun bool, target io.Writer) error {
 	g.judge.Reset()
 	g.dropping, g.lastInput = true, g.now()
 	var err error
@@ -496,21 +590,29 @@ func (g *commandGuard) refuse(why string, inConstruct, begun bool, target io.Wri
 // notRunMark is what the recording says after a line that did not run.
 func notRunMark(why string) string { return "[the line above was refused and not run: " + why + "]" }
 
+// Blocking says whether the policy can refuse a line: the operator then reads Notice. It is false
+// without a guard.
+func (g *Guard) Blocking() bool { return g != nil && g.blocking }
+
 // pendingLine says whether a line is at the target, or on its way, that did not run: one the
 // operator did not submit, or one that waits for its review. A secret typed after it would run it.
-func (g *commandGuard) pendingLine() bool { return g.held != nil || g.lines.Pending() > 0 }
+func (g *Guard) pendingLine() bool { return g.held != nil || g.lines.Pending() > 0 }
 
 // openConstruct says whether the shell waits for the rest of a construct: a secret typed there would
 // be a part of a command, or of a text that it writes. A program that asks for one is not that shell,
 // whatever was typed to another program before.
-func (g *commandGuard) openConstruct() bool { return g.judge.Open() && !g.lines.AtSecretPrompt() }
+func (g *Guard) openConstruct() bool { return g.judge.Open() && !g.lines.AtSecretPrompt() }
 
 // end erases, when the operator's input ends, a line they did not submit: a shell may run what is
 // left at the end of its input.
-func (g *commandGuard) end(target io.Writer) {
+func (g *Guard) end(target io.Writer) {
 	if g.held != nil {
 		_ = g.giveUp(reviewAbandoned, target)
 	}
+	g.eraseUnsent(target)
+}
+
+func (g *Guard) eraseUnsent(target io.Writer) {
 	if g.blocking && (g.pendingLine() || g.interrupted) {
 		g.shield = false
 		_ = g.discard(target)
@@ -586,13 +688,16 @@ func (k *keyFilter) next(b byte) (pass, bell bool) {
 	return true, bell
 }
 
-// syncWriter lets the target's output and the proxy's own messages share the operator's channel.
-type syncWriter struct {
+// SyncWriter lets the target's output and the proxy's own messages share the operator's channel.
+type SyncWriter struct {
 	mu sync.Mutex
 	w  io.Writer
 }
 
-func (s *syncWriter) Write(p []byte) (int, error) {
+// NewSyncWriter returns a SyncWriter over w.
+func NewSyncWriter(w io.Writer) *SyncWriter { return &SyncWriter{w: w} }
+
+func (s *SyncWriter) Write(p []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.w.Write(p)

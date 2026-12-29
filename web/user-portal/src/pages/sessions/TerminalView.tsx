@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, AppConfirmDialog, Button, Input, Tabs, TabsContent, TabsList, TabsTrigger, mutedTextClass } from "@openbastion/ui";
-import type { Api } from "../../shared/api";
+import { ApiError, type Api } from "../../shared/api";
+import { useLanguage } from "../../shared/i18n/language";
 import { text } from "../../shared/text";
 import { useTerminalWorkspace } from "../../app/TerminalWorkspace";
 import { portalActionsClass, portalSectionHeadClass, portalSnippetPreviewClass, portalTerminalBarClass, portalTerminalBodyClass, portalTerminalClass, portalTerminalHostClass, portalTerminalMainClass, portalTerminalPaneClass, portalTerminalPaneHeadClass, portalTerminalPanesClass, portalTerminalPickerClass, portalTerminalStatusClass, portalTerminalToolbarClass } from "../../app/portal-classes";
 import { TerminalSnippets } from "./TerminalSnippets";
 import { connectionProblem } from "./connectionProblem";
 import { loadPage, type MySession } from "./sessions";
-import { pastePreview } from "./terminal";
-import { TerminalPane } from "./terminalPane";
+import { TerminalPane, describeEnd, pastePreview, type TerminalProtocol, type TerminalSource } from "@openbastion/terminal";
 import { MAX_PANES, MAX_TABS, sessionOf, type PaneEntry, type TerminalTab } from "./terminalWorkspace";
 
 type Names = ReadonlyMap<string, string>;
@@ -31,18 +31,28 @@ function closedReason(tab: TerminalTab): string {
   return status === "expired" ? text.terminal.closedExpired : status === "terminated" ? text.terminal.closedTerminated : text.terminal.closed;
 }
 
-// The terminals of the person's SSH sessions (ADR-0201): one tab per session, up to four panes, one
+// The two requests of a pane and the portal's words for it.
+const terminalSource = (api: Api, sessionId: string): TerminalSource => ({
+  connect: () => api.connectTerminal<unknown>(sessionId),
+  ticket: (attachId) => api.createTerminalAttachTicket<unknown>(sessionId, attachId),
+  describe: (error) => (error instanceof ApiError ? connectionProblem(error).message : text.terminal.socketFailed),
+  text: () => text.terminal,
+});
+
+// The terminals of the person's SSH sessions (ADR-0201) and of their Kubernetes ones (ADR-0238): one tab per session, up to four panes, one
 // connection per pane. The address says which tab is shown; the tabs themselves live above the page.
-export function TerminalView({ api, sessionId, requester, accountNames, onShow, onClose }: {
+export function TerminalView({ api, sessionId, requester, accountNames, protocols, onShow, onClose }: {
   api: Api;
   sessionId: string;
   requester: string;
   accountNames: Names;
+  // What "+" offers: the SSH terminal is an option of the build.
+  protocols: readonly TerminalProtocol[];
   onShow: (sessionId: string) => void;
   onClose: () => void;
 }) {
   const { workspace, state } = useTerminalWorkspace();
-  const make = useCallback((options: { screenReader: boolean }) => new TerminalPane(api, sessionId, options), [api, sessionId]);
+  const make = useCallback((options: { screenReader: boolean }) => new TerminalPane(terminalSource(api, sessionId), sessionId, options), [api, sessionId]);
   const [query, setQuery] = useState("");
   const [snippetsOpen, setSnippetsOpen] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -77,7 +87,7 @@ export function TerminalView({ api, sessionId, requester, accountNames, onShow, 
           </TabsList>
           <Button type="button" variant="ghost" aria-expanded={picking} aria-controls="portal-terminal-picker" disabled={state.tabs.length >= MAX_TABS} onClick={() => setPicking((open) => !open)}>{text.terminal.newTab}</Button>
         </div>
-        {picking ? <SessionPicker api={api} requester={requester} accountNames={accountNames} opened={state.tabs.map((item) => item.sessionId)} onPick={onShow} /> : null}
+        {picking ? <SessionPicker protocols={protocols} api={api} requester={requester} accountNames={accountNames} opened={state.tabs.map((item) => item.sessionId)} onPick={onShow} /> : null}
         {!tab && state.tabs.length >= MAX_TABS ? <Alert tone="warning">{text.terminal.tabLimit(MAX_TABS)}</Alert> : null}
         {state.tabs.map((item) => (
           <TabsContent key={item.sessionId} value={item.sessionId}>
@@ -131,7 +141,9 @@ function PaneView({ entry, number, alone, focused, reason, reopenable, onFocus, 
   onReopen: () => void;
 }) {
   const { pane } = entry;
-  const { phase, problem, program, paste } = pane.snapshot();
+  const { phase, problem, end, program, paste, offer } = pane.snapshot();
+  // What the proxy said of the end, when it did; else what the session says.
+  const told = describeEnd(end, useLanguage());
   const host = useRef<HTMLDivElement>(null);
   const cut = phase === "closed" || phase === "failed";
 
@@ -155,8 +167,18 @@ function PaneView({ entry, number, alone, focused, reason, reopenable, onFocus, 
         </div>
       )}
       {phase === "connecting" ? <p role="status">{text.terminal.connecting}</p> : null}
-      {phase === "failed" ? <Alert tone="danger">{problem ?? text.terminal.socketFailed}</Alert> : null}
-      {phase === "closed" ? <Alert tone="warning">{reason}</Alert> : null}
+      {offer ? (
+        <div role="group" aria-label={text.terminal.podsTitle} className={portalTerminalPickerClass}>
+          <strong>{text.terminal.podsTitle}</strong>
+          <p className={mutedTextClass}>{text.terminal.podsHint}</p>
+          <ul className="max-h-64 overflow-auto">
+            {offer.pods.map((pod) => <li key={pod}><Button type="button" variant="secondary" className="max-w-full [overflow-wrap:anywhere]" onClick={() => pane.choosePod(pod)}>{pod}</Button></li>)}
+          </ul>
+          {offer.cut ? <p className={mutedTextClass}>{text.terminal.podsCut(offer.pods.length)}</p> : null}
+        </div>
+      ) : null}
+      {phase === "failed" ? <Alert tone="danger">{told ?? problem ?? text.terminal.socketFailed}</Alert> : null}
+      {phase === "closed" ? <Alert tone="warning">{told ?? reason}</Alert> : null}
       {program ? <p className={portalTerminalStatusClass} aria-live="polite">{text.terminal.programStatus}: {program}</p> : null}
       <div ref={host} className={portalTerminalHostClass} role="region" aria-label={alone ? text.terminal.terminalRegion : text.terminal.paneRegion(number)} />
       {paste !== null ? <PasteDialog value={paste} onConfirm={() => pane.confirmPaste()} onCancel={() => pane.cancelPaste()} /> : null}
@@ -209,7 +231,7 @@ function TerminateDialog({ name, panes, onConfirm, onCancel }: { name: string; p
 }
 
 // "+" : a session the person already has, never an address typed by hand (ADR-0201 § 6).
-function SessionPicker({ api, requester, accountNames, opened, onPick }: { api: Api; requester: string; accountNames: Names; opened: readonly string[]; onPick: (sessionId: string) => void }) {
+function SessionPicker({ protocols, api, requester, accountNames, opened, onPick }: { protocols: readonly string[]; api: Api; requester: string; accountNames: Names; opened: readonly string[]; onPick: (sessionId: string) => void }) {
   const [found, setFound] = useState<{ sessions: MySession[]; more: boolean } | "loading" | "failed">("loading");
   useEffect(() => {
     const controller = new AbortController();
@@ -220,7 +242,7 @@ function SessionPicker({ api, requester, accountNames, opened, onPick }: { api: 
     return () => controller.abort();
   }, [api, requester]);
 
-  const choices = typeof found === "object" ? found.sessions.filter((s) => s.protocol === "ssh" && s.status === "active" && !opened.includes(s.id)) : [];
+  const choices = typeof found === "object" ? found.sessions.filter((s) => protocols.includes(s.protocol) && s.status === "active" && !opened.includes(s.id)) : [];
   return (
     <div id="portal-terminal-picker" role="group" aria-label={text.terminal.pickTitle} className={portalTerminalPickerClass}>
       <strong>{text.terminal.pickTitle}</strong>

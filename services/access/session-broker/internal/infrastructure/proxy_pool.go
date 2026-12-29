@@ -265,19 +265,19 @@ func (p *ProxyPool) EstablishSessionWithBrowserSFTPPolicy(ctx context.Context, s
 	return endpoint, ticket, nil
 }
 
-type databaseInstance interface {
-	EstablishDatabaseSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration) (string, string, error)
+type vaultTargetInstance interface {
+	EstablishVaultTargetSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration, commands domain.AccountCommands) (string, string, error)
 }
 
-// EstablishDatabaseSession asks the deterministic owner of the session, for each of its connections:
+// EstablishVaultTargetSession asks the deterministic owner of the session, for each of its connections:
 // the bounds a session has are those of one instance (ADR-0237).
-func (p *ProxyPool) EstablishDatabaseSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration) (string, string, error) {
+func (p *ProxyPool) EstablishVaultTargetSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration, commands domain.AccountCommands) (string, string, error) {
 	in := p.selected(sessionID)
-	client, ok := in.Client.(databaseInstance)
+	client, ok := in.Client.(vaultTargetInstance)
 	if !ok {
-		return "", "", fmt.Errorf("%s: opens no database", in.Name)
+		return "", "", fmt.Errorf("%s: opens no such session", in.Name)
 	}
-	endpoint, ticket, err := client.EstablishDatabaseSession(ctx, sessionID, holderID, protocol, scopeToken, ttl)
+	endpoint, ticket, err := client.EstablishVaultTargetSession(ctx, sessionID, holderID, protocol, scopeToken, ttl, commands)
 	if err != nil {
 		return "", "", fmt.Errorf("%s: %w", in.Name, err)
 	}

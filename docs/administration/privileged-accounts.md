@@ -158,11 +158,11 @@ Chaque canal `direct-tcpip` est revalidé par le proxy : capacité signée de se
 
 **Limite d'audit assumée :** le contenu du tunnel n'est ni enregistré ni inspecté. OpenBastion audite l'acteur, le compte, la destination, l'ouverture, la fermeture, les octets et la durée. L'ouverture est refusée si l'événement signé n'est pas acquitté. Si l'audit de fermeture échoue après coupure, l'échec apparaît dans les journaux du proxy mais n'est pas garanti par une outbox durable. Les transferts distants sont refusés ; `-D` reste borné à la même allowlist. Un opérateur peut utiliser une destination SSH explicitement autorisée comme saut `ProxyJump` : le protocole ne permet pas de distinguer ce flux TCP d'un autre sans inspecter son contenu. N'autorisez pas de serveur SSH dans l'allowlist si vous ne voulez pas cette possibilité. Une modification de politique s'applique aux tickets suivants ; révoquez la session pour couper un tunnel déjà ouvert.
 
-## Politique de commande SSH (ADR-0228)
+## Politique de commande (ADR-0228)
 
 Un compte SSH peut refuser ou signaler certaines commandes, ou les faire approuver par une autre personne. **C'est un garde-fou, pas une frontière de sécurité** : il arrête les erreurs et rend visible ce qui est sensible. Un opérateur décidé le contourne par un script déposé, un alias, `make`, un éditeur ou un interpréteur. Ce qui doit être impossible se retire au compte, sur la cible.
 
-L'action exige l'autorisation Vault `vault:account:command-policy` sur `vault:account-admin:{id}`. Dans l'Admin UI : **Accès privilégiés**, onglet **Comptes**, bouton **Commandes SSH** du compte. Par l'API :
+L'action exige l'autorisation Vault `vault:account:command-policy` sur `vault:account-admin:{id}`. Dans l'Admin UI : **Accès privilégiés**, onglet **Comptes**, bouton **Commandes** du compte, SSH ou Kubernetes. Par l'API :
 
 ```sh
 curl -X PUT https://bastion.example.com/api/v1/vault/accounts/acc_prod_db/command-policy \
@@ -407,6 +407,83 @@ GRANT SHOWPLAN TO shop_ro;   -- facultatif : le plan d'exécution
 - **Seule la base du compte s'ouvre au départ**, mais une requête peut lire toute base où il a un droit.
 
 Une base est refusée au break-glass, comme un écran. Ce que ce mode ne couvre pas est dans les [limites connues](../security/known-limitations.md).
+
+## Compte Kubernetes (ADR-0238)
+
+Une session de ce compte ouvre un shell dans **un conteneur d'un pod**. Le pod se désigne de deux façons :
+
+- **par son nom exact**, à préférer : pour un pod à nom stable, comme celui d'un StatefulSet, `web-0` ;
+- **par ses étiquettes**, pour un Deployment, dont les noms changent : voir plus bas « Choisir le pod par étiquettes ».
+
+**Avant tout, regardez les droits du pod.** Qui entre dans un pod en obtient les droits, et peut copier son jeton. Si le pod n'en a pas besoin, mettez `automountServiceAccountToken: false`.
+
+1. **Dans le cluster**, créez un compte de service qui ne peut que lire ce pod et y ouvrir un shell. Un jeton qui peut plus est refusé à l'ouverture.
+
+```yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: openbastion, namespace: shop}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: openbastion-shell, namespace: shop}
+rules:
+  - {apiGroups: [""], resources: [pods], resourceNames: [web-0], verbs: [get]}
+  - {apiGroups: [""], resources: [pods/exec], resourceNames: [web-0], verbs: [get, create]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: openbastion-shell, namespace: shop}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: openbastion-shell}
+subjects: [{kind: ServiceAccount, name: openbastion, namespace: shop}]
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: openbastion-token
+  namespace: shop
+  annotations: {kubernetes.io/service-account.name: openbastion}
+type: kubernetes.io/service-account-token
+```
+
+2. **Relevez l'autorité et le jeton** :
+
+```sh
+kubectl -n shop get secret openbastion-token -o jsonpath='{.data.ca\.crt}' | base64 -d > ca.pem
+JETON=$(kubectl -n shop get secret openbastion-token -o jsonpath='{.data.token}' | base64 -d)
+```
+
+3. **Enregistrez le compte** : onglet **Comptes** de l'Admin UI, protocole Kubernetes, ou par l'API. La rotation est `manual`.
+
+```sh
+jq -n --rawfile ca ca.pem --arg jeton "$(printf %s "$JETON" | base64 -w0)" '{
+  name: "prod-web-0", username: "openbastion", targetHost: "10.0.5.10:6443", protocol: "kubernetes",
+  rotationPolicy: "manual", initialSecret: $jeton,
+  kubernetes: {certificateAuthority: $ca, serverName: "kubernetes.default.svc",
+    namespace: "shop", pod: "web-0", container: "app", command: ["/bin/sh"]}}' |
+curl -X POST https://bastion.example.com/api/v1/vault/accounts \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" -d @-
+```
+
+`serverName` est un nom, ou une adresse IP, que porte le certificat du serveur d'API ; `openssl s_client -connect 10.0.5.10:6443 </dev/null | openssl x509 -noout -ext subjectAltName` les montre.
+
+**Choisir le pod par étiquettes.** Donnez `podSelector` à la place de `pod`, par exemple `"app=web,tier=front"` : de 1 à 8 étiquettes, toutes exigées. À chaque ouverture, la personne choisit dans la liste des pods qui les portent, 100 au plus. Un pod hors de la liste est refusé. Kubernetes ne sait pas limiter un droit à une étiquette ; le rôle vise donc tout le namespace :
+
+```yaml
+rules:
+  - {apiGroups: [""], resources: [pods], verbs: [get, list]}
+  - {apiGroups: [""], resources: [pods/exec], verbs: [get, create]}
+```
+
+**La vraie limite est alors le namespace, pas l'étiquette.** Un jeton volé ouvrirait tous ses pods, et qui peut étiqueter un pod peut l'ajouter à la liste. Mettez les pods sensibles dans un autre namespace.
+
+**Ce qui se change ensuite.** L'autorité et le nom, par le bouton **Autorité du cluster** ou `PUT /vault/accounts/{accountId}/kubernetes-authority`. Le pod ou ses étiquettes, le conteneur, le shell et le jeton ne se changent pas : créez un autre compte.
+
+**Conteneur qui atteint son nœud.** Mode privilégié, espaces ou répertoires du nœud, capacités comme `SYS_ADMIN` : la session est refusée. Le bouton **Permettre l'accès au nœud**, ou `PUT /vault/accounts/{accountId}/kubernetes-node-access` avec `{"nodeAccessAllowed": true}`, l'autorise. Il demande le droit `vault:account:kubernetes-node-access`, est inscrit à l'audit avant d'avoir effet, et vaut pour les connexions suivantes. **En sortir revient à prendre la machine.**
+
+Un pod est refusé au break-glass. Ce que ces sessions ne couvrent pas est dans les [limites connues](../security/known-limitations.md).
+
+**Limiter les commandes.** Le bouton **Commandes** pose la même [politique de commande](#politique-de-commande-adr-0228) qu'à un compte SSH.
 
 ## rsync (ADR-0082)
 

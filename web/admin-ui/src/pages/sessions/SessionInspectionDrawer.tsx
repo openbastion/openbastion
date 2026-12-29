@@ -21,6 +21,7 @@ export function SessionInspectionDrawer({
   onClose,
   onOpenScreen,
   onOpenWorkbench,
+  onOpenTerminal,
   onTerminate,
   onConflict,
   onOpenRecording,
@@ -31,6 +32,7 @@ export function SessionInspectionDrawer({
   onClose: () => void;
   onOpenScreen: (session: Session, choice?: ScreenChoice) => void;
   onOpenWorkbench: (session: Session) => void;
+  onOpenTerminal: (session: Session) => void;
   onTerminate: (session: Session) => void;
   onConflict: (sessionId: string, error: unknown) => Promise<Session | undefined>;
   onOpenRecording: (sessionId: string) => void;
@@ -230,6 +232,7 @@ export function SessionInspectionDrawer({
                 session={session}
                 onOpenScreen={(_id, choice) => onOpenScreen(session, choice)}
                 onOpenWorkbench={() => onOpenWorkbench(session)}
+                onOpenTerminal={() => onOpenTerminal(session)}
                 onTerminate={onTerminate}
                 actionsClassName="sticky bottom-[-1.25rem] z-10 -mx-5 mt-4 border-t border-edge bg-surface px-5 py-4"
                 onConflict={async (err) => {

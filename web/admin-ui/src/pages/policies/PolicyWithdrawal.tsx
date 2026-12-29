@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Alert, Button, Form, FormField, Input, Sheet, SheetContent, SheetDescription, SheetTitle, formActionsClass } from "@openbastion/ui";
 import type { Credentials } from "@openbastion/auth-ui";
 import { ApiError } from "../../shared/api";
@@ -64,7 +64,8 @@ export function PolicyWithdrawal({ policy, credentials, onClose }: { policy: Pol
     return () => { latest.current += 1; };
   }, []);
 
-  useEffect(() => { if (asked) proofForm.current?.querySelector<HTMLElement>("input, button")?.focus(); }, [asked]);
+  // With the step, not after it: a key typed as it shows goes to its field.
+  useLayoutEffect(() => { if (asked) proofForm.current?.querySelector<HTMLElement>("input, button")?.focus(); }, [asked]);
 
   async function send(why: string, proof?: Record<string, unknown>) {
     if (inFlight.current) return;

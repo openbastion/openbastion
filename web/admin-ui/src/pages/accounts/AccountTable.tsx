@@ -1,7 +1,8 @@
-import { Account } from "../../shared/api";
+import { Account, type KubernetesTarget } from "../../shared/api";
 import { useCapabilities } from "../../shared/capabilities";
 import { GatedButton } from "../../shared/ui/GatedButton";
 import { useAppTranslation } from "../../shared/i18n";
+import { targetPinned } from "../../shared/protocols";
 import { Badge, Button, cn, dataTableClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
 import { referenceAccountTableClass, referenceAddressClass, referenceCellMutedClass, referenceCellNoteClass, referenceCellWarningClass, referenceIdentifierClass, referenceMockTableClass, referenceNotePillClass, referencePillClass, referenceRowActionsClass, referenceTableClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
 
@@ -18,6 +19,9 @@ export interface AccountActions {
   // Exact local-forwarding destinations for an SSH account (ADR-0204).
   sshTunnelPolicy: (account: Account) => void;
   databaseMode: (account: Account) => void;
+  // The cluster a Kubernetes account recognises, and whether it may enter a container that reaches its node (ADR-0238).
+  kubernetesAuthority: (account: Account) => void;
+  kubernetesNodeAccess: (account: Account) => void;
   commandPolicy: (account: Account) => void;
   // The realm and KDCs of an RDP account (ADR-0100).
   kerberos: (account: Account) => void;
@@ -35,8 +39,7 @@ export interface AccountActions {
 // none either. Nothing here is inferred from usage.
 export function accountState(account: Account): "disabled" | "unpinned" | "available" {
   if (account.disabledAt) return "disabled";
-  const pinned = account.protocol === "ssh" ? Boolean(account.hostKeyFingerprint) : Boolean(account.tlsCertificateSha256 && account.targetDomain);
-  return pinned ? "available" : "unpinned";
+  return targetPinned(account) ? "available" : "unpinned";
 }
 
 export function AccountStatePill({ account }: { account: Account }) {
@@ -89,6 +92,7 @@ export function AccountTable({ accounts, actions }: { accounts: Account[]; actio
                   : <span className={referenceCellMutedClass}>{t("accounts.reference.directAccess")}</span>}
                 <span className={referenceCellNoteClass}>{a.username}</span>
                 {a.databaseMode ? <span className={referenceCellNoteClass}>{a.databaseName} · {t(`accounts.databaseMode.name.${a.databaseMode}`)}</span> : null}
+                {a.kubernetes ? <PodShell target={a.kubernetes} /> : null}
               </td>
               <td>
                 <AccountStatePill account={a} />
@@ -101,6 +105,8 @@ export function AccountTable({ accounts, actions }: { accounts: Account[]; actio
                     <GatedButton capability="accounts.pin" onClick={() => actions.pinKey(a)}>
                       {a.hostKeyFingerprint ? t("accounts.table.changeHostKey") : t("accounts.table.pinHostKey")}
                     </GatedButton>
+                  ) : a.kubernetes ? (
+                    <GatedButton capability="accounts.pin" onClick={() => actions.kubernetesAuthority(a)}>{t("accounts.table.kubernetesAuthority")}</GatedButton>
                   ) : (
                     <GatedButton capability="accounts.pin" onClick={() => actions.pinTls(a)}>
                       {a.tlsCertificateSha256 ? t("accounts.table.changeCertificate") : t("accounts.table.pinCertificate")}
@@ -124,7 +130,7 @@ export function AccountTable({ accounts, actions }: { accounts: Account[]; actio
                       {t("accounts.table.sshTunnelPolicy")}
                     </GatedButton>
                   ) : null}
-                  {a.protocol === "ssh" ? (
+                  {a.protocol === "ssh" || a.protocol === "kubernetes" ? (
                     <GatedButton capability="accounts.commandPolicy" onClick={() => actions.commandPolicy(a)}>
                       {t("accounts.table.commandPolicy")}
                     </GatedButton>
@@ -137,6 +143,11 @@ export function AccountTable({ accounts, actions }: { accounts: Account[]; actio
                   {a.databaseMode ? (
                     <GatedButton capability="accounts.databaseMode" onClick={() => actions.databaseMode(a)}>
                       {t(a.databaseMode === "read_write" ? "accounts.table.databaseReadOnly" : "accounts.table.databaseReadWrite")}
+                    </GatedButton>
+                  ) : null}
+                  {a.kubernetes ? (
+                    <GatedButton capability="accounts.kubernetesNodeAccess" onClick={() => actions.kubernetesNodeAccess(a)}>
+                      {t(a.kubernetes.nodeAccessAllowed ? "accounts.table.kubernetesNodeRefuse" : "accounts.table.kubernetesNodeAllow")}
                     </GatedButton>
                   ) : null}
                   {a.sshAuthentication === "certificate" ? (
@@ -166,6 +177,21 @@ export function AccountTable({ accounts, actions }: { accounts: Account[]; actio
   );
 }
 
+// The one container a shell opens in, what it runs, and whose rights whoever is in it has.
+function PodShell({ target }: { target: KubernetesTarget }) {
+  const { t } = useAppTranslation();
+  return (
+    <>
+      <span className={referenceCellNoteClass}><code>{target.pod ? `${target.namespace}/${target.pod}` : target.namespace}</code> · {target.container}</span>
+      {target.podSelector ? <span className={referenceCellNoteClass}>{t("accounts.kubernetes.selector", { selector: target.podSelector })}</span> : null}
+      {target.podSelector ? <span className={referenceCellNoteClass}>{t("accounts.kubernetes.namespaceRights")}</span> : null}
+      <span className={referenceCellNoteClass}><code>{target.command.join(" ")}</code></span>
+      <span className={referenceCellNoteClass}>{t("accounts.kubernetes.podRights")}</span>
+      {target.nodeAccessAllowed ? <Badge className={cn(referencePillClass, referenceNotePillClass)} tone="warning">{t("accounts.kubernetes.nodeAllowed")}</Badge> : null}
+    </>
+  );
+}
+
 // The environment of a target is not part of the account: the Vault stores the target's address,
 // never a deployment stage. The reference column keeps its place and says so.
 export function EnvironmentCell() {
@@ -182,6 +208,7 @@ function TargetIdentity({ account: a }: { account: Account }) {
       ? <code title={a.hostKey}>{a.hostKeyFingerprint}</code>
       : <span className={referenceCellWarningClass}>{t("accounts.table.notPinned")}</span>;
   }
+  if (a.kubernetes) return <code>{a.kubernetes.serverName}</code>;
   return a.tlsCertificateSha256
     ? <code title={a.targetDomain}>{a.tlsCertificateSha256}</code>
     : <span className={referenceCellWarningClass}>{t("accounts.table.notPinned")}</span>;

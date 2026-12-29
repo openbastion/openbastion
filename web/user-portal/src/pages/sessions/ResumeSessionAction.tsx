@@ -3,7 +3,7 @@ import { useNavigate } from "react-router";
 import { Alert, Button } from "@openbastion/ui";
 import { ApiError, type Api } from "../../shared/api";
 import { text } from "../../shared/text";
-import { isScreenProtocol, isWorkbenchProtocol, validTicket, workbenchPath, type MySession, type SshTicket } from "./sessions";
+import { isPodProtocol, isScreenProtocol, isWorkbenchProtocol, terminalPath, validTicket, workbenchPath, type MySession, type SshTicket } from "./sessions";
 import { TicketPanel } from "./TicketPanel";
 import { useScreenWorkspace } from "../../app/ScreenWorkspace";
 import { portalResumeActionClass } from "../../app/portal-classes";
@@ -34,6 +34,10 @@ export function ResumeSessionAction({ api, session, accountName }: { api: Api; s
 
   if (isWorkbenchProtocol(session.protocol)) {
     return <div className={portalResumeActionClass}><Button type="button" variant="primary" aria-label={text.workbench.openLabel(accountName)} onClick={() => navigate(workbenchPath(session.id))}>{text.workbench.open}</Button></div>;
+  }
+
+  if (isPodProtocol(session.protocol)) {
+    return <div className={portalResumeActionClass}><Button type="button" variant="primary" aria-label={text.terminal.openLabel(accountName)} onClick={() => navigate(terminalPath(session.id))}>{text.terminal.open}</Button></div>;
   }
 
   return (

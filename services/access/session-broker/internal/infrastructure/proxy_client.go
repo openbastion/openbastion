@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -173,42 +174,61 @@ func (c *ProxyClientHTTPClient) establishSessionWithPolicies(ctx context.Context
 		return "", "", err
 	}
 	if out.CommandPolicySHA256 != commandPolicyDigest {
-		// A proxy of an earlier version ignores a field it does not know: it would open the session
-		// without the policy. The ticket is not given to anyone, and expires.
-		return "", "", fmt.Errorf("establish-session: the proxy does not say that it applies the account's command policy")
+		return "", "", errPolicyNotApplied
 	}
 	return out.ProxyEndpoint, out.ConnectionTicket, nil
 }
 
-type establishDatabaseSessionRequestBody struct {
+// errPolicyNotApplied: a proxy of an earlier version may ignore a field it does not know, and would open
+// the session without the policy. The ticket is not given to anyone, and expires.
+var errPolicyNotApplied = errors.New("establish-session: the proxy does not say that it applies the account's command policy")
+
+type establishVaultTargetSessionRequestBody struct {
 	SessionID       string `json:"session_id"`
 	ActorID         string `json:"actor_id"`
 	Protocol        string `json:"protocol"`
 	VaultScopeToken string `json:"vault_scope_token"`
 	TTLSeconds      int    `json:"ttl_seconds"`
 	Native          bool   `json:"native,omitempty"`
+	// AccountID and CommandPolicy of the account (ADR-0228); absent when it changes nothing to a session.
+	AccountID     string            `json:"account_id,omitempty"`
+	CommandPolicy *cmdpolicy.Policy `json:"command_policy,omitempty"`
 }
 
-type establishDatabaseSessionResponseBody struct {
+type establishVaultTargetSessionResponseBody struct {
 	ProxyEndpoint    string    `json:"proxy_endpoint"`
 	ConnectionTicket string    `json:"connection_ticket"`
 	TicketExpiresAt  time.Time `json:"ticket_expires_at"`
 	Native           bool      `json:"native"`
+	// CommandPolicySHA256 is the digest of the command policy the proxy applies to the session.
+	CommandPolicySHA256 string `json:"command_policy_sha256"`
 }
 
-// EstablishDatabaseSession asks a Database Proxy for a ticket. It is told nothing of the target
-// (ADR-0237 §18).
-func (c *ProxyClientHTTPClient) EstablishDatabaseSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration) (string, string, error) {
-	out, err := c.establishDatabase(ctx, establishDatabaseSessionRequestBody{sessionID, holderID, protocol, scopeToken, int(ttl.Seconds()), false})
+// EstablishVaultTargetSession asks a Database or Kubernetes Proxy for a ticket. It is told nothing of the
+// target (ADR-0237 §18, ADR-0238 §5).
+func (c *ProxyClientHTTPClient) EstablishVaultTargetSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration, commands domain.AccountCommands) (string, string, error) {
+	asked := establishVaultTargetSessionRequestBody{SessionID: sessionID, ActorID: holderID, Protocol: protocol, VaultScopeToken: scopeToken, TTLSeconds: int(ttl.Seconds())}
+	var digest string
+	if !commands.Policy.Inert() {
+		var err error
+		if digest, err = commands.Policy.Digest(); err != nil {
+			return "", "", err
+		}
+		asked.AccountID, asked.CommandPolicy = commands.AccountID, &commands.Policy
+	}
+	out, err := c.establishVaultTarget(ctx, asked)
 	if err != nil {
 		return "", "", err
+	}
+	if out.CommandPolicySHA256 != digest {
+		return "", "", errPolicyNotApplied
 	}
 	return out.ProxyEndpoint, out.ConnectionTicket, nil
 }
 
-// EstablishNativeDatabaseSession is EstablishDatabaseSession, for a native client (ADR-0139).
+// EstablishNativeDatabaseSession is EstablishVaultTargetSession, for a native client (ADR-0139).
 func (c *ProxyClientHTTPClient) EstablishNativeDatabaseSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration) (string, string, time.Time, error) {
-	out, err := c.establishDatabase(ctx, establishDatabaseSessionRequestBody{sessionID, holderID, protocol, scopeToken, int(ttl.Seconds()), true})
+	out, err := c.establishVaultTarget(ctx, establishVaultTargetSessionRequestBody{SessionID: sessionID, ActorID: holderID, Protocol: protocol, VaultScopeToken: scopeToken, TTLSeconds: int(ttl.Seconds()), Native: true})
 	if err != nil {
 		return "", "", time.Time{}, err
 	}
@@ -220,7 +240,7 @@ func (c *ProxyClientHTTPClient) EstablishNativeDatabaseSession(ctx context.Conte
 	return out.ProxyEndpoint, out.ConnectionTicket, out.TicketExpiresAt, nil
 }
 
-func (c *ProxyClientHTTPClient) establishDatabase(ctx context.Context, asked establishDatabaseSessionRequestBody) (*establishDatabaseSessionResponseBody, error) {
+func (c *ProxyClientHTTPClient) establishVaultTarget(ctx context.Context, asked establishVaultTargetSessionRequestBody) (*establishVaultTargetSessionResponseBody, error) {
 	body, err := json.Marshal(asked)
 	if err != nil {
 		return nil, err
@@ -243,12 +263,14 @@ func (c *ProxyClientHTTPClient) establishDatabase(ctx context.Context, asked est
 			return nil, fmt.Errorf("%w: establish-session refused by the proxy", domain.ErrRecordingUnavailable)
 		case resp.StatusCode == http.StatusConflict && strings.HasPrefix(string(detail), "database engine disabled"):
 			return nil, domain.ErrDatabaseEngineDisabled
+		case resp.StatusCode == http.StatusConflict && strings.HasPrefix(string(detail), "kubernetes sessions disabled"):
+			return nil, domain.ErrKubernetesDisabled
 		case resp.StatusCode == http.StatusConflict && strings.HasPrefix(string(detail), "native database clients disabled"):
 			return nil, domain.ErrNativeClientsDisabled
 		}
 		return nil, fmt.Errorf("establish-session: status %d", resp.StatusCode)
 	}
-	var out establishDatabaseSessionResponseBody
+	var out establishVaultTargetSessionResponseBody
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&out); err != nil {
 		return nil, err
 	}

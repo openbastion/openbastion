@@ -542,3 +542,45 @@ func TestConnectNative_ADatabaseSaysWhoToConnectAs(t *testing.T) {
 		}
 	}
 }
+
+type podAccount struct{ vncAccount }
+
+func (podAccount) CheckAccount(context.Context, string) (bool, string, error) {
+	return false, "kubernetes", nil
+}
+
+type podProxy struct {
+	failingProxy
+	err error
+}
+
+func (p podProxy) EstablishVaultTargetSession(context.Context, string, string, string, string, time.Duration, domain.AccountCommands) (string, string, error) {
+	return "kubernetes-proxy:8093", "pod-ticket", p.err
+}
+
+// ADR-0238 §1: a shell in a pod opens in the web terminal, at the internal address of the proxy.
+func TestConnect_AShellInAPodOpensInTheWebTerminalOnly(t *testing.T) {
+	connect := func(proxyErr error, body string) *httptest.ResponseRecorder {
+		svc := application.NewSessionBrokerService(infrastructure.NewInMemoryStore(), allowAuthz{}, okVault{}, quietAudit{}, podAccount{}, podProxy{err: proxyErr}, everyoneActive{})
+		sess, err := svc.CreateSession(context.Background(), "alice", []string{"ops"}, "acc1", "kubernetes", "incident", "", 60)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		interfaces.NewHTTPServer(svc).Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/sessions/"+sess.ID+"/connect", strings.NewReader(body)))
+		return rec
+	}
+	const terminal = `{"callerId":"alice","transport":"web_terminal"}`
+	rec := connect(nil, terminal)
+	if rec.Code != 200 || !strings.HasPrefix(rec.Body.String(), `{"proxyEndpoint":"kubernetes-proxy:8093","proxyControlEndpoint":"kubernetes-proxy:8093","ticket":"pod-ticket","protocol":"kubernetes",`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if rec := connect(domain.ErrKubernetesDisabled, terminal); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "not enabled") {
+		t.Errorf("turned off: %d %s", rec.Code, rec.Body)
+	}
+	for _, body := range []string{`{"callerId":"alice"}`, `{"callerId":"alice","transport":"native"}`, `{"callerId":"alice","transport":"workbench"}`, `{"callerId":"bob","transport":"web_terminal"}`} {
+		if rec := connect(nil, body); rec.Code != http.StatusConflict && rec.Code != http.StatusForbidden || strings.Contains(rec.Body.String(), "pod-ticket") {
+			t.Errorf("%s: %d %s", body, rec.Code, rec.Body)
+		}
+	}
+}

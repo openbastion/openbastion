@@ -1,4 +1,4 @@
-package sshcodec
+package cmdguard
 
 import (
 	"bytes"
@@ -19,7 +19,7 @@ import (
 // guardBench is a guard over a real Recording Tap. journal is what happened, in order: what was
 // recorded, audited, and sent to the target.
 type guardBench struct {
-	guard    *commandGuard
+	guard    *Guard
 	tap      *proxycore.RecordingTap
 	journal  []string
 	operator bytes.Buffer
@@ -117,9 +117,9 @@ func newGuardBench(t testing.TB, p cmdpolicy.Policy) *guardBench {
 	t.Helper()
 	b := &guardBench{clock: time.Unix(1000, 0)}
 	b.tap = proxycore.NewRequiredRecordingTap(b, "s1")
-	c := &Codec{SessionID: "s1", AccountID: "acc", Recorder: b.tap, Commands: CommandPolicy{Policy: p, Audit: b, ActorID: "alice"}}
+	c := Session{SessionID: "s1", AccountID: "acc", Recorder: b.tap, Commands: Policy{Policy: p, Audit: b, ActorID: "alice"}}
 	var err error
-	if b.guard, err = c.newCommandGuard(context.Background(), &b.operator); err != nil || b.guard == nil {
+	if b.guard, err = New(context.Background(), &b.operator, c); err != nil || b.guard == nil {
 		t.Fatalf("guard: %v %v", b.guard, err)
 	}
 	b.guard.now = func() time.Time { return b.clock }
@@ -377,7 +377,7 @@ func TestGuard_ALineLeftAtTheEndOfTheInputIsErased(t *testing.T) {
 
 func TestGuard_ASecretIsNotTypedAfterAnUnjudgedLine(t *testing.T) {
 	b := newGuardBench(t, rules("allow", "deny reboot"))
-	in := &serializedSSHInput{writer: b, guard: b.guard}
+	in := NewInput(b, b.guard, nil)
 	b.press(t, "reboot ")
 	if err := in.TypeSecret(context.Background(), []byte("now")); !errors.Is(err, proxycore.ErrSecretInjectionInvalid) || b.sent() != "reboot " {
 		t.Fatalf("%v, sent %q", err, b.sent())
@@ -388,7 +388,7 @@ func TestGuard_ASecretIsNotTypedAfterAnUnjudgedLine(t *testing.T) {
 	}
 	for _, opening := range []string{"echo '", "cat <<E", "if true; then", `ls \`} {
 		b := newGuardBench(t, rules("allow", "deny reboot"))
-		in := &serializedSSHInput{writer: b, guard: b.guard}
+		in := NewInput(b, b.guard, nil)
 		b.press(t, opening+"\r")
 		if err := in.TypeSecret(context.Background(), []byte("pw")); !errors.Is(err, proxycore.ErrSecretInjectionInvalid) || b.sent() != opening+"\r" {
 			t.Errorf("after %q: %v, sent %q", opening, err, b.sent())
@@ -467,24 +467,24 @@ func TestGuard_ASessionThatIsCutStillSaysWhatItRefused(t *testing.T) {
 
 func TestGuard_APolicyThatCannotBeAppliedStopsTheSession(t *testing.T) {
 	b := newGuardBench(t, rules("deny"))
-	full := Codec{SessionID: "s1", AccountID: "acc", Recorder: b.tap, Commands: CommandPolicy{Policy: rules("deny"), Audit: b, ActorID: "alice"}}
-	for name, spoil := range map[string]func(*Codec){
-		"no tap":     func(c *Codec) { c.Recorder = io.Discard },
-		"no audit":   func(c *Codec) { c.Commands.Audit = nil },
-		"no actor":   func(c *Codec) { c.Commands.ActorID = "" },
-		"no session": func(c *Codec) { c.SessionID = "" },
-		"no account": func(c *Codec) { c.AccountID = "" },
-		"review":     func(c *Codec) { c.Commands.Policy = rules("allow", "review reboot") },
+	full := Session{SessionID: "s1", AccountID: "acc", Recorder: b.tap, Commands: Policy{Policy: rules("deny"), Audit: b, ActorID: "alice"}}
+	for name, spoil := range map[string]func(*Session){
+		"no tap":     func(c *Session) { c.Recorder = io.Discard },
+		"no audit":   func(c *Session) { c.Commands.Audit = nil },
+		"no actor":   func(c *Session) { c.Commands.ActorID = "" },
+		"no session": func(c *Session) { c.SessionID = "" },
+		"no account": func(c *Session) { c.AccountID = "" },
+		"review":     func(c *Session) { c.Commands.Policy = rules("allow", "review reboot") },
 	} {
 		c := full
 		spoil(&c)
-		if g, err := c.newCommandGuard(context.Background(), io.Discard); err == nil || g != nil {
+		if g, err := New(context.Background(), io.Discard, c); err == nil || g != nil {
 			t.Errorf("%s: %v %v", name, g, err)
 		}
 	}
 	for _, p := range []cmdpolicy.Policy{{}, rules("allow", "allow ls")} {
-		c := Codec{Commands: CommandPolicy{Policy: p}}
-		if g, err := c.newCommandGuard(context.Background(), io.Discard); err != nil || g != nil {
+		c := Session{Commands: Policy{Policy: p}}
+		if g, err := New(context.Background(), io.Discard, c); err != nil || g != nil {
 			t.Errorf("a policy that changes nothing: %v %v", g, err)
 		}
 	}
@@ -526,7 +526,7 @@ func TestGuard_TheLineAfterCtrlCBeginsWithASpaceThatStays(t *testing.T) {
 	for _, first := range []string{"\x03", "\x03a\x7f"} {
 		b := newGuardBench(t, rules("allow", "deny reboot"))
 		b.press(t, first)
-		in := &serializedSSHInput{writer: b, guard: b.guard}
+		in := NewInput(b, b.guard, nil)
 		if err := in.TypeSecret(context.Background(), []byte("pw")); err != nil || !strings.HasSuffix(b.sent(), erased+"pw\r") {
 			t.Errorf("a secret after %q: %v, sent %q", first, err, b.sent())
 		}
@@ -627,6 +627,89 @@ func TestGuard_ACorrectedLineIsTypedAgainWhenTheTargetMayKeepMore(t *testing.T) 
 }
 
 // The trial of a policy (ADR-0228, increment (b)) says what the guard does, line after line.
+func TestGuard_TheLineOfAResizeIsTypedAgainWhole(t *testing.T) {
+	press := func(p cmdpolicy.Policy, chunks ...string) *guardBench {
+		b := newGuardBench(t, p)
+		in := NewInput(b, b.guard, nil)
+		for _, c := range chunks {
+			if c == "resize" {
+				_ = in.Resize(func() error { return nil })
+				continue
+			}
+			b.press(t, c)
+		}
+		return b
+	}
+	deny := rules("allow", "deny reboot")
+	for name, tc := range map[string]struct {
+		in   []string
+		sent string
+	}{
+		"within":          {[]string{"x", "resize", "ls", "\r", "l", "s\r"}, "xls" + erased + "xls\rls\r"},
+		"before":          {[]string{"resize", "l", "s\r"}, "l" + erased + "ls\r"},
+		"after Ctrl-C":    {[]string{"\x03", "l", "resize", "s\r"}, "\x03" + erased + " l" + erased + " ls\r"},
+		"a line later":    {[]string{"\x03", "ls\r", "x", "resize", "ls\r"}, "\x03" + erased + " ls\rx" + erased + " xls\r"},
+		"then Ctrl-C":     {[]string{"x", "resize", "y", "\x03", "ls\r"}, "xy\x03" + erased + " ls\r"},
+		"at once":         {[]string{"resize", "ls\r"}, "ls\r"},
+		"next line":       {[]string{"resize", "ls\rx", "ls\r"}, "ls\rx" + erased + "xls\r"},
+		"much later":      {[]string{"resize", "ls\r", "x", "ls\r"}, "ls\rxls\r"},
+		"nothing typed":   {[]string{"resize", "\r"}, "\r"},
+		"then a refusal":  {[]string{"re", "resize", "boot", "\r"}, "reboot" + discarded},
+		"and a corrected": {[]string{"xreboot", "\x15", "resize", "ls", "\r"}, "xreboot\x15ls" + erased + "ls\r"},
+	} {
+		if got := press(deny, tc.in...).sent(); got != tc.sent {
+			t.Errorf("%s: sent %q, want %q", name, got, tc.sent)
+		}
+	}
+	// A program reads a secret, and loses nothing.
+	b := newGuardBench(t, deny)
+	in := NewInput(b, b.guard, nil)
+	_, _ = b.tap.Output().Write([]byte("Password: "))
+	b.press(t, "pa")
+	_ = in.Resize(func() error { return nil })
+	b.press(t, "ss", "\r")
+	if b.sent() != "pass\r" {
+		t.Errorf("a secret: sent %q", b.sent())
+	}
+	// Under a policy that only signals nothing is typed again: the auditor is told that the line may differ.
+	alert := rules("allow", "alert reboot")
+	unread := []string{"session.command_unverified true  " + resizedWithin}
+	if b := press(alert, "x", "resize", "reboot", "\r"); b.sent() != "xreboot\r" || !slices.Equal(b.events(), unread) {
+		t.Errorf("sent %q, audited %q", b.sent(), b.events())
+	}
+	if b := press(alert, "resize", "xreboot", "\r", "ls\r"); b.sent() != "xreboot\rls\r" || len(b.events()) != 0 {
+		t.Errorf("a resize at the prompt: sent %q, audited %q", b.sent(), b.events())
+	}
+}
+
+// A proxy that types Ctrl-C and Ctrl-D to end a shell would have it run what the operator left there.
+func TestInput_LeaveErasesWhatWasNotSubmitted(t *testing.T) {
+	for typed, want := range map[string]string{"reboo": "reboo" + discarded, "ls\r": "ls\r", "": "", "ls\x03": "ls\x03" + discarded} {
+		b := newGuardBench(t, rules("allow", "deny reboot"))
+		in := NewInput(b, b.guard, nil)
+		b.press(t, typed)
+		erasedNow, over := in.Leave(b)
+		<-erasedNow
+		<-over
+		if got := b.sent(); got != want {
+			t.Errorf("after %q: sent %q, want %q", typed, got, want)
+		}
+	}
+	first, last := NewInput(io.Discard, nil, nil).Leave(io.Discard)
+	<-first
+	<-last
+	var b bytes.Buffer
+	_ = NewInput(&b, nil, nil).Resize(func() error { return nil })
+	alert := newGuardBench(t, rules("allow", "alert reboot"))
+	in := NewInput(alert, alert.guard, nil)
+	alert.press(t, "ls")
+	first, _ = in.Leave(alert)
+	<-first
+	if alert.sent() != "ls" {
+		t.Errorf("under a policy that only signals: sent %q", alert.sent())
+	}
+}
+
 func TestGuard_DoesWhatATrialSays(t *testing.T) {
 	trials := [][]string{{
 		"ls", "reboot", "sudo passwd bob", "ls | xargs reboot", "bash -c 'reboot'", "$X", "echo )", "", "id",
@@ -662,5 +745,63 @@ func TestGuard_DoesWhatATrialSays(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// The terminal cannot change size while a line is decided of: the target would learn of it before the Enter
+// of a line judged as if nothing had been lost.
+func TestInput_AResizeWaitsForTheLineBeforeIt(t *testing.T) {
+	b := newGuardBench(t, rules("allow", "alert ls"))
+	in := NewInput(b, b.guard, nil)
+	audited, resized, sent := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	b.guard.policy.Audit = auditFunc(func() error {
+		go func() {
+			_ = in.Resize(func() error { b.journal = append(b.journal, "resized"); return nil })
+			close(resized)
+		}()
+		select {
+		case <-resized:
+			t.Error("the size changed while the line was being signalled")
+		case <-time.After(100 * time.Millisecond):
+		}
+		close(audited)
+		return nil
+	})
+	go func() { b.press(t, "ls\r"); close(sent) }()
+	<-audited
+	<-sent
+	<-resized
+	if want := []string{"recorded ls", `sent "ls\r"`, "waited 100ms", "resized"}; !slices.Equal(b.journal, want) {
+		t.Errorf("%q", b.journal)
+	}
+}
+
+type auditFunc func() error
+
+func (f auditFunc) EmitEventWithDetails(context.Context, string, string, string, string, map[string]string, bool) error {
+	return f()
+}
+
+// A line typed at what looks like a prompt for a password is typed again when the rest of it is refused.
+func TestGuard_ASecretWhoseRestIsRefusedIsTypedAgain(t *testing.T) {
+	b := newGuardBench(t, rules("allow", "deny reboot"))
+	in := NewInput(b, b.guard, nil)
+	_, _ = b.tap.Output().Write([]byte("Password: "))
+	b.press(t, "x")
+	_ = in.Resize(func() error { return nil })
+	b.press(t, "reboot", "\r")
+	if want := "xreboot" + erased + "xreboot\r"; b.sent() != want {
+		t.Errorf("sent %q, want %q", b.sent(), want)
+	}
+	// One so long that nobody looks at each of its ends.
+	long := strings.Repeat("a", maxTypedKeys+1)
+	b = newGuardBench(t, rules("allow", "deny reboot"))
+	in = NewInput(b, b.guard, nil)
+	_, _ = b.tap.Output().Write([]byte("Password: "))
+	b.press(t, long)
+	_ = in.Resize(func() error { return nil })
+	b.press(t, "\r")
+	if want := long + erased + long + "\r"; b.sent() != want {
+		t.Errorf("a long one: %d bytes sent, want %d", len(b.sent()), len(want))
 	}
 }

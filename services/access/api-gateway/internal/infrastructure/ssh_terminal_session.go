@@ -16,10 +16,13 @@ var ErrSSHTerminalSessionInvalid = errors.New("SSH terminal session or attach ti
 const (
 	SSHTerminalAttachChannel = "terminal"
 	SSHSFTPAttachChannel     = "sftp"
+	// KubernetesAttachChannel is the terminal of a shell in a pod: the same browser stream, another
+	// proxy (ADR-0238). The connection keeps it from its registration to its dial.
+	KubernetesAttachChannel = "kubernetes"
 )
 
 func validSSHAttachChannel(channel string) bool {
-	return channel == SSHTerminalAttachChannel || channel == SSHSFTPAttachChannel
+	return channel == SSHTerminalAttachChannel || channel == SSHSFTPAttachChannel || channel == KubernetesAttachChannel
 }
 
 // SSHTerminalAttach holds private proxy connection data; neither endpoint nor

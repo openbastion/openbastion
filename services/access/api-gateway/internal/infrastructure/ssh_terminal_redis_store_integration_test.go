@@ -841,27 +841,30 @@ func TestSSHTerminalRedisMonitorReconcilesAfterPubSubReconnect(t *testing.T) {
 func TestSSHTerminalRedisStoreBindsTicketToChannelAcrossReplicas(t *testing.T) {
 	first, second, _ := redisStoreIntegrationPair(t)
 	ctx := context.Background()
-	expires := time.Now().Add(time.Minute)
-	cookie, _, err := first.EnsureSessionCookie(ctx, "session-sftp-channel", "operator", expires)
-	if err != nil {
-		t.Fatal(err)
-	}
-	attachID, err := first.RegisterConnection(ctx, SSHTerminalAttach{SessionID: "session-sftp-channel", UserID: "operator", Channel: SSHSFTPAttachChannel, Endpoint: "ssh-proxy.internal:8085", Ticket: "broker-sftp-ticket", ExpiresAt: expires})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := second.IssueAttachTicket(ctx, cookie, "session-sftp-channel", "operator", attachID, time.Now()); err == nil {
-		t.Fatal("terminal ticket method accepted an SFTP attachment")
-	}
-	ticket, _, err := second.IssueAttachTicketForChannel(ctx, cookie, "session-sftp-channel", "operator", attachID, SSHSFTPAttachChannel, time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	attach, err := first.Consume(ctx, cookie, ticket, "session-sftp-channel", time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if attach.Channel != SSHSFTPAttachChannel || attach.Ticket != "broker-sftp-ticket" {
-		t.Fatalf("cross-replica attachment channel=%q ticket=%q", attach.Channel, attach.Ticket)
+	for _, channel := range []string{SSHSFTPAttachChannel, KubernetesAttachChannel} {
+		session := "session-channel-" + channel
+		expires := time.Now().Add(time.Minute)
+		cookie, _, err := first.EnsureSessionCookie(ctx, session, "operator", expires)
+		if err != nil {
+			t.Fatal(err)
+		}
+		attachID, err := first.RegisterConnection(ctx, SSHTerminalAttach{SessionID: session, UserID: "operator", Channel: channel, Endpoint: "proxy.internal:8085", Ticket: "broker-ticket", ExpiresAt: expires})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := second.IssueAttachTicket(ctx, cookie, session, "operator", attachID, time.Now()); err == nil {
+			t.Fatal("terminal ticket method accepted an attachment of " + channel)
+		}
+		ticket, _, err := second.IssueAttachTicketForChannel(ctx, cookie, session, "operator", attachID, channel, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		attach, err := first.Consume(ctx, cookie, ticket, session, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if attach.Channel != channel || attach.Ticket != "broker-ticket" {
+			t.Fatalf("cross-replica attachment channel=%q ticket=%q", attach.Channel, attach.Ticket)
+		}
 	}
 }

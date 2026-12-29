@@ -16,6 +16,17 @@ Le portail (`/portal/`, rubrique « Sessions ») liste vos sessions, les plus r�
 - **Terminer** : le portail demande confirmation en nommant le compte. Si la réponse est « La session n'a pas été terminée : elle reste ouverte », réessayez dans un moment ; le portail ne réessaie pas tout seul.
 - **Ouvrir l'écran** (sessions RDP et VNC actives) : l'écran de la cible s'affiche dans la page. Cliquez dessus pour saisir ; Ctrl+Alt+Maj+Échap rend le clavier à la page. Tout ce qui s'y passe est enregistré, et le presse-papiers ne fonctionne que si le compte l'autorise. Quand l'écran se ferme, le portail dit pourquoi et ne le rouvre pas tout seul : « Rouvrir l'écran » le rouvre si la session est encore active. La saisie protégée d'un mot de passe dans l'écran n'est offerte que dans l'Admin UI.
 
+## Ouvrir un shell dans un pod Kubernetes (ADR-0238)
+
+Pour une session Kubernetes active, **« Ouvrir le terminal »** affiche le shell dans la page, au portail comme dans l'Admin UI. Vous n'avez besoin ni de `kubectl`, ni d'un fichier `kubeconfig`.
+
+- **Chaque ligne est enregistrée** avant d'être envoyée, y compris un mot de passe écrit dans une commande : évitez-le.
+- **Plusieurs pods possibles ?** La page vous montre la liste. Choisissez dans la minute ; rien n'est ouvert avant.
+- **Fermer le terminal ferme le shell.** Un programme mis en arrière-plan peut continuer dans le pod.
+- **Une commande peut être refusée ou attendre une approbation**, si votre administrateur l'a décidé : le terminal le dit, et la session continue. Tab, flèches et historique peuvent alors être inactifs.
+- **Si le shell ne s'ouvre pas**, la page dit pourquoi : pod absent ou remplacé, conteneur sans shell, cluster non reconnu, jeton trop large, accès au nœud non permis. Votre administrateur trouve le détail à l'audit.
+- Pas de copie de fichiers, de redirection de port ni de journaux du pod.
+
 ## Interroger une base de données (atelier SQL, ADR-0237)
 
 Pour une session PostgreSQL active, **« Ouvrir l'atelier »** affiche la base dans la page.

@@ -38,7 +38,7 @@ message EstablishSessionRequest {
   // comme d'habitude. La dérogation est auditée (session.breakglass) avant que
   // le credential ne soit récupéré.
   bool break_glass = 7;
-  // Famille du protocole cible (ssh, vnc, rdp, postgresql). Les proxies refusent les moteurs non implémentés.
+  // Famille du protocole cible (ssh, vnc, rdp, postgresql, kubernetes). Les proxies refusent les moteurs non implémentés.
   string protocol = 8;
   // Sens du presse-papiers accordés par le Broker à la création (ADR-0096 §1), chacun son
   // droit ; faux = refusé. RDP seulement : rdp-vnc-proxy refuse un droit pour un autre protocole.
@@ -60,7 +60,7 @@ message EstablishSessionRequest {
   // Session-scoped Authorization grant and exact account allowlist for local SSH forwarding (ADR-0204).
   bool ssh_tunnel_allowed = 17;
   SSHTunnelPolicy ssh_tunnel_policy = 18;
-  // SSH only (ADR-0228): the command policy of the account, frozen for this connection. Absent: none
+  // SSH and Kubernetes (ADR-0228, ADR-0238): the command policy of the account, frozen for this connection. Absent: none
   // applies. A proxy that cannot apply it opens nothing.
   CommandPolicy command_policy = 19;
   // Databases only (ADR-0139): the ticket is for a person's own client, not for the Gateway.

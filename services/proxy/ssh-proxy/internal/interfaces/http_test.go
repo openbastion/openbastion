@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/openbastion/openbastion/pkg/cmdguard"
 	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/infrastructure"
@@ -260,7 +261,7 @@ func TestEstablishSession_CommandPolicyIsFrozenAcknowledgedOrRefused(t *testing.
 	if rec := establish(srv, "ssh", review); rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("a review without the Session Broker: %d", rec.Code)
 	}
-	srv.SSH.CommandReviews = &infrastructure.CommandReviewHTTPClient{}
+	srv.SSH.CommandReviews = &cmdguard.ReviewClient{}
 	if rec := establish(srv, "ssh", review); rec.Code != http.StatusOK {
 		t.Errorf("a review: %d %s", rec.Code, rec.Body.String())
 	}

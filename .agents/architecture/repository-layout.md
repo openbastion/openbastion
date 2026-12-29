@@ -28,6 +28,7 @@ services/
   proxy/ssh-proxy/               premier proxy réel (golang.org/x/crypto/ssh) ; sshcodec/
   proxy/rdp-vnc-proxy/           proxy écran VNC et RDP (RDP ouvert par défaut, ADR-0088) ; internal/engine/
   proxy/database-proxy/          atelier de base de données (ADR-0237) ; PostgreSQL, MySQL, MariaDB, Redis, Valkey, MongoDB, SQL Server ; internal/engine/, internal/pgclient/, internal/mysqlclient/, internal/redisclient/, internal/mongoclient/, internal/tdsclient/
+  proxy/kubernetes-proxy/        shell enregistré dans un pod (ADR-0238), éteint par défaut ; internal/cluster/ : les quatre requêtes vers le cluster
   vault/password-vault/          comptes, secrets (chiffrés), scopes à usage unique
   recording-audit/
     audit-service/               journal chaîné par hash, signé
@@ -39,6 +40,7 @@ web/admin-ui/                    Admin UI React + TypeScript + Vite, servie par 
 web/user-portal/                 User Portal (self-service), servi par la Gateway sous /portal/ (USER_PORTAL_DIR), même politique que /ui/ ; n'importe rien de l'Admin UI — ADR-0075
 web/packages/screen/             client du protocole d'écran (@openbastion/screen) partagé par les deux applications ; sans route, jeton, stockage ni texte propre ; ses tests vivent dans l'Admin UI — ADR-0162
 web/packages/workbench/          atelier de base de données (@openbastion/workbench) partagé par les deux applications et chargé à la demande ; sans route, jeton ni stockage ; ses tests vivent dans l'Admin UI — ADR-0237
+web/packages/terminal/           un volet de terminal (@openbastion/terminal), SSH et Kubernetes, partagé par les deux applications ; sans route, jeton ni stockage — ADR-0238
 web/packages/auth-ui/            connexion partagée (@openbastion/auth-ui) : AuthShell (la page commune, accent par data-portal, ADR-0168), AuthFlow, SecondFactor, EnrollWizard et les cérémonies WebAuthn ; sans client HTTP, jeton, stockage ni texte propre ; ses tests vivent dans les applications — ADR-0165
 deploy/docker-compose/           Dockerfile (une image, tous les binaires, distroless non root), docker-compose.yml (mTLS, bases isolées, 2 ports sur 127.0.0.1 ; Video Recorder/SeaweedFS sous profil `recording`), init.sh, pki.sh, postgres-init.sh, seaweedfs-config.sh (identité S3 limitée au bucket), seaweedfs-start.sh (seul S3 sur le réseau, bucket créé sur la boucle locale), postgres-start.sh (rôle du Video Recorder créé par la socket locale ; certificat rechargé à son renouvellement), postgres/pg_hba.conf (réseau en TLS seul) — ADR-0033/0070/0187/0188/0189
 test/integration/                scénarios sur processus réels (binaires compilés, ports 18xxx) ; compose_test.go sous COMPOSE_TEST=1 ; cmd/demo-ssh-target (cible SSH de démonstration)
@@ -56,7 +58,8 @@ tools/sbx/                       worktree et microVM sbx par agent (sbx-env.sh, 
 
 Une page de la documentation n'existe que si son contenu est réel ; ce qui est prévu est listé dans le `README.md` de la section, avec le point de la feuille de route qui le couvre.
 
-- `pkg/cmdpolicy` : politique de commande SSH (ADR-0228), partagée par le Vault, la Gateway, le Broker et le SSH Proxy ; `judge` lit une ligne et est le seul paquet à importer `mvdan.cc/sh/v3`.
+- `pkg/cmdguard` : le garde-fou qui applique cette politique entre l'opérateur et le shell, commun au SSH Proxy et au Kubernetes Proxy (ADR-0238).
+- `pkg/cmdpolicy` : politique de commande (ADR-0228), partagée par le Vault, la Gateway, le Broker, le SSH Proxy et le Kubernetes Proxy ; `judge` lit une ligne et est le seul paquet à importer `mvdan.cc/sh/v3`.
 - `pkg/accesschange` : outbox des changements d'accès signalés au Session Broker (Authorization, Authentication, Password Vault) — ADR-0223 §4 ; stdlib seulement.
 - `pkg/objectlock` : client S3 d'un bucket verrouillé (ADR-0219, ADR-0230), utilisé par le Video Recorder et l'Audit Service ; seul paquet qui importe `minio-go`, hors tests.
 - `pkg/tlspin` : primitives de pinning TLS des cibles ; la configuration pin-only est disponible uniquement dans les builds `development`.

@@ -14,12 +14,13 @@ import (
 // databaseProxy is a proxy client that opens databases; what it is told is what it keeps.
 type databaseProxy struct {
 	*fakeProxyClient
-	told []string
-	err  error
+	told     []string
+	commands domain.AccountCommands
+	err      error
 }
 
-func (p *databaseProxy) EstablishDatabaseSession(_ context.Context, sessionID, holderID, protocol, scopeToken string, _ time.Duration) (string, string, error) {
-	p.told = append(p.told, sessionID, holderID, protocol, scopeToken)
+func (p *databaseProxy) EstablishVaultTargetSession(_ context.Context, sessionID, holderID, protocol, scopeToken string, _ time.Duration, commands domain.AccountCommands) (string, string, error) {
+	p.told, p.commands = append(p.told, sessionID, holderID, protocol, scopeToken), commands
 	return "database-proxy:8092", "ticket", p.err
 }
 

@@ -30,6 +30,9 @@ type Credential struct {
 	DatabaseMode         string
 	TLSCertificateSHA256 string
 	TargetDomain         string
+	// TargetSpec is what the Vault says of a target that an address does not describe, for the proxy
+	// that reads it: the cluster and the container of a Kubernetes account (ADR-0238).
+	TargetSpec []byte
 	// KerberosRealm and KerberosKDCs, set by the Vault on an RDP account, make the session
 	// authenticate with Kerberos alone, never NTLM (ADR-0100); empty: NTLMv2.
 	KerberosRealm      string
@@ -48,6 +51,7 @@ type Fetched struct {
 	DatabaseMode         string
 	TLSCertificateSHA256 string
 	TargetDomain         string
+	TargetSpec           []byte
 	KerberosRealm        string
 	WindowsLogonDomain   string
 	KerberosKDCs         []string
@@ -91,7 +95,7 @@ func (c *Credential) Purge() {
 	c.TargetHost, c.HostKey = "", ""
 	c.TargetUser, c.TargetDatabase, c.DatabaseMode = "", "", ""
 	c.TLSCertificateSHA256 = ""
-	c.TargetDomain = ""
+	c.TargetDomain, c.TargetSpec = "", nil
 	c.KerberosRealm, c.WindowsLogonDomain, c.KerberosKDCs = "", "", nil
 	c.purged = true
 }
@@ -138,6 +142,7 @@ func (f *CredentialFetcher) Fetch(ctx context.Context, scopeToken string) (*Cred
 	c.TargetHost, c.HostKey = got.TargetHost, got.HostKey
 	c.TargetUser, c.TargetDatabase, c.DatabaseMode = got.TargetUser, got.TargetDatabase, got.DatabaseMode
 	c.TLSCertificateSHA256, c.TargetDomain = got.TLSCertificateSHA256, got.TargetDomain
+	c.TargetSpec = got.TargetSpec
 	c.KerberosRealm, c.WindowsLogonDomain, c.KerberosKDCs = got.KerberosRealm, got.WindowsLogonDomain, append([]string(nil), got.KerberosKDCs...)
 	return c, nil
 }

@@ -336,6 +336,55 @@ jobs:
           source "$RUNNER_TEMP/postgres-test-env.sh"
           make test-rdp-recording
 
+  postgres-kubernetes:
+    name: PostgreSQL shell in a pod of a real Kubernetes cluster
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Authenticate to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        shell: bash
+        run: |
+          if [[ -z "${DOCKERHUB_USERNAME:-}" || -z "${DOCKERHUB_TOKEN:-}" ]]; then
+            echo "::error::Configure the Actions secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a Docker Hub access token) to pull CI images reliably."
+            exit 1
+          fi
+          printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      # Integration helpers deliberately set GOPROXY=off for child-process builds.
+      # Populate the complete workspace module graph first on this isolated runner.
+      - name: Warm workspace Go module cache for hermetic child builds
+        run: GOWORK=$PWD/go.work go mod download
+      - uses: ./.github/actions/setup-postgres-test
+      - uses: ./.github/actions/setup-proto-tools
+        with:
+          go-version: "${{ env.GO_VERSION }}"
+      # Generated protobuf Go sources are intentionally not committed. The integration tests
+      # import them, so generate them on this independent runner before compiling the suite.
+      - name: Generate Protobuf contracts
+        run: make proto-gen
+      # A single-node k3s in Docker, by digest (ADR-0238): never skipped in this job, skipped in the others.
+      - name: Fetch a real Kubernetes cluster
+        run: bash scripts/ci/fetch-kubernetes-test-images.sh
+      - uses: ./.github/actions/setup-node
+        with:
+          node-version: "24.21.0"
+      - name: Build Admin UI and User Portal for the browser journey
+        run: make ui-build
+      - name: Shell in a pod, on real processes and in a browser
+        env:
+          OPENBASTION_KUBERNETES_REQUIRED: "1"
+        run: |
+          source "$RUNNER_TEMP/postgres-test-env.sh"
+          GOWORK=$PWD/go.work go test -v ./test/integration/... -run '^TestKubernetes' -count=1 -timeout=900s
+
   # Keep the existing required status-check name stable (ADR-0077). This gate fails closed if
   # any parallel suite fails, is cancelled, or is skipped.
   postgres:
@@ -345,6 +394,7 @@ jobs:
       - postgres-integration-rest
       - postgres-vnc
       - postgres-rdp-recording
+      - postgres-kubernetes
       - postgres-worm
     if: ${{ always() }}
     runs-on: ubuntu-24.04
@@ -356,17 +406,20 @@ jobs:
           REST_RESULT: ${{ needs.postgres-integration-rest.result }}
           VNC_RESULT: ${{ needs.postgres-vnc.result }}
           RDP_RESULT: ${{ needs.postgres-rdp-recording.result }}
+          KUBERNETES_RESULT: ${{ needs.postgres-kubernetes.result }}
           WORM_RESULT: ${{ needs.postgres-worm.result }}
         run: |
           printf 'PostgreSQL unit + dedicated + integration: %s\n' "$CORE_RESULT"
           printf 'PostgreSQL integration, second part: %s\n' "$REST_RESULT"
           printf 'PostgreSQL real TigerVNC: %s\n' "$VNC_RESULT"
           printf 'PostgreSQL RDP recording: %s\n' "$RDP_RESULT"
+          printf 'PostgreSQL Kubernetes shell: %s\n' "$KUBERNETES_RESULT"
           printf 'PostgreSQL + SeaweedFS WORM recovery: %s\n' "$WORM_RESULT"
           test "$CORE_RESULT" = success
           test "$REST_RESULT" = success
           test "$VNC_RESULT" = success
           test "$RDP_RESULT" = success
+          test "$KUBERNETES_RESULT" = success
           test "$WORM_RESULT" = success
 
   postgres-worm:

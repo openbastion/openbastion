@@ -23,24 +23,25 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"sync"
 	"time"
-	"unicode/utf8"
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/openbastion/openbastion/pkg/cmdguard"
 	"github.com/openbastion/openbastion/pkg/hostkey"
 	"github.com/openbastion/openbastion/pkg/hostkey/sshcert"
 	"github.com/openbastion/openbastion/pkg/proxycore"
+	"github.com/openbastion/openbastion/pkg/terminalstream"
 )
+
+// TerminalResize is a size the operator's terminal asks for.
+type TerminalResize = terminalstream.Resize
+
+type terminalResizeSource interface{ TerminalResizes() <-chan TerminalResize }
 
 // Codec relays one interactive SSH shell session. A new Codec is
 // constructed per connection by the connection handler, once the
 // connection ticket has resolved which target/account it belongs to.
-type TerminalResize struct{ Columns, Rows int }
-
-type terminalResizeSource interface{ TerminalResizes() <-chan TerminalResize }
-
 type Codec struct {
 	// OnReady is called only after the target SSH shell and PTY are established.
 	// It lets the internal WebSocket peer acknowledge readiness without exposing
@@ -64,7 +65,7 @@ type Codec struct {
 	// Commands is the command policy of the account (ADR-0228), applied to an interactive shell; the
 	// zero value changes nothing. With a policy, Recorder must be the Recording Tap: a line is judged
 	// once it is recorded.
-	Commands CommandPolicy
+	Commands cmdguard.Policy
 
 	// OutputObserver receives everything the target sends back, so the
 	// Recorder side can tell when the target is asking for a secret (sudo,
@@ -245,10 +246,10 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 		return c.relayTransfer(ctx, client, session)
 	}
 
-	toOperator := &syncWriter{w: client}
+	toOperator := cmdguard.NewSyncWriter(client)
 	guardCtx, endGuard := context.WithCancel(ctx)
 	defer endGuard()
-	guard, err := c.newCommandGuard(guardCtx, toOperator)
+	guard, err := cmdguard.New(guardCtx, toOperator, cmdguard.Session{SessionID: c.SessionID, AccountID: c.AccountID, Recorder: c.Recorder, Commands: c.Commands})
 	if err != nil {
 		return err
 	}
@@ -269,6 +270,11 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 	if c.OnReady != nil {
 		c.OnReady()
 	}
+	// Both ordinary operator input and privileged secret injection share one
+	// serialized writer. The secret path writes directly to target stdin and
+	// bypasses Recorder; it is never copied into the client-to-target tee.
+	input := cmdguard.NewInput(stdin, guard, c.Recorder)
+	defer input.Stop()
 	if source, ok := client.(terminalResizeSource); ok {
 		go func() {
 			for {
@@ -279,7 +285,7 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 					if !open {
 						return
 					}
-					if err := session.WindowChange(size.Rows, size.Columns); err != nil {
+					if err := input.Resize(func() error { return session.WindowChange(size.Rows, size.Cols) }); err != nil {
 						return
 					}
 				}
@@ -287,15 +293,6 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 		}()
 	}
 
-	// Both ordinary operator input and privileged secret injection share one
-	// serialized writer. The secret path writes directly to target stdin and
-	// bypasses Recorder; it is never copied into the client-to-target tee.
-	input := &serializedSSHInput{writer: stdin, guard: guard}
-	if guard != nil {
-		guard.lock = &input.mu
-		// Not waited for: whoever has the lock may be writing to an operator who no longer reads.
-		defer func() { go guard.stop() }()
-	}
 	if c.SecretTyperReady != nil {
 		cleanup := c.SecretTyperReady(ctx, c.SessionID, "ssh", c.TargetHost, c.TargetUser, input, c.SecretInputRecorder)
 		if cleanup != nil {
@@ -315,12 +312,12 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 	fromClient := make(chan error, 1)
 	toClient := make(chan error, 1)
 	go func() {
-		_, err := relayOperatorInput(input, client, c.Recorder)
+		_, err := relayOperatorInput(input, client)
 		fromClient <- err
 	}()
 	go func() {
-		if guard != nil && guard.blocking {
-			_, _ = io.WriteString(toOperator, commandGuardNotice)
+		if guard.Blocking() {
+			_, _ = io.WriteString(toOperator, cmdguard.Notice)
 		}
 		_, err := io.Copy(toOperator, targetReader)
 		toClient <- err
@@ -334,7 +331,7 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 			if err != nil && err != io.EOF {
 				return err
 			}
-			input.end()
+			input.End()
 			_ = stdin.Close()
 			fromClient = nil // nothing more from the operator; wait for the target
 		case err := <-toClient:
@@ -531,52 +528,13 @@ func pinnedTrust(credential *proxycore.Credential) (hostkey.Trust, error) {
 	return t, nil
 }
 
-// serializedSSHInput ensures secret injection cannot interleave bytes with
-// ordinary operator input. Ordinary input still arrives through the recorder
-// tee; TypeSecret writes directly to the target and therefore bypasses capture.
-type serializedSSHInput struct {
-	mu     sync.Mutex
-	writer io.Writer
-	guard  *commandGuard // the account's command policy (ADR-0228); nil without one
-}
-
-// end is called when the operator's input ends, before the target's is closed.
-func (w *serializedSSHInput) end() {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.guard != nil {
-		w.guard.end(w.writer)
-	}
-}
-
-func (w *serializedSSHInput) writeOperatorInput(p []byte, recorder io.Writer) (int, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.guard != nil {
-		if err := w.guard.write(p, w.writer); err != nil {
-			return 0, err
-		}
-		return len(p), nil
-	}
-	if recorder != nil {
-		n, err := recorder.Write(p)
-		if err != nil {
-			return 0, err
-		}
-		if n != len(p) {
-			return 0, io.ErrShortWrite
-		}
-	}
-	return w.writer.Write(p)
-}
-
-func relayOperatorInput(input *serializedSSHInput, source io.Reader, recorder io.Writer) (int64, error) {
+func relayOperatorInput(input *cmdguard.Input, source io.Reader) (int64, error) {
 	buffer := make([]byte, 32*1024)
 	var total int64
 	for {
 		n, readErr := source.Read(buffer)
 		if n > 0 {
-			written, writeErr := input.writeOperatorInput(buffer[:n], recorder)
+			written, writeErr := input.Write(buffer[:n])
 			total += int64(written)
 			if writeErr != nil {
 				return total, writeErr
@@ -587,55 +545,3 @@ func relayOperatorInput(input *serializedSSHInput, source io.Reader, recorder io
 		}
 	}
 }
-
-// TypeSecret types one line into the active SSH PTY. The caller owns and purges
-// the supplied buffer; this method neither copies nor retains it.
-func (w *serializedSSHInput) WithExclusiveInput(ctx context.Context, operation func() error) error {
-	if w == nil || ctx == nil || operation == nil {
-		return proxycore.ErrSecretInjectionInvalid
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	// Revocation can cancel the relay while this operation waits behind ordinary
-	// operator input. Recheck after acquiring the mutex so a queued secret is
-	// never written into a session that has already been cut.
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	return operation()
-}
-
-func (w *serializedSSHInput) TypeSecret(ctx context.Context, secret []byte) error {
-	if w == nil || w.writer == nil || ctx == nil || ctx.Err() != nil || len(secret) == 0 || !utf8.Valid(secret) {
-		return proxycore.ErrSecretInjectionInvalid
-	}
-	for remaining := secret; len(remaining) > 0; {
-		r, size := utf8.DecodeRune(remaining)
-		if size == 0 || (r == utf8.RuneError && size == 1) || r == '\r' || r == '\n' || r == '\t' || r < 0x20 || r == 0x7f {
-			return proxycore.ErrSecretInjectionInvalid
-		}
-		remaining = remaining[size:]
-	}
-	if w.guard != nil {
-		// The Enter that ends the secret would run what the operator typed before it, unjudged.
-		if w.guard.pendingLine() || w.guard.openConstruct() {
-			return proxycore.ErrSecretInjectionInvalid
-		}
-		if err := w.guard.beforeSecret(w.writer); err != nil {
-			return err
-		}
-	}
-	if _, err := w.writer.Write(secret); err != nil {
-		return err
-	}
-	_, err := io.WriteString(w.writer, "\r")
-	return err
-}
-
-var (
-	_ proxycore.SecretTyper            = (*serializedSSHInput)(nil)
-	_ proxycore.SecretInputTransaction = (*serializedSSHInput)(nil)
-)

@@ -329,9 +329,9 @@ Si l'Audit Service écoute sur un port (`PORT`), retirer `--unix-socket` et donn
 
 ## File de détection des alertes de session (ADR-0117/0122)
 
-L’Audit Service transforme en arrière-plan les événements sources authentifiés du catalogue v3 en occurrences opérateur. La source reste dans la chaîne signée ; la projection `session_alerts` ne contient que l’identifiant de session, la règle/version, la sévérité et un résumé constant. La file de détection est distincte de la file webhook `alert_outbox`.
+L’Audit Service transforme en arrière-plan les événements sources authentifiés du catalogue v4 en occurrences opérateur. La source reste dans la chaîne signée ; la projection `session_alerts` ne contient que l’identifiant de session, la règle/version, la sévérité et un résumé constant. La file de détection est distincte de la file webhook `alert_outbox`.
 
-Le catalogue v3 ajoute les politiques de commande SSH (ADR-0228) : `session.command-alerted` (haute) et `session.command-refused` (moyenne), émises par le SSH Proxy seulement.
+Le catalogue v3 ajoute les politiques de commande SSH (ADR-0228) : `session.command-alerted` (haute) et `session.command-refused` (moyenne), émises par le SSH Proxy seulement. Le catalogue v4 ajoute les mêmes pour un pod (ADR-0238), émises par le Kubernetes Proxy : `session.command-alerted.kubernetes` et `session.command-refused.kubernetes`.
 
 Une ligne à approuver laisse `session.command_review_requested`, puis `_approved` ou `_rejected` (acteur : qui a décidé), `_granted` quand elle est utilisée, `_expired` ou `_cancelled` sinon, et `recording.command_reviewed` à chaque lecture. Si elle ne part pas, `session.command_refused` en donne la raison (`review_…`) et le `review_id`. Aucun de ces événements ne porte la ligne. Ils ne lèvent pas d'alerte, sauf `session.command_refused`.
 

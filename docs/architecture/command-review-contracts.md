@@ -1,4 +1,6 @@
-# Contrats de la revue d'une commande SSH — ADR-0228, incrément (c)
+# Contrats de la revue d'une commande — ADR-0228, incrément (c)
+
+> Depuis ADR-0238 (c), 29 décembre 2026, le Kubernetes Proxy demande une revue par les mêmes routes et les mêmes règles. Partout où ce document dit « SSH Proxy », lire « le proxy de la session » : le Broker ne laisse chacun agir que sur ses propres sessions.
 
 **Statut** : validés par le propriétaire le 25 décembre 2026 (option A, § 1). (c1) est livré : Workflow Service, Command Recorder et Session Broker. (c2) l'est aussi : SSH Proxy, Gateway, notification, et le Vault accepte `review`. Les écrans (c3) aussi : User Portal, page « Approbations », et Admin UI, onglet « Commandes à approuver » des sessions (§ 10).
 

@@ -19,6 +19,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/openbastion/openbastion/pkg/buildinfo"
+	"github.com/openbastion/openbastion/pkg/cmdguard"
 	"github.com/openbastion/openbastion/pkg/command"
 	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/pkg/processsecurity"
@@ -179,7 +180,7 @@ func runService() {
 		SFTPTransferAudit:            auditClient,
 		TunnelAudit:                  auditClient,
 		CommandAudit:                 auditClient,
-		CommandReviews:               &infrastructure.CommandReviewHTTPClient{BaseURL: broker.BaseURL, Client: broker.Client},
+		CommandReviews:               &cmdguard.ReviewClient{BaseURL: broker.BaseURL, Client: broker.Client},
 		Targets:                      &targetdial.Dialer{Policy: targetPolicy, Timeout: 10 * time.Second},
 		TargetAudit:                  auditClient,
 		HostSigner:                   hostSigner,

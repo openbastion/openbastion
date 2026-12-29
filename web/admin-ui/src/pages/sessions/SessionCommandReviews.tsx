@@ -4,7 +4,7 @@ import { useSignedIn } from "../../shared/session";
 import { useAppTranslation } from "../../shared/i18n";
 import { referencePanelClass } from "../../shared/ui/reference-classes";
 
-// ADR-0228 (c3): the SSH lines that wait for this caller's decision. The screen is the User Portal's:
+// ADR-0228 (c3): the lines that wait for this caller's decision. The screen is the User Portal's:
 // one component holds the rule that a line is approved only after it was read.
 export function SessionCommandReviews() {
   const { api, who } = useSignedIn();
