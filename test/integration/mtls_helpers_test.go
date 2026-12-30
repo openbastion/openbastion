@@ -37,14 +37,20 @@ const mtlsDomain = "it.openbastion"
 // testPKI is a certificate authority and the identities of a whole deployment,
 // on disk where the services expect to find them.
 type testPKI struct {
-	dir string
-	ca  *pki.CA
+	dir    string
+	ca     *pki.CA
+	domain string
 }
 
 func newTestPKI(t *testing.T) *testPKI {
 	t.Helper()
+	return newTestPKIIn(t, mtlsDomain)
+}
+
+func newTestPKIIn(t *testing.T, domain string) *testPKI {
+	t.Helper()
 	dir := t.TempDir()
-	ca, err := pki.InitDir(dir, mtlsDomain, 24*time.Hour)
+	ca, err := pki.InitDir(dir, domain, 24*time.Hour)
 	if err != nil {
 		t.Fatalf("pki init: %v", err)
 	}
@@ -53,14 +59,14 @@ func newTestPKI(t *testing.T) *testPKI {
 			t.Fatalf("pki issue %s: %v", service, err)
 		}
 	}
-	return &testPKI{dir: dir, ca: ca}
+	return &testPKI{dir: dir, ca: ca, domain: domain}
 }
 
 // env is the environment that gives a process the identity of service.
 func (p *testPKI) env(service string, extra ...string) []string {
 	return append([]string{
 		"INTERNAL_TLS=required",
-		"TLS_TRUST_DOMAIN=" + mtlsDomain,
+		"TLS_TRUST_DOMAIN=" + p.domain,
 		"TLS_CERT_FILE=" + pki.CertFile(p.dir, service),
 		"TLS_KEY_FILE=" + pki.KeyFile(p.dir, service),
 		"TLS_CA_FILE=" + pki.CAFile(p.dir),

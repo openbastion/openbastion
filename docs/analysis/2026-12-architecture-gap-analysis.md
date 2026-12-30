@@ -95,7 +95,7 @@ Le diagramme est une vue conceptuelle des responsabilités. Les flèches ne cons
 | GAP-004 | ~~Enregistrements sans preuve de séquence complète~~ | Fermé par ADR-0218 (accepté le 20 décembre 2026) : chaîne des entrées du Command Recorder, manifeste vidéo, checkpoints externes vérifiés avant replay | ~~Suppression/réordonnancement non détecté~~ | Voir [`2026-12-recording-integrity-audit.md`](2026-12-recording-integrity-audit.md) |
 | GAP-005 | Immutabilité d'archives non démontrée | Hash/checkpoint/lecture de retour présents ; ADR-0219 et ADR-0220 (acceptés) couvrent le bucket vidéo verrouillé en Compliance, et excluent explicitement les archives d'audit et le fichier d'ancres | Suppression externe possible selon backend et IAM | Définir backend WORM, séparation des rôles et restauration ; pour les archives d'audit, voir [ADR-0230](../adr/0230-les-points-de-controle-et-les-archives-d-audit-sont-signes-et-copies-dans-un-stockage-verrouille.md), mis en œuvre le 23 décembre 2026, désactivé par défaut : tête de la chaîne et archives signées et copiées dans un bucket verrouillé |
 | GAP-006 | Modèle Authorization limité | rôle + ressource + action + wildcard terminal, et trois conditions sur un `allow` de session | Refermé pour l'horaire, le réseau et le second facteur | [ADR-0236](../adr/0236-une-politique-qui-donne-un-acces-peut-porter-des-conditions.md) accepté et livré le 26 décembre 2026 : conditions d'horaire, de réseau et de second facteur sur un `allow` ; pas de ReBAC |
-| GAP-007 | Multi-tenancy non démontré | Schéma MVP sans isolation tenant complète | Fuite inter-tenant | Modèle de menace et preuve d'isolation |
+| GAP-007 | ~~Multi-tenancy non démontré~~ **Fermé le 29 décembre 2026 par [ADR-0239](../adr/0239-une-installation-par-client-et-chaque-base-connait-la-sienne.md)** : une installation par client | Schéma MVP sans isolation tenant complète | Fuite inter-tenant | [Modèle de menace](../security/threat-model-installation-isolation.md) et preuve d'isolation : livrés |
 | GAP-008 | Agent Framework à concevoir | Concept cible | Contournement ou compromission d'agent | Contrat d'enrôlement, mTLS, révocation, tunnels |
 | GAP-009 | Search avancé cible | PostgreSQL source de vérité, OpenSearch cible | Recherche non homogène / index incohérent | Projection reconstructible, outbox et backfill |
 | GAP-010 | Couverture identités à qualifier | OIDC/LDAP/MFA présents à différents degrés | Confusion entre connecteur annoncé et parcours complet | Matrice connecteur × fonction × test |
@@ -180,6 +180,8 @@ Proposition de contexte canonique à évaluer :
 Aucune décision ne doit reposer sur un attribut fourni directement par le navigateur sans validation. Les données de contexte sensibles doivent être minimisées et leur provenance prouvée.
 
 ### 5.4 Multi-tenancy
+
+> **Décidé le 29 décembre 2026** ([ADR-0239](../adr/0239-une-installation-par-client-et-chaque-base-connait-la-sienne.md)) : une installation par client, sans `tenant_id`. Les points ci-dessous y ont leur réponse.
 
 Avant d'ajouter un `tenant_id` global dans toutes les tables, définir :
 - tenant comme frontière d'administration et de politique ;
