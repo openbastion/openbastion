@@ -8787,3 +8787,28 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Coût mesuré** : 0,32 ms puis 0,65 ms par ajout, en médiane, base locale.
 - **Limite** : un Audit Service d'une version antérieure ne prend pas le verrou ; l'arrêter avant de démarrer le nouveau. L'instance unique reste la règle, pour les ancres et les archives.
 - **Reste de l'incrément (a)** : registre partagé des écrans et ateliers, arrêt progressif des proxys, écouteur TLS de la Gateway, copie des clés.
+
+## 30 décembre 2026 — Écrans et ateliers s'ouvrent à travers plusieurs Gateways (ADR-0241 a, deuxième partie)
+
+- **Livré** : `WEB_SCREEN_ATTACH_STORE=redis` et `SCREEN_ATTACH_REDIS_*`. Sans eux, rien ne change : le registre reste en mémoire, pour une seule Gateway.
+- **Prouvé** sur de vrais Redis : deux Gateways qui se relaient, ticket dépensé une fois sur 30 essais simultanés, bail rendu par une Gateway morte, rien d'utilisable dans Redis. 27 mutations, toutes tuées ; deux avaient d'abord survécu.
+- **Non joué** : un écran RDP ou VNC réel à travers deux Gateways. Le parcours à deux Gateways ouvre un atelier, avec un proxy de test.
+- **Compose** : `init-redis.sh` ajoute les secrets manquants à une installation existante ; ils ne servent qu'avec `redis`.
+- **Reste de l'incrément (a)** : arrêt progressif des proxys, écouteur TLS de la Gateway, copie des clés.
+
+## 30 décembre 2026 — Un proxy s'arrête sans couper les sessions ouvertes (ADR-0241 a, troisième partie)
+
+- **Livré** : `PROXY_DRAIN_SECONDS` (0 à 3600, défaut 0) sur les quatre proxys. Pas de nouvelle session, les ouvertes finissent, les terminaisons restent immédiates, puis ce qui reste est coupé et l'opérateur lit que le bastion redémarre.
+- **Prouvé** sur de vrais processus (SSH, PostgreSQL, VNC) et sur un vrai k3s. 25 mutations, toutes tuées ; une avait d'abord survécu.
+- **Trouvé et corrigé** : le Database Proxy partait avant d'avoir dit pourquoi au navigateur, et un écran coupé par l'arrêt annonçait « cible injoignable ».
+- **Documentation corrigée** : le Broker ne répartit pas les sessions « à tour de rôle ». Il choisit le proxy d'après l'identifiant de la session, sans repli.
+- **Compose** : `PROXY_DRAIN_SECONDS` et `PROXY_STOP_GRACE_PERIOD` (défaut 30 s, au lieu des 10 s de Docker, plus courtes que les 15 s laissées aux bases et aux shells pour finir leurs enregistrements).
+- **Non joué** : RDP par son propre essai ; la pile Compose avec un délai.
+- **Reste de l'incrément (a)** : écouteur TLS de la Gateway, copie des clés.
+
+## 30 décembre 2026 — La Gateway sert en TLS, et les clés d'un Secret se copient (ADR-0241 a, dernière partie)
+
+- **Livré** : `PUBLIC_TLS_CERT_FILE` et `PUBLIC_TLS_KEY_FILE` (Gateway, facultatifs, les deux ou aucune), relus sans redémarrage ; `<service> copy-keys --from … --to …`, présent dans chaque service.
+- **Prouvé** sur de vrais processus : connexion en TLS, refus en clair, certificat renouvelé, réglage incomplet fatal ; une clé en `0440` refusée par le Broker, acceptée une fois copiée. 26 mutations : 25 tuées, une sans effet.
+- **Non joué** : un vrai `Secret`, une vraie entrée devant la Gateway en TLS. Compose garde la Gateway en HTTP : elle n'est publiée que sur `127.0.0.1`.
+- **Incrément (a) d'ADR-0241 complet.** Suite : le chart (b).

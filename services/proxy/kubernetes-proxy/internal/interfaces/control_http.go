@@ -132,6 +132,10 @@ func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "session revoked", http.StatusConflict)
 		return
 	}
+	if !s.live.Accepts(req.SessionID) {
+		http.Error(w, proxycore.ProxyStoppingBody, http.StatusServiceUnavailable)
+		return
+	}
 	if err := s.admit(r.Context(), req.SessionID); err != nil {
 		if errors.Is(err, proxycore.ErrRecordingUnavailable) {
 			log.Printf("kubernetes-proxy: session %s refused at establish-session: %v", req.SessionID, err)

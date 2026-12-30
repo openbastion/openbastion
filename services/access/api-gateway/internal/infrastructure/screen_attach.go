@@ -29,10 +29,47 @@ type ScreenAttach struct {
 	ExpiresAt time.Time
 }
 
+// ErrAttachStoreUnavailable: the shared registry did not answer. It says nothing of the caller.
+var ErrAttachStoreUnavailable = errors.New("attach registry unavailable")
+
+// ScreenAttachStore keeps the two-step attachments of the screens, or of the workbenches (ADR-0201,
+// ADR-0237). A Gateway alone keeps them in its memory; several share them in Redis (ADR-0241 §16).
+// A refusal is ErrScreenAttachInvalid; anything else means the store did not answer.
+type ScreenAttachStore interface {
+	// EnsureSessionCookie returns the cookie of this user for this session: the same one until it
+	// expires, at the latest deadline the Broker has given for the session.
+	EnsureSessionCookie(ctx context.Context, sessionID, userID string, expires time.Time) (string, time.Time, error)
+	// HoldsCookie says whether this cookie was given for this session and still stands.
+	HoldsCookie(ctx context.Context, cookie, sessionID string, now time.Time) (bool, error)
+	// Register keeps a connection the Broker has just opened and returns its attach ID. A screen
+	// replaces the session's connections nobody has attached yet; a workbench keeps them, up to its places.
+	Register(ctx context.Context, a ScreenAttach) (string, error)
+	// IssueAttachTicket exchanges a waiting connection for its one-use ticket, for the user who
+	// opened it and holds the session's cookie. The connection is then known by its ticket alone.
+	IssueAttachTicket(ctx context.Context, cookie, sessionID, userID, attachID string, now time.Time) (string, ScreenAttach, error)
+	// Consume spends a ticket, once, and holds one of the session's places. A ticket presented with
+	// another cookie or on another session's path is not spent: whoever learnt one half could
+	// otherwise void it.
+	Consume(ctx context.Context, cookie, ticket, sessionID string, now time.Time) (ScreenAttach, error)
+	// Keep renews the place an attachment holds, every ScreenPlaceRenewal; ErrScreenAttachInvalid
+	// when others have taken all the places meanwhile. Release gives it back.
+	Keep(ctx context.Context, sessionID, attachID string) error
+	Release(ctx context.Context, sessionID, attachID string) error
+	// RevokeSession voids the cookies, the waiting connections and the tickets of a session the
+	// Broker has ended. The proxy closes the attached stream itself, with its reason.
+	RevokeSession(ctx context.Context, sessionID string) error
+	// AllowUpgrade bounds the WebSocket upgrades to ten per user per minute.
+	AllowUpgrade(ctx context.Context, userID string, now time.Time) (bool, error)
+}
+
+var _ ScreenAttachStore = (*ScreenAttachRegistry)(nil)
+
 type screenCookie struct {
 	SessionID, UserID string
 	ExpiresAt         time.Time
 }
+
+const screenUpgradesPerMinute = 10
 
 type upgradeWindow struct {
 	startedAt time.Time
@@ -42,15 +79,15 @@ type upgradeWindow struct {
 // ScreenAttachRegistry applies the two-step attachment of ADR-0201 to the RDP and VNC screens: a
 // cookie, stable for a user and a session, which never opens a stream by itself, then a one-use
 // ticket per connection. A session has one place for a screen, several for a workbench (ADR-0237). The
-// state is this process's.
+// state is this process's: one Gateway only.
 type ScreenAttachRegistry struct {
-	places         int // connections of one session at once
-	mu             sync.Mutex
-	cookies        map[string]screenCookie // opaque cookie -> who holds it, for which session
-	connections    map[string]ScreenAttach // attach ID -> connection waiting for its ticket
-	tickets        map[string]ScreenAttach // attach ticket -> connection waiting for its WebSocket
-	activeSessions map[string]int
-	upgrades       map[string]upgradeWindow
+	places      int // connections of one session at once
+	mu          sync.Mutex
+	cookies     map[string]screenCookie        // opaque cookie -> who holds it, for which session
+	connections map[string]ScreenAttach        // attach ID -> connection waiting for its ticket
+	tickets     map[string]ScreenAttach        // attach ticket -> connection waiting for its WebSocket
+	active      map[string]map[string]struct{} // session -> attach IDs holding a place
+	upgrades    map[string]upgradeWindow
 }
 
 func NewScreenAttachRegistry() *ScreenAttachRegistry { return newAttachRegistry(1) }
@@ -64,7 +101,7 @@ func newAttachRegistry(places int) *ScreenAttachRegistry {
 	return &ScreenAttachRegistry{
 		places:  places,
 		cookies: make(map[string]screenCookie), connections: make(map[string]ScreenAttach), tickets: make(map[string]ScreenAttach),
-		activeSessions: make(map[string]int), upgrades: make(map[string]upgradeWindow),
+		active: make(map[string]map[string]struct{}), upgrades: make(map[string]upgradeWindow),
 	}
 }
 
@@ -76,9 +113,7 @@ func opaqueScreenToken() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// EnsureSessionCookie returns the cookie of this user for this session: the same one until it
-// expires, at the latest deadline the Broker has given for the session.
-func (r *ScreenAttachRegistry) EnsureSessionCookie(sessionID, userID string, expires time.Time) (string, time.Time, error) {
+func (r *ScreenAttachRegistry) EnsureSessionCookie(_ context.Context, sessionID, userID string, expires time.Time) (string, time.Time, error) {
 	now := time.Now()
 	if sessionID == "" || userID == "" || !expires.After(now) {
 		return "", time.Time{}, ErrScreenAttachInvalid
@@ -103,12 +138,11 @@ func (r *ScreenAttachRegistry) EnsureSessionCookie(sessionID, userID string, exp
 	return token, expires, nil
 }
 
-// HoldsCookie says whether this cookie was given for this session and still stands.
-func (r *ScreenAttachRegistry) HoldsCookie(cookie, sessionID string, now time.Time) bool {
+func (r *ScreenAttachRegistry) HoldsCookie(_ context.Context, cookie, sessionID string, now time.Time) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	_, ok := r.cookieLocked(cookie, sessionID, now)
-	return ok
+	return ok, nil
 }
 
 func (r *ScreenAttachRegistry) cookieLocked(cookie, sessionID string, now time.Time) (screenCookie, bool) {
@@ -116,9 +150,7 @@ func (r *ScreenAttachRegistry) cookieLocked(cookie, sessionID string, now time.T
 	return c, ok && cookie != "" && c.SessionID == sessionID && now.Before(c.ExpiresAt)
 }
 
-// Register keeps a connection the Broker has just opened and returns its attach ID. A screen replaces
-// the session's connections nobody has attached yet; a workbench keeps them, up to its places.
-func (r *ScreenAttachRegistry) Register(a ScreenAttach) (string, error) {
+func (r *ScreenAttachRegistry) Register(_ context.Context, a ScreenAttach) (string, error) {
 	if a.SessionID == "" || a.UserID == "" || a.Protocol == "" || a.Endpoint == "" || a.Ticket == "" || a.ExpiresAt.IsZero() {
 		return "", ErrScreenAttachInvalid
 	}
@@ -133,16 +165,14 @@ func (r *ScreenAttachRegistry) Register(a ScreenAttach) (string, error) {
 	if r.places == 1 {
 		r.dropPendingLocked(a.SessionID)
 	}
-	if r.activeSessions[a.SessionID]+r.pendingLocked(a.SessionID) >= r.places {
+	if len(r.active[a.SessionID])+r.pendingLocked(a.SessionID) >= r.places {
 		return "", ErrScreenAttachInvalid
 	}
 	r.connections[id] = a
 	return id, nil
 }
 
-// IssueAttachTicket exchanges a waiting connection for its one-use ticket, for the user who opened
-// it and holds the session's cookie. The connection is then known by its ticket alone.
-func (r *ScreenAttachRegistry) IssueAttachTicket(cookie, sessionID, userID, attachID string, now time.Time) (string, ScreenAttach, error) {
+func (r *ScreenAttachRegistry) IssueAttachTicket(_ context.Context, cookie, sessionID, userID, attachID string, now time.Time) (string, ScreenAttach, error) {
 	ticket, err := opaqueScreenToken()
 	if err != nil {
 		return "", ScreenAttach{}, err
@@ -162,10 +192,7 @@ func (r *ScreenAttachRegistry) IssueAttachTicket(cookie, sessionID, userID, atta
 	return ticket, a, nil
 }
 
-// Consume spends a ticket, once, and holds one of the session's places. A ticket presented with
-// another cookie or on another session's path is not spent: whoever learnt one half could
-// otherwise void it.
-func (r *ScreenAttachRegistry) Consume(cookie, ticket, sessionID string, now time.Time) (ScreenAttach, error) {
+func (r *ScreenAttachRegistry) Consume(_ context.Context, cookie, ticket, sessionID string, now time.Time) (ScreenAttach, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	c, ok := r.cookieLocked(cookie, sessionID, now)
@@ -180,16 +207,17 @@ func (r *ScreenAttachRegistry) Consume(cookie, ticket, sessionID string, now tim
 	if !now.Before(a.ExpiresAt) {
 		return ScreenAttach{}, ErrScreenAttachInvalid
 	}
-	if r.activeSessions[sessionID] >= r.places {
+	if len(r.active[sessionID]) >= r.places {
 		return ScreenAttach{}, ErrScreenAttachInvalid
 	}
-	r.activeSessions[sessionID]++
+	if r.active[sessionID] == nil {
+		r.active[sessionID] = make(map[string]struct{})
+	}
+	r.active[sessionID][a.AttachID] = struct{}{}
 	return a, nil
 }
 
-// RevokeSession voids the cookies, the waiting connections and the tickets of a session the Broker
-// has ended. The proxy closes the attached screen itself, with its reason.
-func (r *ScreenAttachRegistry) RevokeSession(sessionID string) {
+func (r *ScreenAttachRegistry) RevokeSession(_ context.Context, sessionID string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for token, c := range r.cookies {
@@ -198,6 +226,7 @@ func (r *ScreenAttachRegistry) RevokeSession(sessionID string) {
 		}
 	}
 	r.dropPendingLocked(sessionID)
+	return nil
 }
 
 func (r *ScreenAttachRegistry) pendingLocked(sessionID string) (n int) {
@@ -227,10 +256,9 @@ func (r *ScreenAttachRegistry) dropPendingLocked(sessionID string) {
 	}
 }
 
-// AllowUpgrade bounds successful screen WebSocket upgrades to ten per user per minute.
-func (r *ScreenAttachRegistry) AllowUpgrade(userID string, now time.Time) bool {
+func (r *ScreenAttachRegistry) AllowUpgrade(_ context.Context, userID string, now time.Time) (bool, error) {
 	if userID == "" {
-		return false
+		return false, nil
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -239,22 +267,26 @@ func (r *ScreenAttachRegistry) AllowUpgrade(userID string, now time.Time) bool {
 	if w.startedAt.IsZero() || now.Before(w.startedAt) || now.Sub(w.startedAt) >= time.Minute {
 		w = upgradeWindow{startedAt: now}
 	}
-	if w.count >= 10 {
+	if w.count >= screenUpgradesPerMinute {
 		r.upgrades[userID] = w
-		return false
+		return false, nil
 	}
 	w.count++
 	r.upgrades[userID] = w
-	return true
+	return true, nil
 }
 
-// ReleaseSession gives back the place one Consume held.
-func (r *ScreenAttachRegistry) ReleaseSession(sessionID string) {
+// Keep has nothing to renew here: a place in this process's memory dies with the process.
+func (r *ScreenAttachRegistry) Keep(context.Context, string, string) error { return nil }
+
+func (r *ScreenAttachRegistry) Release(_ context.Context, sessionID, attachID string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.activeSessions[sessionID]--; r.activeSessions[sessionID] <= 0 {
-		delete(r.activeSessions, sessionID)
+	delete(r.active[sessionID], attachID)
+	if len(r.active[sessionID]) == 0 {
+		delete(r.active, sessionID)
 	}
+	return nil
 }
 
 func (r *ScreenAttachRegistry) pruneLocked(now time.Time) {

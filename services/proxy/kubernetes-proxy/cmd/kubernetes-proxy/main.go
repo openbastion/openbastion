@@ -117,6 +117,10 @@ func runService() {
 		server.WithShells(shells)
 	}
 
+	drain, err := proxycore.ParseDrain(os.Getenv(proxycore.DrainVariable))
+	if err != nil {
+		log.Fatalf("kubernetes-proxy: %v", err)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	go targetPolicy.Announce(ctx, audit.AuditTargetPolicy, func(format string, args ...any) { log.Printf("kubernetes-proxy: "+format, args...) })
@@ -125,6 +129,8 @@ func runService() {
 	go func() { serveErr <- rt.ListenAndServe(listen, server.Routes(), interfaces.CallerRules()) }()
 	select {
 	case <-ctx.Done():
+		// The control API goes on: the Broker's terminations do not wait for the drain (ADR-0241 §17).
+		listener.Live.DrainUntilSignalled(drain, func(format string, args ...any) { log.Printf("kubernetes-proxy: "+format, args...) })
 		// Each shell is told to end, and the audit says which ones may not have, before the process leaves.
 		stopCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()

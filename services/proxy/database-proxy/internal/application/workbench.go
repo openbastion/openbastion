@@ -98,6 +98,7 @@ const (
 	EndMalformed     = "malformed_message"
 	EndRevoked       = "revoked"
 	EndExpired       = "expired"
+	EndStopping      = "proxy_stopping"
 	EndUnavailable   = "unavailable" // the Vault, or a cause that has no word of its own
 )
 
@@ -366,6 +367,8 @@ func EndCode(err error) string {
 		return EndRevoked
 	case errors.Is(err, proxycore.ErrSessionExpired):
 		return EndExpired
+	case errors.Is(err, proxycore.ErrProxyStopping):
+		return EndStopping
 	case errors.Is(err, errTargetLost):
 		return EndTargetLost
 	case errors.Is(err, errMalformed):

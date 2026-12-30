@@ -77,7 +77,7 @@ func testScreenTicketHidden(t *testing.T, protocol string) {
 		t.Fatalf("attachId=%q", attachID)
 	}
 	// The cookie alone attaches nothing.
-	if _, err := g.screenAttaches.Consume(c.Value, "", "session-1", time.Now()); err == nil {
+	if _, err := g.screenAttaches.Consume(context.Background(), c.Value, "", "session-1", time.Now()); err == nil {
 		t.Fatal("the cookie attached without a ticket")
 	}
 
@@ -107,15 +107,15 @@ func testScreenTicketHidden(t *testing.T, protocol string) {
 	if issued.Header().Get("Cache-Control") != "no-store" || strings.Contains(issued.Body.String(), "secret-ticket-never-returned") {
 		t.Fatalf("headers=%v body=%s", issued.Header(), issued.Body.String())
 	}
-	attach, err := g.screenAttaches.Consume(c.Value, ticket.Ticket, "session-1", time.Now())
+	attach, err := g.screenAttaches.Consume(context.Background(), c.Value, ticket.Ticket, "session-1", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if attach.Ticket != "secret-ticket-never-returned" || attach.Endpoint != "rdp-vnc-proxy:8090" {
 		t.Fatalf("stored attach=%#v", attach)
 	}
-	g.screenAttaches.ReleaseSession("session-1")
-	if _, err := g.screenAttaches.Consume(c.Value, ticket.Ticket, "session-1", time.Now()); err == nil {
+	_ = g.screenAttaches.Release(context.Background(), "session-1", attach.AttachID)
+	if _, err := g.screenAttaches.Consume(context.Background(), c.Value, ticket.Ticket, "session-1", time.Now()); err == nil {
 		t.Fatal("the attach ticket was reusable")
 	}
 }
@@ -241,14 +241,14 @@ func (b screenBrowser) ownOrigin() string { return strings.Replace(b.url, "ws://
 func (b screenBrowser) grant() (cookie, ticket string) {
 	b.t.Helper()
 	expires := time.Now().Add(time.Minute)
-	id, err := b.g.screenAttaches.Register(gatewayinfra.ScreenAttach{SessionID: "s1", UserID: "u1", Protocol: "vnc", Endpoint: "proxy:8090", Ticket: "ticket", ExpiresAt: expires})
+	id, err := b.g.screenAttaches.Register(context.Background(), gatewayinfra.ScreenAttach{SessionID: "s1", UserID: "u1", Protocol: "vnc", Endpoint: "proxy:8090", Ticket: "ticket", ExpiresAt: expires})
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	if cookie, _, err = b.g.screenAttaches.EnsureSessionCookie("s1", "u1", expires); err != nil {
+	if cookie, _, err = b.g.screenAttaches.EnsureSessionCookie(context.Background(), "s1", "u1", expires); err != nil {
 		b.t.Fatal(err)
 	}
-	if ticket, _, err = b.g.screenAttaches.IssueAttachTicket(cookie, "s1", "u1", id, time.Now()); err != nil {
+	if ticket, _, err = b.g.screenAttaches.IssueAttachTicket(context.Background(), cookie, "s1", "u1", id, time.Now()); err != nil {
 		b.t.Fatal(err)
 	}
 	return cookie, ticket
@@ -410,11 +410,11 @@ func TestScreenAttachTicket_ByThePublicRouteAndRevokedWithTheSession(t *testing.
 	defer broker.Close()
 	g := NewGatewayServer(nil, nil, nil, "", broker.URL, "", "", "").WithScreenAttach(&countingScreenDialer{}, false)
 	expires := time.Now().Add(time.Minute)
-	attachID, err := g.screenAttaches.Register(gatewayinfra.ScreenAttach{SessionID: "s1", UserID: "u1", Protocol: "rdp", Endpoint: "proxy:8090", Ticket: "ticket", ExpiresAt: expires})
+	attachID, err := g.screenAttaches.Register(context.Background(), gatewayinfra.ScreenAttach{SessionID: "s1", UserID: "u1", Protocol: "rdp", Endpoint: "proxy:8090", Ticket: "ticket", ExpiresAt: expires})
 	if err != nil {
 		t.Fatal(err)
 	}
-	cookie, _, err := g.screenAttaches.EnsureSessionCookie("s1", "u1", expires)
+	cookie, _, err := g.screenAttaches.EnsureSessionCookie(context.Background(), "s1", "u1", expires)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -443,17 +443,17 @@ func TestScreenAttachTicket_ByThePublicRouteAndRevokedWithTheSession(t *testing.
 	if rec := call(http.MethodPost, "/sessions/s1/attach-ticket", cookie); rec.Code != http.StatusConflict {
 		t.Fatalf("a second ticket for one connection: status %d", rec.Code)
 	}
-	if rec := call(http.MethodDelete, "/sessions/s1", ""); rec.Code != http.StatusForbidden || !g.screenAttaches.HoldsCookie(cookie, "s1", time.Now()) {
+	if rec := call(http.MethodDelete, "/sessions/s1", ""); rec.Code != http.StatusForbidden || !holdsScreen(g, cookie) {
 		t.Fatalf("a refused termination (status %d) voided the attach", rec.Code)
 	}
 	brokerStatus = http.StatusNoContent
 	if rec := call(http.MethodDelete, "/sessions/s1", ""); rec.Code != http.StatusNoContent {
 		t.Fatalf("termination: status %d", rec.Code)
 	}
-	if g.screenAttaches.HoldsCookie(cookie, "s1", time.Now()) {
+	if holdsScreen(g, cookie) {
 		t.Fatal("the cookie outlived the session")
 	}
-	if _, err := g.screenAttaches.Consume(cookie, issued.Ticket, "s1", time.Now()); err == nil {
+	if _, err := g.screenAttaches.Consume(context.Background(), cookie, issued.Ticket, "s1", time.Now()); err == nil {
 		t.Fatal("the ticket outlived the session")
 	}
 }
@@ -554,4 +554,9 @@ func TestRelayScreenWebSocketsRelaysAClipboardText(t *testing.T) {
 	if _, got, err := proxyServer.Read(readCtx); err != nil || string(got) != string(clip) {
 		t.Fatalf("relayed %x, %v", got, err)
 	}
+}
+
+func holdsScreen(g *GatewayServer, cookie string) bool {
+	held, err := g.screenAttaches.HoldsCookie(context.Background(), cookie, "s1", time.Now())
+	return held && err == nil
 }

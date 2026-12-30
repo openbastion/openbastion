@@ -136,3 +136,31 @@ La règle 15 corrige un défaut qui existe déjà hors de Kubernetes : elle pass
 - **Mutations** : 10, toutes tuées. Une avait d'abord survécu (la tête non relue à la fin d'une détection) ; le test la couvre maintenant.
 - **Limite** : un Audit Service d'avant cette version ne prend pas le verrou. L'arrêter avant de démarrer le nouveau.
 - **Choix renversables** : les 10 s, les 50 essais.
+
+*30 décembre 2026 — incrément (a), deuxième partie : le registre partagé des écrans et des ateliers (règle 16)*
+
+- `WEB_SCREEN_ATTACH_STORE=redis` met ces ouvertures dans Redis, avec une identité, un espace de noms et une clé à elles. Redis choisi et injoignable arrête le démarrage ; muet ensuite, il fait répondre `503`. Il n'y a pas de repli.
+- **Prouvé** : deux Gateways qui ne partagent que Redis, en TLS 1.3 avec certificat client et les droits exacts de Compose, se relaient à chaque étape d'une ouverture. Un ticket présenté 30 fois en même temps à trois registres n'est dépensé qu'une fois. Les tests du registre en mémoire passent, inchangés dans leurs attentes, sur les deux.
+- **Une place est un bail de 30 s**, renouvelé toutes les 10 s : une Gateway tuée ne garde pas la place d'une session. Un flux ouvert survit à une panne de Redis, car le proxy le coupe sans lui.
+- **Mutations** : 27, toutes tuées. Deux avaient d'abord survécu ; un test couvre maintenant chacune.
+- **Limite** : le défaut reste `memory`, pour les installations à une Gateway. Une seconde Gateway laissée ainsi n'est pas détectée ; le chart imposera `redis`.
+- **Choix renversables** : le défaut `memory`, les 30 s, une identité Redis de plus plutôt que celle des terminaux.
+
+*30 décembre 2026 — incrément (a), troisième partie : l'arrêt progressif des proxys (règle 17)*
+
+- Les quatre proxys suivent la même règle, dans leur registre commun des sessions ouvertes : pas de nouvelle session, une session ouverte garde le droit d'ouvrir un onglet ou un tunnel de plus, départ avec la dernière. Un second signal met fin à l'attente.
+- **Prouvé sur de vrais processus** pour SSH, PostgreSQL (atelier et `psql`), VNC et un vrai cluster k3s : nouvelle session refusée, la session ouverte continue, puis coupure dite à l'opérateur. Pour SSH, en plus : terminaison immédiate pendant l'attente, départ avec la dernière session, coupure à la fin du délai, et arrêt immédiat sans délai.
+- **Deux défauts trouvés par ces essais, corrigés.** Le Database Proxy partait avant d'avoir dit au navigateur pourquoi sa connexion finissait ; chaque proxy attend maintenant que ce soit dit. Un écran coupé ainsi annonçait « cible injoignable » ; un code de fin de plus, 16 `proxy_stopping`, dit le redémarrage.
+- **Même sans délai, l'arrêt est plus propre** : SSH et écrans finissent leur audit avant que le processus parte, 5 s au plus.
+- **Mutations** : 25, toutes tuées. Une avait d'abord survécu (une attente rendue deux fois) ; un test la couvre.
+- **Limites** : pendant l'arrêt, une session attribuée à ce proxy ne s'ouvre nulle part ailleurs, car le Broker choisit le proxy d'après l'identifiant de la session, sans repli. RDP suit le même code que VNC, mais n'a pas eu son propre essai.
+- **Choix renversables** : l'onglet de plus pour une session ouverte, le second signal, les 5 s, le motif `proxy_stopping`.
+
+*30 décembre 2026 — incrément (a), quatrième partie : l'écouteur TLS de la Gateway (règle 10) et la copie des clés (règle 7). L'incrément (a) est complet.*
+
+- **La Gateway sert en TLS** avec `PUBLIC_TLS_CERT_FILE` et `PUBLIC_TLS_KEY_FILE`, les deux ou aucune. Elle relit le certificat sans redémarrage, par le même code que les identités internes. TLS 1.2 reste accepté, contrairement aux appels entre services : des proxys inverses courants ne parlent pas TLS 1.3 à ce qui est derrière eux.
+- **Chaque service a une commande `copy-keys`**, pour le conteneur d'initialisation. Les contrôles `0600`/`0400` des services n'ont pas changé.
+- **Prouvé sur de vrais processus** : connexion d'un utilisateur en TLS, refus en clair, certificat renouvelé servi sans redémarrage, démarrage refusé sur un réglage incomplet ; une clé en `0440` refusée par le Session Broker, puis acceptée une fois copiée.
+- **Mutations** : 26. Une avait d'abord survécu (fichiers rechargés à chaque intervalle) ; un contrôle la tue. Une survit parce qu'elle ne change rien : permettre TLS 1.0 est sans effet, les suites retenues n'existent qu'à partir de TLS 1.2.
+- **Pas encore éprouvé** : la copie depuis un vrai `Secret`, et une vraie entrée devant la Gateway en TLS. L'incrément (b) le fera avec le chart.
+- **Choix renversables** : les noms des variables et de la commande, TLS 1.2, la limite de 1 Mio.

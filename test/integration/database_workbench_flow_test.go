@@ -214,7 +214,7 @@ func startWorkbenchRig(t *testing.T, base int, adminUI, portal string, others ..
 		}
 	}
 	proxy := host.start(t, bin("./services/proxy/database-proxy/cmd/database-proxy", "database-proxy"), mtls.DatabaseProxy,
-		"VAULT_URL="+at(4), "AUDIT_URL="+at(1), "COMMAND_RECORDER_URL="+at(5), "DATABASE_ENGINES=postgresql,mysql,redis,mongodb,sqlserver",
+		"VAULT_URL="+at(4), "AUDIT_URL="+at(1), "COMMAND_RECORDER_URL="+at(5), "DATABASE_ENGINES=postgresql,mysql,redis,mongodb,sqlserver", "PROXY_DRAIN_SECONDS=600",
 		"TARGET_TLS_ROOTS_FILE="+authority, "TARGET_ALLOWED_CIDRS=127.0.0.0/8",
 		"DATABASE_NATIVE_LISTEN=postgresql=127.0.0.1:"+port(7)+",mysql=127.0.0.1:"+port(10)+",redis=127.0.0.1:"+port(6)+",mongodb=127.0.0.1:"+port(11)+",sqlserver=127.0.0.1:"+port(12),
 		"DATABASE_NATIVE_PUBLIC_ENDPOINT=postgresql="+pgtest.ServerName+":"+port(7)+",mysql="+pgtest.ServerName+":"+port(10)+",redis="+pgtest.ServerName+":"+port(6)+",mongodb="+pgtest.ServerName+":"+port(11)+",sqlserver="+pgtest.ServerName+":"+port(12),

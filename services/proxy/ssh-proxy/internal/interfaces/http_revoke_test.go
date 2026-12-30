@@ -251,3 +251,27 @@ func TestEstablishSession_ARevocationThatLandsDuringTheEstablishLeavesNoTicketBe
 }
 
 var _ = proxycore.ErrSessionRevoked
+
+// A stopping proxy gives no ticket for a new session, one for a session already open, and still ends
+// that one when the Broker asks (ADR-0241 §17).
+func TestEstablishSession_AStoppingProxyRefusesNewSessionsOnly_AndStillRevokes(t *testing.T) {
+	srv := newServer(infrastructure.NewPendingSessions())
+	srv.Admit = func(context.Context, string, bool) error { return nil }
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	open, err := srv.Live.Begin("open", cancel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Live.Drain(context.Background(), 0)
+	if rec := establishFor(srv, "new"); rec.Code != http.StatusServiceUnavailable || !strings.HasPrefix(rec.Body.String(), proxycore.ProxyStoppingBody) {
+		t.Fatalf("a new session: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := establishFor(srv, "open"); rec.Code != http.StatusOK {
+		t.Fatalf("a session already open: %d %s", rec.Code, rec.Body.String())
+	}
+	go func() { <-ctx.Done(); open.End() }()
+	if tickets, cut := revokeResult(t, revoke(srv, `{"session_id":"open","ttl_seconds":60}`)); tickets != 1 || cut != 1 {
+		t.Fatalf("%d ticket(s) dropped, %d connection(s) cut", tickets, cut)
+	}
+}

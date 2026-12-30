@@ -221,6 +221,10 @@ func (s *HTTPServer) establish(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "session revoked", http.StatusConflict)
 		return
 	}
+	if !s.listener.Live.Accepts(req.SessionID) {
+		http.Error(w, proxycore.ProxyStoppingBody, http.StatusServiceUnavailable)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
 	if err := s.gate.Ready(ctx); err != nil {
@@ -471,6 +475,7 @@ func (s *HTTPServer) screen(w http.ResponseWriter, r *http.Request) {
 		defer unregister()
 		screenSink = &takeoverScreenMux{primary: screenSink, requester: requester, hub: s.takeoverHub, refusals: s.takeoverRefusals, sessionID: pending.SessionID, requesterID: pending.ActorID, protocol: pending.Protocol}
 	}
+	defer s.listener.Live.Hold()() // until the END has left
 	if err := s.listener.ServeScreen(ctx, meta, codec, s.recorder, s.gate, screenSink); err != nil {
 		log.Printf("rdp-vnc-proxy: graphical session ended: %v", err)
 		s.auditTargetRefused(ctx, pending, err)

@@ -70,23 +70,18 @@ func SettingsFromEnv(getenv func(string) string) (Settings, error) {
 		return Settings{}, err
 	}
 	s := Settings{
-		Mode:           mode,
-		CertFile:       getenv("TLS_CERT_FILE"),
-		KeyFile:        getenv("TLS_KEY_FILE"),
-		CAFile:         getenv("TLS_CA_FILE"),
-		TrustDomain:    getenv("TLS_TRUST_DOMAIN"),
-		ReloadInterval: DefaultReloadInterval,
-		SocketDir:      getenv("INTERNAL_SOCKET_DIR"),
+		Mode:        mode,
+		CertFile:    getenv("TLS_CERT_FILE"),
+		KeyFile:     getenv("TLS_KEY_FILE"),
+		CAFile:      getenv("TLS_CA_FILE"),
+		TrustDomain: getenv("TLS_TRUST_DOMAIN"),
+		SocketDir:   getenv("INTERNAL_SOCKET_DIR"),
 	}
 	if s.TrustDomain == "" {
 		s.TrustDomain = DefaultTrustDomain
 	}
-	if v := getenv("TLS_RELOAD_INTERVAL"); v != "" {
-		d, err := time.ParseDuration(v)
-		if err != nil || d <= 0 {
-			return Settings{}, fmt.Errorf("TLS_RELOAD_INTERVAL must be a positive duration such as 5s, got %q", v)
-		}
-		s.ReloadInterval = d
+	if s.ReloadInterval, err = reloadInterval(getenv); err != nil {
+		return Settings{}, err
 	}
 	if mode == Disabled {
 		return s, nil
@@ -108,6 +103,18 @@ func SettingsFromEnv(getenv func(string) string) (Settings, error) {
 			s.Mode, strings.Join(missing, ", ")+isOrAre(len(missing)))
 	}
 	return s, nil
+}
+
+func reloadInterval(getenv func(string) string) (time.Duration, error) {
+	v := getenv("TLS_RELOAD_INTERVAL")
+	if v == "" {
+		return DefaultReloadInterval, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("TLS_RELOAD_INTERVAL must be a positive duration such as 5s, got %q", v)
+	}
+	return d, nil
 }
 
 func isOrAre(n int) string {

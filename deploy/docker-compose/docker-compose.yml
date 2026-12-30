@@ -72,6 +72,9 @@ services:
       TAKEOVER_ATTACH_REDIS_USERNAME: ${TAKEOVER_ATTACH_REDIS_USERNAME:-openbastion-takeover}
       TAKEOVER_ATTACH_REDIS_PASSWORD: ${TAKEOVER_ATTACH_REDIS_PASSWORD:-}
       TAKEOVER_ATTACH_REDIS_NAMESPACE: ${TAKEOVER_ATTACH_REDIS_NAMESPACE:-openbastion:gateway:takeover-attach}
+      SCREEN_ATTACH_REDIS_USERNAME: ${SCREEN_ATTACH_REDIS_USERNAME:-openbastion-screen}
+      SCREEN_ATTACH_REDIS_PASSWORD: ${SCREEN_ATTACH_REDIS_PASSWORD:-}
+      SCREEN_ATTACH_REDIS_NAMESPACE: ${SCREEN_ATTACH_REDIS_NAMESPACE:-openbastion:gateway:screen-attach}
     volumes:
       - redis-acl:/acl
       - ./redis-acl.sh:/deploy/redis-acl.sh:ro
@@ -491,8 +494,11 @@ services:
   ssh-proxy:
     <<: *service
     entrypoint: ["/usr/local/bin/ssh-proxy"]
+    # Docker kills the proxy after this: at least 30 s more than PROXY_DRAIN_SECONDS (ADR-0241).
+    stop_grace_period: ${PROXY_STOP_GRACE_PERIOD:-30s}
     environment:
       <<: *tls
+      PROXY_DRAIN_SECONDS: ${PROXY_DRAIN_SECONDS:-0}
       SSH_PORT: "2222"
       VAULT_URL: unix:///run/openbastion/password-vault/internal.sock
       AUDIT_URL: unix:///run/openbastion/audit-service/internal.sock
@@ -529,8 +535,11 @@ services:
     profiles: [rdp-vnc]
     <<: *service
     entrypoint: ["/usr/local/bin/rdp-vnc-proxy"]
+    # Docker kills the proxy after this: at least 30 s more than PROXY_DRAIN_SECONDS (ADR-0241).
+    stop_grace_period: ${PROXY_STOP_GRACE_PERIOD:-30s}
     environment:
       <<: *tls
+      PROXY_DRAIN_SECONDS: ${PROXY_DRAIN_SECONDS:-0}
       VAULT_URL: unix:///run/openbastion/password-vault/internal.sock
       AUDIT_URL: unix:///run/openbastion/audit-service/internal.sock
       SESSION_BROKER_URL: unix:///run/openbastion/session-broker/internal.sock
@@ -580,8 +589,11 @@ services:
     profiles: [database]
     <<: *service
     entrypoint: ["/usr/local/bin/database-proxy"]
+    # Docker kills the proxy after this: at least 30 s more than PROXY_DRAIN_SECONDS (ADR-0241).
+    stop_grace_period: ${PROXY_STOP_GRACE_PERIOD:-30s}
     environment:
       <<: *tls
+      PROXY_DRAIN_SECONDS: ${PROXY_DRAIN_SECONDS:-0}
       VAULT_URL: unix:///run/openbastion/password-vault/internal.sock
       AUDIT_URL: unix:///run/openbastion/audit-service/internal.sock
       COMMAND_RECORDER_URL: unix:///run/openbastion/command-recorder/internal.sock
@@ -615,8 +627,11 @@ services:
     profiles: [kubernetes]
     <<: *service
     entrypoint: ["/usr/local/bin/kubernetes-proxy"]
+    # Docker kills the proxy after this: at least 30 s more than PROXY_DRAIN_SECONDS (ADR-0241).
+    stop_grace_period: ${PROXY_STOP_GRACE_PERIOD:-30s}
     environment:
       <<: *tls
+      PROXY_DRAIN_SECONDS: ${PROXY_DRAIN_SECONDS:-0}
       VAULT_URL: unix:///run/openbastion/password-vault/internal.sock
       AUDIT_URL: unix:///run/openbastion/audit-service/internal.sock
       COMMAND_RECORDER_URL: unix:///run/openbastion/command-recorder/internal.sock
@@ -779,6 +794,17 @@ services:
       TAKEOVER_ATTACH_REDIS_TLS_CERT_FILE: /pki/cert.pem
       TAKEOVER_ATTACH_REDIS_TLS_KEY_FILE: /pki/key.pem
       TAKEOVER_ATTACH_REDIS_ENCRYPTION_KEY: ${TAKEOVER_ATTACH_REDIS_ENCRYPTION_KEY:-}
+      # Screens and database workbenches: memory is for ONE Gateway; several need redis (ADR-0241).
+      WEB_SCREEN_ATTACH_STORE: ${WEB_SCREEN_ATTACH_STORE:-memory}
+      SCREEN_ATTACH_REDIS_ADDR: redis:6379
+      SCREEN_ATTACH_REDIS_USERNAME: ${SCREEN_ATTACH_REDIS_USERNAME:-openbastion-screen}
+      SCREEN_ATTACH_REDIS_PASSWORD: ${SCREEN_ATTACH_REDIS_PASSWORD:-}
+      SCREEN_ATTACH_REDIS_NAMESPACE: ${SCREEN_ATTACH_REDIS_NAMESPACE:-openbastion:gateway:screen-attach}
+      SCREEN_ATTACH_REDIS_TLS_SERVER_NAME: redis
+      SCREEN_ATTACH_REDIS_TLS_CA_FILE: /pki/ca.pem
+      SCREEN_ATTACH_REDIS_TLS_CERT_FILE: /pki/cert.pem
+      SCREEN_ATTACH_REDIS_TLS_KEY_FILE: /pki/key.pem
+      SCREEN_ATTACH_REDIS_ENCRYPTION_KEY: ${SCREEN_ATTACH_REDIS_ENCRYPTION_KEY:-}
       # The Admin UI under /ui/, same origin as the API (ADR-0036).
       ADMIN_UI_DIR: /usr/local/share/openbastion/admin-ui
       # The User Portal under /portal/, same origin and same policy (ADR-0075 § 7).

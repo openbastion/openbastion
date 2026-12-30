@@ -167,7 +167,7 @@ func startKubernetesRig(t *testing.T, base int, adminUI, portal string) *kuberne
 	}
 	recorder := startRecorder()
 	proxy := host.start(t, bin("./services/proxy/kubernetes-proxy/cmd/kubernetes-proxy", "kubernetes-proxy"), mtls.KubernetesProxy,
-		"VAULT_URL="+at(4), "AUDIT_URL="+at(1), "COMMAND_RECORDER_URL="+at(5), "SESSION_BROKER_URL="+at(8), "KUBERNETES_ENABLED=true", "TARGET_ALLOWED_CIDRS=127.0.0.0/8")
+		"VAULT_URL="+at(4), "AUDIT_URL="+at(1), "COMMAND_RECORDER_URL="+at(5), "SESSION_BROKER_URL="+at(8), "KUBERNETES_ENABLED=true", "TARGET_ALLOWED_CIDRS=127.0.0.0/8", "PROXY_DRAIN_SECONDS=600")
 	workflow := startMTLSService(t, root, bin("./services/access/workflow-service/cmd/workflow-service", "workflow-service"), port(6), p, mtls.WorkflowService,
 		"AUTHENTICATION_URL="+at(3), "AUTHORIZATION_URL="+at(2), "AUDIT_URL="+at(1))
 	broker := startMTLSService(t, root, bin("./services/access/session-broker/cmd/session-broker", "session-broker"), port(8), p, mtls.SessionBroker,
@@ -450,7 +450,7 @@ func TestKubernetesShell_AcrossRealProcesses_OverMutualTLS(t *testing.T) {
 		rig.recorder = rig.startRecorder()
 	})
 
-	t.Run("the proxy that stops ends its shells", func(t *testing.T) {
+	t.Run("the proxy that stops takes no new shell, then ends those that are left", func(t *testing.T) {
 		session := rig.session(good)
 		last, ready := gateway.attachPod(alice, session)
 		if !ready {
@@ -459,6 +459,14 @@ func TestKubernetesShell_AcrossRealProcesses_OverMutualTLS(t *testing.T) {
 		last.typeKeys("tail -f /etc/group\r")
 		waitUntil(t, 10*time.Second, "the program", func() bool { return cluster.programs(t, "tail -f /etc/group") == "1" })
 		_ = rig.proxy.cmd.Process.Signal(syscall.SIGTERM)
+		waitUntil(t, 5*time.Second, "the proxy to say it stops", func() bool { return strings.Contains(rig.proxy.out.String(), "no new session; 1 open") })
+		if status, out, _ := gateway.call(alice, http.MethodPost, "/sessions/"+rig.session(good)+"/connect", map[string]any{"transport": "web_terminal"}); status != http.StatusServiceUnavailable {
+			t.Errorf("a new shell: %d %s", status, out)
+		}
+		if n := cluster.programs(t, "tail -f /etc/group"); n != "1" {
+			t.Errorf("%s program(s) while the proxy waits, want 1", n)
+		}
+		_ = rig.proxy.cmd.Process.Signal(syscall.SIGTERM) // told again: it does not wait any more
 		if reason := last.end(); reason != "proxy_stopping" {
 			t.Errorf("the browser is told %q", reason)
 		}

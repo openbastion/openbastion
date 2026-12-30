@@ -412,3 +412,16 @@ func TestSSHLocalTunnelRejectsPortOverflowBeforeUint16Conversion(t *testing.T) {
 		t.Fatalf("invalid port refusal was not audited: %+v", events)
 	}
 }
+
+// An SSH connection with nothing open on it does not hold a stopping proxy: it opens no tunnel either.
+func TestSSHLocalTunnel_AStoppingProxyOpensNone_AndTheAuditSaysWhy(t *testing.T) {
+	policy := sshtunnel.Policy{Destinations: []sshtunnel.Destination{{Host: "db.internal", Port: 5432}}}
+	client, listener, audit, dialer, _ := startSSHTunnelTest(t, true, policy, []net.IPAddr{{IP: net.ParseIP("10.20.30.40")}}, "")
+	listener.Live.Drain(context.Background(), 0)
+	if _, err := client.Dial("tcp", "db.internal:5432"); err == nil || len(dialer.snapshot()) != 0 {
+		t.Fatalf("a tunnel was opened: %v %v", err, dialer.snapshot())
+	}
+	if events := audit.snapshot(); len(events) != 1 || events[0].details["reason"] != "proxy_stopping" {
+		t.Fatalf("audit %+v", events)
+	}
+}

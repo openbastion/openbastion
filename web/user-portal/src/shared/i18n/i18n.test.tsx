@@ -96,6 +96,7 @@ describe("User Portal internationalisation", () => {
     ["ticket_invalid", "This attachment is no longer valid: reopen the screen."],
     ["target_auth_failed", "The target rejected the account credentials. Contact your account administrator."],
     ["kerberos_failed", "Kerberos authentication failed. Contact your account administrator."],
+    ["proxy_stopping", "The bastion is restarting. Reopen the screen in a moment."],
   ])("translates the session end reason %s", (code, expected) => {
     changeLanguage("en");
     expect(text.screen.end(code)).toBe(expected);

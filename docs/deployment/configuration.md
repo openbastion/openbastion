@@ -20,6 +20,8 @@ La fonction est désactivée par défaut. Elle exige le terminal SSH navigateur 
 |---|---|---:|---|
 | Gateway | `WEB_SSH_TERMINAL_ENABLED` | `false` | installe le rattachement SSH navigateur et son registre partagé Redis ; prérequis obligatoire |
 | Gateway | `WEB_SSH_SFTP_ENABLED` | `false` | active la route SFTP navigateur ; exige `WEB_SSH_TERMINAL_ENABLED=true` |
+| Gateway | `WEB_SCREEN_ATTACH_STORE` | `memory` | où sont gardées les ouvertures d'écrans et d'ateliers : `memory` pour **une seule** Gateway, `redis` dès qu'il y en a plusieurs (ADR-0241) ; toute autre valeur arrête le service |
+| Gateway | `SCREEN_ATTACH_REDIS_ADDR`, `_USERNAME`, `_PASSWORD`, `_NAMESPACE`, `_TLS_SERVER_NAME`, `_TLS_CA_FILE`, `_TLS_CERT_FILE`, `_TLS_KEY_FILE`, `_ENCRYPTION_KEY` | — | obligatoires avec `redis`, mêmes règles que `SSH_TERMINAL_REDIS_*` ; identité, espace de noms, mot de passe et clé distincts de ceux des trois autres registres |
 | SSH Proxy | `SSH_WEB_SFTP_ENABLED` | `false` | active le sous-système SFTP privé du proxy |
 | SSH Proxy | `SSH_WEB_SFTP_MAX_BYTES_PER_SECOND` | `1048576` | débit maximal par direction, borné côté proxy |
 | Build User Portal | `VITE_OPENBASTION_WEB_TERMINAL` | `false` | inclut le terminal web dans le build |
@@ -111,7 +113,19 @@ Les limites **par adresse** (login et requêtes authentifiées) ont besoin de l'
 | SSH Proxy | `SSH_SESSION_MAX_BYTES_PER_SECOND` | Le débit maximal de chaque session, dans chaque sens, en octets par seconde, pour tous les modes (shell, SFTP, scp, rsync) (ADR-0172). Absente ou `0` : aucune limite. Sinon, un entier de 65536 (64 Kio/s) à 10737418240 (10 Gio/s) ; toute autre valeur **arrête le proxy**. La limite est écrite dans l'enregistrement de chaque session, à son ouverture. |
 | Session Broker | `SSH_PROXY_URLS` | Les URL de contrôle de toutes les instances (`https://ssh-proxy-0:8085,https://ssh-proxy-1:8085`), chacune adressée directement, 1 à 16, sans doublon. Remplace `SSH_PROXY_URL` (une instance) ; les deux ensemble : le Broker refuse de démarrer. |
 
-Un ticket ne vaut que sur l'instance qui l'a émis : **ne mettez pas d'équilibreur TCP devant les ports SSH**, donnez à chaque instance son adresse. Le Broker répartit les tickets à tour de rôle et passe une instance qui ne répond pas. Une terminaison doit être confirmée par **toutes** les instances : une seule injoignable, et `DELETE /sessions/{id}` répond `503` sans rien terminer. Une instance définitivement arrêtée se retire de `SSH_PROXY_URLS`, Broker redémarré : c'est à vous de savoir qu'elle est arrêtée, le Broker ne peut pas le distinguer d'une coupure réseau.
+Un ticket ne vaut que sur l'instance qui l'a émis : **ne mettez pas d'équilibreur TCP devant les ports SSH**, donnez à chaque instance son adresse. Le Broker choisit l'instance d'une session d'après son identifiant, toujours la même, sans repli : si elle ne répond pas, la connexion est refusée (`503`). Une terminaison doit être confirmée par **toutes** les instances : une seule injoignable, et `DELETE /sessions/{id}` répond `503` sans rien terminer. Une instance définitivement arrêtée se retire de `SSH_PROXY_URLS`, Broker redémarré : c'est à vous de savoir qu'elle est arrêtée, le Broker ne peut pas le distinguer d'une coupure réseau.
+
+## Arrêter un proxy sans couper les sessions ouvertes (ADR-0241)
+
+| Service | Variable | Défaut | Rôle |
+|---|---|---|---|
+| SSH, RDP/VNC, Database et Kubernetes Proxy | `PROXY_DRAIN_SECONDS` | `0` | Le temps, en secondes, laissé aux sessions ouvertes quand le proxy reçoit `SIGTERM` ou `SIGINT` : un entier de 0 à 3600. Toute autre valeur arrête le proxy au démarrage. À `0`, il coupe tout de suite. |
+
+Pendant ce délai, le proxy refuse toute nouvelle session, même si son ticket est déjà émis. Une session ouverte continue, et peut ouvrir un autre onglet ou un autre tunnel. Une terminaison reste immédiate. Le proxy part avec la dernière session, ou à la fin du délai : il coupe alors ce qui reste, et l'opérateur lit que le bastion redémarre. L'audit porte `session.terminate` en échec, sans `session.revoked`. **Un second signal met fin à l'attente.**
+
+- **Donnez à l'orchestrateur plus de temps que ce délai**, au moins 30 s de plus, sinon il tue le proxy avant la fin. Docker Compose : `PROXY_STOP_GRACE_PERIOD=330s` avec `PROXY_DRAIN_SECONDS=300`. systemd : `TimeoutStopSec`. Kubernetes : `terminationGracePeriodSeconds`.
+- **Une session attribuée à ce proxy ne peut pas s'ouvrir ailleurs** : elle est refusée (`503`) jusqu'à son retour. Une nouvelle demande peut tomber sur une autre instance.
+- **Une connexion SSH sans rien d'ouvert ne retient pas le proxy** : un `ssh -N` dont aucun tunnel ne sert est coupé.
 
 ## Adresses internes : port ou socket Unix (ADR-0235)
 

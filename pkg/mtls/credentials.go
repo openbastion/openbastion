@@ -38,6 +38,8 @@ type material struct {
 // is never taken down by a bad file; it is only never trusted *less* carefully.
 type Credentials struct {
 	settings Settings
+	files    []string // what a reload watches
+	load     func(Settings, time.Time) (*material, error)
 	now      func() time.Time
 	logf     func(format string, args ...any)
 
@@ -56,14 +58,18 @@ func NewCredentials(s Settings) (*Credentials, error) {
 }
 
 func newCredentials(s Settings, now func() time.Time, logf func(string, ...any)) (*Credentials, error) {
+	return newReloading(s, loadMaterial, []string{s.CertFile, s.KeyFile, s.CAFile}, now, logf)
+}
+
+func newReloading(s Settings, load func(Settings, time.Time) (*material, error), files []string, now func() time.Time, logf func(string, ...any)) (*Credentials, error) {
 	if s.Mode == Disabled {
 		return nil, errors.New("mtls: credentials requested while INTERNAL_TLS=disabled")
 	}
 	if s.ReloadInterval <= 0 {
 		s.ReloadInterval = DefaultReloadInterval
 	}
-	c := &Credentials{settings: s, now: now, logf: logf}
-	m, err := loadMaterial(s, now())
+	c := &Credentials{settings: s, files: files, load: load, now: now, logf: logf}
+	m, err := load(s, now())
 	if err != nil {
 		return nil, err
 	}
@@ -99,15 +105,10 @@ func loadMaterial(s Settings, now time.Time) (*material, error) {
 		return nil, fmt.Errorf("mtls: reading CA bundle: %w", err)
 	}
 
-	pair, err := tls.X509KeyPair(certPEM, keyPEM) // fails if the key is not the certificate's
+	pair, leaf, err := parsePair(certPEM, keyPEM)
 	if err != nil {
-		return nil, fmt.Errorf("mtls: certificate and key: %w", err)
+		return nil, err
 	}
-	leaf, err := x509.ParseCertificate(pair.Certificate[0])
-	if err != nil {
-		return nil, fmt.Errorf("mtls: parsing certificate: %w", err)
-	}
-	pair.Leaf = leaf
 
 	cas := x509.NewCertPool()
 	if !cas.AppendCertsFromPEM(caPEM) {
@@ -118,14 +119,8 @@ func loadMaterial(s Settings, now time.Time) (*material, error) {
 	if err != nil {
 		return nil, err
 	}
-	if now.Before(leaf.NotBefore) {
-		return nil, fmt.Errorf("mtls: certificate for %q is not valid before %s", identity, leaf.NotBefore.UTC().Format(time.RFC3339))
-	}
-	if now.After(leaf.NotAfter) {
-		return nil, fmt.Errorf("mtls: certificate for %q expired at %s", identity, leaf.NotAfter.UTC().Format(time.RFC3339))
-	}
-	if pub, ok := leaf.PublicKey.(*rsa.PublicKey); ok && pub.N.BitLen() < 2048 {
-		return nil, fmt.Errorf("mtls: certificate for %q has a %d-bit RSA key; 2048 is the minimum", identity, pub.N.BitLen())
+	if err := usableLeaf(leaf, identity, now); err != nil {
+		return nil, err
 	}
 
 	// A certificate peers would refuse is refused here, where the operator is
@@ -142,14 +137,44 @@ func loadMaterial(s Settings, now time.Time) (*material, error) {
 		}
 	}
 
+	return &material{cert: pair, leaf: leaf, cas: cas, identity: identity, digest: digestOf(certPEM, keyPEM, caPEM)}, nil
+}
+
+func parsePair(certPEM, keyPEM []byte) (tls.Certificate, *x509.Certificate, error) {
+	pair, err := tls.X509KeyPair(certPEM, keyPEM) // fails if the key is not the certificate's
+	if err != nil {
+		return pair, nil, fmt.Errorf("mtls: certificate and key: %w", err)
+	}
+	leaf, err := x509.ParseCertificate(pair.Certificate[0])
+	if err != nil {
+		return pair, nil, fmt.Errorf("mtls: parsing certificate: %w", err)
+	}
+	pair.Leaf = leaf
+	return pair, leaf, nil
+}
+
+// usableLeaf refuses a certificate out of its validity period, or whose key is too short.
+func usableLeaf(leaf *x509.Certificate, name string, now time.Time) error {
+	if now.Before(leaf.NotBefore) {
+		return fmt.Errorf("mtls: certificate for %q is not valid before %s", name, leaf.NotBefore.UTC().Format(time.RFC3339))
+	}
+	if now.After(leaf.NotAfter) {
+		return fmt.Errorf("mtls: certificate for %q expired at %s", name, leaf.NotAfter.UTC().Format(time.RFC3339))
+	}
+	if pub, ok := leaf.PublicKey.(*rsa.PublicKey); ok && pub.N.BitLen() < 2048 {
+		return fmt.Errorf("mtls: certificate for %q has a %d-bit RSA key; 2048 is the minimum", name, pub.N.BitLen())
+	}
+	return nil
+}
+
+func digestOf(files ...[]byte) (d [sha256.Size]byte) {
 	h := sha256.New()
-	for _, b := range [][]byte{certPEM, keyPEM, caPEM} {
+	for _, b := range files {
 		_, _ = h.Write(b)
 		_, _ = h.Write([]byte{0})
 	}
-	m := &material{cert: pair, leaf: leaf, cas: cas, identity: identity}
-	copy(m.digest[:], h.Sum(nil))
-	return m, nil
+	copy(d[:], h.Sum(nil))
+	return d
 }
 
 func usageName(u x509.ExtKeyUsage) string {
@@ -159,21 +184,18 @@ func usageName(u x509.ExtKeyUsage) string {
 	return "a client"
 }
 
-// fileDigest is the digest loadMaterial would compute, without validating —
+// fileDigest is the digest the material of these files would have, without validating —
 // the cheap "did anything change" test run on each check.
-func fileDigest(s Settings) ([sha256.Size]byte, bool) {
-	var d [sha256.Size]byte
-	h := sha256.New()
-	for _, f := range []string{s.CertFile, s.KeyFile, s.CAFile} {
+func fileDigest(files []string) ([sha256.Size]byte, bool) {
+	var contents [][]byte
+	for _, f := range files {
 		b, err := os.ReadFile(f)
 		if err != nil {
-			return d, false
+			return [sha256.Size]byte{}, false
 		}
-		_, _ = h.Write(b)
-		_, _ = h.Write([]byte{0})
+		contents = append(contents, b)
 	}
-	copy(d[:], h.Sum(nil))
-	return d, true
+	return digestOf(contents...), true
 }
 
 // current returns the snapshot to use for a handshake, refreshing it first if
@@ -194,8 +216,8 @@ func (c *Credentials) refresh() {
 	c.lastCheck.Store(now.UnixNano())
 
 	old := c.cur.Load()
-	if d, ok := fileDigest(c.settings); ok && d != old.digest && d != c.lastBad {
-		m, err := loadMaterial(c.settings, now)
+	if d, ok := fileDigest(c.files); ok && d != old.digest && d != c.lastBad {
+		m, err := c.load(c.settings, now)
 		switch {
 		case err != nil:
 			c.lastBad = d // say it once per distinct content, not at every check

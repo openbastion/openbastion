@@ -282,10 +282,11 @@ func TestServe_TheEndOfTheSessionStopsAndRecords(t *testing.T) {
 		end  func(*bench)
 		code string
 	}{
-		"revoked": {func(b *bench) { b.cancel(proxycore.ErrSessionRevoked) }, EndRevoked},
-		"expired": {func(b *bench) { b.cancel(proxycore.ErrSessionExpired) }, EndExpired},
-		"gone":    {func(b *bench) { close(b.browser.in) }, EndClosed},
-		"forged":  {func(b *bench) { b.browser.in <- `{"type":"query","id":"q","text":"x","mode":"read_write"}` }, EndMalformed},
+		"revoked":  {func(b *bench) { b.cancel(proxycore.ErrSessionRevoked) }, EndRevoked},
+		"expired":  {func(b *bench) { b.cancel(proxycore.ErrSessionExpired) }, EndExpired},
+		"stopping": {func(b *bench) { b.cancel(proxycore.ErrProxyStopping) }, EndStopping},
+		"gone":     {func(b *bench) { close(b.browser.in) }, EndClosed},
+		"forged":   {func(b *bench) { b.browser.in <- `{"type":"query","id":"q","text":"x","mode":"read_write"}` }, EndMalformed},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := open(t, nil)

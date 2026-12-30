@@ -51,7 +51,7 @@ func NewServiceCommand(name string, run func()) *cobra.Command {
 			run()
 		},
 	}
-	root.AddCommand(NewVersionCommand())
+	root.AddCommand(NewVersionCommand(), newCopyKeysCommand())
 	return root
 }
 

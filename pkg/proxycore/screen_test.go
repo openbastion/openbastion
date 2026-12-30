@@ -950,6 +950,11 @@ func TestRelayScreen_ClosedStreamDoesNotHideWhyTheSessionEnded(t *testing.T) {
 			cancel(ErrSessionRevoked)
 			return ctx, func() {}
 		}, ErrSessionRevoked, screenstream.EndCodeSessionRevoked},
+		"the proxy stops": {func() (context.Context, context.CancelFunc) {
+			ctx, cancel := context.WithCancelCause(context.Background())
+			cancel(ErrProxyStopping)
+			return ctx, func() {}
+		}, ErrProxyStopping, screenstream.EndCodeProxyStopping},
 		"expired": {func() (context.Context, context.CancelFunc) {
 			return context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 		}, ErrSessionExpired, screenstream.EndCodeSessionExpired},

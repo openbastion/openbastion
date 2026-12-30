@@ -197,3 +197,20 @@ func TestEveryControlRouteHasAnExplicitCallerRule(t *testing.T) {
 		{Method: http.MethodGet, Path: "/healthz"},
 	})
 }
+
+// A stopping proxy gives no ticket for a new session, and one for a session already open (ADR-0241 §17).
+func TestEstablishSession_AStoppingProxyRefusesNewSessionsOnly(t *testing.T) {
+	s, _, live := testControlServer(t, func(context.Context, string) error { return nil })
+	if _, err := live.Begin("open", func(error) {}); err != nil {
+		t.Fatal(err)
+	}
+	live.Drain(context.Background(), 0)
+	for session, want := range map[string]int{"open": http.StatusOK, "new": http.StatusServiceUnavailable} {
+		rec := httptest.NewRecorder()
+		body := `{"session_id":"` + session + `","actor_id":"alice","protocol":"postgresql","vault_scope_token":"scope","ttl_seconds":300}`
+		s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(body)))
+		if rec.Code != want || want != http.StatusOK && !strings.HasPrefix(rec.Body.String(), proxycore.ProxyStoppingBody) {
+			t.Errorf("%s: %d %s", session, rec.Code, rec.Body.String())
+		}
+	}
+}

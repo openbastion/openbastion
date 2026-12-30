@@ -81,6 +81,8 @@ const (
 	// is never tried instead: the account's realm and KDCs, and the proxy's way to them, are to be
 	// checked. Refused credentials stay EndCodeTargetAuthFailed.
 	EndCodeKerberosFailed
+	// EndCodeProxyStopping: the proxy was told to stop, and no longer waits (ADR-0241 §17).
+	EndCodeProxyStopping
 )
 
 type Protocol byte
