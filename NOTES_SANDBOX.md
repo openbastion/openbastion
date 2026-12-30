@@ -8812,3 +8812,13 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Prouvé** sur de vrais processus : connexion en TLS, refus en clair, certificat renouvelé, réglage incomplet fatal ; une clé en `0440` refusée par le Broker, acceptée une fois copiée. 26 mutations : 25 tuées, une sans effet.
 - **Non joué** : un vrai `Secret`, une vraie entrée devant la Gateway en TLS. Compose garde la Gateway en HTTP : elle n'est publiée que sur `127.0.0.1`.
 - **Incrément (a) d'ADR-0241 complet.** Suite : le chart (b).
+
+## 30 décembre 2026 — Les écrans s'enregistrent sur un petit disque (Compose, Base44)
+
+- **Corrigé** : SeaweedFS démarre avec `-volume.max=1000` au lieu de `0` dans les deux fichiers Compose, le script WORM et le laboratoire de restauration. Avec `0`, il compte un volume par 30 Go libres ; son journal interne en prend deux après une minute, et plus aucun enregistrement ne s'écrivait.
+- **Plus large que le constat initial** : l'écriture échoue avec 5, 58 et 80 Go libres, et passe avec 100 et 130 Go.
+- **Contre-épreuve** : `TestCompose_RecordingsAreStoredOnASmallDisk` lit les réglages dans les deux fichiers Compose et écrit sur 5 Go. Avec l'ancien réglage, il échoue sur les deux (`500`).
+- **Installation existante** : un stockage bloqué sous `0` écrit de nouveau dès le redémarrage avec `1000`, bucket conservé. Un maximum inférieur aux volumes présents ne casse ni leur lecture ni leur écriture, mais aucun volume nouveau n'est créé.
+- **Capacité** : 30 000 Gio au plus ; 50 volumes, le nombre du banc Helm, auraient borné une installation à 1 500 Gio. Disque de 1 Go rempli : même nombre d'écritures acceptées avec `0` et `1000`, puis refus.
+- **Choix renversable** : le nombre, 1000.
+- **Limite** : rien ne borne la place prise par les enregistrements (`docs/security/known-limitations.md`).

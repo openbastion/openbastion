@@ -566,7 +566,7 @@ func (l *drLab) seaweed(t *testing.T, p *testPKI, image, name, network, data str
 	conf := l.volume(t, name+"-conf")
 	l.files(t, image, conf, 1000, files)
 	s := &drSeaweed{container: l.run(t, name, nil, "--user", "1000:1000", "--network", network, "-p", "127.0.0.1::8333", "-v", data+":/data", "-v", conf+":/conf:ro",
-		image, "server", "-dir=/data", "-volume.max=0", "-ip=127.0.0.1", "-ip.bind=127.0.0.1", "-s3", "-s3.ip.bind=0.0.0.0", "-s3.config=/conf/s3.json",
+		image, "server", "-dir=/data", "-volume.max=1000", "-ip=127.0.0.1", "-ip.bind=127.0.0.1", "-s3", "-s3.ip.bind=0.0.0.0", "-s3.config=/conf/s3.json",
 		"-s3.port=0", "-s3.port.https=8333", "-s3.cert.file=/conf/cert.pem", "-s3.key.file=/conf/key.pem", "-s3.cacert.file=/conf/ca.pem", "-s3.tlsVerifyClientCert=true")}
 	s.endpoint = "https://127.0.0.1:" + l.port(t, s.container, "8333/tcp")
 	return s
