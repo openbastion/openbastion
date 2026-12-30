@@ -3,7 +3,7 @@
 set -euo pipefail
 
 script="$(dirname "$0")/required-checks.sh"
-workflows=(GO_RESULT INTEGRATION_RESULT COMPOSE_RESULT POSTGRES_RESULT FRONTEND_RESULT SECURITY_RESULT CONTAINERS_RESULT)
+workflows=(GO_RESULT INTEGRATION_RESULT COMPOSE_RESULT HELM_RESULT POSTGRES_RESULT FRONTEND_RESULT SECURITY_RESULT CONTAINERS_RESULT)
 states=(success failure cancelled skipped neutral timed_out action_required stale '')
 
 # gate <CODE> <CHANGES> <DOCS> <workflow result>: every workflow at that result.
@@ -49,7 +49,7 @@ done
 
 # Documentation only: the documentation check must succeed.
 for docs in "${states[@]}"; do [[ "$docs" == success ]] || must_fail gate false success "$docs" skipped; done
-must_fail env -u DOCS_RESULT CODE=false CHANGES_RESULT=success GO_RESULT=skipped INTEGRATION_RESULT=skipped COMPOSE_RESULT=skipped \
+must_fail env -u DOCS_RESULT CODE=false CHANGES_RESULT=success GO_RESULT=skipped INTEGRATION_RESULT=skipped COMPOSE_RESULT=skipped HELM_RESULT=skipped \
   POSTGRES_RESULT=skipped FRONTEND_RESULT=skipped SECURITY_RESULT=skipped CONTAINERS_RESULT=skipped bash "$script"
 
 # The scope itself: established, and true or false.
@@ -62,7 +62,7 @@ for code in '' TRUE False 1 0 yes 'true ' docs; do
   must_fail gate "$code" success success success
   must_fail gate "$code" success success skipped
 done
-must_fail env -u CODE CHANGES_RESULT=success DOCS_RESULT=success GO_RESULT=success INTEGRATION_RESULT=success COMPOSE_RESULT=success \
+must_fail env -u CODE CHANGES_RESULT=success DOCS_RESULT=success GO_RESULT=success INTEGRATION_RESULT=success COMPOSE_RESULT=success HELM_RESULT=success \
   POSTGRES_RESULT=success FRONTEND_RESULT=success SECURITY_RESULT=success CONTAINERS_RESULT=success bash "$script"
 
 printf 'PASS: required-checks gate rejects every unexpected, missing or unknown result, in both scopes\n'

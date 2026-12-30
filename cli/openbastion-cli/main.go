@@ -19,9 +19,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/openbastion/openbastion/pkg/mtls"
@@ -45,7 +48,31 @@ func client(address, service string) (*http.Client, string, error) {
 		return nil, "", errors.New("INTERNAL_TLS must be required: the internal routes are reached only under the admin-cli identity")
 	}
 	u, err := rt.Upstream(service, address)
+	if err == nil {
+		waitWhileRefused(u.BaseURL, 20*time.Second)
+	}
 	return u.Client, u.BaseURL, err
+}
+
+// waitWhileRefused waits for a peer that refuses connections, before anything is sent to it. On
+// Kubernetes this command is a pod of its own (deploy/helm/admin-cli.sh), and a cluster may apply its
+// network policies to a new pod a moment after it starts: a pod started again would meet that moment
+// again. What is still refused at the end is said by the call itself.
+func waitWhileRefused(baseURL string, limit time.Duration) {
+	u, err := url.Parse(baseURL)
+	if err != nil || u.Port() == "" { // a Unix socket has none
+		return
+	}
+	for deadline := time.Now().Add(limit); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
+		conn, err := net.DialTimeout("tcp", u.Host, 2*time.Second)
+		if err == nil {
+			_ = conn.Close()
+			return
+		}
+		if !errors.Is(err, syscall.ECONNREFUSED) {
+			return
+		}
+	}
 }
 
 func userCreate(authn, username, display, roles string, stdin io.Reader, stdout io.Writer) error {

@@ -1,0 +1,24 @@
+# The least an installation says: SSH, one instance of each service.
+installationName: acme
+trustDomain: acme.bastion.test
+image: {repository: registry.test/openbastion, digest: "sha256:0000000000000000000000000000000000000000000000000000000000000001"}
+network:
+  clusterCIDRs: [10.42.0.0/16, 10.43.0.0/16]
+  targetCIDRs: [10.60.0.0/16]
+  trustedProxyCIDRs: [10.42.0.0/16]
+networkPolicies:
+  postgres: {to: [{ipBlock: {cidr: 10.50.0.1/32}}]}
+  gatewayClients: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ingress}}}]
+  sshClients: [{ipBlock: {cidr: 10.0.0.0/8}}]
+postgres: {caConfigMap: postgres-ca, maxConnections: 400, reservedConnections: 20}
+gateway: {tlsSecret: gateway-tls}
+proxies: {ssh: {publicEndpoint: "ssh.bastion.test:2222"}}
+services:
+  api-gateway: {replicas: 1}
+  authentication: {replicas: 1}
+  authorization: {replicas: 1}
+  session-broker: {replicas: 1}
+  workflow-service: {replicas: 1}
+  password-vault: {replicas: 1, optionalSecretKeys: [KMS_KEY_HEX]}
+  command-recorder: {replicas: 1, optionalSecretKeys: [KMS_KEY_HEX]}
+  ssh-proxy: {replicas: 1}

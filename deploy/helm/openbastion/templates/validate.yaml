@@ -1,0 +1,70 @@
+{{- /* What a schema cannot say. Every message names the value to change. */ -}}
+{{- $v := .Values -}}
+{{- if not (regexMatch "^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$" $v.installationName) }}{{ fail "installationName is required: the client this installation is for, lower-case letters, digits and hyphens (ADR-0239)" }}{{ end -}}
+{{- $_ := required "trustDomain is required: this installation's own, such as acme.bastion.example.com (ADR-0239)" $v.trustDomain -}}
+{{- if eq $v.trustDomain "openbastion.local" }}{{ fail "trustDomain: openbastion.local is everybody's default; give this installation its own (ADR-0239)" }}{{ end -}}
+{{- $_ := required "image.repository is required: the image you built and pushed to your registry" $v.image.repository -}}
+{{- if or (contains "@" $v.image.repository) (regexMatch ":[^/]*$" $v.image.repository) }}{{ fail "image.repository must have neither tag nor digest: the digest goes in image.digest" }}{{ end -}}
+{{- if not (regexMatch "^sha256:[0-9a-f]{64}$" $v.image.digest) }}{{ fail "image.digest is required, as sha256:<64 hexadecimal digits>: a tag alone is refused (ADR-0051)" }}{{ end -}}
+{{- if not $v.network.clusterCIDRs }}{{ fail "network.clusterCIDRs is required: the ranges of your cluster's pods and services, which no account may target" }}{{ end -}}
+{{- if not $v.network.trustedProxyCIDRs }}{{ fail "network.trustedProxyCIDRs is required: the addresses your ingress controller connects from (ADR-0015)" }}{{ end -}}
+{{- $_ := required "gateway.tlsSecret is required: the certificate the Gateway presents to your ingress controller" $v.gateway.tlsSecret -}}
+{{- $_ := required "postgres.caConfigMap is required: a ConfigMap whose ca.crt is the authority of your PostgreSQL" $v.postgres.caConfigMap -}}
+{{- if and (eq $v.certificates.source "cert-manager") (not $v.certificates.certManager.issuerRef.name) }}{{ fail "certificates.certManager.issuerRef.name is required with certificates.source=cert-manager" }}{{ end -}}
+{{- $services := include "ob.services" . | fromYaml -}}
+{{- $registries := include "ob.registries" . | fromYamlArray -}}
+{{- if and $registries (or (not (regexMatch ":[0-9]+$" $v.redis.address)) (not $v.redis.caConfigMap)) }}{{ fail (printf "redis.address (host:port) and redis.caConfigMap are required: %s is shared by the Gateways through Redis, never kept in memory" (join ", " $registries)) }}{{ end -}}
+{{- if and $v.features.webSFTP (not $v.features.webTerminal) }}{{ fail "features.webSFTP needs features.webTerminal" }}{{ end -}}
+{{- if and $v.proxies.kubernetes.enabled (not $v.features.webTerminal) }}{{ fail "proxies.kubernetes needs features.webTerminal: its shells open in the browser" }}{{ end -}}
+{{- /* An instance people reach by a native client has an address of its own (ADR-0241 §12). */ -}}
+{{- $endpoints := dict -}}
+{{- if $v.proxies.ssh.enabled }}{{ $_ := set $endpoints "proxies.ssh.publicEndpoint" (list "ssh-proxy" $v.proxies.ssh.publicEndpoint) }}{{ end -}}
+{{- if $v.proxies.database.enabled }}{{ range $engine, $e := $v.proxies.database.native.engines }}{{ $_ := set $endpoints (printf "proxies.database.native.engines.%s.publicEndpoint" $engine) (list "database-proxy" $e.publicEndpoint) }}{{ end }}{{ end -}}
+{{- range $where, $e := $endpoints -}}
+{{- if not (index $e 1) }}{{ fail (printf "%s is required: host:port where people reach the instance" $where) }}{{ end -}}
+{{- if and (gt (int (index $services (index $e 0)).values.replicas) 1) (not (contains "{index}" (index $e 1))) }}{{ fail (printf "%s must hold {index}: each of the %v instances has an address of its own, and a ticket is for one of them" $where (index $services (index $e 0)).values.replicas) }}{{ end -}}
+{{- end -}}
+{{- if and $v.proxies.ssh.service.nodePorts (ne (len $v.proxies.ssh.service.nodePorts) (int (index $v.services "ssh-proxy").replicas)) }}{{ fail "proxies.ssh.service.nodePorts must have one port per instance of ssh-proxy" }}{{ end -}}
+{{- if and $v.proxies.database.enabled $v.proxies.database.native.engines (not $v.proxies.database.native.tlsSecret) }}{{ fail "proxies.database.native.tlsSecret is required with proxies.database.native.engines" }}{{ end -}}
+{{- /* Settings, secrets and files: only names the service reads, each in its place. */ -}}
+{{- range $name, $s := $services -}}
+{{- $secrets := $s.secrets | default dict -}}
+{{- $secretNames := concat ($secrets.required | default list) ($secrets.optional | default list) -}}
+{{- $where := printf "services.%s" $name -}}
+{{- $settings := $s.values.settings | default dict -}}
+{{- range $key, $_ := $settings -}}
+{{- if or (has $key $secretNames) (regexMatch "(PASSWORD|SECRET|_KEY_HEX|ENCRYPTION_KEY|TOKEN)$" $key) }}{{ fail (printf "%s.settings.%s: a secret has no place in the values; put it in the Secret %s and name it in %s.optionalSecretKeys" $where $key (include "ob.secret" (dict "name" $name "s" $s)) $where) }}{{ end -}}
+{{- if has $key ($s.files | default list) }}{{ fail (printf "%s.settings.%s names a file: put it in a ConfigMap, and name it in %s.files" $where $key $where) }}{{ end -}}
+{{- if not (has $key (concat ($s.settings | default list) ($s.required | default list))) }}{{ fail (printf "%s.settings.%s: the chart sets it itself, or this service does not read it" $where $key) }}{{ end -}}
+{{- end -}}
+{{- range $s.required }}{{ if not (hasKey $settings .) }}{{ fail (printf "%s.settings.%s is required" $where .) }}{{ end }}{{ end -}}
+{{- range $s.values.optionalSecretKeys }}{{ if not (has . ($secrets.optional | default list)) }}{{ fail (printf "%s.optionalSecretKeys: %s is not a secret this service may have" $where .) }}{{ end }}{{ end -}}
+{{- range $s.values.files }}{{ if not (has . ($s.files | default list)) }}{{ fail (printf "%s.files: %s is not a file this service reads" $where .) }}{{ end }}{{ end -}}
+{{- range $s.requiredFiles }}{{ if not (has . ($s.values.files | default list)) }}{{ fail (printf "%s.files must have %s, a key of %s.configMap" $where . $where) }}{{ end }}{{ end -}}
+{{- if and $s.values.files (not $s.values.configMap) }}{{ fail (printf "%s.configMap is required with %s.files" $where $where) }}{{ end -}}
+{{- if has "TRANSIT_ADDR" ($s.settings | default list) -}}
+{{- $local := list "KMS_KEY_HEX" "VIDEO_RECORDER_KMS_KEY_HEX" -}}
+{{- $hasLocal := false }}{{ range $s.values.optionalSecretKeys }}{{ if has . $local }}{{ $hasLocal = true }}{{ end }}{{ end -}}
+{{- if and (ne $name "audit-service") (eq $hasLocal (hasKey $settings "TRANSIT_ADDR")) }}{{ fail (printf "%s needs one master key, and only one: settings.TRANSIT_ADDR, or KMS_KEY_HEX (VIDEO_RECORDER_KMS_KEY_HEX for the Video Recorder) in optionalSecretKeys" $where) }}{{ end -}}
+{{- end -}}
+{{- end -}}
+{{- /* ADR-0135: what every instance may open, those of an update included. */ -}}
+{{- $connections := 0 -}}
+{{- range $name, $s := $services }}{{ if $s.database -}}
+{{- $instances := eq $name "audit-service" | ternary 1 (add 1 ($s.values.replicas | default 1)) -}}
+{{- $connections = add $connections (mul $instances ($s.values.poolConnections | default 10)) -}}
+{{- end }}{{ end -}}
+{{- if gt (add $connections $v.postgres.reservedConnections) (int64 $v.postgres.maxConnections) }}{{ fail (printf "postgres.maxConnections is %v: the services may open %v during an update, beside %v reserved. Raise max_connections on the server, or lower replicas or poolConnections (ADR-0135)" $v.postgres.maxConnections $connections $v.postgres.reservedConnections) }}{{ end -}}
+{{- /* The network is closed: whom to open it to must be said. */ -}}
+{{- with $v.networkPolicies }}{{ if .enabled -}}
+{{- $needed := dict "postgres.to" .postgres.to "gatewayClients" .gatewayClients -}}
+{{- if $registries }}{{ $_ := set $needed "redis.to" .redis.to }}{{ end -}}
+{{- if $v.proxies.ssh.enabled }}{{ $_ := set $needed "sshClients" .sshClients }}{{ end -}}
+{{- if and $v.proxies.database.enabled $v.proxies.database.native.engines }}{{ $_ := set $needed "databaseClients" .databaseClients }}{{ end -}}
+{{- range $name, $s := $services -}}
+{{- if hasKey ($s.values.settings | default dict) "S3_ENDPOINT" }}{{ $_ := set $needed "objectStorage.to" $v.networkPolicies.objectStorage.to }}{{ end -}}
+{{- if hasKey ($s.values.settings | default dict) "TRANSIT_ADDR" }}{{ $_ := set $needed "transit.to" $v.networkPolicies.transit.to }}{{ end -}}
+{{- end -}}
+{{- range $key, $peers := $needed }}{{ if not $peers }}{{ fail (printf "networkPolicies.%s is required: the namespace is closed, and this flow must be opened by name" $key) }}{{ end }}{{ end -}}
+{{- if not $v.network.targetCIDRs }}{{ fail "network.targetCIDRs is required with networkPolicies: where your targets are" }}{{ end -}}
+{{- end }}{{ end -}}

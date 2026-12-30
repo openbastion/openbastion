@@ -8812,3 +8812,14 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Prouvé** sur de vrais processus : connexion en TLS, refus en clair, certificat renouvelé, réglage incomplet fatal ; une clé en `0440` refusée par le Broker, acceptée une fois copiée. 26 mutations : 25 tuées, une sans effet.
 - **Non joué** : un vrai `Secret`, une vraie entrée devant la Gateway en TLS. Compose garde la Gateway en HTTP : elle n'est publiée que sur `127.0.0.1`.
 - **Incrément (a) d'ADR-0241 complet.** Suite : le chart (b).
+
+## 30 décembre 2026 — OpenBastion s'installe sur Kubernetes, et chaque panne est jouée (ADR-0241 b, c, d)
+
+- **Livré** : le chart `deploy/helm/openbastion`, `deploy/helm/admin-cli.sh`, le guide `docs/deployment/kubernetes.md`, et `helm.yml` en CI, dans la porte requise.
+- **Prouvé sur un vrai k3s** : un exemplaire de chaque service sur un nœud ; puis deux exemplaires sur trois nœuds, avec chaque ligne du tableau des pannes sauf la perte de Transit, une mise à jour avec des sessions ouvertes, un nœud perdu et un nœud vidé.
+- **Contre-épreuves** : 32, toutes détectées : 29 règles retirées une à une d'une copie du chart, vues par les tests de rendu, et trois rejouées sur un vrai cluster — sans règles réseau, le Vault se joint de partout (règle 9) ; avec les écrans en mémoire, le ticket est refusé (règle 16) ; sans attente, les sessions ouvertes sont coupées par la mise à jour (règle 17). Trois avaient d'abord survécu ; les tests les couvrent. La règle 15 avait la sienne en (a).
+- **Trouvé** : un seul DNS de cluster suffit à tout arrêter si son nœud tombe ; une commande tapée pendant l'absence de l'Audit Service coupe sa session (`high-availability.md` disait le contraire, corrigé) ; une sonde sur `/readyz` retirerait toutes les instances en même temps.
+- **Corrigé** : la CLI d'administration réessaie 20 s une connexion refusée, le temps que le cluster applique ses règles réseau.
+- **Non joué** : cert-manager lui-même (images inaccessibles d'ici ; les certificats demandés sont comparés à ceux attendus), un vrai contrôleur d'entrée, un autre réseau que celui de k3s, l'arrêt progressif d'une session RDP.
+- **À décider un jour** : une commande tapée juste après la perte d'un nœud peut couper la session d'un autre nœud, le temps d'une connexion au Command Recorder mort.
+- **ADR-0241 complet.** GAP-011 est refermé pour k3s.

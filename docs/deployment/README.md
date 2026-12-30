@@ -5,6 +5,7 @@ Pour l'administrateur qui installe et exploite la plateforme. La configuration f
 | Page | Contenu |
 |---|---|
 | [`prerequisites.md`](prerequisites.md) | Prérequis de déploiement |
+| [`kubernetes.md`](kubernetes.md) | Kubernetes, par le chart Helm : installer, mettre à jour, effet de chaque panne, perte d'un nœud (ADR-0241) |
 | [`docker-compose.md`](docker-compose.md) | Installation ; le déploiement reproductible est `deploy/docker-compose/` (ADR-0033, son `README.md`) |
 | [`configuration.md`](configuration.md) | Limitation de débit de la Gateway, déclaration du reverse proxy (ADR-0014 à ADR-0016), adresses permises aux cibles (ADR-0222) |
 | [`several-clients.md`](several-clients.md) | Servir plusieurs clients : une installation chacun, la créer, vérifier que rien n'est partagé (ADR-0239) |
@@ -20,4 +21,4 @@ Pour l'administrateur qui installe et exploite la plateforme. La configuration f
 
 | Page | État |
 |---|---|
-| `kubernetes.md`, `helm.md`, `k3s.md`, `openshift.md` | Pas de chart Helm ni de manifeste dans `deploy/` ; v0.0.1 de la [feuille de route](../roadmap.md) (« Helm charts … pour un déploiement Kubernetes/K3s/OpenShift »). |
+| `openshift.md` | Non revendiqué : OpenShift impose ses propres identifiants d'utilisateur (ADR-0241). |

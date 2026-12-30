@@ -1,0 +1,28 @@
+{{- if eq .Values.certificates.source "cert-manager" -}}
+{{- $root := . -}}{{- $cm := .Values.certificates.certManager -}}
+{{- $names := keys (include "ob.services" . | fromYaml) | sortAlpha -}}
+{{- range $name := append $names "admin-cli" }}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: openbastion-{{ $name }}
+  labels: {{- include "ob.labels" (dict "root" $root "name" $name) | nindent 4 }}
+spec:
+  secretName: {{ include "ob.certificate" (dict "root" $root "name" $name) }}
+  issuerRef: {{- toYaml $cm.issuerRef | nindent 4 }}
+  duration: {{ $cm.duration }}
+  renewBefore: {{ $cm.renewBefore }}
+  privateKey: {algorithm: ECDSA, size: 256, rotationPolicy: Always}
+  usages: [digital signature, server auth, client auth]
+  # The identity a peer reads (ADR-0010): this one, and no other.
+  uris: ["spiffe://{{ $root.Values.trustDomain }}/{{ $name }}"]
+  dnsNames:
+    - {{ $name }}
+    - localhost
+    {{- if hasSuffix "-proxy" $name }}
+    - "*.{{ $name }}"
+    {{- end }}
+  ipAddresses: ["127.0.0.1"]
+{{- end }}
+{{- end }}
