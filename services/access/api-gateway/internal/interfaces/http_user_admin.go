@@ -66,15 +66,16 @@ var userAdminWords = map[string]int{
 }
 
 type userAccountUpstream struct {
-	ID               string     `json:"id"`
-	Username         string     `json:"username"`
-	DisplayName      string     `json:"display_name"`
-	IdentitySource   string     `json:"identity_source"`
-	IdentityProvider string     `json:"identity_provider"`
-	Roles            []string   `json:"roles"`
-	State            string     `json:"state"`
-	DisabledAt       *time.Time `json:"disabled_at"`
-	Revision         string     `json:"revision"`
+	ID               string               `json:"id"`
+	Username         string               `json:"username"`
+	DisplayName      string               `json:"display_name"`
+	IdentitySource   string               `json:"identity_source"`
+	IdentityProvider string               `json:"identity_provider"`
+	Roles            []string             `json:"roles"`
+	State            string               `json:"state"`
+	DisabledAt       *time.Time           `json:"disabled_at"`
+	Revision         string               `json:"revision"`
+	SCIM             *accountSCIMUpstream `json:"scim"` // when asked for
 }
 
 // UserAccountJSON is a user as its administrators see it.
@@ -88,6 +89,8 @@ type UserAccountJSON struct {
 	State            string     `json:"state"`
 	DisabledAt       *time.Time `json:"disabledAt,omitempty"`
 	Revision         string     `json:"revision"`
+	// SCIM is of GET /directory/users/{id} alone, and of a provider that declares it (ADR-0244).
+	SCIM *AccountSCIMJSON `json:"scim,omitempty"`
 }
 
 // UserAccountsPageJSON is the body of GET /directory/users/search.
@@ -161,9 +164,9 @@ type userChallengeJSON struct {
 func userAccountOf(a userAccountUpstream) (UserAccountJSON, bool) {
 	ok := userAccountIDPattern.MatchString(a.ID) && a.Username != "" && a.Revision != "" && a.Roles != nil &&
 		slices.Contains([]string{"local", "oidc", "saml", "ldap"}, a.IdentitySource) &&
-		slices.Contains([]string{"active", "pending", "disabled"}, a.State) && (a.State == "disabled") == (a.DisabledAt != nil)
+		slices.Contains([]string{"active", "pending", "disabled"}, a.State) && (a.State == "disabled") == (a.DisabledAt != nil) && a.SCIM.valid()
 	return UserAccountJSON{ID: a.ID, Username: a.Username, DisplayName: a.DisplayName, IdentitySource: a.IdentitySource,
-		IdentityProvider: a.IdentityProvider, Roles: a.Roles, State: a.State, DisabledAt: a.DisabledAt, Revision: a.Revision}, ok
+		IdentityProvider: a.IdentityProvider, Roles: a.Roles, State: a.State, DisabledAt: a.DisabledAt, Revision: a.Revision, SCIM: a.SCIM.json()}, ok
 }
 
 // handleUserAccounts serves /directory/users/search, /directory/users/{id} and its gestures.
@@ -248,7 +251,7 @@ func (g *GatewayServer) readUser(w http.ResponseWriter, r *http.Request, id iden
 	if !g.mayAdministerUsers(w, r, id, "", userAdminRead) {
 		return
 	}
-	account, ok := g.userAccount(w, r, target)
+	account, ok := g.userAccount(w, r, target, "?scim=true")
 	if !ok {
 		return
 	}
@@ -319,7 +322,7 @@ func (g *GatewayServer) changeUser(w http.ResponseWriter, r *http.Request, id id
 		g.refuseUserChange(w, r, id, target, gesture.action, "own_account")
 		return
 	}
-	account, ok := g.userAccount(w, r, target)
+	account, ok := g.userAccount(w, r, target, "")
 	if !ok {
 		return
 	}
@@ -432,9 +435,9 @@ func (g *GatewayServer) noteUserAdmin(ctx context.Context, e gatewayAuditEventRe
 	}
 }
 
-func (g *GatewayServer) userAccount(w http.ResponseWriter, r *http.Request, target string) (UserAccountJSON, bool) {
+func (g *GatewayServer) userAccount(w http.ResponseWriter, r *http.Request, target, query string) (UserAccountJSON, bool) {
 	var in userAccountUpstream
-	if !g.askAccounts(w, r, http.MethodGet, "/"+target, nil, &in) {
+	if !g.askAccounts(w, r, http.MethodGet, "/"+target+query, nil, &in) {
 		return UserAccountJSON{}, false
 	}
 	account, ok := userAccountOf(in)
@@ -445,9 +448,13 @@ func (g *GatewayServer) userAccount(w http.ResponseWriter, r *http.Request, targ
 	return account, true
 }
 
-// askAccounts calls the Authentication Service and reads its answer strictly into into; it has
-// answered the client otherwise.
 func (g *GatewayServer) askAccounts(w http.ResponseWriter, r *http.Request, method, path string, body, into any) bool {
+	return g.askAuthentication(w, r, method, "/accounts"+path, body, into)
+}
+
+// askAuthentication calls an internal route of the Authentication Service and reads its answer
+// strictly into into; it has answered the client otherwise.
+func (g *GatewayServer) askAuthentication(w http.ResponseWriter, r *http.Request, method, path string, body, into any) bool {
 	var raw []byte
 	if body != nil {
 		raw, _ = json.Marshal(body)
@@ -455,7 +462,7 @@ func (g *GatewayServer) askAccounts(w http.ResponseWriter, r *http.Request, meth
 	// A change under way is finished even if the client goes away: it may be in the audit already.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), userAdminTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, method, g.authenticationURL+"/auth/v1/internal/accounts"+path, bytes.NewReader(raw))
+	req, err := http.NewRequestWithContext(ctx, method, g.authenticationURL+"/auth/v1/internal"+path, bytes.NewReader(raw))
 	if err != nil {
 		usersUnavailable(w)
 		return false

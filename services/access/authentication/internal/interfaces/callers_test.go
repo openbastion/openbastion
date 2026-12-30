@@ -39,6 +39,8 @@ func TestCallerRules(t *testing.T) {
 		mtlstest.Allow("api-gateway", "PATCH", "/auth/v1/scim/v2/Groups/group_1"),
 		mtlstest.Allow("api-gateway", "DELETE", "/auth/v1/scim/v2/Groups/group_1"),
 		mtlstest.Deny("session-broker", "PATCH", "/auth/v1/scim/v2/Groups/group_1"),
+		mtlstest.Allow("api-gateway", "GET", "/auth/v1/internal/scim-status"),
+		mtlstest.Deny("admin-cli", "GET", "/auth/v1/internal/scim-status"),
 		mtlstest.Allow("admin-cli", "POST", "/auth/v1/scim-departures/confirm"),
 		mtlstest.Deny("api-gateway", "POST", "/auth/v1/scim-departures/confirm"),
 		mtlstest.Allow("admin-cli", "GET", "/auth/v1/scim-tokens"),

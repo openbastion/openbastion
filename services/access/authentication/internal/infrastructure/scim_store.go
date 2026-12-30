@@ -333,11 +333,11 @@ func notWithheld(roles, withheld []string) ([]string, error) {
 	return left, nil
 }
 
-const tokenColumns = `id, provider, token_hash, created_at, expires_at, revoked_at`
+const tokenColumns = `id, provider, token_hash, created_at, expires_at, revoked_at, last_used_at`
 
 func scanSCIMToken(row interface{ Scan(...any) error }) (domain.SCIMToken, error) {
 	var t domain.SCIMToken
-	err := row.Scan(&t.ID, &t.Provider, &t.Hash, &t.CreatedAt, &t.ExpiresAt, &t.RevokedAt)
+	err := row.Scan(&t.ID, &t.Provider, &t.Hash, &t.CreatedAt, &t.ExpiresAt, &t.RevokedAt, &t.LastUsedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = domain.ErrSCIMTokenNotFound
 	}

@@ -2,10 +2,12 @@ import { Input, Label } from "@openbastion/ui";
 import { useAppTranslation } from "../../shared/i18n";
 import { ReferenceCard, ReferenceFact, ReferenceFacts, ReferenceRow, ReferenceState } from "../../shared/ui/ReferenceCard";
 import { referenceInlineNoteClass } from "../../shared/ui/reference-classes";
+import { ScimProviders } from "./ScimProviders";
 import { settingsColumnClass, settingsFieldClass, settingsFieldsSingleClass, settingsInlineFactClass, settingsLayoutClass, settingsPromoBodyClass } from "./settings-classes";
 
 // Paramètres — Identités & SSO. The identity sources are declared in one protected file read by
-// the Authentication service at startup; nothing here writes to it. The screen states what the
+// the Authentication service at startup; nothing here writes to it. Only the state of SCIM is read
+// from the server (ADR-0244). For the rest, the screen states what the
 // build supports and what it does not, so a directory that is absent from the list is a fact,
 // not an untested control.
 export function IdentitySettings() {
@@ -68,6 +70,8 @@ export function IdentitySettings() {
         <ReferenceCard title={t("settings.identities.provisioning.title")} footer={t("settings.identities.provisioning.note")}>
           <p className={settingsPromoBodyClass} data-slot="settings-promo-body">{t("settings.identities.provisioning.body")}</p>
         </ReferenceCard>
+
+        <ScimProviders />
       </div>
 
       <div className={settingsColumnClass}>

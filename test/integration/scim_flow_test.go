@@ -54,9 +54,9 @@ func TestSCIM_ADepartureCutsEverything_WithTheAuditStopped_OverMutualTLS(t *test
 	)
 	run := fmt.Sprint(time.Now().UnixNano())
 	corp, partner := "corp-"+run, "partner-"+run
-	adminRole, vaultRole, dba, net := "adm"+run, "vlt"+run, "dba"+run, "net"+run
+	adminRole, vaultRole, dba, net, reader := "adm"+run, "vlt"+run, "dba"+run, "net"+run, "rdr"+run
 	alice, accountID := "sub-alice-"+run, "acc_244"+run
-	account := "oidc:" + corp + ":" + alice
+	account, partnerAccount := "oidc:"+corp+":"+alice, "oidc:"+partner+":"+alice
 	t.Cleanup(func() { forgetIssuerBindings(t, db, corp, partner) })
 
 	cert, err := tls.LoadX509KeyPair(pki.CertFile(p.dir, mtls.SSHProxy), pki.KeyFile(p.dir, mtls.SSHProxy))
@@ -75,7 +75,7 @@ func TestSCIM_ADepartureCutsEverything_WithTheAuditStopped_OverMutualTLS(t *test
 	entry := func(id string) (*testIdP, string) {
 		idp := startTestIdP(t, id, clientSecret)
 		return idp, fmt.Sprintf(`{"id": %q, "label": %q, "issuer": %q, "client_id": %q, "client_secret_file": %q, "redirect_url": "http://127.0.0.1:5173/oidc/callback", "role_map_file": %q, "scim": {}}`,
-			id, id, idp.srv.URL, id, writeFile(t, conf, id+".secret", clientSecret, 0o600), writeFile(t, conf, "roles.json", `{"dbas": ["`+dba+`"], "nets": ["`+net+`"]}`, 0o644))
+			id, id, idp.srv.URL, id, writeFile(t, conf, id+".secret", clientSecret, 0o600), writeFile(t, conf, "roles.json", `{"dbas": ["`+dba+`"], "nets": ["`+net+`"], "readers": ["`+reader+`"]}`, 0o644))
 	}
 	idp, corpEntry := entry(corp)
 	partnerIdP, partnerEntry := entry(partner)
@@ -196,6 +196,59 @@ func TestSCIM_ADepartureCutsEverything_WithTheAuditStopped_OverMutualTLS(t *test
 	if status, raw := public("GET", filter, secret, ""); status != 200 || !strings.Contains(raw, `"totalResults":1`) {
 		t.Fatalf("%d %s", status, raw)
 	}
+	// What an administrator sees (ADR-0244 c): who calls, and whether this departure would be seen.
+	if _, err := db.Exec(`INSERT INTO policies (id, name, role, resource_pattern, action_pattern, effect) VALUES ($1, 'it', $1, 'directory:user-admin', 'directory:user:read', 'allow')`, reader); err != nil {
+		t.Fatal(err)
+	}
+	partnerIdP.as("sub-reader-"+run, "readers")
+	status, readerToken := login(partner)
+	if status != http.StatusOK {
+		t.Fatalf("login of the reader: %d %s", status, readerToken)
+	}
+	partnerIdP.as(alice, "dbas")
+	type seen struct {
+		LastRequestAt, SecretExpiresAt, HeldSince, ConfirmedUntil *time.Time
+		ActivePersons, InactivePersons, Groups                    int
+	}
+	scimSeen := func(provider string) seen {
+		t.Helper()
+		status, raw := public("GET", "/directory/scim", readerToken, "")
+		var out struct {
+			Providers []struct {
+				ID string
+				seen
+			}
+		}
+		if status != 200 || json.Unmarshal([]byte(raw), &out) != nil || len(out.Providers) != 2 || strings.Contains(raw, alice) {
+			t.Fatalf("where SCIM stands: %d %s", status, raw)
+		}
+		for _, p := range out.Providers {
+			if p.ID == provider {
+				return p.seen
+			}
+		}
+		t.Fatalf("%s is not in %s", provider, raw)
+		return seen{}
+	}
+	stateOf := func(username string) string {
+		t.Helper()
+		var id string
+		if err := db.QueryRow(`SELECT id FROM users WHERE username = $1`, username).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		status, raw := public("GET", "/directory/users/"+id, readerToken, "")
+		var out struct{ SCIM struct{ State string } }
+		if status != 200 || json.Unmarshal([]byte(raw), &out) != nil {
+			t.Fatalf("the account: %d %s", status, raw)
+		}
+		return out.SCIM.State
+	}
+	if got := scimSeen(corp); got.LastRequestAt == nil || got.ActivePersons != 1 || got.SecretExpiresAt == nil {
+		t.Fatalf("the provider that calls: %+v", got)
+	}
+	if got := scimSeen(partner); got.LastRequestAt != nil || got.ActivePersons != 0 {
+		t.Fatalf("the one that does not: %+v", got)
+	}
 	if n := count(`SELECT count(*) FROM users WHERE username = $1`, account); n != 0 {
 		t.Fatal("announcing a person made an account")
 	}
@@ -207,6 +260,12 @@ func TestSCIM_ADepartureCutsEverything_WithTheAuditStopped_OverMutualTLS(t *test
 	status, partnerToken := login(partner)
 	if status != http.StatusOK {
 		t.Fatalf("login at the partner: %d %s", status, partnerToken)
+	}
+	if here, there := stateOf(account), stateOf(partnerAccount); here != "active" || there != "not_announced" {
+		t.Fatalf("announced: %q, not announced: %q", here, there)
+	}
+	if status, raw := public("GET", "/directory/scim", token, ""); status != http.StatusForbidden {
+		t.Fatalf("without the right: %d %s", status, raw)
 	}
 	status, raw = public(http.MethodPost, "/sessions", token, `{"targetAccountId": "`+accountID+`", "protocol": "ssh", "justification": "j", "durationMinutes": 30}`)
 	if status != http.StatusCreated {
@@ -277,6 +336,9 @@ func TestSCIM_ADepartureCutsEverything_WithTheAuditStopped_OverMutualTLS(t *test
 	}
 	if status, raw := login(corp); status == http.StatusOK {
 		t.Fatalf("a login after the departure: %s", raw)
+	}
+	if got := stateOf(account); got != "inactive" {
+		t.Fatalf("after the departure: %q", got)
 	}
 	waitUntil(t, 20*time.Second, "the refused login in the audit", func() bool {
 		return count(`SELECT count(*) FROM audit_events WHERE action = 'auth.login_refused' AND details->>'reason' = 'scim_inactive'`) == 1
@@ -381,7 +443,13 @@ func TestSCIM_ADepartureCutsEverything_WithTheAuditStopped_OverMutualTLS(t *test
 	}
 	const heldEvents = `SELECT count(*) FROM audit_events WHERE action = 'auth.scim_departures_held' AND resource_id = $1 AND details->>'would_cut' = '11'`
 	waitUntil(t, 20*time.Second, "the departures held in the audit", func() bool { return count(heldEvents, corp) == 1 })
+	if got := scimSeen(corp); got.HeldSince == nil || got.ConfirmedUntil != nil {
+		t.Fatalf("held: %+v", got)
+	}
 	cli("scim", "confirm-departures", "-provider", corp)
+	if got := scimSeen(corp); got.HeldSince != nil || got.ConfirmedUntil == nil {
+		t.Fatalf("confirmed: %+v", got)
+	}
 	if status, raw := public("DELETE", dbas, secret, ""); status != 204 {
 		t.Fatalf("confirmed: %d %s", status, raw)
 	}

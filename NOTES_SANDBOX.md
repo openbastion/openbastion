@@ -8922,3 +8922,12 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Corrigé en l'écrivant** : la première garde comptait sur une heure glissante. Un fournisseur qui réessaie aurait fini par tout couper sans administrateur.
 - **Choix renversables** : voir la fin d'ADR-0244.
 - **Non joué** : un vrai Entra ID, un vrai Okta ; un groupe de milliers de membres ; SCIM avec Compose ou Helm.
+
+## 30 décembre 2026 — Voir si un fournisseur annonce encore ses départs (ADR-0244 c)
+
+- **Livré** : dans les paramètres de l'Admin UI, une carte par fournisseur SCIM (dernière requête, personnes, groupes, fin du secret, départs retenus) ; sur le détail d'un compte, ce que son fournisseur en dit ; `GET /directory/scim`, la migration `029`, le guide Entra ID et Okta. **ADR-0244 est complet.**
+- **Prouvé** sur de vrais processus sous mTLS et PostgreSQL 16, par l'API publique : un fournisseur qui appelle et un qui n'appelle pas, un compte annoncé, non annoncé puis inactif, des départs retenus puis confirmés, et `403` sans le droit. Les deux écrans ont été regardés dans Chromium avec une API simulée.
+- **Contre-épreuves** : 62, toutes détectées. Quatre avaient d'abord survécu : trois cas sans test, et une condition SQL en double, retirée.
+- **Corrigé en passant** : le relais de la prévisualisation Base44 ne passait ni `/directory` ni `/audit` ; l'onglet Utilisateurs et le journal n'y répondaient pas. Non rejoué dans la prévisualisation elle-même.
+- **Choix renversables** : voir la fin d'ADR-0244.
+- **Non joué** : un vrai Entra ID, un vrai Okta ; les menus décrits par le guide n'ont pas été vus. SCIM avec Compose ou Helm.

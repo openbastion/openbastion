@@ -755,7 +755,29 @@ export default {
       provisioning: {
         title: "Account provisioning",
         body: "Created or resumed at first authentication; roles recomputed on every sign-in.",
-        note: "Directories are read again every 15 minutes by default; local accounts are under Privileged access, Users tab. SCIM: not shipped.",
+        note: "Directories are read again every 15 minutes by default; local accounts are under Privileged access, Users tab.",
+      },
+      scim: {
+        title: "Departures announced by SCIM",
+        subtitle: "An OIDC or SAML provider announces who leaves, or leaves a group: the access is cut at once.",
+        note: "SCIM takes an access away and never gives one. The secret and the guard are managed with openbastion-cli.",
+        none: "No provider declares SCIM. An OIDC or SAML account is only checked again at its next sign-in.",
+        forbidden: "This state needs the right to read users.",
+        unavailable: "The SCIM state could not be read.",
+        states: { held: "WAITING", noSecret: "NO SECRET", never: "NEVER CALLED", receiving: "RECEIVING" },
+        held: "Too many departures at once: since {{since}}, those in excess wait for an administrator, and these people keep their access. Check at the provider; if they are real:",
+        noSecret: "No secret in force: the departures of this provider no longer arrive.",
+        secretSoon: "The last secret ends on {{until}}. Create the next one before then, or departures will no longer arrive.",
+        lastRequest: "Last request",
+        neverCalled: "none",
+        active: "Active people",
+        inactive: "Inactive people",
+        groups: "Groups",
+        secretUntil: "Secret valid until",
+        others: "Someone not announced",
+        othersRefused: "refused",
+        othersAllowed: "may sign in",
+        confirmedUntil: "Departures let through until",
       },
       overview: {
         title: "Overview",
@@ -778,7 +800,7 @@ export default {
       },
       limits: {
         title: "Not available at this stage",
-        body: "SCIM, Kerberos, RADIUS and PKI. Not to be confused with the OIDC, SAML and LDAP capabilities.",
+        body: "Kerberos, RADIUS and PKI. Not to be confused with the OIDC, SAML and LDAP capabilities.",
       },
     },
     integrations: {
@@ -1156,6 +1178,16 @@ export default {
       disabledAt: "Disabled on",
       id: "Technical identifier",
       federated: "The roles and password of this account come from its provider or directory. Change them there.",
+    },
+    scim: {
+      label: "At their provider",
+      since: "last changed on",
+      states: { active: "active", inactive: "inactive", removed: "removed", not_announced: "not announced" },
+      help: {
+        inactive: "Their provider announces them as inactive: they cannot sign in, even though the account is active here.",
+        removed: "Their provider removed them: they cannot sign in until it announces them again.",
+        not_announced: "Their provider has not announced them under the identifier of this account: their departure would not be seen here. Check that they are assigned to the application and that the externalId is the right one; an Entra ID account older than SCIM is linked at its next sign-in.",
+      },
     },
     create: { open: "Create a user", username: "Username", usernameHelp: "It can be neither changed nor reused." },
     roles: {

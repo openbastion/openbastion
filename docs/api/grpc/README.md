@@ -1022,7 +1022,7 @@ HTTP/JSON sous mTLS, certificat `api-gateway` seulement. La Gateway a vérifié 
 | Route | Corps | Réponse `200` |
 |---|---|---|
 | `POST /auth/v1/internal/accounts/search` | `{text, state, page}` | `{page, page_size, total, accounts}` |
-| `GET /auth/v1/internal/accounts/{user_id}` | — | le compte |
+| `GET /auth/v1/internal/accounts/{user_id}` | — | le compte ; avec `?scim=true`, et si son fournisseur déclare SCIM, `scim` : `state` (`active`, `inactive`, `removed`, `not_announced`) et `changed_at` (ADR-0244) |
 | `POST /auth/v1/internal/accounts` | `{actor_user_id, username, display_name, roles, reason, proof}` | `{account, activation_code, activation_code_expires_at}` |
 | `POST /auth/v1/internal/accounts/{user_id}/roles` | `{actor_user_id, revision, reason, roles, proof}` | le compte |
 | `POST /auth/v1/internal/accounts/{user_id}/disable`, `…/enable` | `{actor_user_id, revision, reason, proof}` | le compte |
@@ -1073,6 +1073,8 @@ La Gateway ne renvoie le navigateur que vers une page à elle : une `application
 ## SCIM : les routes de l'Authentication Service (ADR-0244)
 
 HTTP/JSON sous mTLS. `/auth/v1/scim/v2/…`, certificat `api-gateway` seulement : les routes publiques de `openapi.yaml`, mêmes chemins, mêmes corps (`application/scim+json`). La Gateway transmet la méthode, le corps (64 Kio au plus), `Authorization` et les paramètres `filter`, `startIndex`, `count` et `excludedAttributes`, rien d'autre ; c'est l'Authentication Service qui dit de quel fournisseur est le secret. Une réponse qui n'est pas du SCIM devient `503`.
+
+`GET /auth/v1/internal/scim-status`, certificat `api-gateway` seulement : `{"providers": […]}`, un par fournisseur qui déclare `scim`, avec `id`, `label`, `source` (`oidc`, `saml`), `require_provisioned`, `last_request_at` (dernière requête au secret valable, écrite une fois par minute au plus), `active_persons`, `inactive_persons`, `groups`, `secret_expires_at` (le plus tardif en vigueur), `held_since`, `confirmed_until`. Une date absente est `null`. Aucune personne n'est nommée.
 
 Les secrets et la garde de masse, certificat `admin-cli` seulement :
 

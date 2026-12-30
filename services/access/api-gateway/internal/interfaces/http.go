@@ -404,6 +404,7 @@ func (g *GatewayServer) Routes() *http.ServeMux {
 		}
 		g.requireAuth(g.handleDirectoryUsers)(w, r)
 	}) // ADR-0214
+	mux.HandleFunc("GET /directory/scim", g.requireAuth(g.handleSCIMStatus))                           // ADR-0244
 	mux.HandleFunc("/directory/users/", g.requireAuth(g.handleUserAccounts))                           // ADR-0229
 	mux.HandleFunc("/auth/activate", g.handleMFA("/auth/v1/activate", "username", "code", "password")) // ADR-0229, public
 	mux.HandleFunc("/sessions", g.requireAuth(g.handleSessionsCollection))

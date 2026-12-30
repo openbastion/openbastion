@@ -262,3 +262,7 @@ La migration `027` ajoute deux tables et une colonne vide à `users`. Rien ne ch
 ## ADR-0244 (b) — les groupes SCIM et la garde de masse
 
 La migration `028` ajoute quatre tables et une colonne vide à `users`. Rien ne change sans `scim` dans `IDENTITY_PROVIDERS_FILE`. Même ordre que pour (a) : l'**Audit Service d'abord**, sinon `auth.scim_departures_held` est enregistré sans être poussé ; puis toutes les répliques de l'Authentication Service, puis la Gateway. Si `scim` est déjà déclaré, une coupure de plus de la moitié des comptes d'un fournisseur en une heure attend désormais un administrateur. **Avant de revenir en arrière**, arrêtez la synchronisation des groupes chez le fournisseur : l'ancienne version répond `404` à `/Groups` et n'a pas de garde.
+
+## ADR-0244 (c) — l'état SCIM dans l'Admin UI
+
+La migration `029` ajoute une colonne vide, `scim_tokens.last_used_at`. Mettez à jour l'**Authentication Service d'abord**, puis la Gateway : l'inverse laisse la carte SCIM des paramètres répondre `503`, sans autre effet. « Dernière requête » reste vide jusqu'au premier appel du fournisseur après la mise à jour. Rien à faire pour revenir en arrière.

@@ -79,6 +79,7 @@ type SCIMOptions struct {
 type scimProvider struct {
 	domain.SCIMRealm
 	SCIMOptions
+	label string
 	roles RoleMap
 }
 
@@ -91,12 +92,12 @@ func (s *AuthenticationService) WithSCIM(repo domain.SCIMRepository) *Authentica
 	s.scim, s.scimProviders = repo, nil
 	for _, e := range s.oidcProviders {
 		if e.scim != nil {
-			s.scimProviders = append(s.scimProviders, scimProvider{domain.SCIMRealm{Provider: e.info.ID, Source: domain.SourceOIDC, Accounts: e.accounts}, *e.scim, e.roles})
+			s.scimProviders = append(s.scimProviders, scimProvider{domain.SCIMRealm{Provider: e.info.ID, Source: domain.SourceOIDC, Accounts: e.accounts}, *e.scim, e.info.Label, e.roles})
 		}
 	}
 	for _, e := range s.samlProviders {
 		if e.scim != nil {
-			s.scimProviders = append(s.scimProviders, scimProvider{domain.SCIMRealm{Provider: e.info.ID, Source: domain.SourceSAML, Accounts: e.info.ID}, *e.scim, e.roles})
+			s.scimProviders = append(s.scimProviders, scimProvider{domain.SCIMRealm{Provider: e.info.ID, Source: domain.SourceSAML, Accounts: e.info.ID}, *e.scim, e.info.Label, e.roles})
 		}
 	}
 	return s
@@ -199,6 +200,7 @@ func (s *AuthenticationService) AuthenticateSCIM(ctx context.Context, secret str
 	case s.scimProvider(t.Provider) == nil:
 		why = "its provider no longer declares SCIM"
 	default:
+		s.noteSCIMUse(ctx, t)
 		return t.Provider, nil
 	}
 	log.Printf("authentication: the SCIM secret %s of %q is refused: %s", t.ID, t.Provider, why)

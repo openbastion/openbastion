@@ -143,7 +143,7 @@ docker compose -f deploy/base44/docker-compose.yml restart authentication   # ap
 
 | Élément | Valeur |
 |---|---|
-| Entrée de l'Admin UI | `http://localhost:3000` — serveur Vite, qui relaie `/auth`, `/sessions`, `/vault`, `/policies`, `/reports`, `/healthz` vers la Gateway |
+| Entrée de l'Admin UI | `http://localhost:3000` — serveur Vite, qui relaie `/auth`, `/sessions`, `/vault`, `/policies`, `/reports`, `/healthz`, `/me`, `/directory`, `/audit` vers la Gateway |
 | User Portal | `http://localhost:8080/portal/` — artefacts statiques servis par la Gateway, même origine que ses API et son callback OIDC (ADR-0185) |
 | API publique | `http://localhost:8080` (Gateway, HTTP clair pour les porteurs de jeton ; mTLS vers les autres services) |
 | Build User Portal | cible Docker `user-portal-build`, export ponctuel vers le volume `user_portal_dist`, monté en lecture seule par la Gateway ; aucun port ni réseau pour l'exporteur |

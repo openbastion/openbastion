@@ -22,7 +22,8 @@ import (
 
 type switchedSCIM struct {
 	domain.SCIMRepository
-	down bool
+	down  bool
+	noted int // calls of NoteSCIMTokenUsed
 }
 
 func (s *switchedSCIM) SCIMPersons(ctx context.Context, provider string, f domain.SCIMFilter, offset, limit int) ([]domain.SCIMPerson, int, error) {
@@ -337,5 +338,8 @@ func TestSCIMHTTP_WithNoProviderThatDeclaresIt(t *testing.T) {
 	s.do("GET", "Users", "", 404)
 	if res, _ := post(t, s.ts, "/auth/v1/scim-tokens", `{"provider": "corp", "days": 1}`); res.StatusCode != 404 {
 		t.Fatalf("%d", res.StatusCode)
+	}
+	if got := s.internal("scim-status", 200); strings.TrimSpace(got) != `{"providers":[]}` {
+		t.Fatal(got)
 	}
 }

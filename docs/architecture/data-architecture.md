@@ -803,6 +803,8 @@ CREATE TABLE IF NOT EXISTS scim_guards (
 ALTER TABLE users ADD COLUMN IF NOT EXISTS scim_cut_at TIMESTAMPTZ; -- la dernière fois que SCIM a retiré tous ses rôles
 ```
 
+La migration `029` ajoute `scim_tokens.last_used_at TIMESTAMPTZ` : la dernière requête faite avec ce secret, écrite une fois par minute au plus (ADR-0244 c).
+
 Aucun rôle ne se lit dans ces tables : un groupe ne sert qu'à savoir ce que perd qui le quitte.
 
 Un compte OIDC a `password_hash` vide (la connexion locale le refuse) et s'appelle `oidc:<sub>`.
