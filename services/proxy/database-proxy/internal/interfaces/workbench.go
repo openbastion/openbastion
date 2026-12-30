@@ -106,8 +106,17 @@ func (s socket) Read(ctx context.Context) ([]byte, error) {
 	return data, err
 }
 
+// Write, like Read, does not end with its context, for the same reason: a message being written when
+// the session is cut has endWriteTimeout to leave, and a later one is not written.
 func (s socket) Write(ctx context.Context, data []byte) error {
-	return s.conn.Write(ctx, websocket.MessageText, data)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	writeCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() { time.AfterFunc(endWriteTimeout, cancel) })
+	defer stop()
+	return s.conn.Write(writeCtx, websocket.MessageText, data)
 }
 
 // serve runs one connection, from the credential to the end of what it opened.

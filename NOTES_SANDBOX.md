@@ -8842,3 +8842,11 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Contre-épreuves** : 4, toutes détectées (`externalTrafficPolicy`, `trustedProxyCIDRs`, la règle réseau réservée à Traefik, l'autorité du certificat de la Gateway).
 - **Vu en rejouant le banc à trois nœuds** : après la panne d'un proxy SSH, le Broker lui confie de nouvelles sessions avant que le cluster ait rouvert son adresse (3,1 s et 7 s mesurées) ; le client reçoit « connection refused » et peut réessayer. Le banc attend désormais cette adresse et la mesure ; le guide le dit. Le comportement n'est pas changé.
 - **Non joué** : plusieurs nœuds devant Traefik, un autre contrôleur d'entrée.
+
+## 30 décembre 2026 — Le Database Proxy dit toujours pourquoi une session est coupée (ADR-0237)
+
+- **Trouvé** en CI : `TestWorkbench_ALostRecorderCutsTheWholeSession` a échoué une fois (`EOF` au lieu de `recording_lost`). La bibliothèque WebSocket ferme la connexion quand le contexte d'un envoi en cours est annulé ; une coupure pendant un envoi privait donc le navigateur de sa raison.
+- **Corrigé** : un message en cours d'envoi au moment de la coupure a 2 s pour partir, puis vient la raison ; aucun message n'est envoyé après la coupure. Sans coupure, un résultat garde ses 15 s.
+- **Effet** : face à un navigateur qui ne lit plus, une coupure prend jusqu'à 2 s de plus.
+- **Contre-épreuves** : 3, toutes détectées (délai de 2 s sur tous les envois, envoi permis après la coupure, attente sans borne).
+- **Lu, non reproduit** : les écrans RDP et VNC envoient leurs images avec le contexte de la session (`pkg/proxycore/screen.go`) ; le même défaut y est probable (`backlog.md`).
