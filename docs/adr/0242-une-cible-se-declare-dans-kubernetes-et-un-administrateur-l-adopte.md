@@ -1,6 +1,6 @@
 # ADR-0242 — Une cible se déclare dans Kubernetes, et n'ouvre aucun accès tant qu'un administrateur ne l'a pas adoptée
 
-**Statut** `Accepté` · 30 décembre 2026 · accepté par le propriétaire du projet le même jour (« Accepter ADR-0242 »), avec les quatre choix recommandés en fin de document. Rien n'est encore mis en œuvre.
+**Statut** `Accepté` · 30 décembre 2026 · accepté par le propriétaire du projet le même jour (« Accepter ADR-0242 »), avec les quatre choix recommandés en fin de document. Mise en œuvre commencée : incrément (a) livré, voir en fin de document.
 
 **Contexte** — Le propriétaire du projet demande qu'une cible, hôte ou pod, puisse se déclarer depuis Kubernetes avec l'installation Helm, comme Traefik découvre ses routes. Aujourd'hui, chaque compte se crée à la main par `POST /vault/accounts`. Une seule partie est dynamique : un compte Kubernetes désigne ses pods par leurs étiquettes (ADR-0238).
 
@@ -119,3 +119,21 @@ Chaque incrément a ses contre-épreuves : sans chacune des règles 5, 7, 9, 12,
 2. **L'adoption toujours faite par une personne.**
 3. **Déclaration retirée ou modifiée : signaler, sans suspendre.** L'adresse et l'identité du compte n'ont pas bougé, et une suspension permettrait à une équipe de couper un accès d'urgence.
 4. **Les services du cluster en dernier (incrément c)**, avec un assouplissement étroit d'ADR-0222.
+
+**Précisions de l'incrément (a), 30 décembre 2026** — livré : le Vault garde les propositions, un administrateur les adopte ou les écarte dans l'Admin UI (**Accès privilégiés → Cibles déclarées**), et créer ou retirer un compte s'écrit d'abord à l'audit, par toutes les voies. **Rien ne lit encore le cluster** : `target-discovery` arrive avec l'incrément (b), et aucun espace n'est autorisé par défaut.
+
+Choix renversables :
+
+- **Le Vault reçoit un code pour ce qui ne va pas, jamais un texte** : l'écran traduit une liste fermée, et rien d'écrit par l'équipe ne sert de message d'erreur.
+- **Une déclaration refusée ne montre que la raison.** Le reste n'a pas été relu, il n'est donc ni gardé, ni affiché.
+- **L'empreinte couvre aussi le cluster** pour une cible de pods. Si l'exploitant change son adresse ou son autorité, ce qui avait été lu n'est plus ce qui serait créé : `409`.
+- **Lister demande le droit de lister les comptes ; écarter, celui d'en créer n'importe lequel.** Adopter se vérifie sur l'identifiant choisi, comme une création.
+- **Redire la cible en adoptant est refusé (`400`)**, au lieu d'être ignoré.
+- **Adopter une déclaration modifiée crée un second compte**, et le lien passe à celui-ci. L'écran le dit : l'ancien reste à retirer.
+- **Une création refusée n'est pas auditée**, comme avant. Une création auditée qui échoue ensuite écrit un second événement, en échec.
+
+**Conséquence pour les installations existantes** : sans Audit Service, un compte ne se crée ni ne se retire plus (`503`). Le compte de démonstration d'un Vault lancé à la main attend une minute que l'Audit Service réponde.
+
+**Prouvé** par processus réels sous mTLS et sur PostgreSQL 16 (`TestPostgresFlow_ATargetDeclaredInKubernetes_IsAdoptedByAPerson_NeverByWhoDeclaresIt`) : aucune autre identité ne déclare, et `target-discovery` est refusé partout ailleurs dans le Vault ; aucun secret ne sort pour une proposition ; adoption périmée refusée ; Audit Service arrêté, rien ne change ; l'ordre exact des événements. **Contre-épreuves** : 25, toutes détectées, dont les règles 7, 9, 12 et 15. Deux avaient d'abord survécu : une comparaison redondante, retirée, et le verrou de ligne, que son test ne voyait que par chance ; il en a maintenant un qui attend le verrou.
+
+**Limites** : l'écran est éprouvé avec une API simulée, pas encore d'un vrai cluster à une session (incrément (b)).

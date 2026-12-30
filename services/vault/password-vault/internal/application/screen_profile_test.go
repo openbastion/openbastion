@@ -68,7 +68,7 @@ func TestSetScreenProfile_OnlyAnAdministrator_AuditedFirst_RDPOnly(t *testing.T)
 		t.Fatalf("audit: %s", got)
 	}
 
-	if err := svc.DisableAccount(ctx, adminRoles, "desk"); err != nil {
+	if err := svc.DisableAccount(ctx, "ann", adminRoles, "desk"); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.SetScreenProfile(ctx, "user_admin", adminRoles, "desk", bitmap16); !errors.Is(err, domain.ErrNotFound) {

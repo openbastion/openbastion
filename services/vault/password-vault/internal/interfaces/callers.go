@@ -35,6 +35,13 @@ func CallerRules() []mtls.Rule {
 		// Pinning a target's host key (ADR-0039): an administrator, through the Gateway.
 		{Method: http.MethodPut, Path: "/vault/v1/accounts/", Prefix: true, Callers: []string{mtls.APIGateway}},
 
+		// What Kubernetes declares (ADR-0242): target-discovery reports it and reads nothing back; an
+		// administrator reads, adopts or sets aside, through the Gateway.
+		{Method: http.MethodPut, Path: "/vault/v1/declared-targets", Callers: []string{mtls.TargetDiscovery}},
+		{Method: http.MethodGet, Path: "/vault/v1/target-declarations", Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodPost, Path: "/vault/v1/target-declarations/{namespace}/{name}/adoption", Template: true, Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodPost, Path: "/vault/v1/target-declarations/{namespace}/{name}/dismissal", Template: true, Callers: []string{mtls.APIGateway}},
+
 		{Method: http.MethodGet, Path: "/metrics", Callers: []string{mtls.Any}}, // ADR-0135: pool telemetry
 		{Path: "/healthz", Callers: []string{mtls.Any}},
 	}

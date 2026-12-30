@@ -171,7 +171,7 @@ func TestSetHostKey_OnlyAnAdministrator_AuditedFirst(t *testing.T) {
 		t.Fatalf("audit: %s", got)
 	}
 
-	if err := svc.DisableAccount(ctx, adminRoles, "acc"); err != nil {
+	if err := svc.DisableAccount(ctx, "ann", adminRoles, "acc"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.SetHostKey(ctx, "user_admin", adminRoles, "acc", testHostKey); !errors.Is(err, domain.ErrNotFound) {
@@ -230,7 +230,7 @@ func TestSetApprovalRequired_OnlyAnAdministrator_AuditedFirst(t *testing.T) {
 		t.Fatalf("audit: %s", got)
 	}
 
-	if err := svc.DisableAccount(ctx, adminRoles, "acc"); err != nil {
+	if err := svc.DisableAccount(ctx, "ann", adminRoles, "acc"); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.SetApprovalRequired(ctx, "user_admin", adminRoles, "acc", true); !errors.Is(err, domain.ErrNotFound) {

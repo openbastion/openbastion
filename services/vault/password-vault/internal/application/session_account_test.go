@@ -166,7 +166,7 @@ func TestSessionAccounts_FromTheOpeningToTheEnd(t *testing.T) {
 	if err := r.svc.SetDatabasePerSession(ctx, "ann", adminRoles, r.id, "app_rw"); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.svc.DisableAccount(ctx, adminRoles, r.id); err != nil {
+	if err := r.svc.DisableAccount(ctx, "ann", adminRoles, r.id); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.svc.EndDatabaseSession(ctx, "s2"); err != nil || r.db.count() != 0 || r.kept() != 0 || r.db.profiles[2] != "app_ro" {

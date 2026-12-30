@@ -58,9 +58,13 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/vault/v1/rotate-after-use", s.handleRotateAfterUse)
 	mux.HandleFunc("/vault/v1/authorize-scope", s.handleAuthorizeScope)
 	mux.HandleFunc("/vault/v1/fetch-credential", s.handleFetchCredential)
-	mux.HandleFunc("/vault/v1/accounts", s.handleListAccounts)          // exact path — distinct ServeMux pattern from the subtree below
-	mux.HandleFunc("/vault/v1/usable-accounts", s.handleUsableAccounts) // ADR-0161
-	mux.HandleFunc("/vault/v1/accounts/", s.handleAccountItem)          // subtree — GET and DELETE by id
+	mux.HandleFunc("/vault/v1/accounts", s.handleListAccounts)            // exact path — distinct ServeMux pattern from the subtree below
+	mux.HandleFunc("/vault/v1/usable-accounts", s.handleUsableAccounts)   // ADR-0161
+	mux.HandleFunc("/vault/v1/accounts/", s.handleAccountItem)            // subtree — GET and DELETE by id
+	mux.HandleFunc("/vault/v1/declared-targets", s.handleDeclaredTargets) // ADR-0242, target-discovery only
+	mux.HandleFunc("GET /vault/v1/target-declarations", s.handleListDeclarations)
+	mux.HandleFunc("POST /vault/v1/target-declarations/{namespace}/{name}/adoption", s.handleAdoptDeclaration)
+	mux.HandleFunc("POST /vault/v1/target-declarations/{namespace}/{name}/dismissal", s.handleDismissDeclaration)
 	mux.HandleFunc("/vault/v1/shadow-policy/", s.handleGetShadowPolicy) // runtime policy, Session Broker only
 	mux.HandleFunc("/healthz", s.handleHealthz)
 	if s.metrics != nil {
@@ -92,6 +96,8 @@ type onboardAccountRequest struct {
 	RotationPolicy string   `json:"rotationPolicy"`
 	InitialSecret  []byte   `json:"initialSecret"`
 	ActorRoles     []string `json:"actorRoles"`
+	// ActorID is who asked, as the Gateway verified it: the actor of the audit event (ADR-0242).
+	ActorID string `json:"actorId"`
 
 	// ReconciliationAccountID: the account of the same target that can change this one's
 	// password (ADR-0037); empty — the account cannot be rotated.
@@ -118,7 +124,7 @@ func (s *HTTPServer) handleOnboardAccount(w http.ResponseWriter, r *http.Request
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	err := s.svc.OnboardPinned(r.Context(), req.ActorRoles, application.OnboardInput{ID: req.ID, Name: req.Name, Username: req.Username,
+	err := s.svc.OnboardPinned(r.Context(), req.ActorRoles, application.OnboardInput{ActorID: req.ActorID, ID: req.ID, Name: req.Name, Username: req.Username,
 		TargetHost: req.TargetHost, Protocol: req.Protocol, Policy: domain.RotationPolicy(req.RotationPolicy), InitialSecret: req.InitialSecret,
 		ReconciliationAccountID: req.ReconciliationAccountID, HostKey: req.HostKey, RotationIntervalDays: req.RotationIntervalDays,
 		ApprovalRequired: req.ApprovalRequired, SSHAuthentication: req.SSHAuthentication, DatabaseName: req.DatabaseName, Kubernetes: req.Kubernetes, Owner: req.Owner})
@@ -210,6 +216,9 @@ func writeAdminError(w http.ResponseWriter, what string, err error) {
 		msg = "account not found"
 	case errors.Is(err, domain.ErrAlreadyExists):
 		msg = domain.ErrAlreadyExists.Error()
+	case errors.Is(err, domain.ErrDeclarationNotFound), errors.Is(err, domain.ErrDeclarationChanged), errors.Is(err, application.ErrBadStatusFilter), errors.Is(err, application.ErrBadAccountID),
+		errors.Is(err, application.ErrNamespaceNotWatched), errors.Is(err, application.ErrSnapshotRefused):
+		msg = err.Error()
 	case errors.Is(err, application.ErrCreatorUnreached):
 		msg = application.ErrCreatorUnreached.Error() // why is in this log
 	case errors.Is(err, application.ErrAuditUnavailable):
@@ -244,8 +253,16 @@ func writeAdminError(w http.ResponseWriter, what string, err error) {
 // account exists: the 404 cannot be used to probe which accounts exist.
 func adminErrorStatus(err error) int {
 	switch {
-	case errors.Is(err, domain.ErrNotFound):
+	case errors.Is(err, domain.ErrNotFound), errors.Is(err, domain.ErrDeclarationNotFound):
 		return http.StatusNotFound
+	case errors.Is(err, domain.ErrDeclarationChanged):
+		return http.StatusConflict
+	case errors.Is(err, application.ErrBadStatusFilter), errors.Is(err, application.ErrBadAccountID):
+		return http.StatusBadRequest
+	case errors.Is(err, application.ErrNamespaceNotWatched):
+		return http.StatusForbidden
+	case errors.Is(err, application.ErrSnapshotRefused):
+		return http.StatusUnprocessableEntity
 	case errors.Is(err, application.ErrNoReconciliation), errors.Is(err, domain.ErrRotationInProgress), errors.Is(err, application.ErrNoHostKey), errors.Is(err, application.ErrNoTLSPin),
 		errors.Is(err, application.ErrKerberosNeedsName), errors.Is(err, application.ErrNoStoredSecret), errors.Is(err, domain.ErrReconcilesOthers), errors.As(err, new(*application.CreatorRefused)),
 		errors.Is(err, application.ErrPerSessionOff), errors.Is(err, application.ErrCreatorUnreached): // a 5xx would reach the administrator without its text
@@ -492,6 +509,9 @@ type accountResponse struct {
 	// StuckSessionAccounts: how many accounts of past sessions could not be removed from the database
 	// (ADR-0240). Said in a list only; absent: none.
 	StuckSessionAccounts int `json:"stuckSessionAccounts,omitempty"`
+	// Declaration it was adopted from (ADR-0242). Said in a list only; absent: created by hand, or its
+	// namespace is no longer watched.
+	Declaration *accountDeclaration `json:"declaration,omitempty"`
 	// Kubernetes: the cluster and the container of a kubernetes account (ADR-0238); absent: another protocol.
 	Kubernetes *kubetarget.Target `json:"kubernetes,omitempty"`
 }
@@ -623,7 +643,7 @@ func (s *HTTPServer) handleAccountItem(w http.ResponseWriter, r *http.Request) {
 		// POST bodies. The Gateway builds this same query parameter
 		// (api-gateway/internal/interfaces/http.go).
 		actorRoles := splitCommaList(r.URL.Query().Get("actorRoles"))
-		if err := s.svc.DisableAccount(r.Context(), actorRoles, id); err != nil {
+		if err := s.svc.DisableAccount(r.Context(), r.URL.Query().Get("actorId"), actorRoles, id); err != nil {
 			writeAdminError(w, "disabling account "+id, err)
 			return
 		}
@@ -672,10 +692,15 @@ func (s *HTTPServer) handleListAccounts(w http.ResponseWriter, r *http.Request) 
 		writeAdminError(w, "listing accounts", err)
 		return
 	}
+	declared, err := s.svc.DeclarationsOf(r.Context(), accounts)
+	if err != nil {
+		writeAdminError(w, "listing accounts", err)
+		return
+	}
 	items := make([]accountResponse, 0, len(accounts))
 	for _, a := range accounts {
 		item := s.toAccountResponse(a)
-		item.StuckSessionAccounts = stuck[a.ID]
+		item.StuckSessionAccounts, item.Declaration = stuck[a.ID], toAccountDeclaration(declared[a.ID])
 		items = append(items, item)
 	}
 	writeJSON(w, listAccountsResponse{Items: items, Page: page, PageSize: pageSize, TotalItems: totalItems})

@@ -687,6 +687,21 @@ Aucune table nouvelle côté enregistrement : une ligne tapée dans un pod est u
 
 Aucun mot de passe n'y entre. La même migration ajoute à `vault_scope_grants` `operator_id`, `session_ends_at` et `session_ended` : une session finie ne peut plus rien créer.
 
+### Cibles déclarées dans Kubernetes (ADR-0242)
+
+`services/vault/password-vault/migrations/027_target_declarations.sql` crée deux tables. Une déclaration n'est pas un compte : rien de ce qui suit n'est lu à l'ouverture d'une session.
+
+| Colonne de `vault_target_declarations` | Contenu |
+|---|---|
+| `namespace`, `name` | Clé primaire : où et sous quel nom l'équipe l'a écrite |
+| `digest`, `content`, `problem` | Empreinte SHA-256 de ce qu'elle dit, son contenu relu par le Vault, ou le code de ce qui la fait refuser (le contenu est alors vide) |
+| `gone` | Elle a disparu de l'espace ; la ligne reste tant qu'une décision la concerne |
+| `account_id`, `adopted_digest` | Compte adopté (clé étrangère), et ce qui avait été lu alors |
+| `dismissed_digest` | Ce qui a été écarté ; un autre contenu la représente |
+| `changed_at` | Dernier changement |
+
+`vault_target_namespaces` garde, par espace, sa dernière lecture complète (`read_at`) et ce qui l'empêche depuis (`problem`). L'état affiché (proposée, écartée, adoptée, refusée, sans déclaration) se déduit de ces colonnes ; aucune ne le contient. L'adoption verrouille la ligne et écrit le compte dans la même transaction.
+
 Le Command Recorder n'a **pas de nouvelle table** : une requête et son issue sont deux entrées de `session_command_entries`, scellées et chaînées comme les autres. Leur type (`statement` ou `outcome`) est dans le contenu chiffré, donc couvert par la chaîne d'intégrité.
 
 ### Politique de commande (ADR-0228)
