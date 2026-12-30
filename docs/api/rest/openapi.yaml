@@ -201,6 +201,137 @@ paths:
         "429": { description: Budget de connexion de l'adresse épuisé (`Retry-After`) }
         "503": { description: Le fournisseur ou la base ne répond pas — la cause reste dans le journal }
 
+  /auth/saml:
+    get:
+      tags: [auth]
+      summary: Les fournisseurs SAML déclarés (ADR-0243)
+      description: >
+        Pour la page de connexion : l'identifiant, le libellé et les applications
+        de chaque fournisseur, dans l'ordre déclaré, jamais son `entityID`.
+        Publique ; la Gateway garde la réponse 30 s.
+      security: []
+      responses:
+        "200":
+          description: La liste, vide si aucun fournisseur SAML n'est déclaré
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled, providers]
+                properties:
+                  enabled: { type: boolean }
+                  providers:
+                    type: array
+                    items: { $ref: "#/components/schemas/IdentityProviderInfo" }
+        "503": { description: L'Authentication Service ne répond pas }
+
+  /auth/saml/start:
+    post:
+      tags: [auth]
+      summary: Commence une connexion SAML (ADR-0243)
+      description: >
+        Rend l'URL du fournisseur où envoyer le navigateur, avec une demande
+        d'authentification à usage unique, valable 10 minutes. La connexion
+        appartient à l'onglet qui donne `browserChallenge`, obligatoire ici.
+        Compte dans le budget de connexion par adresse.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider, browserChallenge]
+              properties:
+                provider: { type: string, pattern: "^[a-z0-9-]{1,32}$", description: "L'identifiant d'une entrée de `GET /auth/saml`" }
+                application:
+                  type: string
+                  enum: [admin-ui, user-portal]
+                  description: "L'application où la connexion revient ; absente, `admin-ui`"
+                browserChallenge: { type: string, pattern: "^[A-Za-z0-9_-]{43}$", description: "L'empreinte SHA-256, en base64url sans remplissage, d'un secret que l'onglet garde" }
+      responses:
+        "200":
+          description: L'URL où envoyer le navigateur
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [authorizationUrl]
+                properties:
+                  authorizationUrl: { type: string, format: uri }
+        "400": { description: "Fournisseur ou application inconnus, ou `browserChallenge` absent ou qui n'est pas une empreinte" }
+        "404": { description: "Aucun fournisseur SAML, ou un fournisseur qui n'est pas offert à cette application" }
+        "429": { description: Budget de connexion de l'adresse épuisé (`Retry-After`) }
+
+  /auth/saml/{provider}/acs:
+    post:
+      tags: [auth]
+      summary: Reçoit la réponse du fournisseur SAML (ADR-0243)
+      description: >
+        L'adresse à déclarer chez le fournisseur ; c'est le navigateur qui y
+        poste la réponse, jamais un client. La Gateway ne la lit pas :
+        l'Authentication Service la vérifie. Le navigateur est toujours renvoyé
+        vers `/ui/saml/callback` ou `/portal/saml/callback`, jamais ailleurs :
+        `RelayState` est ignoré. Compte dans le budget de connexion par adresse.
+      security: []
+      parameters:
+        - { name: provider, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9-]{1,32}$" } }
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [SAMLResponse]
+              properties:
+                SAMLResponse: { type: string, description: "La réponse en base64 ; 256 Kio au plus pour le formulaire" }
+      responses:
+        "303":
+          description: >
+            Vers la page de l'application, avec `code` (usage unique, une minute)
+            ou `error` : `refused`, `no_role` ou `unavailable`. La raison précise
+            est dans l'audit.
+          headers:
+            Location: { schema: { type: string } }
+        "400": { description: Pas une réponse SAML et une seule }
+        "404": { description: Fournisseur inconnu }
+        "413": { description: Plus de 256 Kio }
+        "415": { description: Autre chose qu'un formulaire }
+        "429": { description: Budget de connexion de l'adresse épuisé (`Retry-After`) }
+        "503": { description: L'Authentication Service ne répond pas }
+
+  /auth/saml/finish:
+    post:
+      tags: [auth]
+      summary: Termine une connexion SAML (ADR-0243)
+      description: >
+        La page de retour échange son code contre un jeton, avec le secret de
+        l'onglet qui a commencé. Le code est consommé même refusé. Compte dans le
+        budget de connexion par adresse.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, browserSecret]
+              properties:
+                code: { type: string }
+                application: { type: string, enum: [admin-ui, user-portal], description: "L'application de la page ; absente, `admin-ui`" }
+                browserSecret: { type: string, description: "Le secret dont `/auth/saml/start` a reçu l'empreinte" }
+      responses:
+        "200":
+          description: Le jeton OpenBastion, comme `/auth/login`
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TokenPair" }
+        "400": { description: Application inconnue }
+        "401": { description: "Code inconnu, déjà utilisé ou de plus d'une minute, autre onglet, autre application, ou compte désactivé — sans détail" }
+        "404": { description: Aucun fournisseur SAML }
+        "429": { description: Budget de connexion de l'adresse épuisé (`Retry-After`) }
+        "503": { description: La base ou l'audit ne répond pas }
+
   /auth/ldap:
     get:
       tags: [auth]
@@ -5683,7 +5814,7 @@ components:
         id: { type: string }
         username: { type: string, maxLength: 1024 }
         displayName: { type: string, maxLength: 1024 }
-        identitySource: { type: string, enum: [local, oidc, ldap] }
+        identitySource: { type: string, enum: [local, oidc, saml, ldap] }
         roles: { type: array, maxItems: 256, items: { type: string, maxLength: 1024 } }
         mfa:
           type: object
@@ -5725,7 +5856,7 @@ components:
         id: { type: string }
         username: { type: string }
         displayName: { type: string }
-        identitySource: { type: string, enum: [local, ldap, oidc] }
+        identitySource: { type: string, enum: [local, ldap, oidc, saml] }
         identityProvider: { type: string, description: "Le fournisseur, s'il a un nom." }
         roles: { type: array, items: { type: string } }
         state: { type: string, enum: [active, pending, disabled], description: "`pending` : compte local sans mot de passe, qui attend son code d'activation." }
@@ -6302,7 +6433,7 @@ components:
         id: { type: string, format: uuid }
         username: { type: string }
         displayName: { type: string }
-        identitySource: { type: string, enum: [local, oidc] }
+        identitySource: { type: string, enum: [local, oidc, saml, ldap] }
         roles:
           type: array
           items: { type: string }

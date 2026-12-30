@@ -836,7 +836,7 @@ const fr = {
     username: "Identifiant de connexion",
     id: "Identifiant interne",
     source: "Source de l'identité",
-    sources: { local: "Compte local (mot de passe OpenBastion)", oidc: "Fournisseur d'identité (OIDC)", ldap: "Annuaire (LDAP ou Active Directory)" },
+    sources: { local: "Compte local (mot de passe OpenBastion)", oidc: "Fournisseur d'identité (OIDC)", saml: "Fournisseur d'identité (SAML)", ldap: "Annuaire (LDAP ou Active Directory)" },
     roles: "Rôles",
     secondFactor: "Second facteur",
     totp: "Application d'authentification",

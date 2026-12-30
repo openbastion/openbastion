@@ -25,8 +25,8 @@ type User struct {
 	Roles        []string
 
 	// IdentitySource says who vouches for the user (docs/architecture/data-architecture.md): "local" (a password here),
-	// "oidc" (a provider, ADR-0035) or "ldap" (a directory, ADR-0061). ExternalSubject is the
-	// provider's `sub`, or the directory's stable identifier; empty for a local account.
+	// "oidc" (a provider, ADR-0035), "saml" (a provider, ADR-0243) or "ldap" (a directory, ADR-0061).
+	// ExternalSubject is the provider's `sub` or persistent identifier, or the directory's stable identifier; empty for a local account.
 	// IdentityProvider is which provider or directory vouches for it (ADR-0076): a `sub` is unique
 	// at its issuer only. Empty: the one of the OIDC_* or LDAP_* variables, or the entry of the
 	// providers file that adopts the accounts made before.
@@ -50,6 +50,7 @@ var ErrUsernameTaken = errors.New("username already exists")
 const (
 	SourceLocal = "local"
 	SourceOIDC  = "oidc"
+	SourceSAML  = "saml" // a SAML 2.0 provider, ADR-0243
 	SourceLDAP  = "ldap" // a directory (LDAP or Active Directory) checks the password, ADR-0061
 )
 

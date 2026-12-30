@@ -37,6 +37,8 @@ type AuthenticationService struct {
 
 	// Federated login (ADR-0035), one or more providers (ADR-0076); none = off.
 	oidcProviders []oidcEntry
+	samlProviders []samlEntry // ADR-0243
+	samlLogins    domain.SAMLLoginRepository
 	attempts      domain.LoginAttemptRepository
 	now           func() time.Time
 

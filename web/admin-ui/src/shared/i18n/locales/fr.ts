@@ -1143,7 +1143,7 @@ export default {
     filters: { aria: "Chercher un utilisateur", text: "Nom", state: "État", anyState: "Tous les états", submit: "Rechercher" },
     columns: { user: "Utilisateur", source: "Origine", roles: "Rôles", state: "État", actions: "Actions" },
     states: { active: "actif", pending: "à activer", disabled: "désactivé" },
-    sources: { local: "local", oidc: "OIDC", ldap: "annuaire" },
+    sources: { local: "local", oidc: "OIDC", saml: "SAML", ldap: "annuaire" },
     detail: {
       description: "Ce compte se connecte à OpenBastion.",
       displayName: "Nom affiché",

@@ -160,7 +160,7 @@ type userChallengeJSON struct {
 
 func userAccountOf(a userAccountUpstream) (UserAccountJSON, bool) {
 	ok := userAccountIDPattern.MatchString(a.ID) && a.Username != "" && a.Revision != "" && a.Roles != nil &&
-		slices.Contains([]string{"local", "oidc", "ldap"}, a.IdentitySource) &&
+		slices.Contains([]string{"local", "oidc", "saml", "ldap"}, a.IdentitySource) &&
 		slices.Contains([]string{"active", "pending", "disabled"}, a.State) && (a.State == "disabled") == (a.DisabledAt != nil)
 	return UserAccountJSON{ID: a.ID, Username: a.Username, DisplayName: a.DisplayName, IdentitySource: a.IdentitySource,
 		IdentityProvider: a.IdentityProvider, Roles: a.Roles, State: a.State, DisabledAt: a.DisabledAt, Revision: a.Revision}, ok

@@ -10,6 +10,10 @@ L'API REST publique est servie par la Gateway sous `/api/v1`. Sa spécification 
 | `/auth/oidc/start` | POST | auth | Commence une connexion fédérée OIDC : URL du fournisseur (ADR-0035) ; `loginHint` (ADR-0180) et `browserChallenge` (ADR-0243) facultatifs |
 | `/auth/discover` | POST | auth | Oriente un identifiant vers le fournisseur OIDC de son domaine, ou vers le mot de passe ; ne cherche aucun compte (ADR-0180) |
 | `/auth/oidc/callback` | POST | auth | Termine une connexion fédérée OIDC : `code` et `state` → jeton (ADR-0035) ; `browserSecret` si le départ portait `browserChallenge` |
+| `/auth/saml` | GET | auth | Les fournisseurs SAML déclarés (ADR-0243) |
+| `/auth/saml/start` | POST | auth | Commence une connexion SAML ; `browserChallenge` obligatoire (ADR-0243) |
+| `/auth/saml/{provider}/acs` | POST | auth | Reçoit la réponse du fournisseur, postée par le navigateur ; renvoie vers la page de l'application (ADR-0243) |
+| `/auth/saml/finish` | POST | auth | Échange le code de la page de retour contre un jeton, une fois, dans l'onglet de départ (ADR-0243) |
 | `/auth/ldap` | GET | auth | Dit si la connexion par annuaire est activée (ADR-0061) |
 | `/auth/ldap/login` | POST | auth | Connexion avec le mot de passe de l'annuaire LDAP ou Active Directory → jeton (ADR-0061) |
 | `/auth/mfa/verify` | POST | auth | Second facteur : le défi d'un `401 {mfa: required}` et le code TOTP → jeton (ADR-0062) |

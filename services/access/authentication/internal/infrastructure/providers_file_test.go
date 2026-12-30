@@ -57,7 +57,7 @@ func TestProvidersFile_EachMistakeStopsTheWholeFile(t *testing.T) {
 	}
 	for name, c := range map[string]struct{ content, want string }{
 		"nothing declared":            {`{"oidc": [], "directories": []}`, "declares no provider"},
-		"an unknown field":            {`{"oidc": [], "directories": [], "saml": []}`, "unknown field"},
+		"an unknown field":            {`{"oidc": [], "directories": [], "kerberos": []}`, "unknown field"},
 		"two objects":                 {`{"oidc": [` + entry + `]} {}`, "more than one JSON object"},
 		"more than 16":                {with(many, nil), "at most 16"},
 		"an id with a colon":          {with([]string{strings.Replace(entry, `"dex"`, `"de:x"`, 1)}, nil), "the id is 1 to 32"},

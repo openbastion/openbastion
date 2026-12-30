@@ -28,7 +28,7 @@ Le backlog est organisé en trois axes. Les risques de sécurité sont distingu�
 
 | Sujet | État | Prochaine action |
 |---|---|---|
-| **ADR-0243 — connexion SAML** | Accepté le 30 décembre 2026. **(a) livré** : le retour OIDC lié à son onglet. | (b) SAML dans l'Authentication Service, puis (c) les écrans. |
+| **ADR-0243 — connexion SAML** | Accepté le 30 décembre 2026. **(a) et (b) livrés** : le retour OIDC lié à son onglet ; SAML dans l'Authentication Service et la Gateway, essayé avec Keycloak. | (c) les boutons et les pages de retour des deux applications, puis le guide Entra ID, ADFS et Keycloak. |
 | **ADR-0244 — SCIM** | Accepté le 30 décembre 2026. | (a) personnes, (b) groupes, (c) l'écran. |
 | **Secrets Manager (ADR-0005)** | Mis de côté par le propriétaire le 30 décembre 2026, au profit de SAML et SCIM. Aucun ADR ni code. | À décider avant de reprendre : par où une application lit son secret, et comment elle prouve qui elle est. |
 | **ADR-0242 — cibles déclarées dans Kubernetes** | **Complet, livré le 30 décembre 2026** : (a) propositions, adoption, écran, audit ; (b) `target-discovery`, le type `OpenBastionTarget`, le chart, le guide ; (c) services du cluster ouverts un par un. | Rien d'obligatoire. Non rejoué : le terminal d'un pod déclaré puis adopté, de bout en bout. Écarté par le propriétaire pour l'instant : l'adoption sans personne. |

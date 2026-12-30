@@ -250,3 +250,7 @@ Rien ne change tant que `targetDiscovery.enabled` est faux et `network.clusterSe
 ## ADR-0243 (a) — le retour OIDC lié à son onglet
 
 La migration `025` de l'Authentication Service ajoute une colonne, sans rien réécrire. Rien à configurer. Une connexion OIDC en cours au moment de la mise à jour est à recommencer. L'ordre des deux services est libre : le lien n'est vérifié qu'une fois l'Authentication Service et la Gateway à jour, et une connexion servie par deux versions de la Gateway peut être à recommencer. Un client qui appelle `/auth/oidc/*` sans page, un script par exemple, continue de fonctionner sans changement.
+
+## ADR-0243 (b) — connexion SAML
+
+La migration `026` ajoute une table. Rien ne change tant que `IDENTITY_PROVIDERS_FILE` n'a pas de liste `saml`. Mettez à jour l'Authentication Service **et** la Gateway avant d'en déclarer une : une ancienne Gateway n'a pas les routes, et refuse la liste des comptes (`503`) dès qu'un compte SAML existe. **Avant de revenir à une version plus ancienne**, retirez la liste `saml` : le fichier serait refusé, et le service ne démarrerait pas.

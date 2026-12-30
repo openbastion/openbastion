@@ -98,7 +98,7 @@ make test-compose                 # pile docker-compose réelle et parcours du M
 make helm-tool test-helm          # le chart Kubernetes : refus, règles réseau, installation et chaque panne sur k3s à trois nœuds (Docker ; scripts/ci/fetch-helm-test-images.sh, ADR-0241)
 make test-rdp-interop             # pkg/rdp contre un vrai serveur RDP, FreeRDP 3 en Docker (ADR-0071)
 make test-rsync-interop           # rsync à travers le proxy vers un vrai sshd OpenSSH, deux versions de rsync en Docker (ADR-0082)
-make fuzz                         # chaque fuzzer de pkg/rdp, pkg/vnc, pkg/screenstream, pkg/cmdpolicy, pkg/workbench et des clients PostgreSQL, MySQL, Redis, MongoDB et SQL Server, et des réponses d'un cluster Kubernetes, FUZZTIME (30 s) chacun ; en CI : fuzz.yml (ADR-0071)
+make fuzz                         # chaque fuzzer de pkg/rdp, pkg/vnc, pkg/screenstream, pkg/cmdpolicy, pkg/workbench et des clients PostgreSQL, MySQL, Redis, MongoDB et SQL Server, des réponses d'un cluster Kubernetes et d'un fournisseur SAML, FUZZTIME (30 s) chacun ; en CI : fuzz.yml (ADR-0071)
 make test-rdp-recording           # RDP de bout en bout : enregistrement (proxy et Video Recorder réels), puis route opérateur depuis l'API publique, RDP allumé ; TEST_DATABASE_URL, FreeRDP 3 en Docker (ADR-0071, ADR-0088)
 make test-video-restore           # restauration vidéo ADR-0221 en laboratoire : deux sauvegardes séparées, source détruite, validation ; Docker, ~4 min
 make test-rdp-windows             # pkg/rdp contre un vrai Windows Server 2022 (dockur/windows) : en CI seulement, KVM et ~40 Go (ADR-0071)

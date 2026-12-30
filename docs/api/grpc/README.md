@@ -933,7 +933,7 @@ Transport HTTP/JSON sous mTLS, sans message Protobuf. Route : `GET /vault/v1/usa
 
 Transport HTTP/JSON sous mTLS, sans message Protobuf. Route : `GET /auth/v1/internal/users/{user_id}/profile`, appelable par le seul certificat `api-gateway`, qui y met le `sub` du jeton vérifié. Aucun paramètre de requête n'est accepté (`400`).
 
-- **Compte actif** : `user_id`, `exists: true`, `active: true`, `username`, `display_name`, `identity_source` (`local`, `oidc`, `ldap`), `roles` (liste, même vide), et `mfa` :
+- **Compte actif** : `user_id`, `exists: true`, `active: true`, `username`, `display_name`, `identity_source` (`local`, `oidc`, `saml`, `ldap`), `roles` (liste, même vide), et `mfa` :
   - `totp` : un secret TOTP est enregistré ou non ;
   - `security_keys` : pour chaque clé, `created_at` et, si elle a déjà signé une connexion, `last_used_at`, de la plus ancienne à la plus récente.
 - **Compte inconnu ou désactivé** : `user_id`, `exists`, `active`, et rien d'autre. La Gateway répond alors `401`.
@@ -1056,3 +1056,16 @@ Transport HTTP/JSON sous mTLS, sans message Protobuf. Route : `PUT /vault/v1/dec
 - **Audit d'abord** : `vault.target_proposed`, `vault.target_changed`, `vault.target_withdrawn`, sans acteur. Une déclaration inchangée n'écrit rien : la même remise peut être refaite sans effet.
 
 Les décisions passent par la Gateway : `GET /vault/v1/target-declarations`, puis `POST …/{namespace}/{name}/adoption` et `…/dismissal` (`api-gateway` seul). Elle y met `actorId` et `actorRoles`, pris du jeton. Depuis ADR-0242, elle les joint aussi à la création (`actorId` dans le corps) et au retrait d'un compte (`actorId` dans la requête), que le Vault écrit à l'audit avant d'agir.
+
+## Connexion SAML : quatre routes de l'Authentication Service (ADR-0243)
+
+HTTP/JSON sous mTLS, certificat `api-gateway` seulement. Elles portent les routes publiques de `openapi.yaml`.
+
+| Route | Corps | Réponse |
+|---|---|---|
+| `GET /auth/v1/saml` | — | `{"enabled", "providers": [{"id", "label", "applications"}]}` |
+| `POST /auth/v1/saml/start` | `provider`, `application`, `browserChallenge` | `{"authorizationUrl"}` |
+| `POST /auth/v1/saml/response` | `provider`, `response` (le `SAMLResponse` reçu, tel quel) | `200` toujours, sauf fournisseur inconnu (`404`) : `{"application", "code"}` ou `{"application", "error"}`, avec `error` parmi `refused`, `no_role`, `unavailable` |
+| `POST /auth/v1/saml/finish` | `code`, `application`, `browserSecret` | le jeton, comme `/auth/v1/login` |
+
+La Gateway ne renvoie le navigateur que vers une page à elle : une `application`, un `code` ou une `error` d'une autre forme donne `503`.

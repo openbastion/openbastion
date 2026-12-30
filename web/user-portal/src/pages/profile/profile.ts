@@ -10,7 +10,7 @@ export interface Profile {
   id: string;
   username: string;
   displayName: string;
-  identitySource: "local" | "oidc" | "ldap";
+  identitySource: "local" | "oidc" | "saml" | "ldap";
   roles: string[];
   mfa: { totp: boolean; securityKeys: SecurityKey[] };
 }
@@ -23,7 +23,7 @@ const exactKeys = (o: Record<string, unknown>, keys: string[]) => Object.keys(o)
 export function validProfile(v: unknown, me: string): Profile | null {
   if (!isObject(v) || !exactKeys(v, ["id", "username", "displayName", "identitySource", "roles", "mfa"])) return null;
   if (v.id !== me || !isText(v.username, false) || !isText(v.displayName, true)) return null;
-  if (v.identitySource !== "local" && v.identitySource !== "oidc" && v.identitySource !== "ldap") return null;
+  if (v.identitySource !== "local" && v.identitySource !== "oidc" && v.identitySource !== "saml" && v.identitySource !== "ldap") return null;
   if (!Array.isArray(v.roles) || v.roles.length > 256 || !v.roles.every((r) => isText(r, false))) return null;
   const mfa = v.mfa;
   if (!isObject(mfa) || !exactKeys(mfa, ["totp", "securityKeys"]) || typeof mfa.totp !== "boolean") return null;

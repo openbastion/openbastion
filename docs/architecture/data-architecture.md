@@ -746,6 +746,20 @@ CREATE TABLE IF NOT EXISTS oidc_login_attempts (
 
 La migration `025` ajoute `browser_challenge` (ADR-0243) : l'empreinte SHA-256 du secret que garde l'onglet, jamais le secret ; vide pour une connexion commencée sans page.
 
+La migration `026` ajoute `saml_logins` (ADR-0243) : ce qu'une assertion SAML vérifiée a dit, entre la réponse du fournisseur et la page qui finit la connexion. La demande SAML elle-même est une ligne de `oidc_login_attempts`, sans `verifier` ni `nonce`.
+
+```sql
+CREATE TABLE IF NOT EXISTS saml_logins (
+    code_hash BYTEA PRIMARY KEY,      -- SHA-256 du code ; pris une fois (DELETE … RETURNING)
+    provider TEXT NOT NULL, application TEXT NOT NULL,
+    browser_challenge TEXT NOT NULL,  -- l'empreinte du secret de l'onglet
+    subject TEXT NOT NULL, display_name TEXT NOT NULL, roles TEXT[] NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL   -- une minute
+);
+```
+
+Ni la réponse du fournisseur ni ses groupes ne sont gardés. Une ligne jamais reprise est effacée une heure après sa fin, à la connexion SAML suivante.
+
 Un compte OIDC a `password_hash` vide (la connexion locale le refuse) et s'appelle `oidc:<sub>`.
 
 ### Second facteur (ADR-0062)

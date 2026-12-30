@@ -109,6 +109,7 @@ type GatewayServer struct {
 	ldapInfo providersCache
 	// oidcInfo remembers, a short while, which OIDC providers are on (ADR-0076).
 	oidcInfo providersCache
+	samlInfo providersCache // ADR-0243
 	// passkeyInfo remembers, a short while, whether a passkey signs in (ADR-0176).
 	passkeyInfo flagCache
 }
@@ -340,6 +341,11 @@ func (g *GatewayServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/auth/oidc/start", g.handleOIDC("/auth/v1/oidc/start"))
 	mux.HandleFunc("/auth/discover", g.handleDiscover) // ADR-0180, public, in the request budget
 	mux.HandleFunc("/auth/oidc/callback", g.handleOIDC("/auth/v1/oidc/callback"))
+	// Login with a SAML provider (ADR-0243), public; every step but the listing in the login budget.
+	mux.HandleFunc("/auth/saml", g.handleSAMLInfo)
+	mux.HandleFunc("POST /auth/saml/start", g.handleSAMLStart)
+	mux.HandleFunc("POST /auth/saml/{provider}/acs", g.handleSAMLResponse)
+	mux.HandleFunc("POST /auth/saml/finish", g.handleSAMLFinish)
 	// Directory login (ADR-0061): the login is public and in the login budget; whether it is on,
 	// public, answered from a short cache.
 	mux.HandleFunc("/auth/ldap/login", g.handleLDAPLogin)

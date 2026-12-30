@@ -60,6 +60,7 @@ func runService() {
 	var store interface {
 		domain.UserRepository
 		domain.LoginAttemptRepository
+		domain.SAMLLoginRepository
 		domain.MFARepository
 		domain.MFAActionRepository
 		domain.IssuerBindingRepository
@@ -258,6 +259,7 @@ type legacyAccounts interface {
 // logins answer 503.
 func configureProvidersFile(svc *application.AuthenticationService, store interface {
 	domain.LoginAttemptRepository
+	domain.SAMLLoginRepository
 }, path string) []application.IssuerDeclaration {
 	f, err := infrastructure.LoadProvidersFile(path)
 	if err != nil {
@@ -303,6 +305,25 @@ func configureProvidersFile(svc *application.AuthenticationService, store interf
 		svc.WithOIDCProviders(oidc, store)
 	} else {
 		log.Printf("authentication: federated login (OIDC) off — no oidc entry in IDENTITY_PROVIDERS_FILE")
+	}
+	var saml []application.SAMLEntry
+	for _, e := range f.SAML {
+		roles, err := application.LoadRoleMap(e.RoleMapFile)
+		if err != nil {
+			log.Fatalf("authentication: IDENTITY_PROVIDERS_FILE: saml %q: role_map_file: %v — refusing to start", e.ID, err)
+		}
+		provider, err := infrastructure.NewSAMLProvider(e)
+		if err != nil {
+			log.Fatalf("authentication: IDENTITY_PROVIDERS_FILE: saml %q: %v — refusing to start", e.ID, err)
+		}
+		saml = append(saml, application.SAMLEntry{ID: e.ID, Label: e.Label, Provider: provider, Roles: roles})
+		issuers = append(issuers, application.IssuerDeclaration{Provider: e.ID, Issuer: e.EntityID, PreviousIssuer: e.PreviousEntityID,
+			Name: fmt.Sprintf("saml %q", e.ID), Declare: fmt.Sprintf("saml %q: previous_entity_id", e.ID)})
+		log.Printf("authentication: federated login (SAML) %q with %s, %d group(s) in its role map, its certificate pinned until %s", e.ID, e.EntityID, len(roles), provider.Expiry().Format(time.DateOnly))
+		application.WarnSAMLCertificate(e.ID, provider.Expiry(), time.Now())
+	}
+	if len(saml) > 0 {
+		svc.WithSAML(saml, store, store)
 	}
 	var dirs []application.DirectoryEntry
 	for _, e := range f.Directories {
