@@ -257,11 +257,12 @@ func (s *AuditService) AcknowledgeSessionAlert(ctx context.Context, emitter, act
 	if err := validateDetails(details); err != nil {
 		return domain.SessionAlert{}, false, ErrInvalidSessionAlertAcknowledgement
 	}
-	event, err := s.nextEvent(ctx, emitter, actorID, "session.alert.acknowledged", "session_alert", id, details, true)
-	if err != nil {
-		return domain.SessionAlert{}, false, fmt.Errorf("prepare session alert acknowledgement event: %w", err)
-	}
-	acknowledged, changed, err := ackStore.AcknowledgeSessionAlert(ctx, id, expectedRevision, actorID, event)
+	var acknowledged domain.SessionAlert
+	var changed bool
+	event, err := s.extendChain(ctx, emitter, actorID, "session.alert.acknowledged", "session_alert", id, details, true, func(e *domain.Event) (err error) {
+		acknowledged, changed, err = ackStore.AcknowledgeSessionAlert(ctx, id, expectedRevision, actorID, e)
+		return err
+	})
 	if err != nil {
 		return domain.SessionAlert{}, false, fmt.Errorf("commit session alert acknowledgement: %w", err)
 	}

@@ -119,16 +119,16 @@ func (s *AuditService) attestSessionMetadata(ctx context.Context, emitter, sessi
 			return *current, domain.ErrMetadataGap
 		}
 	}
-	e, err := s.nextEvent(ctx, emitter, "", domain.ActionMetadataAttested, "session", sessionID, metadataDetails(revision, digest, keyID), true)
+	var head domain.MetadataHead
+	e, err := s.extendChain(ctx, emitter, "", domain.ActionMetadataAttested, "session", sessionID, metadataDetails(revision, digest, keyID), true, func(e *domain.Event) error {
+		head = domain.MetadataHead{
+			SessionID: sessionID, Revision: revision, Digest: append([]byte(nil), digest...), KeyID: keyID,
+			EventID: e.ID, EventTime: e.Timestamp, PrevHash: e.PrevHash, EventHash: e.Hash, ChainKeyID: e.KeyID,
+			HashVersion: e.HashVersion, Emitter: e.Emitter,
+		}
+		return store.AppendAttestation(ctx, e, head, current)
+	})
 	if err != nil {
-		return domain.MetadataHead{}, err
-	}
-	head := domain.MetadataHead{
-		SessionID: sessionID, Revision: revision, Digest: append([]byte(nil), digest...), KeyID: keyID,
-		EventID: e.ID, EventTime: e.Timestamp, PrevHash: e.PrevHash, EventHash: e.Hash, ChainKeyID: e.KeyID,
-		HashVersion: e.HashVersion, Emitter: e.Emitter,
-	}
-	if err := store.AppendAttestation(ctx, e, head, current); err != nil {
 		return domain.MetadataHead{}, err
 	}
 	tip := *e

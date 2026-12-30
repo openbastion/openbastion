@@ -8779,3 +8779,11 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Mesuré par des sondes non livrées** : deux Audit Services qui écrivent en même temps sur la même base brisent la chaîne sans qu'aucun écrit soit refusé (440 événements, 193 têtes prolongées deux fois, `verify-chain` en `409`). La règle « instance unique » d'ADR-0028 n'est gardée par rien. Sur un vrai k3s, un Secret monté est en `0440` avec `fsGroup`, illisible sans : nos services, qui exigent `0400` ou `0600`, le refusent.
 - **Corrigé** : `docs/deployment/docker-compose.md` donnait une commande `helm install` vers un chart qui n'existe pas, et `upgrades.md` un `helm upgrade`.
 - **Reste** : les quatre incréments, en commençant par le verrou de la chaîne d'audit.
+
+## 30 décembre 2026 — Deux Audit Services simultanés ne brisent plus la chaîne (ADR-0241 a, première partie)
+
+- **Corrigé** : tout ajout à la chaîne prend un verrou de la base, relit la tête et signe à nouveau si elle a bougé. Avant, 200 écritures simultanées de chaque côté donnaient 193 têtes prolongées deux fois, sans un refus.
+- **Prouvé** sur deux vrais processus et un vrai PostgreSQL 16 : 400 événements écrits, aucune bifurcation, `verify-chain` en `200` des deux côtés. 10 mutations, toutes tuées.
+- **Coût mesuré** : 0,32 ms puis 0,65 ms par ajout, en médiane, base locale.
+- **Limite** : un Audit Service d'une version antérieure ne prend pas le verrou ; l'arrêter avant de démarrer le nouveau. L'instance unique reste la règle, pour les ancres et les archives.
+- **Reste de l'incrément (a)** : registre partagé des écrans et ateliers, arrêt progressif des proxys, écouteur TLS de la Gateway, copie des clés.
