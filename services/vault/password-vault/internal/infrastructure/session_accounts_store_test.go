@@ -62,7 +62,8 @@ func sessionAccountStore(t *testing.T, store sessionStore, db *sql.DB) {
 		check(err)
 		return slices.Contains(roles, role)
 	}
-	later, past := time.Now().Add(time.Hour), time.Now().Add(-time.Second)
+	// To the microsecond, which PostgreSQL keeps: it would round the rest, up or down.
+	later, past := time.Now().Add(time.Hour).Truncate(time.Microsecond), time.Now().Add(-time.Second)
 
 	one := uniqueID("s")
 	token := scope(one)
@@ -150,7 +151,7 @@ func sessionAccountStore(t *testing.T, store sessionStore, db *sql.DB) {
 	if a := made[0]; a.LastError != "unreachable" || a.Attempts != 1 || a.RemovingSince == nil || a.OperatorID != "alice" || a.SessionID != one || a.State != domain.SessionAccountRemoving {
 		t.Errorf("the first says %+v", a)
 	}
-	if a := made[1]; a.State != domain.SessionAccountCreating || a.RemovingSince != nil || !a.EndsAt.Equal(later.Add(-time.Minute).Truncate(time.Microsecond)) && !a.EndsAt.Equal(later.Add(-time.Minute)) {
+	if a := made[1]; a.State != domain.SessionAccountCreating || a.RemovingSince != nil || !a.EndsAt.Equal(later.Add(-time.Minute)) {
 		t.Errorf("the second says %+v", a)
 	}
 	if made, total, err := store.ListSessionAccounts(ctx, account, 1); err != nil || total != 3 || len(made) != 1 || made[0].Role != role {
