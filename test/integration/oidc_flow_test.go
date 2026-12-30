@@ -297,6 +297,36 @@ func TestPostgresFlow_FederatedLoginWithOIDC_RolesFromTheDeclaredMapOnly(t *test
 		}
 	})
 
+	// ADR-0243 rule 6, on real processes: the attacker begins a login and authenticates as themselves;
+	// the victim opens the return link in a tab that holds another secret, or none.
+	t.Run("a login ends in the browser tab that began it", func(t *testing.T) {
+		idp.as(adminSub, "dbas")
+		sum := sha256.Sum256([]byte("the attacker's tab"))
+		for _, c := range []struct {
+			secret string
+			want   int
+		}{{"", http.StatusUnauthorized}, {"the victim's tab", http.StatusUnauthorized}, {"the attacker's tab", http.StatusOK}} {
+			s, started := postJSONTo(t, gateway.baseURL+"/auth/oidc/start", map[string]any{"browserChallenge": base64.RawURLEncoding.EncodeToString(sum[:])})
+			u, _ := started["authorizationUrl"].(string)
+			if s != http.StatusOK || u == "" {
+				t.Fatalf("start: %d %v", s, started)
+			}
+			resp, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Get(u)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			back, _ := url.Parse(resp.Header.Get("Location"))
+			body := map[string]any{"code": back.Query().Get("code"), "state": back.Query().Get("state")}
+			if c.secret != "" {
+				body["browserSecret"] = c.secret
+			}
+			if s, got := postJSONTo(t, gateway.baseURL+"/auth/oidc/callback", body); s != c.want || (s != http.StatusOK && got["accessToken"] != nil) {
+				t.Fatalf("callback with the secret %q: %d, want %d", c.secret, s, c.want)
+			}
+		}
+	})
+
 	t.Run("the roles follow the groups: leaving one at the provider removes its role at the next login", func(t *testing.T) {
 		idp.as(adminSub, "dbas")
 		_, body, _, _ := federatedLogin(t, gateway.baseURL)

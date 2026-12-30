@@ -146,6 +146,7 @@ paths:
                   enum: [admin-ui, user-portal]
                   description: "L'application où la connexion revient (ADR-0169) ; absente, `admin-ui`"
                 loginHint: { type: string, maxLength: 256, description: "ADR-0180 : l'identifiant saisi, transmis au fournisseur comme `login_hint` (256 octets au plus, sans caractère de contrôle, `400` sinon). Une indication : le compte reste celui que le fournisseur garantit" }
+                browserChallenge: { type: string, pattern: "^[A-Za-z0-9_-]{43}$", description: "ADR-0243 : l'empreinte SHA-256, en base64url sans remplissage, d'un secret que l'onglet garde. Le retour doit alors apporter ce secret. Les pages d'OpenBastion l'envoient toujours" }
       responses:
         "200":
           description: L'URL d'autorisation
@@ -156,7 +157,7 @@ paths:
                 required: [authorizationUrl]
                 properties:
                   authorizationUrl: { type: string, format: uri }
-        "400": { description: "Plusieurs fournisseurs et aucun nommé, un identifiant inconnu, une application inconnue, ou un `loginHint` de plus de 256 octets ou avec un caractère de contrôle" }
+        "400": { description: "Plusieurs fournisseurs et aucun nommé, un identifiant inconnu, une application inconnue, ou un `loginHint` de plus de 256 octets ou avec un caractère de contrôle, ou un `browserChallenge` qui n'est pas une empreinte" }
         "404": { description: La connexion fédérée n'est pas configurée, ou le fournisseur n'est pas offert à cette application (pas d'URL de retour déclarée pour elle ; rien n'est enregistré) }
         "429": { description: Budget de connexion de l'adresse épuisé (`Retry-After`) }
 
@@ -187,6 +188,7 @@ paths:
                   type: string
                   enum: [admin-ui, user-portal]
                   description: "L'application dont la page de retour reçoit le code (ADR-0169) ; absente, `admin-ui`"
+                browserSecret: { type: string, description: "ADR-0243 : le secret de l'onglet qui a commencé la connexion. Absent alors qu'une empreinte a été donnée, présent sans empreinte, ou différent : `401`, tentative consommée" }
       responses:
         "200":
           description: Le jeton OpenBastion, comme `/auth/login`

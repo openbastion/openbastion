@@ -72,6 +72,7 @@ const fr = {
       pending: "Connexion en cours…",
       refused: "Le fournisseur a refusé la connexion.",
       incomplete: "Le retour du fournisseur est incomplet.",
+      otherTab: "Cette connexion n'a pas été commencée dans cet onglet. Recommencez ici.",
       failed: "Connexion refusée. Recommencez depuis la page de connexion du portail.",
       noRole: "Votre identité est reconnue, mais aucun de vos groupes ne donne accès à OpenBastion.",
       startFailed: "Le fournisseur d'identité n'a pas pu être joint. Réessayez plus tard.",

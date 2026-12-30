@@ -1,8 +1,12 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Login } from "./Login";
 import { OidcCallback } from "./OidcCallback";
 import { fakeApi } from "../../test-helpers";
+
+// ADR-0243 rule 6: where the tab keeps its secret, and what a start carries of it.
+const tabKey = "openbastion.federated-login";
+const challenge = expect.stringMatching(/^[A-Za-z0-9_-]{43}$/);
 
 describe("Login", () => {
   it("is the shared sign-in page (ADR-0168): the reference composition, the Admin UI's accent, and only implemented guarantees", () => {
@@ -269,7 +273,7 @@ describe("Login", () => {
     fireEvent.click(await screen.findByText("Se connecter avec Partenaire"));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("https://idp.partner.example/authorize?state=s"));
     expect(screen.getByText("Se connecter avec Dex A")).toBeTruthy();
-    expect(calls.find((c) => c.path === "/auth/oidc/start")?.body).toEqual({ provider: "partner" });
+    expect(calls.find((c) => c.path === "/auth/oidc/start")?.body).toEqual({ provider: "partner", browserChallenge: challenge });
   });
 
   it("shows no provider button when the Gateway says federation is off", async () => {
@@ -277,6 +281,21 @@ describe("Login", () => {
     render(<Login api={api} onToken={vi.fn()} navigate={vi.fn()} />);
     await waitFor(() => expect(calls.some((c) => c.path === "/auth/oidc")).toBe(true));
     await waitFor(() => expect(screen.queryByText("Se connecter avec le fournisseur d'identité")).toBeNull());
+  });
+
+  it("keeps a secret in the tab and sends its SHA-256 alone (ADR-0243)", async () => {
+    const { api, calls } = fakeApi({ "POST /auth/oidc/start": { body: { authorizationUrl: "https://idp.example/authorize?state=s" } } });
+    const navigate = vi.fn();
+    render(<Login api={api} onToken={vi.fn()} navigate={navigate} />);
+    fireEvent.click(screen.getByText("Se connecter avec le fournisseur d'identité"));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    const secret = sessionStorage.getItem(tabKey) ?? "";
+    expect(secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const sum = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret)));
+    const digest = btoa(String.fromCharCode(...sum)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+    expect(calls.find((c) => c.path === "/auth/oidc/start")?.body).toEqual({ browserChallenge: digest });
+    expect(JSON.stringify(calls)).not.toContain(secret);
+    sessionStorage.clear();
   });
 
   it("starts a federated login by going to the provider's URL", async () => {
@@ -308,7 +327,7 @@ describe("Login, detection by domain (ADR-0180)", () => {
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("https://idp.example/authorize?state=s"));
     expect(calls.filter((c) => c.method === "POST").map((c) => [c.path, c.body])).toEqual([
       ["/auth/discover", { identifier: "alice@example.com" }],
-      ["/auth/oidc/start", { provider: "corp", loginHint: "alice@example.com" }],
+      ["/auth/oidc/start", { provider: "corp", loginHint: "alice@example.com", browserChallenge: challenge }],
     ]);
     expect(screen.queryByLabelText("Mot de passe")).toBeNull();
   });
@@ -338,6 +357,9 @@ describe("Login, detection by domain (ADR-0180)", () => {
 });
 
 describe("OidcCallback", () => {
+  beforeEach(() => sessionStorage.setItem(tabKey, "s".repeat(43)));
+  afterEach(() => sessionStorage.clear());
+
   const at = (search: string) => ({ pathname: "/ui/oidc/callback", search }) as Location;
 
   it("wipes code and state from the address bar before sending them, once", async () => {
@@ -353,8 +375,28 @@ describe("OidcCallback", () => {
     expect(order).toEqual(["replaceState", "request"]);
     expect(replace).toHaveBeenCalledWith(null, "", "/ui/");
     expect(calls).toHaveLength(1);
-    expect(calls[0].body).toEqual({ code: "c-1", state: "s-1" });
+    expect(calls[0].body).toEqual({ code: "c-1", state: "s-1", browserSecret: "s".repeat(43) });
     replace.mockRestore();
+  });
+
+  it("sends nothing for a login another tab, or another person, began (ADR-0243)", async () => {
+    vi.spyOn(window.history, "replaceState").mockImplementation(() => {});
+    sessionStorage.clear();
+    const { api, calls } = fakeApi({ "POST /auth/oidc/callback": { body: { accessToken: "attacker" } } });
+    const onToken = vi.fn();
+    render(<OidcCallback api={api} onToken={onToken} location={at("?code=c-1&state=s-1")} />);
+    expect((await screen.findByRole("alert")).textContent).toContain("pas été commencée dans cet onglet");
+    expect(calls).toHaveLength(0);
+    expect(onToken).not.toHaveBeenCalled();
+  });
+
+  it("uses the tab's secret once", async () => {
+    vi.spyOn(window.history, "replaceState").mockImplementation(() => {});
+    const { api } = fakeApi({ "POST /auth/oidc/callback": { body: { accessToken: "tok" } } });
+    const onToken = vi.fn();
+    render(<OidcCallback api={api} onToken={onToken} location={at("?code=c-1&state=s-1")} />);
+    await waitFor(() => expect(onToken).toHaveBeenCalled());
+    expect(sessionStorage.length).toBe(0);
   });
 
   it("sends nothing when the provider refused, or the return is incomplete", async () => {

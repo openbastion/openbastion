@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Api } from "../../shared/api";
 import { Login } from "./Login";
@@ -19,6 +19,12 @@ function fakeApi(routes: Record<string, Route>) {
   });
   return { api, calls };
 }
+
+// ADR-0243 rule 6: the secret this tab keeps, and what a start carries of it.
+const tabKey = "openbastion.federated-login";
+const challenge = expect.stringMatching(/^[A-Za-z0-9_-]{43}$/);
+beforeEach(() => sessionStorage.setItem(tabKey, "tab-secret"));
+afterEach(() => sessionStorage.clear());
 
 const listing = {
   enabled: true,
@@ -43,7 +49,7 @@ describe("portal federated login (ADR-0169)", () => {
     expect(screen.getByText("ou avec votre compte")).toBeTruthy();
     fireEvent.click(corp);
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("https://idp.example/authorize?state=s"));
-    expect(calls).toEqual([{ path: "/auth/oidc/start", body: { provider: "corp", application: "user-portal" } }]);
+    expect(calls).toEqual([{ path: "/auth/oidc/start", body: { provider: "corp", application: "user-portal", browserChallenge: challenge } }]);
   });
 
   it("orients the identifier to the portal's provider of its domain, with a login hint (ADR-0180)", async () => {
@@ -60,7 +66,7 @@ describe("portal federated login (ADR-0169)", () => {
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("https://idp.example/authorize?state=s"));
     expect(calls).toEqual([
       { path: "/auth/discover", body: { identifier: "alice@example.com", application: "user-portal" } },
-      { path: "/auth/oidc/start", body: { provider: "corp", application: "user-portal", loginHint: "alice@example.com" } },
+      { path: "/auth/oidc/start", body: { provider: "corp", application: "user-portal", loginHint: "alice@example.com", browserChallenge: challenge } },
     ]);
   });
 
@@ -109,8 +115,18 @@ describe("portal OIDC return page (ADR-0169 § 4)", () => {
     await waitFor(() => expect(onToken).toHaveBeenCalledWith("tok"));
     expect(replace).toHaveBeenCalledWith(null, "", "/portal/");
     expect(replace.mock.invocationCallOrder[0]).toBeLessThan(Math.min(...onToken.mock.invocationCallOrder));
-    expect(calls).toEqual([{ path: "/auth/oidc/callback", body: { code: "c1", state: "s1", application: "user-portal" } }]);
+    expect(calls).toEqual([{ path: "/auth/oidc/callback", body: { code: "c1", state: "s1", application: "user-portal", browserSecret: "tab-secret" } }]);
     replace.mockRestore();
+  });
+
+  it("sends nothing for a login another tab, or another person, began (ADR-0243)", async () => {
+    sessionStorage.clear();
+    const onToken = vi.fn();
+    const { api, calls } = fakeApi({ "POST /auth/oidc/callback": { body: { accessToken: "attacker" } } });
+    render(<OidcCallback api={api} onToken={onToken} location={at("?code=c1&state=s1")} />);
+    expect((await screen.findByRole("alert")).textContent).toBe("Cette connexion n'a pas été commencée dans cet onglet. Recommencez ici.");
+    expect(calls).toEqual([]);
+    expect(onToken).not.toHaveBeenCalled();
   });
 
   it("sends nothing when the provider refused or the return is incomplete", async () => {
@@ -141,7 +157,7 @@ describe("the portal's routing of the return (ADR-0169)", () => {
     const { unmount } = render(<App api={api} location={{ pathname: "/portal/oidc/callback", search: "?code=c&state=s" } as Location} />);
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.queryByLabelText("Identifiant")).toBeNull();
-    expect(calls).toEqual([{ path: "/auth/oidc/callback", body: { code: "c", state: "s", application: "user-portal" } }]);
+    expect(calls).toEqual([{ path: "/auth/oidc/callback", body: { code: "c", state: "s", application: "user-portal", browserSecret: "tab-secret" } }]);
     unmount();
     render(<App api={fakeApi({}).api} location={{ pathname: "/portal/", search: "?code=c&state=s" } as Location} />);
     expect(await screen.findByLabelText("Identifiant")).toBeTruthy();

@@ -504,6 +504,8 @@ func (g *GatewayServer) handleOIDC(upstream string) http.HandlerFunc {
 				Application string `json:"application,omitempty"`
 				// The identifier typed, the provider's login_hint (ADR-0180 §4).
 				LoginHint string `json:"loginHint,omitempty"`
+				// The digest of the browser tab's secret (ADR-0243 rule 6), checked by the service.
+				BrowserChallenge string `json:"browserChallenge,omitempty"`
 			}
 			if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&in); err != nil && !errors.Is(err, io.EOF) {
 				http.Error(w, "the body is not a start", http.StatusBadRequest)
@@ -524,6 +526,8 @@ func (g *GatewayServer) handleOIDC(upstream string) http.HandlerFunc {
 				Code        string `json:"code"`
 				State       string `json:"state"`
 				Application string `json:"application,omitempty"`
+				// The browser tab's secret (ADR-0243 rule 6).
+				BrowserSecret string `json:"browserSecret,omitempty"`
 			}
 			if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&in); err != nil {
 				http.Error(w, "the body is not a callback", http.StatusBadRequest)

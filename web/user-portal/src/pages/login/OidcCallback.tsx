@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AuthShell } from "@openbastion/auth-ui";
+import { AuthShell, takeFederatedLogin } from "@openbastion/auth-ui";
 import { Alert } from "@openbastion/ui";
 import { Api, ApiError } from "../../shared/api";
 import { text } from "../../shared/text";
@@ -21,13 +21,18 @@ export function OidcCallback({ api, onToken, location }: { api: Api; onToken: (t
     const code = q.get("code") ?? "";
     const state = q.get("state") ?? "";
     const providerError = q.get("error");
+    const browserSecret = takeFederatedLogin();
     window.history.replaceState(null, "", "/portal/");
     if (providerError || !code || !state) {
       setError(providerError ? o.refused : o.incomplete);
       return;
     }
+    if (!browserSecret) {
+      setError(o.otherTab);
+      return;
+    }
     api
-      .request<{ accessToken: string }>("POST", "/auth/oidc/callback", { code, state, application: "user-portal" })
+      .request<{ accessToken: string }>("POST", "/auth/oidc/callback", { code, state, application: "user-portal", browserSecret })
       .then((r) => onToken(r.accessToken))
       .catch((err) => setError(err instanceof ApiError && err.status === 429 ? text.authRefusal.tooMany : err instanceof ApiError && err.status === 403 ? o.noRole : o.failed));
   }, [api, onToken, location]);

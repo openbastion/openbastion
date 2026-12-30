@@ -1,4 +1,4 @@
-import { AuthFlow, AuthShell, CeremonyError, Credentials, readChallenge, WebAuthnError } from "@openbastion/auth-ui";
+import { AuthFlow, AuthShell, bindFederatedLogin, CeremonyError, Credentials, readChallenge, WebAuthnError } from "@openbastion/auth-ui";
 import { Api, ApiError } from "../../shared/api";
 import { text } from "../../shared/text";
 import { LanguageSwitcher } from "../../shared/i18n/LanguageSwitcher";
@@ -74,7 +74,7 @@ export function Login({
     try {
       // The return URL is never sent: the service takes the portal's from its configuration.
       const body = provider ? { provider, application: "user-portal" } : { application: "user-portal" };
-      const r = await api.request<{ authorizationUrl: string }>("POST", "/auth/oidc/start", body);
+      const r = await api.request<{ authorizationUrl: string }>("POST", "/auth/oidc/start", { ...body, ...(await bindFederatedLogin()) });
       navigate(r.authorizationUrl);
     } catch (err) {
       setFederatedError(err instanceof ApiError && err.status === 429 ? text.authRefusal.tooMany : text.auth.oidc.startFailed);
@@ -89,7 +89,7 @@ export function Login({
     const d = await api.request<{ method: string; provider?: string }>("POST", "/auth/discover", { identifier, application: "user-portal" });
     if (d.method !== "oidc" || typeof d.provider !== "string") return false;
     const body = d.provider ? { provider: d.provider, application: "user-portal", loginHint: identifier } : { application: "user-portal", loginHint: identifier };
-    const r = await api.request<{ authorizationUrl: string }>("POST", "/auth/oidc/start", body);
+    const r = await api.request<{ authorizationUrl: string }>("POST", "/auth/oidc/start", { ...body, ...(await bindFederatedLogin()) });
     navigate(r.authorizationUrl);
     return true;
   }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Api } from "../../shared/api";
 import { Notice } from "../../shared/Notice";
 import { useAppTranslation } from "../../shared/i18n";
-import { AuthShell } from "@openbastion/auth-ui";
+import { AuthShell, takeFederatedLogin } from "@openbastion/auth-ui";
 
 // The return page of a federated login (ADR-0036 rule 6): code and state are read, wiped from
 // the address bar before anything else — they are not left in the history — then sent to the
@@ -18,13 +18,18 @@ export function OidcCallback({ api, onToken, location }: { api: Api; onToken: (t
     const code = q.get("code") ?? "";
     const state = q.get("state") ?? "";
     const providerError = q.get("error");
+    const browserSecret = takeFederatedLogin();
     window.history.replaceState(null, "", "/ui/");
     if (providerError || !code || !state) {
       setError(new Error(providerError ? t("login.oidc.refused") : t("login.oidc.incomplete")));
       return;
     }
+    if (!browserSecret) {
+      setError(new Error(t("login.oidc.otherTab")));
+      return;
+    }
     api
-      .request<{ accessToken: string }>("POST", "/auth/oidc/callback", { code, state })
+      .request<{ accessToken: string }>("POST", "/auth/oidc/callback", { code, state, browserSecret })
       .then((r) => onToken(r.accessToken))
       .catch(setError);
   }, [api, onToken, location, t]);

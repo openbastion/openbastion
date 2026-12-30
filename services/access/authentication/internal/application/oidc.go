@@ -252,6 +252,15 @@ func (s *AuthenticationService) StartOIDCFor(ctx context.Context, provider, appl
 // one of the issuer and sub the provider vouches for. A hint over 256 bytes or with a control
 // character: ErrBadLoginHint, and nothing is kept.
 func (s *AuthenticationService) StartOIDCHinted(ctx context.Context, provider, application, loginHint string) (string, error) {
+	return s.StartOIDCBound(ctx, provider, application, loginHint, "")
+}
+
+// StartOIDCBound is StartOIDCHinted for the browser tab that holds the secret of browserChallenge
+// (ADR-0243 rule 6): only a callback with that secret ends the login.
+func (s *AuthenticationService) StartOIDCBound(ctx context.Context, provider, application, loginHint, browserChallenge string) (string, error) {
+	if !validBrowserChallenge(browserChallenge) {
+		return "", ErrBadBrowserChallenge
+	}
 	if !validLoginHint(loginHint) {
 		return "", ErrBadLoginHint
 	}
@@ -265,7 +274,7 @@ func (s *AuthenticationService) StartOIDCHinted(ctx context.Context, provider, a
 	if !p.offers(application) {
 		return "", ErrNotOffered
 	}
-	a := domain.LoginAttempt{Provider: p.info.ID, Application: application}
+	a := domain.LoginAttempt{Provider: p.info.ID, Application: application, BrowserChallenge: browserChallenge}
 	for _, v := range []*string{&a.State, &a.Nonce, &a.Verifier} {
 		if *v, err = random32(); err != nil {
 			return "", err
@@ -296,6 +305,13 @@ func (s *AuthenticationService) FinishOIDC(ctx context.Context, code, state stri
 // the attempt taken all the same (fail-closed); the code is exchanged with the attempt's return
 // URL, so the provider itself refuses a code issued to the other (ADR-0169).
 func (s *AuthenticationService) FinishOIDCFor(ctx context.Context, code, state, application string) (token string, expiresIn time.Duration, err error) {
+	return s.FinishOIDCBound(ctx, code, state, application, "")
+}
+
+// FinishOIDCBound is FinishOIDCFor with the secret of the browser tab the callback came to: another
+// tab's, or none where the attempt has one, is refused before the code is exchanged, the attempt
+// taken all the same.
+func (s *AuthenticationService) FinishOIDCBound(ctx context.Context, code, state, application, browserSecret string) (token string, expiresIn time.Duration, err error) {
 	if len(s.oidcProviders) == 0 {
 		return "", 0, ErrOIDCOff
 	}
@@ -319,6 +335,10 @@ func (s *AuthenticationService) FinishOIDCFor(ctx context.Context, code, state, 
 	if !s.clock().Before(a.ExpiresAt) {
 		s.oidcRefused(ctx, refusal.because("expired_attempt"))
 		return "", 0, ErrOIDCRejected
+	}
+	if !sameBrowser(a.BrowserChallenge, browserSecret) {
+		s.oidcRefused(ctx, refusal.because("wrong_browser"))
+		return "", 0, fmt.Errorf("%w: the callback did not come to the browser tab that began the login", ErrOIDCRejected)
 	}
 	if a.Application != application {
 		r := refusal.because("wrong_application")

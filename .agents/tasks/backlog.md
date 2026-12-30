@@ -28,8 +28,8 @@ Le backlog est organisé en trois axes. Les risques de sécurité sont distingu�
 
 | Sujet | État | Prochaine action |
 |---|---|---|
-| **ADR-0243 — connexion SAML** | Proposé le 30 décembre 2026. | Décision du propriétaire, puis (a) le lien entre le retour OIDC et le navigateur, (b) SAML, (c) les écrans. |
-| **ADR-0244 — SCIM** | Proposé le 30 décembre 2026. | Décision du propriétaire, puis (a) personnes, (b) groupes, (c) l'écran. |
+| **ADR-0243 — connexion SAML** | Accepté le 30 décembre 2026. **(a) livré** : le retour OIDC lié à son onglet. | (b) SAML dans l'Authentication Service, puis (c) les écrans. |
+| **ADR-0244 — SCIM** | Accepté le 30 décembre 2026. | (a) personnes, (b) groupes, (c) l'écran. |
 | **Secrets Manager (ADR-0005)** | Mis de côté par le propriétaire le 30 décembre 2026, au profit de SAML et SCIM. Aucun ADR ni code. | À décider avant de reprendre : par où une application lit son secret, et comment elle prouve qui elle est. |
 | **ADR-0242 — cibles déclarées dans Kubernetes** | **Complet, livré le 30 décembre 2026** : (a) propositions, adoption, écran, audit ; (b) `target-discovery`, le type `OpenBastionTarget`, le chart, le guide ; (c) services du cluster ouverts un par un. | Rien d'obligatoire. Non rejoué : le terminal d'un pod déclaré puis adopté, de bout en bout. Écarté par le propriétaire pour l'instant : l'adoption sans personne. |
 | **ADR-0241 — installation sur Kubernetes (GAP-011)** | Accepté et livré en entier le 30 décembre 2026 : incréments (a) à (d), chart, règles réseau, banc de pannes en CI. | Aucune prévue. Possibles : un second exemplaire de l'Audit Service (autre ADR, à partir d'ADR-0230) ; détecter plus vite un Command Recorder mort (une commande tapée juste après la perte d'un nœud coupe sa session) ; un essai avec un vrai cert-manager. |

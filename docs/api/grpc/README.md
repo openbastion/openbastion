@@ -965,7 +965,7 @@ Transport HTTP/JSON sous mTLS, sans message Protobuf. **`POST /auth/v1/discover`
 - `400` : identifiant de plus de 256 octets, application inconnue, corps illisible.
 - Aucune base n'est lue (la méthode ne prend pas de contexte), rien n'est écrit au journal ni à l'audit.
 
-La Gateway relit la réponse strictement (champs inconnus refusés ; `password` sans fournisseur ; `oidc` avec un fournisseur de 0 à 32 caractères `[a-z0-9-]`) ; tout écart donne `503`. Elle sert `POST /auth/discover` (`openapi.yaml`). `POST /auth/v1/oidc/start` prend en plus `loginHint` (256 octets au plus, sans caractère de contrôle ; `400` sinon), transmis au fournisseur comme `login_hint`.
+La Gateway relit la réponse strictement (champs inconnus refusés ; `password` sans fournisseur ; `oidc` avec un fournisseur de 0 à 32 caractères `[a-z0-9-]`) ; tout écart donne `503`. Elle sert `POST /auth/discover` (`openapi.yaml`). `POST /auth/v1/oidc/start` prend en plus `loginHint` (256 octets au plus, sans caractère de contrôle ; `400` sinon), transmis au fournisseur comme `login_hint`, et `browserChallenge` (empreinte SHA-256 en base64url, `400` sinon) ; `POST /auth/v1/oidc/callback` prend alors `browserSecret` (ADR-0243).
 
 ## 23. API Gateway → Authentication Service — codes de récupération (ADR-0177)
 

@@ -8876,3 +8876,12 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Vu en l'écrivant** : un client SSH qui raccroche pendant la résolution DNS annule la connexion, et aucun `session.target_refused` n'est écrit. C'est normal : rien n'a été refusé. Le premier jet du test s'y était trompé.
 - **Choix renversables** : voir la fin d'ADR-0242. Le principal : l'exploitant donne aussi le `clusterIP`.
 - **Non joué** : le terminal d'un pod déclaré puis adopté ; les autres protocoles vers un service du cluster ; un autre cluster que k3s.
+
+## 30 décembre 2026 — Une connexion OIDC finit dans l'onglet qui l'a commencée (ADR-0243 a)
+
+- **Trouvé en lisant le code** pour ADR-0243 : rien ne disait quel navigateur avait commencé la connexion. Un lien de retour envoyé à quelqu'un pouvait le connecter au compte de l'expéditeur. L'attaque n'a pas été jouée contre l'ancienne version ; elle l'est, refusée, contre la nouvelle.
+- **Corrigé** : l'onglet garde un secret, n'envoie que son empreinte au départ, et le retour l'apporte. Vaut pour l'Admin UI et le User Portal.
+- **Prouvé** sur de vrais processus (secret absent, d'un autre onglet, puis le bon) et dans Chromium avec la vraie Gateway et l'Admin UI construite. 13 contre-épreuves, toutes détectées.
+- **Choix renversables** : le secret est en `sessionStorage`, la seule mémoire qui survive au passage chez le fournisseur sans être partagée entre onglets ; l'API reste ouverte aux clients sans page, qui ne donnent pas d'empreinte.
+- **Limite** : ouvrir le retour dans un autre onglet, ou recharger la page de retour, oblige à recommencer.
+- **Non joué** : le User Portal dans un vrai navigateur (ses tests couvrent la page).
