@@ -1,6 +1,6 @@
 # ADR-0242 — Une cible se déclare dans Kubernetes, et n'ouvre aucun accès tant qu'un administrateur ne l'a pas adoptée
 
-**Statut** `Proposé` · 30 décembre 2026 · en attente du go du propriétaire du projet. Quatre choix lui reviennent, en fin de document.
+**Statut** `Accepté` · 30 décembre 2026 · accepté par le propriétaire du projet le même jour (« Accepter ADR-0242 »), avec les quatre choix recommandés en fin de document. Rien n'est encore mis en œuvre.
 
 **Contexte** — Le propriétaire du projet demande qu'une cible, hôte ou pod, puisse se déclarer depuis Kubernetes avec l'installation Helm, comme Traefik découvre ses routes. Aujourd'hui, chaque compte se crée à la main par `POST /vault/accounts`. Une seule partie est dynamique : un compte Kubernetes désigne ses pods par leurs étiquettes (ADR-0238).
 
@@ -68,7 +68,7 @@ La comparaison avec Traefik s'arrête à un point : lui publie une route, nous d
 11. **Un administrateur adopte une proposition**, avec le même droit que pour créer un compte. L'adresse, le protocole et l'utilisateur viennent de la proposition. Il donne le secret, l'identité de la cible et les réglages du compte. Qui peut ensuite s'en servir reste affaire de politiques.
 12. **Il adopte ce qu'il a lu.** Sa demande porte l'empreinte de la proposition affichée. Si elle a changé entre-temps : `409`, rien n'est créé.
 13. **Il peut l'écarter.** Elle ne revient que si son contenu change.
-14. **Le compte adopté ne suit pas la déclaration.** Modifiée, elle redevient une proposition ; le compte garde son adresse. Disparue, le compte est signalé « sans déclaration » et continue de marcher (choix 3).
+14. **Le compte adopté ne suit pas la déclaration.** Modifiée, elle redevient une proposition ; le compte garde son adresse. Disparue, le compte est signalé « sans déclaration » et continue de marcher (point 3 en fin de document).
 15. **L'audit d'abord** : proposition, changement, disparition, adoption et mise à l'écart sont écrits avant d'avoir effet. La création et le retrait d'un compte le deviennent aussi, par n'importe quelle voie : ce manque est corrigé ici. Une proposition inchangée n'écrit rien.
 
 *5. Une cible à l'intérieur du cluster (incrément c)*
@@ -113,9 +113,9 @@ Chaque incrément a ses contre-épreuves : sans chacune des règles 5, 7, 9, 12,
 - **Une liste de cibles dans les valeurs du chart** : un seul fichier pour toutes les équipes, tenu par celui qui installe. Le chart peut déjà porter des `OpenBastionTarget`.
 - **Un opérateur complet**, qui crée comptes et politiques : la source de vérité des accès passerait au cluster.
 
-**À confirmer par le propriétaire du projet**
+**Confirmé par le propriétaire du projet, 30 décembre 2026**
 
-1. **Un service de plus, `target-discovery`**, avec un jeton du cluster limité à la lecture des déclarations. *Recommandé* ; à défaut, la commande sans service.
-2. **L'adoption toujours faite par une personne.** *Recommandé.*
-3. **Déclaration retirée ou modifiée : signaler, sans suspendre.** *Recommandé*, car l'adresse et l'identité du compte n'ont pas bougé, et une suspension permettrait à une équipe de couper un accès d'urgence. L'autre choix : refuser les nouvelles sessions jusqu'à une nouvelle adoption.
-4. **Les services du cluster en dernier (incrément c)**, avec un assouplissement étroit d'ADR-0222. *Recommandé* ; ils peuvent aussi rester exclus.
+1. **Un service de plus, `target-discovery`**, avec un jeton du cluster limité à la lecture des déclarations.
+2. **L'adoption toujours faite par une personne.**
+3. **Déclaration retirée ou modifiée : signaler, sans suspendre.** L'adresse et l'identité du compte n'ont pas bougé, et une suspension permettrait à une équipe de couper un accès d'urgence.
+4. **Les services du cluster en dernier (incrément c)**, avec un assouplissement étroit d'ADR-0222.
