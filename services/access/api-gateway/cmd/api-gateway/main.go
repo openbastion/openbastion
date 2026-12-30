@@ -59,6 +59,11 @@ func runService() {
 		log.Fatalf("%v", err)
 	}
 
+	public, err := mtls.PublicFromEnv(os.Getenv)
+	if err != nil {
+		log.Fatalf("api-gateway: %v", err)
+	}
+
 	port := mustEnv("PORT", "8080")
 	authenticationURL := mustEnv("AUTHENTICATION_URL", rt.DefaultAddress(mtls.Authentication, "127.0.0.1:8086"))
 	sessionBrokerURL := mustEnv("SESSION_BROKER_URL", rt.DefaultAddress(mtls.SessionBroker, "127.0.0.1:8084"))
@@ -379,7 +384,12 @@ func runService() {
 		log.Printf("api-gateway: no User Portal (USER_PORTAL_DIR unset)")
 	}
 
-	log.Printf("api-gateway listening on :%s (HTTP/JSON — see /NOTES_SANDBOX.md)", port)
+	if public != nil {
+		log.Printf("api-gateway listening on :%s over TLS (certificate valid until %s, read again from %s and %s)", port,
+			public.NotAfter().UTC().Format(time.RFC3339), mtls.PublicCertVariable, mtls.PublicKeyVariable)
+	} else {
+		log.Printf("api-gateway listening on :%s in plain HTTP: whatever is between the reverse proxy and here can read the sessions of people; set %s and %s to encrypt it (ADR-0241)", port, mtls.PublicCertVariable, mtls.PublicKeyVariable)
+	}
 	log.Printf("  -> authentication:  %s", authenticationURL)
 	log.Printf("  -> session-broker:  %s", sessionBrokerURL)
 	log.Printf("  -> vault:           %s", vaultURL)
@@ -400,9 +410,8 @@ func runService() {
 		log.Printf("  client address: the address of the peer (TRUSTED_PROXY_CIDRS is not set): behind a reverse proxy, every user then shares one bucket of the limits below")
 	}
 	log.Printf("  per client address: login %d at once, then %d per minute; authenticated requests %d at once, then %d per minute (this process only)", loginBurst, loginRate, requestBurst, requestRate)
-	// Plain HTTP: this is the public listener, whose clients are users with bearer
-	// tokens. TLS for them ends at the reverse proxy in front of it.
-	serveErr := rt.ServePublic(":"+port, srv.Routes())
+	// The public listener: its clients are users with bearer tokens, and no certificate is asked of them.
+	serveErr := rt.ServePublic(":"+port, srv.Routes(), public)
 	if closeErr := videoRecorderClient.Close(); closeErr != nil {
 		log.Printf("api-gateway: closing Video Recorder connection: %v", closeErr)
 	}

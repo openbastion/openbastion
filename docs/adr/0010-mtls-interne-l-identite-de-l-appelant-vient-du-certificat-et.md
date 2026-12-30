@@ -38,3 +38,7 @@ Outillage : `pkg/mtls` (bibliothèque, stdlib seulement) et `openbastion-pki` (`
 - *Listes d'appelants en configuration* : rejeté pour le MVP (voir ci-dessus).
 - *Liste de révocation / OCSP* : rejeté — une infrastructure de plus, qui devient elle-même une dépendance critique ; les certificats courts et le remplacement de l'autorité couvrent le besoin.
 - *Identité = nom DNS dans le CN/SAN* : rejeté — un nom DNS désigne une adresse, pas un rôle ; plusieurs services peuvent partager une adresse, un même service en changer.
+
+*30 décembre 2026 — règle 8, complétée par ADR-0241*
+
+L'écouteur public du Gateway peut aussi servir en TLS, avec un certificat à part (`PUBLIC_TLS_CERT_FILE`, `PUBLIC_TLS_KEY_FILE`), toujours sans certificat demandé aux personnes. HTTP reste le défaut.

@@ -155,3 +155,12 @@ La règle 15 corrige un défaut qui existe déjà hors de Kubernetes : elle pass
 - **Mutations** : 25, toutes tuées. Une avait d'abord survécu (une attente rendue deux fois) ; un test la couvre.
 - **Limites** : pendant l'arrêt, une session attribuée à ce proxy ne s'ouvre nulle part ailleurs, car le Broker choisit le proxy d'après l'identifiant de la session, sans repli. RDP suit le même code que VNC, mais n'a pas eu son propre essai.
 - **Choix renversables** : l'onglet de plus pour une session ouverte, le second signal, les 5 s, le motif `proxy_stopping`.
+
+*30 décembre 2026 — incrément (a), quatrième partie : l'écouteur TLS de la Gateway (règle 10) et la copie des clés (règle 7). L'incrément (a) est complet.*
+
+- **La Gateway sert en TLS** avec `PUBLIC_TLS_CERT_FILE` et `PUBLIC_TLS_KEY_FILE`, les deux ou aucune. Elle relit le certificat sans redémarrage, par le même code que les identités internes. TLS 1.2 reste accepté, contrairement aux appels entre services : des proxys inverses courants ne parlent pas TLS 1.3 à ce qui est derrière eux.
+- **Chaque service a une commande `copy-keys`**, pour le conteneur d'initialisation. Les contrôles `0600`/`0400` des services n'ont pas changé.
+- **Prouvé sur de vrais processus** : connexion d'un utilisateur en TLS, refus en clair, certificat renouvelé servi sans redémarrage, démarrage refusé sur un réglage incomplet ; une clé en `0440` refusée par le Session Broker, puis acceptée une fois copiée.
+- **Mutations** : 26. Une avait d'abord survécu (fichiers rechargés à chaque intervalle) ; un contrôle la tue. Une survit parce qu'elle ne change rien : permettre TLS 1.0 est sans effet, les suites retenues n'existent qu'à partir de TLS 1.2.
+- **Pas encore éprouvé** : la copie depuis un vrai `Secret`, et une vraie entrée devant la Gateway en TLS. L'incrément (b) le fera avec le chart.
+- **Choix renversables** : les noms des variables et de la commande, TLS 1.2, la limite de 1 Mio.
