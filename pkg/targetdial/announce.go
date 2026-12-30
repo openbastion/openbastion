@@ -2,6 +2,7 @@ package targetdial
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"net/netip"
 	"time"
@@ -11,7 +12,7 @@ import (
 const maxDetailBytes = 256
 
 // Details are the effective exceptions and denials, for the audit: "allowed", "allowed_2"... and
-// "denied", "denied_2"..., each within what a detail may hold. At most 14 for 2 x MaxPrefixes.
+// "denied", "denied_2"..., each within what a detail may hold. At most 15 for 2 x MaxPrefixes, "cluster_services" included.
 func (p Policy) Details() map[string]string {
 	details := map[string]string{}
 	add := func(key string, prefixes []netip.Prefix) {
@@ -37,6 +38,9 @@ func (p Policy) Details() map[string]string {
 	}
 	add("allowed", p.allowed)
 	add("denied", p.denied)
+	if details["cluster_services"] = p.Services(); len(details["cluster_services"]) > maxDetailBytes { // the startup log has them all
+		details["cluster_services"] = fmt.Sprintf("%d, sha256 %x", len(p.services), sha256.Sum256([]byte(p.Services())))
+	}
 	return details
 }
 

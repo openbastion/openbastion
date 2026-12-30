@@ -20,7 +20,8 @@ type Dialer struct {
 	Resolver *net.Resolver
 }
 
-// DialContext connects to address. Every address its host resolves to is judged when, and only if,
+// DialContext connects to address. A service of the cluster the policy opens is reached at the address it was
+// opened at. Of any other, every address its host resolves to is judged when, and only if,
 // it is about to be tried, before a packet leaves. The first refusal ends the attempt: the next
 // address is not tried, and a connection another address obtained meanwhile is closed. The error
 // then is a *RefusedError.
@@ -31,6 +32,9 @@ func (d *Dialer) DialContext(ctx context.Context, network, address string) (net.
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	if s, ok := d.Policy.serviceAt(address); ok {
+		return d.dialService(ctx, network, s)
+	}
 
 	var mu sync.Mutex // two address families may be tried at once
 	var refusal error

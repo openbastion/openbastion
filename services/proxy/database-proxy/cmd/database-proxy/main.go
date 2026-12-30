@@ -101,11 +101,11 @@ func runService() {
 	audit := &infrastructure.AuditClient{BaseURL: auditService.BaseURL, Client: auditService.Client}
 	recorder := &infrastructure.RecorderClient{BaseURL: recorderService.BaseURL, Client: recorderService.Client}
 
-	targetPolicy, err := targetdial.ParsePolicy(os.Getenv("TARGET_ALLOWED_CIDRS"), os.Getenv("TARGET_DENIED_CIDRS"))
+	targetPolicy, err := targetdial.PolicyFromEnv(os.Getenv)
 	if err != nil {
 		log.Fatalf("database-proxy: %v", err)
 	}
-	log.Printf("database-proxy: target addresses: exceptions %s (TARGET_ALLOWED_CIDRS), also refused %s (TARGET_DENIED_CIDRS)", targetPolicy.Allowed(), targetPolicy.Denied())
+	log.Printf("database-proxy: target addresses: exceptions %s (TARGET_ALLOWED_CIDRS), also refused %s (TARGET_DENIED_CIDRS), services of the cluster %s (TARGET_CLUSTER_SERVICES)", targetPolicy.Allowed(), targetPolicy.Denied(), targetPolicy.Services())
 
 	dial := (&targetdial.Dialer{Policy: targetPolicy, Timeout: time.Minute}).DialContext
 	connectTimeout := time.Duration(boundedInt("DATABASE_CONNECT_TIMEOUT_SECONDS", 10, 1, 15)) * time.Second

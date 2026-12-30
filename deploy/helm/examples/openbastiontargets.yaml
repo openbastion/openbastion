@@ -1,0 +1,32 @@
+# Declaring targets from Kubernetes (ADR-0242), in a namespace of targetDiscovery.namespaces. Two things, each
+# by another person: the right to declare, then the declarations. docs/deployment/kubernetes.md explains both.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: openbastion-declare-targets, namespace: shop}
+rules:
+  - {apiGroups: [openbastion.com], resources: [openbastiontargets], verbs: [get, list, watch, create, update, patch, delete]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: openbastion-declare-targets, namespace: shop}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: openbastion-declare-targets}
+subjects:
+  - {kind: Group, name: shop-team, apiGroup: rbac.authorization.k8s.io}
+---
+# A machine outside the cluster.
+apiVersion: openbastion.com/v1alpha1
+kind: OpenBastionTarget
+metadata: {name: invoices, namespace: shop}
+spec: {protocol: ssh, address: "srv-invoices.example.com:22", username: ops, description: Invoicing server}
+---
+# A service of this namespace, which the operator of OpenBastion opened in network.clusterServices.
+apiVersion: openbastion.com/v1alpha1
+kind: OpenBastionTarget
+metadata: {name: orders-db, namespace: shop}
+spec: {protocol: postgresql, service: {name: db, port: 5432}, username: app, database: orders}
+---
+# A recorded shell in the pods of this namespace that carry these labels.
+apiVersion: openbastion.com/v1alpha1
+kind: OpenBastionTarget
+metadata: {name: web-shell, namespace: shop}
+spec: {username: shell, pods: {labels: {app: web}, container: app}}

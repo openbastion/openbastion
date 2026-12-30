@@ -15,8 +15,8 @@ import (
 
 // Targets declared in Kubernetes (ADR-0242).
 
-// maxSnapshotBytes holds MaxDeclarations declarations of 16 KiB: beyond, target-discovery says so itself.
-const maxSnapshotBytes = application.MaxDeclarations * 16 << 10
+// maxSnapshotBytes: beyond, target-discovery says itself that there are too many.
+const maxSnapshotBytes = kubetarget.MaxDeclarations * kubetarget.MaxDeclarationBytes
 
 // -- PUT /vault/v1/declared-targets, from target-discovery ------------------
 

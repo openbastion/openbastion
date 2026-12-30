@@ -12,7 +12,6 @@ import (
 	"maps"
 	"net"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,20 +25,12 @@ import (
 // says; the Vault keeps it as proposals, which open nothing, and an administrator adopts one or not.
 
 const (
-	// MaxWatchedNamespaces and MaxDeclarations bound what is watched, and what one namespace may say.
-	MaxWatchedNamespaces = 64
-	MaxDeclarations      = 200
-
 	maxDeclaredUsername    = 128
 	maxDeclaredDescription = 256
 )
 
-// Why a namespace shows an old state. The last one is only ever the Vault's.
-const (
-	NamespaceUnreadable = "unreadable"
-	NamespaceTooMany    = "too_many"
-	NamespaceBadNames   = "bad_names"
-)
+// NamespaceBadNames is why a namespace shows an old state, beside the two that target-discovery says too.
+const NamespaceBadNames = "bad_names"
 
 // Why one declaration cannot be adopted.
 const (
@@ -52,6 +43,9 @@ const (
 	ProblemPods           = "pods"
 	ProblemNoCluster      = "no_cluster"
 	ProblemDescription    = "description"
+	// ProblemService: not the name and port of a service. ProblemServiceClosed: the exploitant did not open it.
+	ProblemService       = "service"
+	ProblemServiceClosed = "service_closed"
 )
 
 var (
@@ -62,30 +56,6 @@ var (
 	// ErrBadStatusFilter: a state no declaration has.
 	ErrBadStatusFilter = errors.New("status is one or more of proposed, refused, dismissed, adopted, withdrawn")
 )
-
-var namespaceName = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
-
-// ParseWatchedNamespaces reads the closed list of namespaces: exact names, separated by commas.
-func ParseWatchedNamespaces(value string) ([]string, error) {
-	if strings.TrimSpace(value) == "" {
-		return nil, nil
-	}
-	var out []string
-	for name := range strings.SplitSeq(value, ",") {
-		name = strings.TrimSpace(name)
-		if !namespaceName.MatchString(name) {
-			return nil, fmt.Errorf("%q is not the name of a namespace: there is no wildcard", name)
-		}
-		if slices.Contains(out, name) {
-			return nil, fmt.Errorf("the namespace %s is listed twice", name)
-		}
-		out = append(out, name)
-	}
-	if len(out) > MaxWatchedNamespaces {
-		return nil, fmt.Errorf("%d namespaces are listed, %d at most", len(out), MaxWatchedNamespaces)
-	}
-	return out, nil
-}
 
 // DeclaredCluster is the cluster of the declared pods, as the exploitant gives it.
 type DeclaredCluster struct {
@@ -111,6 +81,10 @@ type TargetDiscovery struct {
 	// Refused is the guard of the targets' addresses (ADR-0222). It judges an address; a name is
 	// judged where it is resolved, at each connection.
 	Refused func(netip.Addr) error
+	// Service is the address of a service of the cluster the exploitant opened, and OpensHost whether a name
+	// is one of theirs.
+	Service   func(namespace, name string, port int) (hostPort string, opened bool)
+	OpensHost func(host string) bool
 	// Cluster is nil when no pod can be declared.
 	Cluster *DeclaredCluster
 }
@@ -136,7 +110,7 @@ func (s *VaultService) ReportUnread(ctx context.Context, namespace, problem stri
 	if !s.watches(namespace) {
 		return ErrNamespaceNotWatched
 	}
-	if problem != NamespaceUnreadable && problem != NamespaceTooMany {
+	if problem != kubetarget.NamespaceUnreadable && problem != kubetarget.NamespaceTooMany {
 		return fmt.Errorf("%w: unknown problem", ErrSnapshotRefused)
 	}
 	return s.discovery.Declarations.ReportNamespace(ctx, namespace, problem)
@@ -155,12 +129,12 @@ func (s *VaultService) ReportDeclarations(ctx context.Context, namespace string,
 		return fmt.Errorf("%w: %s", ErrSnapshotRefused, problem)
 	}
 	// A list cut short would pass for targets that disappeared: it is all, or nothing.
-	if len(declared) > MaxDeclarations {
-		return refuse(NamespaceTooMany)
+	if len(declared) > kubetarget.MaxDeclarations {
+		return refuse(kubetarget.NamespaceTooMany)
 	}
 	now := make(map[string]*domain.TargetDeclaration, len(declared))
 	for _, d := range declared {
-		if now[d.Name] != nil || !namespaceName.MatchString(d.Name) {
+		if now[d.Name] != nil || !kubetarget.IsNamespace(d.Name) {
 			return refuse(NamespaceBadNames)
 		}
 		now[d.Name] = s.readDeclaration(namespace, d)
@@ -250,7 +224,11 @@ func (s *VaultService) readSpec(namespace string, raw json.RawMessage) (t domain
 		Username    string `json:"username"`
 		Database    string `json:"database"`
 		Description string `json:"description"`
-		Pods        *struct {
+		Service     *struct {
+			Name string `json:"name"`
+			Port int    `json:"port"`
+		} `json:"service"`
+		Pods *struct {
 			Labels    map[string]string `json:"labels"`
 			Container string            `json:"container"`
 			Command   []string          `json:"command"`
@@ -270,6 +248,9 @@ func (s *VaultService) readSpec(namespace string, raw json.RawMessage) (t domain
 		return t, ProblemDescription
 	}
 	t = domain.DeclaredTarget{Protocol: spec.Protocol, Username: spec.Username, DatabaseName: spec.Database, Description: spec.Description}
+	if spec.Service != nil && (spec.Address != "" || spec.Pods != nil) {
+		return t, ProblemSpec
+	}
 	if spec.Pods != nil {
 		if spec.Address != "" || spec.Database != "" || (spec.Protocol != "" && spec.Protocol != domain.ProtocolKubernetes) {
 			return t, ProblemSpec
@@ -303,7 +284,11 @@ func (s *VaultService) readSpec(namespace string, raw json.RawMessage) (t domain
 	case t.DatabaseName != "":
 		return t, ProblemDatabase
 	}
-	t.Address, problem = s.readAddress(spec.Address)
+	if spec.Service != nil {
+		t.Address, problem = s.readService(namespace, spec.Service.Name, spec.Service.Port)
+	} else {
+		t.Address, problem = s.readAddress(spec.Address)
+	}
 	return t, problem
 }
 
@@ -322,7 +307,23 @@ func (s *VaultService) readAddress(address string) (canonical, problem string) {
 	if ip, err := netip.ParseAddr(host); err == nil && s.discovery.Refused(ip) != nil {
 		return "", ProblemAddressRefused
 	}
+	// Another namespace could name it so: a service is declared as one, in its own.
+	if s.discovery.OpensHost(host) {
+		return "", ProblemAddressRefused
+	}
 	return net.JoinHostPort(host, strconv.Itoa(n)), ""
+}
+
+// readService is a service of the namespace that declares it, and of no other, that the exploitant opened.
+func (s *VaultService) readService(namespace, name string, port int) (address, problem string) {
+	if !kubetarget.IsNamespace(name) || port < 1 || port > 65535 {
+		return "", ProblemService
+	}
+	address, opened := s.discovery.Service(namespace, name, port)
+	if !opened {
+		return "", ProblemServiceClosed
+	}
+	return address, ""
 }
 
 // podsOf is the target of a declared pod: its namespace is where it was declared, and nowhere else.

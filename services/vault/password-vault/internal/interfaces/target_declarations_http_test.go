@@ -18,7 +18,8 @@ func TestTargetDeclarations_OverHTTP(t *testing.T) {
 	kms, _ := infrastructure.NewLocalKMS()
 	store := infrastructure.NewInMemoryStore()
 	svc := application.NewVaultService(store, store, store, kms, allowAll{}).WithRotation(noTarget{}, okAudit{}).
-		WithTargetDiscovery(application.TargetDiscovery{Declarations: store, Namespaces: []string{"billing"}, Refused: func(netip.Addr) error { return nil }})
+		WithTargetDiscovery(application.TargetDiscovery{Declarations: store, Namespaces: []string{"billing"}, Refused: func(netip.Addr) error { return nil },
+			OpensHost: func(string) bool { return false }})
 	srv := interfaces.NewHTTPServer(svc)
 	call := func(method, path, body string, want int) string {
 		t.Helper()
