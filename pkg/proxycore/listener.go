@@ -149,6 +149,17 @@ func (l *Listener) Serve(ctx context.Context, meta SessionMetadata, codec Codec,
 // serveWithRelay is the lifecycle shared by SSH and graphical sessions. The
 // admission hook is evaluated after Live.Begin but before fetching the single-use
 // Vault scope; relay cleanup and audit use the caller context, not the deadline.
+// cutCause is why the registry cut the connection of ctx: ErrSessionRevoked, ErrProxyStopping, or nil when
+// it did not.
+func cutCause(ctx context.Context) error {
+	for _, cause := range []error{ErrSessionRevoked, ErrProxyStopping} {
+		if errors.Is(context.Cause(ctx), cause) {
+			return cause
+		}
+	}
+	return nil
+}
+
 func (l *Listener) serveWithRelay(ctx context.Context, meta SessionMetadata, admit func(context.Context, SessionMetadata) (Admission, error), relay func(context.Context, context.Context, *Credential) error) error {
 	if l.Live == nil {
 		return ErrNotRevocable
@@ -185,6 +196,9 @@ func (l *Listener) serveWithRelay(ctx context.Context, meta SessionMetadata, adm
 			// A cut during fetch is not a failed connection attempt.
 			return ErrSessionRevoked
 		}
+		if err := cutCause(liveCtx); err != nil {
+			return err
+		}
 		_ = l.Terminator.EmitConnectFailure(ctx, meta.SessionID)
 		return err
 	}
@@ -194,6 +208,11 @@ func (l *Listener) serveWithRelay(ctx context.Context, meta SessionMetadata, adm
 		_ = l.Terminator.EmitRevoked(ctx, meta.SessionID)
 		_ = l.Terminator.Terminate(ctx, meta.SessionID, cred, true)
 		return ErrSessionRevoked
+	}
+
+	if err := cutCause(liveCtx); err != nil { // the proxy stops: the same, and the session did not end well
+		_ = l.Terminator.Terminate(ctx, meta.SessionID, cred, false)
+		return err
 	}
 
 	// The relay ends at the session deadline. Audit and purge use the caller's
@@ -213,6 +232,9 @@ func (l *Listener) serveWithRelay(ctx context.Context, meta SessionMetadata, adm
 	if cut {
 		_ = l.Terminator.EmitRevoked(ctx, meta.SessionID)
 		relayErr = ErrSessionRevoked
+	}
+	if err := cutCause(liveCtx); err != nil && !cut {
+		relayErr = err // ErrProxyStopping: the audit says a failure: the session was not left to finish
 	}
 	if expired {
 		_ = l.Terminator.EmitExpired(ctx, meta.SessionID)

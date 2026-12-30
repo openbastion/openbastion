@@ -46,7 +46,7 @@ type Databases struct {
 const (
 	codeTooManyConnections = "too_many_connections"
 	codeAuditUnavailable   = "audit_unavailable"
-	codeStopping           = "proxy_stopping"
+	codeStopping           = application.EndStopping
 	endWriteTimeout        = 2 * time.Second
 )
 
@@ -82,6 +82,7 @@ func (s *HTTPServer) handleWorkbench(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conn.SetReadLimit(workbench.MaxRequestBytes)
+	defer s.live.Hold()() // until the browser is told why it ended
 	err = s.databases.serve(r.Context(), socket{conn}, pending)
 	if err != nil {
 		log.Printf("database-proxy: connection of session %s ended: %v", pending.SessionID, err)

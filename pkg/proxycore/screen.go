@@ -441,6 +441,8 @@ func screenEndStatus(err error) (uint16, string) {
 		return screenstream.EndCodeSessionRevoked, "session_revoked"
 	case errors.Is(err, ErrSessionExpired):
 		return screenstream.EndCodeSessionExpired, "session_expired"
+	case errors.Is(err, ErrProxyStopping):
+		return screenstream.EndCodeProxyStopping, "proxy_stopping"
 	case errors.Is(err, ErrRecordingUnavailable):
 		return screenstream.EndCodeRecordingUnavailable, "recording_unavailable"
 	case errors.Is(err, ErrRecordingLost):
@@ -580,10 +582,10 @@ func screenProtocolName(protocol screenstream.Protocol) string {
 
 // screenContextEnd says why the session's context ended, in the terms END and the audit use.
 func screenContextEnd(ctx context.Context) error {
-	switch {
-	case errors.Is(context.Cause(ctx), ErrSessionRevoked):
-		return ErrSessionRevoked
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+	if cause := cutCause(ctx); cause != nil {
+		return cause
+	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return ErrSessionExpired
 	}
 	return ctx.Err()

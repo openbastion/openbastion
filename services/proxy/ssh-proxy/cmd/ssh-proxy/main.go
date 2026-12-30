@@ -168,6 +168,10 @@ func runService() {
 		log.Fatalf("ssh-proxy: %v — refusing to start", err)
 	}
 	log.Printf("ssh-proxy: target addresses: exceptions %s (TARGET_ALLOWED_CIDRS), also refused %s (TARGET_DENIED_CIDRS)", targetPolicy.Allowed(), targetPolicy.Denied())
+	drain, err := proxycore.ParseDrain(os.Getenv(proxycore.DrainVariable))
+	if err != nil {
+		log.Fatalf("ssh-proxy: %v", err)
+	}
 	ln, err := net.Listen("tcp", ":"+sshPort)
 	if err != nil {
 		log.Fatalf("ssh listen: %v", err)
@@ -268,7 +272,11 @@ func runService() {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	<-stop
-	log.Printf("ssh-proxy: shutting down")
+	// The internal API goes on: the Broker's terminations do not wait for the drain (ADR-0241 §17).
+	listener.Live.DrainUntilSignalled(drain, func(format string, args ...any) { log.Printf("ssh-proxy: "+format, args...) })
+	if left := listener.Live.CutRemaining(); left > 0 {
+		log.Printf("ssh-proxy: %d session(s) had not ended when the proxy left", left)
+	}
 	cancel()
 	if asyncRecorder != nil {
 		flushCtx, flushCancel := context.WithTimeout(context.Background(), 5*time.Second)

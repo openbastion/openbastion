@@ -156,11 +156,18 @@ func runService() {
 		log.Fatalf("database-proxy: %v", err)
 	}
 
+	drain, err := proxycore.ParseDrain(os.Getenv(proxycore.DrainVariable))
+	if err != nil {
+		log.Fatalf("database-proxy: %v", err)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	go targetPolicy.Announce(ctx, audit.AuditTargetPolicy, func(format string, args ...any) { log.Printf("database-proxy: "+format, args...) })
 	serveErr := make(chan error, 2)
 	endpoints := map[string]string{}
+	// The native doors stay open while the proxy drains: their clients are sessions like the others.
+	doors, closeDoors := context.WithCancel(context.Background())
+	defer closeDoors()
 	people := interfaces.NewNativeServer(pending, databases, native.certificate)
 	for _, door := range native.doors {
 		if _, ok := engines[door.engine]; !ok {
@@ -172,7 +179,7 @@ func runService() {
 		}
 		endpoints[door.engine] = door.endpoint
 		go func() {
-			if err := people.Serve(ctx, door.engine, clients); err != nil {
+			if err := people.Serve(doors, door.engine, clients); err != nil {
 				serveErr <- err
 			}
 		}()
@@ -190,10 +197,13 @@ func runService() {
 	go func() { serveErr <- rt.ListenAndServe(listen, server.Routes(), interfaces.CallerRules()) }()
 	select {
 	case <-ctx.Done():
+		// The control API goes on: the Broker's terminations do not wait for the drain (ADR-0241 §17).
+		listener.Live.DrainUntilSignalled(drain, func(format string, args ...any) { log.Printf("database-proxy: "+format, args...) })
 		// What runs is stopped, and its outcome recorded, before the process leaves.
 		stopCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		databases.Stop(stopCtx)
+		listener.Live.CutRemaining() // each client is told why it ended
 	case err := <-serveErr:
 		if err != nil {
 			log.Fatalf("database-proxy: server stopped: %v", err)

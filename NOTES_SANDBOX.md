@@ -8795,3 +8795,13 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Non joué** : un écran RDP ou VNC réel à travers deux Gateways. Le parcours à deux Gateways ouvre un atelier, avec un proxy de test.
 - **Compose** : `init-redis.sh` ajoute les secrets manquants à une installation existante ; ils ne servent qu'avec `redis`.
 - **Reste de l'incrément (a)** : arrêt progressif des proxys, écouteur TLS de la Gateway, copie des clés.
+
+## 30 décembre 2026 — Un proxy s'arrête sans couper les sessions ouvertes (ADR-0241 a, troisième partie)
+
+- **Livré** : `PROXY_DRAIN_SECONDS` (0 à 3600, défaut 0) sur les quatre proxys. Pas de nouvelle session, les ouvertes finissent, les terminaisons restent immédiates, puis ce qui reste est coupé et l'opérateur lit que le bastion redémarre.
+- **Prouvé** sur de vrais processus (SSH, PostgreSQL, VNC) et sur un vrai k3s. 25 mutations, toutes tuées ; une avait d'abord survécu.
+- **Trouvé et corrigé** : le Database Proxy partait avant d'avoir dit pourquoi au navigateur, et un écran coupé par l'arrêt annonçait « cible injoignable ».
+- **Documentation corrigée** : le Broker ne répartit pas les sessions « à tour de rôle ». Il choisit le proxy d'après l'identifiant de la session, sans repli.
+- **Compose** : `PROXY_DRAIN_SECONDS` et `PROXY_STOP_GRACE_PERIOD` (défaut 30 s, au lieu des 10 s de Docker, plus courtes que les 15 s laissées aux bases et aux shells pour finir leurs enregistrements).
+- **Non joué** : RDP par son propre essai ; la pile Compose avec un délai.
+- **Reste de l'incrément (a)** : écouteur TLS de la Gateway, copie des clés.

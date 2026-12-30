@@ -78,6 +78,9 @@ const sessionExpiredMessage = "\r\nopenbastion: session ended because its time l
 // they are connected (ADR-0018). It does not say who ended it.
 const sessionRevokedMessage = "\r\nopenbastion: session ended because it was terminated.\r\n"
 
+// proxyStoppingMessage is what the operator reads when this proxy is being stopped (ADR-0241 §17).
+const proxyStoppingMessage = "\r\nopenbastion: the proxy is restarting; open the session again in a moment.\r\n"
+
 // targetUnreachableMessage is all the operator reads when the target could not be connected to,
 // refused address included (ADR-0222): the network's own words would tell a closed port from a
 // filtered one. The cause is in the proxy's log, a refusal in the audit.
@@ -235,6 +238,7 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 		Commands: s.commandPolicy(resolved),
 	}
 
+	defer s.Listener.Live.Hold()() // until the operator is told why it ended
 	if err := s.Listener.Serve(ctx, meta, codec, clientChannel, targetConn); err != nil {
 		log.Printf("ssh-proxy: session %s: %v", meta.SessionID, err)
 		switch {
@@ -244,6 +248,8 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 			tell(clientChannel, shellRequested, sessionExpiredMessage)
 		case errors.Is(err, proxycore.ErrSessionRevoked):
 			tell(clientChannel, shellRequested, sessionRevokedMessage)
+		case errors.Is(err, proxycore.ErrProxyStopping):
+			tell(clientChannel, shellRequested, proxyStoppingMessage)
 		case errors.Is(err, proxycore.ErrHostKeyMismatch):
 			tell(clientChannel, shellRequested, hostKeyMismatchMessage)
 		}

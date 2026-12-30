@@ -145,3 +145,13 @@ La règle 15 corrige un défaut qui existe déjà hors de Kubernetes : elle pass
 - **Mutations** : 27, toutes tuées. Deux avaient d'abord survécu ; un test couvre maintenant chacune.
 - **Limite** : le défaut reste `memory`, pour les installations à une Gateway. Une seconde Gateway laissée ainsi n'est pas détectée ; le chart imposera `redis`.
 - **Choix renversables** : le défaut `memory`, les 30 s, une identité Redis de plus plutôt que celle des terminaux.
+
+*30 décembre 2026 — incrément (a), troisième partie : l'arrêt progressif des proxys (règle 17)*
+
+- Les quatre proxys suivent la même règle, dans leur registre commun des sessions ouvertes : pas de nouvelle session, une session ouverte garde le droit d'ouvrir un onglet ou un tunnel de plus, départ avec la dernière. Un second signal met fin à l'attente.
+- **Prouvé sur de vrais processus** pour SSH, PostgreSQL (atelier et `psql`), VNC et un vrai cluster k3s : nouvelle session refusée, la session ouverte continue, puis coupure dite à l'opérateur. Pour SSH, en plus : terminaison immédiate pendant l'attente, départ avec la dernière session, coupure à la fin du délai, et arrêt immédiat sans délai.
+- **Deux défauts trouvés par ces essais, corrigés.** Le Database Proxy partait avant d'avoir dit au navigateur pourquoi sa connexion finissait ; chaque proxy attend maintenant que ce soit dit. Un écran coupé ainsi annonçait « cible injoignable » ; un code de fin de plus, 16 `proxy_stopping`, dit le redémarrage.
+- **Même sans délai, l'arrêt est plus propre** : SSH et écrans finissent leur audit avant que le processus parte, 5 s au plus.
+- **Mutations** : 25, toutes tuées. Une avait d'abord survécu (une attente rendue deux fois) ; un test la couvre.
+- **Limites** : pendant l'arrêt, une session attribuée à ce proxy ne s'ouvre nulle part ailleurs, car le Broker choisit le proxy d'après l'identifiant de la session, sans repli. RDP suit le même code que VNC, mais n'a pas eu son propre essai.
+- **Choix renversables** : l'onglet de plus pour une session ouverte, le second signal, les 5 s, le motif `proxy_stopping`.

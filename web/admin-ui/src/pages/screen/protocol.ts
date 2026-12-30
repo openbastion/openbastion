@@ -27,6 +27,7 @@ const END_MESSAGES: Record<string, string> = {
   ticket_invalid: "Ce rattachement n'est plus valable : reconnectez-vous.",
   target_auth_failed: "La cible a refusé les identifiants du compte : son secret dans le coffre est à vérifier.",
   kerberos_failed: "Kerberos n'a pas abouti : un KDC du compte est injoignable, ou la cible a refusé le ticket. NTLM n'a pas été tenté ; le royaume et les KDC du compte sont à vérifier.",
+  proxy_stopping: "Le bastion redémarre : rouvrez l'écran dans quelques instants.",
 };
 
 export function endMessage(text: string): string {

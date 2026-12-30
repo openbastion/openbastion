@@ -494,8 +494,11 @@ services:
   ssh-proxy:
     <<: *service
     entrypoint: ["/usr/local/bin/ssh-proxy"]
+    # Docker kills the proxy after this: at least 30 s more than PROXY_DRAIN_SECONDS (ADR-0241).
+    stop_grace_period: ${PROXY_STOP_GRACE_PERIOD:-30s}
     environment:
       <<: *tls
+      PROXY_DRAIN_SECONDS: ${PROXY_DRAIN_SECONDS:-0}
       SSH_PORT: "2222"
       VAULT_URL: unix:///run/openbastion/password-vault/internal.sock
       AUDIT_URL: unix:///run/openbastion/audit-service/internal.sock
@@ -532,8 +535,11 @@ services:
     profiles: [rdp-vnc]
     <<: *service
     entrypoint: ["/usr/local/bin/rdp-vnc-proxy"]
+    # Docker kills the proxy after this: at least 30 s more than PROXY_DRAIN_SECONDS (ADR-0241).
+    stop_grace_period: ${PROXY_STOP_GRACE_PERIOD:-30s}
     environment:
       <<: *tls
+      PROXY_DRAIN_SECONDS: ${PROXY_DRAIN_SECONDS:-0}
       VAULT_URL: unix:///run/openbastion/password-vault/internal.sock
       AUDIT_URL: unix:///run/openbastion/audit-service/internal.sock
       SESSION_BROKER_URL: unix:///run/openbastion/session-broker/internal.sock
@@ -583,8 +589,11 @@ services:
     profiles: [database]
     <<: *service
     entrypoint: ["/usr/local/bin/database-proxy"]
+    # Docker kills the proxy after this: at least 30 s more than PROXY_DRAIN_SECONDS (ADR-0241).
+    stop_grace_period: ${PROXY_STOP_GRACE_PERIOD:-30s}
     environment:
       <<: *tls
+      PROXY_DRAIN_SECONDS: ${PROXY_DRAIN_SECONDS:-0}
       VAULT_URL: unix:///run/openbastion/password-vault/internal.sock
       AUDIT_URL: unix:///run/openbastion/audit-service/internal.sock
       COMMAND_RECORDER_URL: unix:///run/openbastion/command-recorder/internal.sock
@@ -618,8 +627,11 @@ services:
     profiles: [kubernetes]
     <<: *service
     entrypoint: ["/usr/local/bin/kubernetes-proxy"]
+    # Docker kills the proxy after this: at least 30 s more than PROXY_DRAIN_SECONDS (ADR-0241).
+    stop_grace_period: ${PROXY_STOP_GRACE_PERIOD:-30s}
     environment:
       <<: *tls
+      PROXY_DRAIN_SECONDS: ${PROXY_DRAIN_SECONDS:-0}
       VAULT_URL: unix:///run/openbastion/password-vault/internal.sock
       AUDIT_URL: unix:///run/openbastion/audit-service/internal.sock
       COMMAND_RECORDER_URL: unix:///run/openbastion/command-recorder/internal.sock
