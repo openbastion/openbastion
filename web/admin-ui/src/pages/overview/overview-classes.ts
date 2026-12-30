@@ -10,8 +10,8 @@ import { cn } from "@openbastion/ui";
 // utilities for them give `flex-start`, which a grid item computes differently.
 
 // The page itself: what `[data-slot="page"]:has(.dashboard-welcome)` gave its header. Its opening
-// sentence is the page's subtitle, in the shared class: the hint style drew it with the tertiary
-// token, 2.4:1 on a light surface, where the subtitle keeps 5.7:1 (WCAG AA) in both themes.
+// sentence is the page's subtitle, in the shared class: the hint style draws a help text,
+// in the quieter tertiary token.
 export const overviewPageClass = [
   "gap-[1.25rem]",
   "[&_[data-slot=page-header]]:mb-0",

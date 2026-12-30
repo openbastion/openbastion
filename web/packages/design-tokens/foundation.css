@@ -67,7 +67,9 @@
   --ob-palette-surface-subtle: #F8FAFC;
   --ob-palette-neutral-200: #E2E8F0;
   --ob-palette-neutral-300: #CBD5E1;
-  --ob-palette-neutral-400: #94A3B8;
+  /* The help texts, column headings and counters: 4.5:1 at least on every light surface, the
+     subtle border included (4.58:1), where #94A3B8 gave 2.08 to 2.56:1. */
+  --ob-palette-neutral-400: #596881;
   --ob-palette-neutral-500: #52627A;
   --ob-palette-neutral-600: #475569;
   --ob-palette-neutral-700: #334155;
