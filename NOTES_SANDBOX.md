@@ -8703,3 +8703,21 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Installations existantes** : rien ne change sans nom. Le nommage est décrit dans `docs/deployment/several-clients.md` ; garder le même `COMPOSE_PROJECT_NAME`, sinon Compose crée des volumes vides.
 - **Non éprouvé ici** : la pile Compose nommée n'a pas démarré sur cette machine (pas d'accès aux modules depuis BuildKit). Deux des tests Compose de la CI en démarrent maintenant une, enregistrement vidéo compris.
 - **Limites** : dans l'ADR et le modèle de menace. Sur une même machine, l'administrateur voit tous les clients ; un fichier de secrets recopié en entier emporte aussi le nom.
+
+## 29 décembre 2026 — Le créateur des comptes de session est contrôlé, et n'est donné à personne (ADR-0240 a)
+
+- **Livré**, incrément (a) : `PUT /vault/accounts/{id}/database-identity` fait d'un compte PostgreSQL le créateur des comptes de session, après avoir interrogé la base. Éteint par défaut (`DATABASE_PER_SESSION_ACCOUNTS`). **Rien n'est encore créé** : un compte ainsi réglé n'ouvre aucune session.
+- **Le créateur est refusé partout** : sous son enregistrement ou un autre du même utilisateur sur le même serveur, et pour un scope émis avant le changement.
+- **Prouvé sur PostgreSQL 16.16** : 29 paires de créateur et de profil, dont trois acceptées ; mot de passe, certificat, nom ou adresse refusés. Puis par processus réels sous mTLS (`TestDatabaseIdentity_TheCreatorIsCheckedThenNeverGiven`).
+- **Trouvé par ce parcours, corrigé** : l'opérateur refusé lisait « service indisponible ». Il lit maintenant la cause, et l'administrateur aussi, car la Gateway tait le texte de toute réponse 5xx.
+- **Mutations** : 53. Quatre avaient d'abord survécu : trois par manque de tests, ajoutés, et une sur un contrôle inutile, retiré. Les 52 qui restent sont tuées.
+- **Déplacé** : le client PostgreSQL du Database Proxy est maintenant `pkg/pgclient`, partagé avec le Vault.
+- **Migration 025** : deux colonnes, rejouable ; les comptes existants ne changent pas.
+- **Choix renversables et limites** : dans l'ADR. Non éprouvé : un vrai PostgreSQL 15.
+- **Reste** : création et suppression (b), raccord (c), écrans et guide (d).
+
+## 30 décembre 2026 — Un terminal de pod coupé dès son ouverture dit pourquoi (ADR-0238 a, correction)
+
+- **Trouvé par la CI** (`TestKubernetesTerminal_ACutByTheGatewayStillSaysWhy`, rouge par intermittence) : une session terminée pendant que la Gateway accusait l'ouverture du terminal fermait la connexion du navigateur sans raison. Rien ne passait de plus ; seule la cause manquait à l'opérateur.
+- **Corrigé** : l'accusé s'écrit sous le même délai que le relais, qui laisse au proxy le temps de donner sa raison.
+- **Mesuré**, sous `-race` et huit processus à la fois : 9 échecs sur 120 avant, 0 sur 120 après.

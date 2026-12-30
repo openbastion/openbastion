@@ -651,6 +651,8 @@ func (s *HTTPServer) handleConnect(w http.ResponseWriter, r *http.Request, sessi
 			http.Error(w, domain.ErrAccountNotPinned.Error(), http.StatusConflict)
 		case errors.Is(err, domain.ErrAccountTLSNotPinned):
 			http.Error(w, domain.ErrAccountTLSNotPinned.Error(), http.StatusConflict)
+		case errors.Is(err, domain.ErrAccountCreator):
+			http.Error(w, domain.ErrAccountCreator.Error(), http.StatusConflict)
 		case errors.Is(err, domain.ErrUnsupportedProtocol):
 			http.Error(w, domain.ErrUnsupportedProtocol.Error(), http.StatusConflict)
 		case errors.Is(err, domain.ErrConnectTransport):

@@ -7,7 +7,7 @@ import (
 	"io"
 	"strconv"
 
-	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/celltext"
+	"github.com/openbastion/openbastion/pkg/pgclient/celltext"
 )
 
 // ErrReplyTooLarge: the command ran, and its reply was read to its end without being kept.

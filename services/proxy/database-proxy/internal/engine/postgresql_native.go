@@ -7,8 +7,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/pgclient"
 	"github.com/openbastion/openbastion/pkg/proxycore"
-	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/pgclient"
 )
 
 // NativePostgreSQL is a connection that a client of PostgreSQL drives (ADR-0139). It keeps the client's

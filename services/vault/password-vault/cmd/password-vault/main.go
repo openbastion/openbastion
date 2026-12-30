@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"crypto/x509"
 	"database/sql"
 	"log"
 	"os"
@@ -107,6 +108,10 @@ func runService() {
 	log.Printf("password-vault: target addresses: exceptions %s (TARGET_ALLOWED_CIDRS), also refused %s (TARGET_DENIED_CIDRS)", targetPolicy.Allowed(), targetPolicy.Denied())
 	audit := &infrastructure.AuditHTTPClient{BaseURL: auditService.BaseURL, Client: auditService.Client}
 	svc.WithRotation(infrastructure.SSHTargetChanger{Policy: targetPolicy}, audit)
+	if roots := databaseRoots(); roots != nil {
+		svc.WithPerSessionAccounts(infrastructure.PostgresCreators{Roots: roots, Policy: targetPolicy})
+		log.Print("password-vault: DATABASE_PER_SESSION_ACCOUNTS=true: a PostgreSQL account can become the creator of session accounts, which this version does not create yet: such an account opens no session (ADR-0240)")
+	}
 	go targetPolicy.Announce(context.Background(), func(ctx context.Context, details map[string]string) error {
 		return audit.EmitEventWithDetails(ctx, "", "vault.target_policy_loaded", "service", "password-vault", details, true)
 	}, func(format string, args ...any) { log.Printf("password-vault: "+format, args...) })
@@ -187,6 +192,27 @@ func redactDSN(dsn string) string {
 // demoHostKey is the pinned host key of the demonstration account: its private key was
 // discarded when it was generated, so it identifies no machine.
 const demoHostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC+pXuNMSq8lVqUNZ0A+gFlXPmbP+09vCp5Y/mHuzYpS"
+
+// databaseRoots are the authorities of the databases where the Vault creates accounts for sessions
+// (ADR-0240); nil, the default: it creates none. The system's authorities are never used.
+func databaseRoots() *x509.CertPool {
+	switch v := os.Getenv("DATABASE_PER_SESSION_ACCOUNTS"); v {
+	case "", "false":
+		return nil
+	case "true":
+	default:
+		log.Fatalf("password-vault: DATABASE_PER_SESSION_ACCOUNTS is true or false, got %q", v)
+	}
+	pem, err := os.ReadFile(os.Getenv("TARGET_TLS_ROOTS_FILE"))
+	if err != nil {
+		log.Fatalf("password-vault: DATABASE_PER_SESSION_ACCOUNTS needs TARGET_TLS_ROOTS_FILE, the PEM authorities of the databases: %v", err)
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(pem) {
+		log.Fatal("password-vault: TARGET_TLS_ROOTS_FILE contains no usable PEM certificate")
+	}
+	return roots
+}
 
 func boundedIntEnv(name string, def, min, max int) int {
 	v := os.Getenv(name)

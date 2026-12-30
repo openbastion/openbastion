@@ -381,6 +381,7 @@ service VaultAccountAdmin {
   rpc RotateSecret(RotateSecretRequest) returns (RotateSecretResponse);
   rpc SetHostKey(SetHostKeyRequest) returns (SetHostKeyResponse);   // clé SSH épinglée (ADR-0039), audité avant
   rpc SetDatabaseMode(SetDatabaseModeRequest) returns (SetDatabaseModeResponse); // lecture seule ou écriture d'un compte de base (ADR-0237), audité avant
+  rpc SetDatabaseIdentity(SetDatabaseIdentityRequest) returns (SetDatabaseIdentityResponse); // un compte créé pour chaque session (ADR-0240) ; la cible est interrogée, puis l'audit
   rpc SetKubernetesAuthority(SetKubernetesAuthorityRequest) returns (SetKubernetesAuthorityResponse); // autorité et nom du cluster (ADR-0238), audité avant
   rpc SetKubernetesNodeAccess(SetKubernetesNodeAccessRequest) returns (SetKubernetesNodeAccessResponse); // conteneurs qui atteignent leur nœud (ADR-0238), audité avant
   rpc SetTLSPin(SetTLSPinRequest) returns (SetTLSPinResponse);       // certificat TLS + nom de cible (ADR-0071), audité avant
@@ -401,7 +402,7 @@ message AuthorizeScopeResponse {
 
 // Un refus d'AuthorizeScope porte un code stable (ADR-0042) — en HTTP/JSON, le corps
 // {"code": …, "error": …} : "no_pinned_host_key" (409, SSH/ADR-0039), "no_pinned_tls_pin"
-// (409, VNC/RDP/ADR-0071) ou "refused" (403). Le code est le contrat ; le texte
+// (409, VNC/RDP/ADR-0071), "creator_never_given" (409, ADR-0240) ou "refused" (403). Le code est le contrat ; le texte
 // ne l'est pas, et ne va jamais jusqu'à un client.
 
 message FetchCredentialRequest {

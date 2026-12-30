@@ -90,6 +90,11 @@ type PrivilegedAccount struct {
 	// and DatabaseReadOnly or DatabaseReadWrite. The name is empty for any other account.
 	DatabaseName string
 	DatabaseMode string
+	// DatabaseIdentity is who its sessions are on the target (ADR-0240): DatabaseShared, the account
+	// itself; or DatabasePerSession, an account made for each of them by this one, which is never given,
+	// with the rights of DatabaseProfile. The profile is empty for a shared account.
+	DatabaseIdentity string
+	DatabaseProfile  string
 
 	// Kubernetes is the cluster and the container of a Kubernetes account (ADR-0238); nil for any other.
 	Kubernetes *kubetarget.Target

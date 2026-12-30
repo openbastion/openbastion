@@ -103,6 +103,7 @@ build: proto-gen ## Compile tous les modules, estampillés de leur version
 		./pkg/workbench/... \
 		./pkg/terminalstream/... \
 		./pkg/kubetarget/... \
+		./pkg/pgclient/... \
 		./pkg/mtls/... \
 		./pkg/mtls/cmd/openbastion-pki/... \
 		./cli/openbastion-cli/... \
@@ -152,6 +153,7 @@ vet: proto-gen ## go vet sur tous les modules
 	$(GO) vet ./pkg/workbench/...
 	$(GO) vet ./pkg/terminalstream/...
 	$(GO) vet ./pkg/kubetarget/...
+	$(GO) vet ./pkg/pgclient/...
 	$(GO) vet ./pkg/mtls/...
 	$(GO) vet ./pkg/mtls/cmd/openbastion-pki/...
 	$(GO) vet ./cli/openbastion-cli/...
@@ -202,6 +204,7 @@ test: proto-gen ## Tests unitaires de tous les modules (hermétique ; PostgreSQL
 		./pkg/workbench/... \
 		./pkg/terminalstream/... \
 		./pkg/kubetarget/... \
+		./pkg/pgclient/... \
 		./pkg/mtls/... \
 		./pkg/mtls/cmd/openbastion-pki/... \
 		./cli/openbastion-cli/... \
@@ -282,7 +285,7 @@ test: proto-gen ## Tests unitaires de tous les modules (hermétique ; PostgreSQL
 ## Fuzz every parser a target or a browser feeds (ADR-0071, increment 4): each Fuzz target of the
 ## protocol packages, FUZZTIME each. A failure leaves its input in the package's testdata/fuzz.
 FUZZTIME ?= 30s
-FUZZ_PACKAGES ?= ./pkg/rdp ./pkg/vnc ./pkg/screenstream ./pkg/cmdpolicy/judge ./pkg/workbench ./services/proxy/database-proxy/internal/pgclient ./services/proxy/database-proxy/internal/pgwire ./services/proxy/database-proxy/internal/respwire ./services/proxy/database-proxy/internal/mysqlclient ./services/proxy/database-proxy/internal/mywire ./services/proxy/database-proxy/internal/redisclient ./services/proxy/database-proxy/internal/mongoclient ./services/proxy/database-proxy/internal/mongowire ./services/proxy/database-proxy/internal/tdsclient ./services/proxy/database-proxy/internal/tdswire ./services/proxy/database-proxy/internal/engine ./services/proxy/kubernetes-proxy/internal/cluster
+FUZZ_PACKAGES ?= ./pkg/rdp ./pkg/vnc ./pkg/screenstream ./pkg/cmdpolicy/judge ./pkg/workbench ./pkg/pgclient ./pkg/pgclient/pgwire ./services/proxy/database-proxy/internal/respwire ./services/proxy/database-proxy/internal/mysqlclient ./services/proxy/database-proxy/internal/mywire ./services/proxy/database-proxy/internal/redisclient ./services/proxy/database-proxy/internal/mongoclient ./services/proxy/database-proxy/internal/mongowire ./services/proxy/database-proxy/internal/tdsclient ./services/proxy/database-proxy/internal/tdswire ./services/proxy/database-proxy/internal/engine ./services/proxy/kubernetes-proxy/internal/cluster
 fuzz: ## Chaque fuzzer de pkg/rdp, pkg/vnc, pkg/screenstream, pkg/cmdpolicy, pkg/workbench et des clients PostgreSQL, MySQL, Redis, MongoDB et SQL Server, et des réponses d'un cluster Kubernetes, FUZZTIME (30s) chacun (ADR-0071, ADR-0228, ADR-0237, ADR-0238)
 	@set -e; for p in $(FUZZ_PACKAGES); do \
 		for t in $$($(GO) test -list '^Fuzz' $$p | grep '^Fuzz'); do \

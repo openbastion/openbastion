@@ -27,6 +27,12 @@ const (
 	DatabaseReadWrite = "read_write"
 )
 
+// Who the sessions of a database account are on the target (ADR-0240).
+const (
+	DatabaseShared     = "shared"
+	DatabasePerSession = "per_session"
+)
+
 // The bounds of each on the name of a database: PostgreSQL counts bytes, MySQL characters. Those of
 // Redis are numbers, MongoDB has characters it does not take, and SQL Server counts UTF-16 units.
 const (
@@ -39,8 +45,9 @@ const (
 )
 
 var (
-	ErrInvalidDatabaseName = errors.New("a database account names one database: 1 to 63 bytes for PostgreSQL, 1 to 64 characters for MySQL, without control characters; its number for Redis, from 0; 1 to 63 bytes for MongoDB, without spaces nor any of / \\ . \" $ * < > : | ?; 1 to 128 characters for SQL Server")
-	ErrInvalidDatabaseMode = errors.New("the database mode is read_only or read_write")
+	ErrInvalidDatabaseName    = errors.New("a database account names one database: 1 to 63 bytes for PostgreSQL, 1 to 64 characters for MySQL, without control characters; its number for Redis, from 0; 1 to 63 bytes for MongoDB, without spaces nor any of / \\ . \" $ * < > : | ?; 1 to 128 characters for SQL Server")
+	ErrInvalidDatabaseProfile = errors.New("the profile is the name of a PostgreSQL role: 1 to 63 bytes, without control characters")
+	ErrInvalidDatabaseMode    = errors.New("the database mode is read_only or read_write")
 )
 
 // IsDatabase says whether the accounts of protocol open a database, through the Database Proxy.
@@ -74,6 +81,14 @@ func CheckDatabaseName(protocol, name string) error {
 		if unicode.IsControl(r) {
 			return ErrInvalidDatabaseName
 		}
+	}
+	return nil
+}
+
+// CheckDatabaseProfile refuses what cannot be the name of a PostgreSQL role. It is kept as written.
+func CheckDatabaseProfile(name string) error {
+	if CheckDatabaseName(ProtocolPostgreSQL, name) != nil { // the same rule holds for every name there
+		return ErrInvalidDatabaseProfile
 	}
 	return nil
 }

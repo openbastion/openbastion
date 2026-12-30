@@ -1,6 +1,8 @@
 package interfaces_test
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -45,9 +47,37 @@ func TestDatabaseAccount_OnTheWire(t *testing.T) {
 	token := strings.Split(scope, `"`)[3]
 	call("POST", "fetch-credential", `{"scope_token":"`+token+`","calling_proxy_id":"database-proxy"}`, http.StatusOK, `"database_name":"sales","database_mode":"read_write"`)
 
+	// ADR-0240: the creator of an account for each session.
+	call("GET", "accounts/db", "", 200, `"databaseIdentity":"shared"`)
+	const perSession = `{"databaseIdentity":"per_session","databaseProfile":"app_ro","actorId":"ann","actorRoles":["admin"]}`
+	call("PUT", "accounts/db/database-identity", perSession, 409, "does not create database accounts")
+	answer := &creatorAnswer{}
+	svc.WithPerSessionAccounts(answer)
+	call("POST", "accounts/db/database-identity", perSession, 405, "")
+	for _, body := range []string{`{}`, strings.Replace(perSession, "per_session", "shared", 1), strings.Replace(perSession, `{`, `{"creator":"x",`, 1)} {
+		call("PUT", "accounts/db/database-identity", body, 400, "not made shared again")
+	}
+	call("PUT", "accounts/db/database-identity", strings.Replace(perSession, "app_ro", "", 1), 400, "name of a PostgreSQL role")
+	answer.err = &application.CreatorRefused{Reason: "profile_missing"}
+	call("PUT", "accounts/db/database-identity", perSession, 409, "(profile_missing): the profile does not exist")
+	answer.err = errors.New("dial 10.0.0.7: refused")
+	if got := call("PUT", "accounts/db/database-identity", perSession, 409, "could not be asked"); strings.Contains(got, "10.0.0.7") {
+		t.Errorf("the text of the target reached the client: %s", got)
+	}
+	answer.err = nil
+	call("PUT", "accounts/db/database-identity", perSession, 200, `{"databaseIdentity":"per_session","databaseProfile":"app_ro"}`)
+	call("GET", "accounts/db", "", 200, `"databaseIdentity":"per_session","databaseProfile":"app_ro"`)
+	call("POST", "authorize-scope", `{"session_id":"s2","privileged_account_id":"db","proxy_service_id":"database-proxy","ttl_seconds":60}`, 409, `"code":"creator_never_given"`)
+
 	call("POST", "onboard-account", `{"id":"vnc","name":"d","username":"u","targetHost":"10.0.0.8:5900","protocol":"vnc","rotationPolicy":"manual","initialSecret":"cHc=","actorRoles":["admin"]}`, 201, "")
 	if got := call("GET", "accounts/vnc", "", 200, `"protocol":"vnc"`); strings.Contains(got, "database") {
 		t.Errorf("an account that opens no database speaks of one: %s", got)
 	}
 	call("PUT", "accounts/vnc/database-mode", `{"databaseMode":"read_write","actorId":"ann","actorRoles":["admin"]}`, 400, "does not open a database")
+}
+
+type creatorAnswer struct{ err error }
+
+func (a *creatorAnswer) CheckCreator(context.Context, application.CreatorTarget, []byte) error {
+	return a.err
 }

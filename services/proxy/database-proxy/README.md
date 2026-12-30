@@ -32,12 +32,12 @@ navigateur ──► Gateway ──► Database Proxy ──► base cible (TLS 
 | `internal/application` | l'atelier : enregistrer, exécuter, enregistrer l'issue, rendre ; le même ordre pour un client natif (`native.go`, `native_mysql.go`, `native_redis.go`, `native_mongodb.go`, `native_sqlserver.go`) |
 | `internal/domain` | tickets, limites de connexions, budgets de session, clés d'annulation données aux clients natifs |
 | `internal/engine` | un moteur : ouverture, mode, explorateur |
-| `internal/pgclient`, `internal/pgwire` | client PostgreSQL et ses messages, sans pilote externe : rien n'est lu dans l'environnement |
+| `pkg/pgclient`, partagé avec le Vault | client PostgreSQL et ses messages, sans pilote externe : rien n'est lu dans l'environnement |
 | `internal/mysqlclient` | client MySQL et MariaDB, écrit ici aussi : réponses bornées à la lecture, aucun fichier local jamais ouvert |
 | `internal/mywire` | le côté serveur du protocole MySQL, pour les clients natifs : accueil, connexion par ticket, paquets bornés |
 | `internal/mongowire` | le côté serveur du protocole MongoDB, pour les clients natifs : lecture stricte d'une commande, accueil, connexion par ticket, refus |
 | `internal/tdswire` | le côté serveur du protocole TDS, pour les clients natifs : accueil, lecture stricte de la connexion et des messages, réponses du bastion |
-| `internal/celltext` | couper et compter une valeur montrée, commun aux deux clients |
+| `pkg/pgclient/celltext` | couper et compter une valeur montrée, commun à tous les clients |
 | `internal/infrastructure` | clients mTLS du Vault, de l'Audit et du Command Recorder |
 
 Les messages échangés avec le navigateur sont dans `pkg/workbench` ; leur pendant TypeScript dans `web/packages/workbench`.
@@ -50,7 +50,7 @@ Sous mTLS, il écoute sur sa socket, ou sur le port que `PORT` donne (8092 d'hab
 
 ```sh
 go test ./services/proxy/database-proxy/...                      # les tests sur un vrai serveur se sautent sans PostgreSQL, ni MySQL ni MariaDB
-make fuzz FUZZ_PACKAGES="./services/proxy/database-proxy/internal/pgclient ./services/proxy/database-proxy/internal/mysqlclient"
+make fuzz FUZZ_PACKAGES="./pkg/pgclient ./services/proxy/database-proxy/internal/mysqlclient"
 go test ./test/integration -run TestDatabaseWorkbench -v         # processus réels, mTLS, vrais serveurs, navigateur
 ```
 

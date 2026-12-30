@@ -64,6 +64,9 @@ func (c *VaultAuthorizationHTTPClient) AuthorizeScope(ctx context.Context, sessi
 		if resp.StatusCode == http.StatusConflict && refusal.Code == "no_pinned_tls_pin" {
 			return "", time.Time{}, domain.ErrAccountTLSNotPinned
 		}
+		if resp.StatusCode == http.StatusConflict && refusal.Code == "creator_never_given" {
+			return "", time.Time{}, domain.ErrAccountCreator
+		}
 		return "", time.Time{}, fmt.Errorf("authorize-scope: status %d (%s)", resp.StatusCode, refusal.Code)
 	}
 	var out authorizeScopeResponseBody
