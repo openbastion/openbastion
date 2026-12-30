@@ -8813,6 +8813,18 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Non joué** : un vrai `Secret`, une vraie entrée devant la Gateway en TLS. Compose garde la Gateway en HTTP : elle n'est publiée que sur `127.0.0.1`.
 - **Incrément (a) d'ADR-0241 complet.** Suite : le chart (b).
 
+## 30 décembre 2026 — OpenBastion s'installe sur Kubernetes, et chaque panne est jouée (ADR-0241 b, c, d)
+
+- **Livré** : le chart `deploy/helm/openbastion`, `deploy/helm/admin-cli.sh`, le guide `docs/deployment/kubernetes.md`, et `helm.yml` en CI, dans la porte requise.
+- **Prouvé sur un vrai k3s** : un exemplaire de chaque service sur un nœud ; puis deux exemplaires sur trois nœuds, avec chaque ligne du tableau des pannes sauf la perte de Transit, une mise à jour avec des sessions ouvertes, un nœud perdu et un nœud vidé.
+- **Contre-épreuves** : 32, toutes détectées : 29 règles retirées une à une d'une copie du chart, vues par les tests de rendu, et trois rejouées sur un vrai cluster — sans règles réseau, le Vault se joint de partout (règle 9) ; avec les écrans en mémoire, le ticket est refusé (règle 16) ; sans attente, les sessions ouvertes sont coupées par la mise à jour (règle 17). Trois avaient d'abord survécu ; les tests les couvrent. La règle 15 avait la sienne en (a).
+- **Trouvé** : un seul DNS de cluster suffit à tout arrêter si son nœud tombe ; une commande tapée pendant l'absence de l'Audit Service coupe sa session (`high-availability.md` disait le contraire, corrigé) ; une sonde sur `/readyz` retirerait toutes les instances en même temps.
+- **Corrigé** : la CLI d'administration réessaie 20 s une connexion refusée, le temps que le cluster applique ses règles réseau. Chaque connexion est réessayée, pas seulement la première : l'exemplaire suivant peut encore refuser.
+- ~~**Trouvé en CI, pas corrigé dans Compose** : avec `-volume.max=0`, SeaweedFS compte un volume par 30 Go libres. Sur un petit disque il n'en a qu'un, que son journal interne prend après une minute environ : plus aucun écran ne s'enregistre, donc plus aucun ne s'ouvre. Le banc fixe 50 volumes ; `deploy/docker-compose` et `deploy/base44` gardent `0`.~~ Corrigé le même jour : section suivante.
+- **Non joué** : cert-manager lui-même (images inaccessibles d'ici ; les certificats demandés sont comparés à ceux attendus), un vrai contrôleur d'entrée, un autre réseau que celui de k3s, l'arrêt progressif d'une session RDP.
+- **À décider un jour** : une commande tapée juste après la perte d'un nœud peut couper la session d'un autre nœud, le temps d'une connexion au Command Recorder mort.
+- **ADR-0241 complet.** GAP-011 est refermé pour k3s.
+
 ## 30 décembre 2026 — Les écrans s'enregistrent sur un petit disque (Compose, Base44)
 
 - **Corrigé** : SeaweedFS démarre avec `-volume.max=1000` au lieu de `0` dans les deux fichiers Compose, le script WORM et le laboratoire de restauration. Avec `0`, il compte un volume par 30 Go libres ; son journal interne en prend deux après une minute, et plus aucun enregistrement ne s'écrivait.
