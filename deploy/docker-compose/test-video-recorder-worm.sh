@@ -55,7 +55,7 @@ docker run -d --name "$container" \
   --volume "$tmp_dir/data:/data" \
   --volume "$tmp_dir/s3.json:/etc/seaweedfs-s3.json:ro" \
   "$image" server \
-  -dir=/data -volume.max=0 -ip=127.0.0.1 -ip.bind=127.0.0.1 \
+  -dir=/data -volume.max=1000 -ip=127.0.0.1 -ip.bind=127.0.0.1 \
   -s3 -s3.ip.bind=0.0.0.0 -s3.config=/etc/seaweedfs-s3.json -s3.port=8333 >/dev/null
 
 port=$(docker port "$container" 8333/tcp | awk -F: 'END {print $NF}')

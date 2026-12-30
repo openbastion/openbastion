@@ -230,6 +230,17 @@ verified Object Lock, versioning and the exact COMPLIANCE default retention. The
 profile does not fall back to a local KEK. Back up `seaweedfs-data` together with the Video Recorder
 PostgreSQL metadata and retain the Transit key independently.
 
+**Capacity.** SeaweedFS is started with `-volume.max=1000`: 1000 volumes of 30 GiB each, so at most
+30,000 GiB. An empty volume takes almost nothing, so this works on a small disk too. Do not set it back
+to `0`: SeaweedFS then counts one volume per 30 GB of free space, and under some 90 GB its own journal
+takes them all within about a minute. No recording can be written after that, and no screen session
+opens. Do not set it below the number of volumes already there either: they stay readable and writable,
+but no new one is made.
+
+The real limit is the disk. SeaweedFS stops writing when about 1 % of it is free, but only checks that from
+time to time: a burst of writes can fill it. Recordings cannot be deleted before their retention ends. Watch the free space of the disk that holds `seaweedfs-data`; by
+default PostgreSQL is on the same one.
+
 The opt-in integration test exercises the real S3 permissions and Object Lock behavior against a
 pre-provisioned disposable bucket:
 
