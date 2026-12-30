@@ -675,6 +675,18 @@ Aucune table nouvelle côté enregistrement : une ligne tapée dans un pod est u
 
 `025_database_identity.sql` ajoute `database_identity` (`shared` par défaut, ou `per_session`) et `database_profile` (ADR-0240). Un compte `per_session` est `postgresql` et nomme un profil de 1 à 63 octets ; un compte `shared` n'en a pas. Les comptes existants ne changent pas.
 
+`026_session_accounts.sql` crée `vault_session_accounts` : une ligne par compte créé sur une base pour une session (ADR-0240). Elle est écrite **avant** le compte, et supprimée quand la base a confirmé son absence et que l'audit l'a su.
+
+| Colonne | Contenu |
+|---|---|
+| `role` | Nom du compte sur la base, clé primaire : `ob_` et 32 chiffres hexadécimaux |
+| `account_id`, `session_id`, `operator_id`, `profile` | Créateur (clé étrangère), session, opérateur, et profil du jour de la création |
+| `state` | `creating`, `active`, `removing`, ou `removed` tant que l'audit n'a pas l'événement |
+| `ends_at`, `next_attempt_at` | Fin de la session ; prochain passage du balayage |
+| `removing_since`, `attempts`, `last_error`, `alerted_at` | Suivi d'une suppression ; `last_error` est un code fermé |
+
+Aucun mot de passe n'y entre. La même migration ajoute à `vault_scope_grants` `operator_id`, `session_ends_at` et `session_ended` : une session finie ne peut plus rien créer.
+
 Le Command Recorder n'a **pas de nouvelle table** : une requête et son issue sont deux entrées de `session_command_entries`, scellées et chaînées comme les autres. Leur type (`statement` ou `outcome`) est dans le contenu chiffré, donc couvert par la chaîne d'intégrité.
 
 ### Politique de commande (ADR-0228)

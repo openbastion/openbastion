@@ -192,7 +192,7 @@ Il sert l'atelier de bases de données de la console. Au Session Broker, `DATABA
 | `DATABASE_MAX_CONNECTIONS`, `DATABASE_MAX_CONNECTIONS_PER_TARGET`, `DATABASE_MAX_CONNECTIONS_PER_USER` | 256, 32, 8 | par instance |
 | `DATABASE_RESULT_MEMORY_MIB`, résultats en cours de lecture | 512 | 16 – 16384 |
 
-**Un compte par session (ADR-0240), en cours de construction.** Laissez cette option éteinte : dans cette version, un compte réglé ainsi n'ouvre aucune session, et ne redevient pas partagé.
+**Un compte par session (ADR-0240), en cours de construction.** Laissez cette option éteinte : le Vault sait créer et supprimer ces comptes, mais le Session Broker ne le demande pas encore. Dans cette version, un compte réglé ainsi n'ouvre aucune session, et ne redevient pas partagé. Une fois l'option employée, ne l'éteignez que quand aucun compte de session ne reste : éteinte, elle arrête aussi leur suppression (le Vault le dit à son démarrage).
 
 | Variable du Password Vault | Rôle |
 |---|---|

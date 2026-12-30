@@ -15,13 +15,15 @@ import (
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/application"
 )
 
-// PostgresCreators is application.CreatorChecker on PostgreSQL targets: TLS to the pinned server,
+// PostgresCreators is application.SessionAccounts on PostgreSQL targets: TLS to the pinned server,
 // through the guarded addresses, SCRAM only.
 type PostgresCreators struct {
 	// Roots are the authorities a target's certificate may come from; it must be the pinned one too.
 	Roots   *x509.CertPool
 	Policy  targetdial.Policy
-	Timeout time.Duration // for the whole exchange; 15 s when zero
+	Timeout time.Duration // to connect, and for the whole of a check; 15 s when zero
+	// Unknown are those of the names of session accounts it is given that the Vault did not write down.
+	Unknown func(ctx context.Context, roles []string) ([]string, error)
 }
 
 // creatorQuery answers 'ok', or the first thing that is wrong. Every name and operator is qualified: the
@@ -33,7 +35,8 @@ type PostgresCreators struct {
 const creatorQuery = `WITH me AS (SELECT * FROM pg_catalog.pg_roles WHERE rolname OPERATOR(pg_catalog.=) SESSION_USER),
 profile AS (SELECT oid, rolcanlogin FROM pg_catalog.pg_roles WHERE rolname OPERATOR(pg_catalog.=)
   pg_catalog.convert_from(pg_catalog.decode('$PROFILE', 'hex'), 'UTF8')::pg_catalog.name),
-mine AS (SELECT m.roleid, m.admin_option FROM pg_catalog.pg_auth_members m, me WHERE m.member OPERATOR(pg_catalog.=) me.oid)
+mine AS (SELECT m.roleid, m.admin_option, r.rolname FROM pg_catalog.pg_auth_members m, me, pg_catalog.pg_roles r
+  WHERE m.member OPERATOR(pg_catalog.=) me.oid AND r.oid OPERATOR(pg_catalog.=) m.roleid)
 SELECT CASE
 WHEN pg_catalog.current_setting('server_version_num')::pg_catalog.int4 OPERATOR(pg_catalog.<) 160000 THEN 'version'
 WHEN (SELECT rolsuper OR rolcreatedb OR rolreplication OR rolbypassrls FROM me) THEN 'creator_too_powerful'
@@ -41,7 +44,8 @@ WHEN NOT (SELECT rolcreaterole FROM me) THEN 'creator_cannot_create'
 WHEN NOT EXISTS (SELECT 1 FROM profile) THEN 'profile_missing'
 WHEN (SELECT rolcanlogin FROM profile) THEN 'profile_can_log_in'
 WHEN NOT EXISTS (SELECT 1 FROM mine, profile WHERE mine.roleid OPERATOR(pg_catalog.=) profile.oid AND mine.admin_option) THEN 'profile_not_administered'
-WHEN EXISTS (SELECT 1 FROM mine, profile WHERE mine.roleid OPERATOR(pg_catalog.<>) profile.oid) THEN 'creator_other_roles'
+WHEN EXISTS (SELECT 1 FROM mine, profile WHERE mine.roleid OPERATOR(pg_catalog.<>) profile.oid
+  AND mine.rolname OPERATOR(pg_catalog.!~) '^ob_[0-9a-f]{32}$') THEN 'creator_other_roles'
 WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles r, profile
   WHERE (r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls
     OR r.rolname OPERATOR(pg_catalog.=) ANY ('{pg_read_server_files,pg_write_server_files,pg_execute_server_program}'::pg_catalog.name[]))
@@ -51,38 +55,74 @@ WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_proc p, profile WHERE p.pronamespace OP
   AND pg_catalog.has_function_privilege(profile.oid, p.oid, 'EXECUTE')) THEN 'profile_too_powerful'
 ELSE 'ok' END`
 
-// CheckCreator is application.CreatorChecker.
-func (c PostgresCreators) CheckCreator(ctx context.Context, target application.CreatorTarget, secret []byte) error {
+// madeQuery is the session accounts the creator administers: PostgreSQL makes it a member of each role it
+// makes. The Vault says which are its own.
+const madeQuery = `SELECT DISTINCT r.rolname FROM pg_catalog.pg_auth_members m, pg_catalog.pg_roles r, pg_catalog.pg_roles me
+WHERE me.rolname OPERATOR(pg_catalog.=) SESSION_USER AND m.member OPERATOR(pg_catalog.=) me.oid AND r.oid OPERATOR(pg_catalog.=) m.roleid
+AND r.rolname OPERATOR(pg_catalog.~) '^ob_[0-9a-f]{32}$'`
+
+const maxMade = 5000 // far above what a server has connections for
+
+func (c PostgresCreators) timeout() time.Duration {
+	if c.Timeout == 0 {
+		return 15 * time.Second
+	}
+	return c.Timeout
+}
+
+// open connects as the creator, to the pinned server.
+func (c PostgresCreators) open(ctx context.Context, target application.CreatorTarget, secret []byte) (*pgclient.Conn, error) {
 	if c.Roots == nil { // tlspin would refuse too: said here, where it is configured
-		return errors.New("no authority is configured for the certificates of the databases")
+		return nil, errors.New("no authority is configured for the certificates of the databases")
 	}
 	config, err := tlspin.ServerConfig(target.TLSCertificateSHA256, c.Roots, target.ServerName)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	timeout := c.Timeout
-	if timeout == 0 {
-		timeout = 15 * time.Second
-	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := context.WithTimeout(ctx, c.timeout())
 	defer cancel()
-	dialer := targetdial.Dialer{Policy: c.Policy, Timeout: timeout}
-	conn, err := pgclient.Open(ctx, pgclient.Config{Address: target.Host, User: target.Creator, Database: target.Database,
+	dialer := targetdial.Dialer{Policy: c.Policy, Timeout: c.timeout()}
+	return pgclient.Open(ctx, pgclient.Config{Address: target.Host, User: target.Creator, Database: target.Database,
 		ApplicationName: "openbastion", TLS: config, Dial: dialer.DialContext}, secret)
+}
+
+// CheckCreator is application.CreatorChecker.
+func (c PostgresCreators) CheckCreator(ctx context.Context, target application.CreatorTarget, secret []byte) error {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout())
+	defer cancel()
+	conn, err := c.open(ctx, target, secret)
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
-	query := strings.Replace(creatorQuery, "$PROFILE", hex.EncodeToString([]byte(target.Profile)), 1)
-	r, err := conn.Execute(ctx, query, pgclient.Limits{Rows: 1, Bytes: 1024, CellBytes: 64})
+	return c.check(ctx, conn, target.Profile)
+}
+
+func (c PostgresCreators) check(ctx context.Context, conn *pgclient.Conn, profile string) error {
+	reason, err := one(ctx, conn, strings.Replace(creatorQuery, "$PROFILE", hex.EncodeToString([]byte(profile)), 1))
 	if err != nil {
 		return fmt.Errorf("the rights of the creator could not be read: %w", err)
 	}
-	if len(r.Rows) != 1 || len(r.Rows[0]) != 1 || r.Rows[0][0].Null {
-		return errors.New("the rights of the creator could not be read: unexpected answer")
-	}
-	if reason := r.Rows[0][0].Text; reason != "ok" {
+	if reason != "ok" {
 		return &application.CreatorRefused{Reason: reason}
 	}
-	return nil
+	// Twice: one that was being removed, and is forgotten since, is not unknown.
+	var unknown []string
+	for range 2 {
+		r, err := conn.Execute(ctx, madeQuery, pgclient.Limits{Rows: maxMade, Bytes: 1 << 20, CellBytes: 64})
+		if err != nil {
+			return fmt.Errorf("the session accounts of the creator could not be read: %w", err)
+		}
+		roles := make([]string, 0, len(r.Rows))
+		for _, row := range r.Rows {
+			roles = append(roles, row[0].Text)
+		}
+		if unknown, err = c.Unknown(ctx, roles); err != nil {
+			return fmt.Errorf("the session accounts of this Vault could not be read: %w", err)
+		}
+		if len(unknown) == 0 {
+			return nil
+		}
+	}
+	return &application.CreatorRefused{Reason: "creator_other_roles", Roles: unknown[:min(3, len(unknown))]}
 }

@@ -103,3 +103,23 @@ Choix renversables :
 - **Le client PostgreSQL du Database Proxy devient `pkg/pgclient`**, partagé avec le Vault. Aucune dépendance nouvelle.
 
 **Pas encore prouvé** : un vrai PostgreSQL 15. Le refus de version est éprouvé sur PostgreSQL 16 en relevant la borne. La requête de contrôle lit des colonnes présentes avant la version 16, mais cela n'a pas été exécuté là.
+
+**Précisions de l'incrément (b), 30 décembre 2026** — livré : le Vault crée le compte quand le proxy échange son scope, le supprime à la fin de la session, et reprend seul ce qui est resté en suspens. Le Session Broker ne le demande pas encore : **un compte `per_session` n'ouvre toujours aucune session**.
+
+**Mesuré** : une ouverture attend son compte 28 ms en médiane, 33 ms au plus sur 20 (Vault, audit et PostgreSQL 16 sur la même machine, sous mTLS). Un réseau réel y ajoute ses allers-retours.
+
+Choix renversables :
+
+- **Le scope porte l'opérateur et la fin de la session**, deux champs ajoutés à `AuthorizeScope`. Sans eux, le compte reste refusé (`creator_never_given`).
+- **La fin de la session arrive par la notification qui existe déjà** (`rotate-after-use`, ADR-0044), que le Broker redit jusqu'à ce qu'elle soit notée. Pas de nouvelle route. Si elle n'arrive jamais, le Vault supprime le compte à l'heure de fin.
+- **Un scope d'une session finie ne crée plus rien**, même émis avant et jamais échangé.
+- **Création en une transaction sur la cible** : ou bien le rôle existe complet, ou bien il n'existe pas. Si la réponse se perd, le Vault le suppose créé et le supprime.
+- **Le compte prend le profil à la connexion** (`ALTER ROLE … SET role`). Ce que l'opérateur crée appartient donc au profil dès le départ. S'il quitte ce rôle, ses objets sont donnés au profil à la fin.
+- **Pour couper les connexions, le créateur se rend membre du compte ; pour transférer ses objets, il prend le profil le temps de la transaction de suppression.** PostgreSQL l'exige. La première attribution disparaît avec le compte ; la seconde n'est jamais visible hors de la transaction.
+- **Balayage toutes les 10 s.** Une suppression en échec est retentée après 10 s, puis de plus en plus tard, jusqu'à 5 minutes. L'alerte `vault.database_account_stuck` part après 15 minutes, puis toutes les 24 heures.
+- **Changer le profil n'attend pas la fin des sessions** : chaque compte garde le profil du jour de sa création.
+- **Un rôle `ob_…` que ce Vault n'a pas créé fait refuser l'ouverture.** Son nom est dans l'audit et le journal du Vault, jamais dans la réponse. Deux installations ne peuvent donc pas partager un créateur.
+
+**Trouvé en le faisant** : PostgreSQL ne laisse pas un créateur sans privilège couper les sessions d'un rôle qu'il a créé, ni donner des objets à un profil dont il n'a que l'administration. D'où les deux attributions temporaires ci-dessus, vérifiées sur la version 16.
+
+**Limites** : éteindre l'option arrête aussi les suppressions en attente ; le Vault dit au démarrage combien de comptes restent. La liste des comptes en attente n'est pas encore lisible par l'API (incrément (d)). Toujours pas éprouvé sur un vrai PostgreSQL 15, 17 ou 18.

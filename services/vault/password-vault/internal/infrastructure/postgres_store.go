@@ -785,9 +785,10 @@ func (s *PostgresStore) DiscardPending(ctx context.Context, accountID string, ve
 
 func (s *PostgresStore) Save(ctx context.Context, g *domain.ScopeGrant) error {
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO vault_scope_grants (token, session_id, privileged_account_id, proxy_service_id, expires_at, consumed, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, now())`,
-		g.Token, g.SessionID, g.PrivilegedAccountID, g.ProxyServiceID, g.ExpiresAt, g.Consumed)
+		INSERT INTO vault_scope_grants (token, session_id, privileged_account_id, proxy_service_id, expires_at, consumed, created_at, operator_id, session_ends_at)
+		VALUES ($1, $2, $3, $4, $5, $6, now(), $7, $8)`,
+		g.Token, g.SessionID, g.PrivilegedAccountID, g.ProxyServiceID, g.ExpiresAt, g.Consumed,
+		g.OperatorID, sql.NullTime{Time: g.SessionEndsAt, Valid: !g.SessionEndsAt.IsZero()})
 	return err
 }
 
@@ -797,14 +798,16 @@ func (s *PostgresStore) ConsumeIfValid(ctx context.Context, token, callingProxyI
 		UPDATE vault_scope_grants
 		SET consumed = true
 		WHERE token = $1 AND consumed = false AND proxy_service_id = $2 AND expires_at > now()
-		RETURNING token, session_id, privileged_account_id, proxy_service_id, expires_at, consumed`,
+		RETURNING token, session_id, privileged_account_id, proxy_service_id, expires_at, consumed, operator_id, session_ends_at`,
 		token, callingProxyID)
-	if err := row.Scan(&g.Token, &g.SessionID, &g.PrivilegedAccountID, &g.ProxyServiceID, &g.ExpiresAt, &g.Consumed); err != nil {
+	var endsAt sql.NullTime
+	if err := row.Scan(&g.Token, &g.SessionID, &g.PrivilegedAccountID, &g.ProxyServiceID, &g.ExpiresAt, &g.Consumed, &g.OperatorID, &endsAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, errors.New("scope token unknown, expired, already consumed, or not authorized for calling proxy")
 		}
 		return nil, err
 	}
+	g.SessionEndsAt = endsAt.Time
 	return &g, nil
 }
 

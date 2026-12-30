@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 
 	"github.com/openbastion/openbastion/pkg/securemem"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/domain"
@@ -25,7 +26,12 @@ var (
 )
 
 // CreatorRefused is why a pair of roles cannot serve (ADR-0240 §1, §5).
-type CreatorRefused struct{ Reason string }
+type CreatorRefused struct {
+	Reason string
+	// Roles are names this product gives, that the creator administers and this Vault did not write down:
+	// another installation's, perhaps. They are said, and left alone (§15).
+	Roles []string
+}
 
 // The reasons, and what an administrator corrects on the database.
 var creatorReasons = map[string]string{
@@ -44,6 +50,9 @@ func (e *CreatorRefused) Error() string {
 	if text == "" {
 		text = "the database gave an answer that is not understood"
 	}
+	if len(e.Roles) > 0 {
+		text += ": " + strings.Join(e.Roles, ", ") + ", made by something else than this Vault"
+	}
 	return "the database account was refused (" + e.Reason + "): " + text
 }
 
@@ -59,9 +68,10 @@ type CreatorChecker interface {
 	CheckCreator(ctx context.Context, target CreatorTarget, secret []byte) error
 }
 
-// WithPerSessionAccounts lets a database account make one account for each session (ADR-0240).
-func (s *VaultService) WithPerSessionAccounts(checker CreatorChecker) *VaultService {
-	s.creators = checker
+// WithPerSessionAccounts lets a database account make one account for each session (ADR-0240), kept in
+// made while it exists.
+func (s *VaultService) WithPerSessionAccounts(creators SessionAccounts, made domain.SessionAccountRepository) *VaultService {
+	s.creators, s.made = creators, made
 	return s
 }
 
@@ -127,8 +137,7 @@ func (s *VaultService) checkCreator(ctx context.Context, actorID string, a *doma
 		return err
 	}
 	defer securemem.Zero(secret)
-	err = s.creators.CheckCreator(ctx, CreatorTarget{Host: a.TargetHost, TLSCertificateSHA256: a.TLSCertificateSHA256, ServerName: a.TargetDomain,
-		Database: a.DatabaseName, Creator: a.Username, Profile: profile}, secret)
+	err = s.creators.CheckCreator(ctx, creatorTarget(a, profile), secret)
 	var refused *CreatorRefused
 	if err == nil || errors.As(err, &refused) {
 		return err

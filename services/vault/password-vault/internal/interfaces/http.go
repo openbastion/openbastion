@@ -179,6 +179,12 @@ func (s *HTTPServer) handleRotateAfterUse(w http.ResponseWriter, r *http.Request
 	if req.EndedAt != nil {
 		endedAt = *req.EndedAt
 	}
+	// The same notice, told until it is recorded, ends the account made for the session (ADR-0240).
+	if err := s.svc.EndDatabaseSession(r.Context(), req.SessionID); err != nil {
+		log.Printf("password-vault: the end of session %s could not be recorded: %v", req.SessionID, err)
+		http.Error(w, "the end of the session could not be recorded, tell it again", http.StatusServiceUnavailable)
+		return
+	}
 	res, err := s.svc.RotateAfterUse(r.Context(), req.AccountID, endedAt)
 	if errors.Is(err, domain.ErrNotFound) {
 		http.Error(w, "account not found", http.StatusNotFound)
@@ -271,6 +277,9 @@ type authorizeScopeRequest struct {
 	PrivilegedAccountID string `json:"privileged_account_id"`
 	ProxyServiceID      string `json:"proxy_service_id"`
 	TTLSeconds          int    `json:"ttl_seconds"`
+	// For an account that makes one for each session (ADR-0240): whose it is, and when it ends.
+	OperatorID    string     `json:"operator_id,omitempty"`
+	SessionEndsAt *time.Time `json:"session_ends_at,omitempty"`
 }
 
 type authorizeScopeResponse struct {
@@ -284,8 +293,12 @@ func (s *HTTPServer) handleAuthorizeScope(w http.ResponseWriter, r *http.Request
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	ttl := time.Duration(req.TTLSeconds) * time.Second
-	token, expiresAt, err := s.svc.AuthorizeScope(r.Context(), req.SessionID, req.PrivilegedAccountID, req.ProxyServiceID, ttl)
+	scope := application.ScopeRequest{SessionID: req.SessionID, AccountID: req.PrivilegedAccountID, ProxyServiceID: req.ProxyServiceID,
+		TTL: time.Duration(req.TTLSeconds) * time.Second, OperatorID: req.OperatorID}
+	if req.SessionEndsAt != nil {
+		scope.SessionEndsAt = *req.SessionEndsAt
+	}
+	token, expiresAt, err := s.svc.AuthorizeSessionScope(r.Context(), scope)
 	if err != nil {
 		// The refusal says its reason by a stable code (ADR-0042): the Broker tells the operator
 		// what to do from the code, never from this text.
@@ -295,6 +308,10 @@ func (s *HTTPServer) handleAuthorizeScope(w http.ResponseWriter, r *http.Request
 		}
 		if errors.Is(err, application.ErrNoTLSPin) {
 			writeRefusal(w, http.StatusConflict, RefusalNoPinnedTLSPin, err.Error()) // pin the graphical target first (ADR-0071)
+			return
+		}
+		if code := sessionAccountRefusal(err); code != "" {
+			writeRefusal(w, http.StatusConflict, code, err.Error())
 			return
 		}
 		if errors.Is(err, application.ErrCreatorNeverGiven) {
@@ -375,7 +392,12 @@ func (s *HTTPServer) handleFetchCredential(w http.ResponseWriter, r *http.Reques
 		}
 		if errors.Is(err, application.ErrSSHAuthorityUnavailable) || errors.Is(err, application.ErrAuditUnavailable) {
 			log.Printf("password-vault: fetch-credential: %v", err)
-			http.Error(w, "no certificate could be delivered: try again shortly", http.StatusServiceUnavailable)
+			http.Error(w, "nothing could be delivered: try again shortly", http.StatusServiceUnavailable)
+			return
+		}
+		if code := sessionAccountRefusal(err); code != "" {
+			log.Printf("password-vault: fetch-credential: %v", err)
+			writeRefusal(w, http.StatusConflict, code, "no account could be created for the session: the log of the Vault says why")
 			return
 		}
 		if errors.Is(err, application.ErrSSHPublicKeyRequired) {
@@ -1176,7 +1198,23 @@ const (
 	RefusalRefused         = "refused"
 	// Of fetch-credential (ADR-0226): the account has no stored secret, only certificates.
 	RefusalSSHPublicKeyRequired = "ssh_public_key_required"
+	// Of fetch-credential, for an account that makes one for each session (ADR-0240).
+	RefusalSessionAccountFailed  = "session_account_failed"
+	RefusalSessionAccountPending = "session_accounts_pending" // too many could not be removed
+	RefusalSessionEnded          = "session_ended"
 )
+
+func sessionAccountRefusal(err error) string {
+	switch {
+	case errors.Is(err, domain.ErrTooManyRemovals):
+		return RefusalSessionAccountPending
+	case errors.Is(err, domain.ErrSessionEnded):
+		return RefusalSessionEnded
+	case errors.Is(err, application.ErrSessionAccount):
+		return RefusalSessionAccountFailed
+	}
+	return ""
+}
 
 // writeRefusal answers status with {"code": code, "error": message}.
 func writeRefusal(w http.ResponseWriter, status int, code, message string) {

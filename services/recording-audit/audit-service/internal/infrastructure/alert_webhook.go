@@ -106,6 +106,8 @@ func alertText(e domain.Event) string {
 	switch e.Action {
 	case "vault.rotation_overdue":
 		return fmt.Sprintf("OpenBastion alert: the scheduled rotation of account %s keeps failing; its secret is older than its rotation policy (audit event %s).", res, id)
+	case "vault.database_account_stuck":
+		return fmt.Sprintf("OpenBastion alert: an account made for a past session cannot be removed from the database of account %s (audit event %s).", res, id)
 	case "auth.directory_resync_failed":
 		return fmt.Sprintf("OpenBastion alert: the accounts of directory %s are no longer kept up to date: a departure there has no effect here until the next login (audit event %s).", res, id)
 	case "audit.export_failing":

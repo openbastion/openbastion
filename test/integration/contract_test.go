@@ -33,15 +33,16 @@ type contractPair struct {
 
 // Reasons used more than once.
 const (
-	whyContext     = "RequestContext is not carried: the caller is the certificate's (ADR-0010), the actor is a flat field"
-	whyActor       = "context.actor_user_id, flattened"
-	whyTTL         = "a duration rather than an absolute expires_at: the callee's clock decides the end"
-	whyExpiresAt   = "carried as ttl_seconds"
-	whyNoClipboard = "SSH has no clipboard channel (ADR-0096): the Broker sends false, the SSH proxy has nothing to read"
-	whyNoScreen    = "SSH has no screen (ADR-0132): the Broker sends no screen choice, the SSH proxy has nothing to read"
-	whySignature   = "the chain signs every event itself (HMAC, ADR-0027); an emitter's signature is not carried"
-	whyDetails     = "details carries optional metadata (ADR-0068); this emitter has none to add"
-	whyEventTime   = "the event's time stays in the chain; the emitter needs only the id"
+	whyContext          = "RequestContext is not carried: the caller is the certificate's (ADR-0010), the actor is a flat field"
+	whyActor            = "context.actor_user_id, flattened"
+	whyTTL              = "a duration rather than an absolute expires_at: the callee's clock decides the end"
+	whyNoSessionAccount = "the Broker does not open a session with an account made for it yet (ADR-0240, increment c)"
+	whyExpiresAt        = "carried as ttl_seconds"
+	whyNoClipboard      = "SSH has no clipboard channel (ADR-0096): the Broker sends false, the SSH proxy has nothing to read"
+	whyNoScreen         = "SSH has no screen (ADR-0132): the Broker sends no screen choice, the SSH proxy has nothing to read"
+	whySignature        = "the chain signs every event itself (HMAC, ADR-0027); an emitter's signature is not carried"
+	whyDetails          = "details carries optional metadata (ADR-0068); this emitter has none to add"
+	whyEventTime        = "the event's time stays in the chain; the emitter needs only the id"
 )
 
 var contractPairs = []contractPair{
@@ -56,7 +57,7 @@ var contractPairs = []contractPair{
 	{"services/vault/password-vault/internal/interfaces/http.go", "authorizeScopeRequest", "proto/vault/v1/vault.proto", "AuthorizeScopeRequest",
 		map[string]string{"ttl_seconds": whyTTL}, map[string]string{"context": whyContext, "expires_at": whyExpiresAt}},
 	{"services/access/session-broker/internal/infrastructure/vault_client.go", "authorizeScopeRequestBody", "proto/vault/v1/vault.proto", "AuthorizeScopeRequest",
-		map[string]string{"ttl_seconds": whyTTL}, map[string]string{"context": whyContext, "expires_at": whyExpiresAt}},
+		map[string]string{"ttl_seconds": whyTTL}, map[string]string{"context": whyContext, "expires_at": whyExpiresAt, "operator_id": whyNoSessionAccount, "session_ends_at": whyNoSessionAccount}},
 	{"services/vault/password-vault/internal/interfaces/http.go", "authorizeScopeResponse", "proto/vault/v1/vault.proto", "AuthorizeScopeResponse", nil, nil},
 	{"services/access/session-broker/internal/infrastructure/vault_client.go", "authorizeScopeResponseBody", "proto/vault/v1/vault.proto", "AuthorizeScopeResponse", nil, nil},
 	{"services/vault/password-vault/internal/interfaces/http.go", "fetchCredentialRequest", "proto/vault/v1/vault.proto", "FetchCredentialRequest", nil, nil},

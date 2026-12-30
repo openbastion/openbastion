@@ -24,7 +24,8 @@ func creators(t *testing.T) (PostgresCreators, application.CreatorTarget) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return PostgresCreators{Roots: s.Roots, Policy: policy}, application.CreatorTarget{Host: s.Addr, TLSCertificateSHA256: s.Fingerprint, ServerName: pgtest.ServerName,
+	nothing := func(_ context.Context, roles []string) ([]string, error) { return roles, nil }
+	return PostgresCreators{Roots: s.Roots, Policy: policy, Unknown: nothing}, application.CreatorTarget{Host: s.Addr, TLSCertificateSHA256: s.Fingerprint, ServerName: pgtest.ServerName,
 		Database: "postgres", Creator: "maker", Profile: "app_ro"}
 }
 

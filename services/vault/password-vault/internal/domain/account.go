@@ -188,6 +188,12 @@ type ScopeGrant struct {
 	ProxyServiceID      string
 	ExpiresAt           time.Time
 	Consumed            bool
+
+	// For an account that makes one for each session (ADR-0240): whose the session is, when it ends,
+	// and whether it has. Empty for any other.
+	OperatorID    string
+	SessionEndsAt time.Time
+	SessionEnded  bool
 }
 
 // AccountSummary is what an operator may know of an account it can open a session on

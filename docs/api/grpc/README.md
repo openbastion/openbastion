@@ -393,6 +393,9 @@ message AuthorizeScopeRequest {
   string privileged_account_id = 3;
   string proxy_service_id = 4;     // identité mTLS du proxy autorisé à échanger ce scope
   google.protobuf.Timestamp expires_at = 5;
+  // Exigés pour un compte qui en crée un par session (ADR-0240) ; ignorés pour tout autre.
+  string operator_id = 6;          // à qui est la session
+  google.protobuf.Timestamp session_ends_at = 7; // quand elle finit : le compte créé ne lui survit pas
 }
 
 message AuthorizeScopeResponse {
@@ -402,8 +405,14 @@ message AuthorizeScopeResponse {
 
 // Un refus d'AuthorizeScope porte un code stable (ADR-0042) — en HTTP/JSON, le corps
 // {"code": …, "error": …} : "no_pinned_host_key" (409, SSH/ADR-0039), "no_pinned_tls_pin"
-// (409, VNC/RDP/ADR-0071), "creator_never_given" (409, ADR-0240) ou "refused" (403). Le code est le contrat ; le texte
-// ne l'est pas, et ne va jamais jusqu'à un client.
+// (409, VNC/RDP/ADR-0071), "creator_never_given" ou "session_ended" (409, ADR-0240), ou "refused" (403). Le code est le
+// contrat ; le texte ne l'est pas, et ne va jamais jusqu'à un client.
+//
+// Pour un compte qui en crée un par session (ADR-0240), FetchCredential crée ce compte avant de répondre : target_user
+// et credential_material sont les siens, jamais ceux du créateur. Ses refus (409) portent aussi un code :
+// "session_account_failed" (rien n'est ouvert ; le journal du Vault dit pourquoi), "session_accounts_pending" (dix
+// comptes de ce créateur attendent leur suppression) et "session_ended". La fin de la session arrive par
+// /vault/v1/rotate-after-use (`sessionId`), qui la note avant de répondre : le Broker la redit jusqu'au 200.
 
 message FetchCredentialRequest {
   string scope_token = 1;          // émis par AuthorizeScope, à usage unique
@@ -646,7 +655,7 @@ message EmitEventResponse {
 
 Les détails sont des métadonnées bornées (clé `a-z`, chiffres, `_` et `.` ; valeur UTF-8 sans contrôle, 256 octets au plus ; 16 entrées). Ils sont persistés et archivés avec l'événement. Leur première émission fait passer la chaîne au hash v4 ; les événements suivants restent en v4, tandis que les anciens hashes v1 à v3 restent vérifiables. Pour ADR-0067, le Broker y place la référence `ticket`, jamais un secret.
 
-**Alertes poussées (ADR-0045).** Le contrat d'`EmitEvent` ne change pas. Après l'écriture, un événement dont le couple (action, émetteur du certificat) est une alerte déclarée — aujourd'hui `vault.rotation_overdue` écrit par `password-vault`, `session.reevaluation_unavailable` écrit par `session-broker`, `auth.directory_resync_failed` écrit par `authentication` et `audit.export_failing` écrit par l'Audit Service lui-même — est poussé par l'Audit Service vers `ALERT_NOTIFY_URL`, hors de la requête : la réponse n'attend pas le canal et n'en dit rien. Le même événement écrit par un autre émetteur est enregistré et n'est pas poussé. Le message sortant est décrit dans `docs/administration/notifications.md` ; ce n'est pas un contrat gRPC.
+**Alertes poussées (ADR-0045).** Le contrat d'`EmitEvent` ne change pas. Après l'écriture, un événement dont le couple (action, émetteur du certificat) est une alerte déclarée — aujourd'hui `vault.rotation_overdue` et `vault.database_account_stuck` écrits par `password-vault`, `session.reevaluation_unavailable` écrit par `session-broker`, `auth.directory_resync_failed` écrit par `authentication` et `audit.export_failing` écrit par l'Audit Service lui-même — est poussé par l'Audit Service vers `ALERT_NOTIFY_URL`, hors de la requête : la réponse n'attend pas le canal et n'en dit rien. Le même événement écrit par un autre émetteur est enregistré et n'est pas poussé. Le message sortant est décrit dans `docs/administration/notifications.md` ; ce n'est pas un contrat gRPC.
 
 ## 8. Broker/Gateway/Workflow Service → Authorization Service — `Authorization`
 
