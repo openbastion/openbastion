@@ -82,14 +82,14 @@ func (q *questions) user(ctx context.Context, id string) *answer {
 }
 
 // account asks whether the account exists and is enabled: the Vault says "not found" of both. An
-// account whose pin was withdrawn exists: connect says so itself.
+// account whose pin was withdrawn, or that no session opens with, exists: connect says so itself.
 func (q *questions) account(ctx context.Context, id string) *answer {
 	return q.ask(ctx, "password-vault", id, func(ctx context.Context, a *answer) error {
 		_, _, err := q.s.accounts.CheckAccount(ctx, id)
 		switch {
 		case errors.Is(err, domain.ErrAccountNotFound):
 			return nil
-		case err == nil, errors.Is(err, domain.ErrAccountNotPinned), errors.Is(err, domain.ErrAccountTLSNotPinned), errors.Is(err, domain.ErrUnsupportedProtocol):
+		case err == nil, errors.Is(err, domain.ErrAccountNotPinned), errors.Is(err, domain.ErrAccountTLSNotPinned), errors.Is(err, domain.ErrAccountCreator), errors.Is(err, domain.ErrUnsupportedProtocol):
 			a.yes = true
 			return nil
 		}

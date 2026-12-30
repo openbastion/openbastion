@@ -4797,10 +4797,10 @@ paths:
       tags: [vault]
       summary: Fait d'un compte PostgreSQL le créateur d'un compte par session (ADR-0240)
       description: >
-        **En cours de construction** : éteint par défaut (`DATABASE_PER_SESSION_ACCOUNTS`), et un compte
-        `per_session` n'ouvre encore aucune session. Le Vault demande d'abord à la base si le compte et
-        son profil ont les droits qu'il faut, et pas davantage. Le compte n'est plus jamais donné à une
-        session et ne redevient pas `shared`. Rappeler la route change le profil. Réservé à
+        Éteint par défaut (`DATABASE_PER_SESSION_ACCOUNTS`). Le Vault demande d'abord à la base si le
+        compte et son profil ont les droits qu'il faut, et pas davantage. Le compte n'est plus jamais
+        donné à une session, qui reçoit un compte créé pour elle, et ne redevient pas `shared`. Tout autre
+        enregistrement du même utilisateur sur le même serveur n'ouvre plus de session (`409`). Rappeler la route change le profil. Réservé à
         l'administrateur du compte (`vault:account:database-identity`), audité avant persistance
         (`vault.database_identity_set`) ; l'identité et les rôles viennent du jeton vérifié.
       requestBody:
@@ -6262,7 +6262,7 @@ components:
         proxyEndpoint: { type: string, example: "db.bastion.example.com:15432", description: "À joindre en TLS, nom vérifié (sslmode=verify-full pour psql, --ssl-mode=VERIFY_IDENTITY pour mysql)" }
         ticket: { type: string, description: "À usage unique, à donner comme mot de passe" }
         expiresAt: { type: string, format: date-time, description: "Fin du ticket, pas de la session" }
-        databaseUser: { type: string, description: "Le rôle ou l'utilisateur du compte ; un autre est refusé" }
+        databaseUser: { type: string, description: "Le rôle ou l'utilisateur du compte, ou le profil d'un compte `per_session` (ADR-0240) ; un autre est refusé" }
         databaseName: { type: string, description: "La base du compte ; pour Redis, son numéro" }
 
     ScreenAttach:
@@ -6385,7 +6385,8 @@ components:
             closed, revoked, expired, recording_lost, unavailable, target_lost,
             malformed_message, too_many_connections, audit_unavailable, proxy_stopping ; à l'ouverture :
             pin_missing, pin_mismatch, tls_required, target_auth_failed, target_auth_method,
-            target_unreachable, target_refused, account_too_powerful, target_error ; de la Gateway : unsupported, ticket_invalid, rate_limited,
+            target_unreachable, target_refused, account_too_powerful, target_error,
+            session_account_failed, session_accounts_pending, session_accounts_limit (ADR-0240) ; de la Gateway : unsupported, ticket_invalid, rate_limited,
             proxy_unavailable. Un code inconnu se lit comme une fin.
 
     SFTPAttach:
@@ -6775,6 +6776,7 @@ components:
             databaseMode: { type: string, enum: [read_only, read_write], description: "Compte de base de données seulement (ADR-0237) : ce que ses sessions peuvent faire ; read_only à la création" }
             databaseIdentity: { type: string, enum: [shared, per_session], description: "Compte de base de données seulement (ADR-0240) : `shared`, ses sessions utilisent le compte lui-même ; `per_session`, il crée un compte pour chacune" }
             databaseProfile: { type: string, description: "Compte `per_session` : le rôle PostgreSQL dont chaque compte créé reçoit les droits" }
+            sessionRefusal: { type: string, enum: [creator_never_given], readOnly: true, description: "Rendu par `GET /vault/accounts/{accountId}` seulement (ADR-0240) : aucune session ne s'ouvre avec ce compte, qui sert à en créer d'autres ; absent : rien ne s'y oppose de ce côté" }
             kerberos:
               $ref: "#/components/schemas/KerberosSettings"
               description: Compte RDP seulement (ADR-0100) ; absent, NTLMv2. Posé, Kerberos seul, sans repli vers NTLM.

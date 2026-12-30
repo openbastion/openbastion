@@ -243,6 +243,7 @@ func TestCreateOnBehalf_Refusals(t *testing.T) {
 			func(in *application.OnBehalfInput) { in.OnBehalfOf = "u_noright" }, application.ErrBeneficiaryNotEligible, "beneficiary_no_right"},
 		{"no such account", func(f *launchFixture) { f.accounts.checkErr = domain.ErrAccountNotFound }, nil, domain.ErrAccountNotFound, "account_refused"},
 		{"not pinned", func(f *launchFixture) { f.accounts.checkErr = domain.ErrAccountNotPinned }, nil, domain.ErrAccountNotPinned, "account_refused"},
+		{"a creator", func(f *launchFixture) { f.accounts.checkErr = domain.ErrAccountCreator }, nil, domain.ErrAccountCreator, "account_refused"},
 		{"no certificate", func(f *launchFixture) { f.accounts.checkErr = domain.ErrAccountTLSNotPinned }, nil, domain.ErrAccountTLSNotPinned, "account_refused"},
 		{"another protocol", func(f *launchFixture) { f.accounts.protocol = "vnc" }, nil, domain.ErrProtocolMismatch, "protocol_mismatch"},
 		{"the administrator would approve", func(f *launchFixture) {

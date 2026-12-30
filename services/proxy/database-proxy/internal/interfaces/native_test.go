@@ -57,6 +57,7 @@ func (w withPostgreSQL) Run() int { return pgtest.Main(w.m, &target) }
 type nativePlatform struct {
 	*platform
 	user, mode, fingerprint string
+	clientUser              string             // of an account made for the session
 	other                   *proxycore.Fetched // an account of another engine
 }
 
@@ -66,7 +67,7 @@ func (p *nativePlatform) FetchCredential(context.Context, string, string) (proxy
 		fetched.Material, fetched.DatabaseMode = bytes.Clone(fetched.Material), p.mode
 		return fetched, nil
 	}
-	return proxycore.Fetched{Type: "password", Material: []byte(canary), TargetHost: target.Addr, TargetUser: p.user, TargetDatabase: "postgres", DatabaseMode: p.mode,
+	return proxycore.Fetched{Type: "password", Material: []byte(canary), TargetHost: target.Addr, TargetUser: p.user, ClientUser: p.clientUser, TargetDatabase: "postgres", DatabaseMode: p.mode,
 		TLSCertificateSHA256: p.fingerprint, TargetDomain: pgtest.ServerName}, nil
 }
 
@@ -337,6 +338,21 @@ func TestNative_PsqlReadsAndNothingItRunsIsUnrecorded(t *testing.T) {
 	}
 	if _, err := os.Stat(program); err == nil {
 		t.Fatal("the target ran a program")
+	}
+}
+
+// ADR-0240: the role of the session has a name nobody could have known. The client says the profile, and
+// only that.
+func TestNative_AnAccountMadeForTheSessionIsAskedByItsProfile(t *testing.T) {
+	r := newNativeRig(t, "read_only")
+	role := r.p.user
+	r.p.clientUser, r.p.user = role, role // as r.psql says it
+	if out, err := r.psql(r.ticket("s1"), "SELECT session_user;"); err != nil || !strings.Contains(out, role) {
+		t.Fatalf("%v: %s", err, out)
+	}
+	r.p.clientUser = "app_ro" // r.psql now says the role itself
+	if out, err := r.psql(r.ticket("s1"), "SELECT 1;"); err == nil || !strings.Contains(out, "another user") || strings.Contains(out, "app_ro") {
+		t.Fatalf("by the name of the role: %v, %s", err, out)
 	}
 }
 

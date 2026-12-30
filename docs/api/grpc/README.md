@@ -411,7 +411,9 @@ message AuthorizeScopeResponse {
 // Pour un compte qui en crée un par session (ADR-0240), FetchCredential crée ce compte avant de répondre : target_user
 // et credential_material sont les siens, jamais ceux du créateur. Ses refus (409) portent aussi un code :
 // "session_account_failed" (rien n'est ouvert ; le journal du Vault dit pourquoi), "session_accounts_pending" (dix
-// comptes de ce créateur attendent leur suppression) et "session_ended". La fin de la session arrive par
+// comptes de ce créateur attendent leur suppression), "session_accounts_limit" (la session a déjà ouvert 50 connexions) et
+// "session_ended". client_user est le nom qu'un client natif donne, le profil : target_user, tiré au sort, ne peut pas être connu d'avance.
+// La fin de la session arrive par
 // /vault/v1/rotate-after-use (`sessionId`), qui la note avant de répondre : le Broker la redit jusqu'au 200.
 
 message FetchCredentialRequest {
@@ -435,6 +437,7 @@ message FetchCredentialResponse {
   string database_name = 12;       // la base qu'un compte postgresql, mysql, mongodb ou sqlserver ouvre, ou son numéro pour redis (ADR-0237)
   string database_mode = 13;       // "read_only" ou "read_write"
   KubernetesTarget kubernetes = 14; // compte "kubernetes" seulement (ADR-0238)
+  string client_user = 15;         // nom qu'un client natif donne quand target_user a été créé pour sa session (ADR-0240) ; vide : target_user
 }
 
 // La seule chose qu'une session d'un compte "kubernetes" ouvre, et comment son cluster se prouve (ADR-0238).

@@ -168,11 +168,14 @@ func (s *VaultService) SetHostKey(ctx context.Context, actorID string, actorRole
 // Delivered is what the Vault hands a protocol proxy for one session: secret plus target identity.
 // SSH uses HostKey; VNC/RDP use TargetUser, TLSCertificateSHA256 and TargetDomain (ADR-0071).
 type Delivered struct {
-	Type                 string
-	Material             []byte
-	TargetHost           string
-	HostKey              string
-	TargetUser           string
+	Type       string
+	Material   []byte
+	TargetHost string
+	HostKey    string
+	TargetUser string
+	// ClientUser is the name a native client gives when it cannot know TargetUser, made for its session
+	// (ADR-0240): the profile. Empty: TargetUser.
+	ClientUser           string
 	TLSCertificateSHA256 string
 	TargetDomain         string
 	// DatabaseName and DatabaseMode of an account that opens a database (ADR-0237).

@@ -26,14 +26,20 @@ func (s *InMemoryStore) ReserveSessionAccount(_ context.Context, scopeToken stri
 	if g.SessionEnded {
 		return domain.ErrSessionEnded
 	}
-	failing := 0
+	failing, made := 0, 0
 	for _, other := range s.made {
+		if other.SessionID == a.SessionID {
+			made++
+		}
 		if other.AccountID == a.AccountID && other.State == domain.SessionAccountRemoving && other.LastError != "" {
 			failing++
 		}
 	}
 	if failing >= domain.MaxPendingRemovals {
 		return domain.ErrTooManyRemovals
+	}
+	if made >= domain.MaxAccountsPerSession {
+		return domain.ErrTooManySessionAccounts
 	}
 	kept := &sessionAccount{SessionAccount: *a, next: time.Now().Add(domain.SessionAccountLease)}
 	kept.State = domain.SessionAccountCreating

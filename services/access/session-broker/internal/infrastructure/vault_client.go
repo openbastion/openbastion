@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/openbastion/openbastion/services/access/session-broker/internal/application"
 	"github.com/openbastion/openbastion/services/access/session-broker/internal/domain"
 )
 
@@ -28,6 +29,9 @@ type authorizeScopeRequestBody struct {
 	PrivilegedAccountID string `json:"privileged_account_id"`
 	ProxyServiceID      string `json:"proxy_service_id"`
 	TTLSeconds          int    `json:"ttl_seconds"`
+	// Of an account that makes one for each session (ADR-0240).
+	OperatorID    string     `json:"operator_id,omitempty"`
+	SessionEndsAt *time.Time `json:"session_ends_at,omitempty"`
 }
 
 type authorizeScopeResponseBody struct {
@@ -35,11 +39,12 @@ type authorizeScopeResponseBody struct {
 	ExpiresAt  time.Time `json:"expires_at"`
 }
 
-func (c *VaultAuthorizationHTTPClient) AuthorizeScope(ctx context.Context, sessionID, accountID, proxyServiceID string, ttl time.Duration) (string, time.Time, error) {
-	body, _ := json.Marshal(authorizeScopeRequestBody{
-		SessionID: sessionID, PrivilegedAccountID: accountID,
-		ProxyServiceID: proxyServiceID, TTLSeconds: int(ttl.Seconds()),
-	})
+func (c *VaultAuthorizationHTTPClient) AuthorizeScope(ctx context.Context, in application.ScopeRequest) (string, time.Time, error) {
+	asked := authorizeScopeRequestBody{SessionID: in.SessionID, PrivilegedAccountID: in.AccountID, ProxyServiceID: in.ProxyServiceID, TTLSeconds: int(in.TTL.Seconds()), OperatorID: in.OperatorID}
+	if !in.SessionEndsAt.IsZero() {
+		asked.SessionEndsAt = &in.SessionEndsAt
+	}
+	body, _ := json.Marshal(asked)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/vault/v1/authorize-scope", bytes.NewReader(body))
 	if err != nil {
 		return "", time.Time{}, err
@@ -66,6 +71,9 @@ func (c *VaultAuthorizationHTTPClient) AuthorizeScope(ctx context.Context, sessi
 		}
 		if resp.StatusCode == http.StatusConflict && refusal.Code == "creator_never_given" {
 			return "", time.Time{}, domain.ErrAccountCreator
+		}
+		if resp.StatusCode == http.StatusConflict && refusal.Code == "session_ended" {
+			return "", time.Time{}, fmt.Errorf("%w: the session is over", domain.ErrConflict)
 		}
 		return "", time.Time{}, fmt.Errorf("authorize-scope: status %d (%s)", resp.StatusCode, refusal.Code)
 	}

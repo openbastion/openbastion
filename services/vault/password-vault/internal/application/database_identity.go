@@ -148,6 +148,19 @@ func (s *VaultService) checkCreator(ctx context.Context, actorID string, a *doma
 
 // refuseCreator is asked before the secret of a goes anywhere: a creator is given to nobody, neither
 // under its own record nor under another one of the same user on the same server (ADR-0240 §6).
+// OpensNoSession says whether no session can open with a, whoever asks: so that a request is refused
+// before anybody approves it. The scope is refused all the same.
+func (s *VaultService) OpensNoSession(ctx context.Context, a *domain.PrivilegedAccount) (bool, error) {
+	if a.DatabaseIdentity == domain.DatabasePerSession && s.creators != nil {
+		return false, nil
+	}
+	err := s.refuseCreator(ctx, a)
+	if errors.Is(err, ErrCreatorNeverGiven) {
+		return true, nil
+	}
+	return false, err
+}
+
 func (s *VaultService) refuseCreator(ctx context.Context, a *domain.PrivilegedAccount) error {
 	if a.Protocol != domain.ProtocolPostgreSQL {
 		return nil

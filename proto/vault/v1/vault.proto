@@ -83,6 +83,7 @@ message FetchCredentialResponse {
   string database_name = 12;       // la base qu'un compte postgresql, mysql, redis, mongodb ou sqlserver ouvre (ADR-0237) ; vide pour tout autre
   string database_mode = 13;       // "read_only" ou "read_write" : ce que la session peut y faire
   KubernetesTarget kubernetes = 14; // compte "kubernetes" seulement (ADR-0238)
+  string client_user = 15;         // le nom qu'un client natif donne quand target_user a été créé pour sa session (ADR-0240) : le profil ; vide : target_user
 }
 
 // La seule chose qu'une session d'un compte "kubernetes" ouvre, et comment son cluster se prouve (ADR-0238).

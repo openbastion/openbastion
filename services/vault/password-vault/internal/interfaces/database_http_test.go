@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/application"
+	"github.com/openbastion/openbastion/services/vault/password-vault/internal/domain"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/infrastructure"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/interfaces"
 )
@@ -52,6 +53,9 @@ func TestDatabaseAccount_OnTheWire(t *testing.T) {
 	call("GET", "accounts/db", "", 200, `"databaseIdentity":"shared"`)
 	const perSession = `{"databaseIdentity":"per_session","databaseProfile":"app_ro","actorId":"ann","actorRoles":["admin"]}`
 	call("PUT", "accounts/db/database-identity", perSession, 409, "does not create database accounts")
+	if got := call("GET", "accounts/db", "", 200, ""); strings.Contains(got, "sessionRefusal") {
+		t.Errorf("a shared account: %s", got)
+	}
 	answer := &creatorAnswer{}
 	svc.WithPerSessionAccounts(answer, store)
 	call("POST", "accounts/db/database-identity", perSession, 405, "")
@@ -67,7 +71,17 @@ func TestDatabaseAccount_OnTheWire(t *testing.T) {
 	}
 	answer.err = nil
 	call("PUT", "accounts/db/database-identity", perSession, 200, `{"databaseIdentity":"per_session","databaseProfile":"app_ro"}`)
-	call("GET", "accounts/db", "", 200, `"databaseIdentity":"per_session","databaseProfile":"app_ro"`)
+	// It opens sessions now; another record of the same role opens none, and says so before it is asked.
+	if got := call("GET", "accounts/db", "", 200, `"databaseIdentity":"per_session","databaseProfile":"app_ro"`); strings.Contains(got, "sessionRefusal") {
+		t.Errorf("an account that makes one for each session: %s", got)
+	}
+	call("POST", "onboard-account", strings.Replace(account(`,"databaseName":"sales"`), `"id":"db","name":"sales"`, `"id":"twin","name":"twin"`, 1), 201, "")
+	call("GET", "accounts/twin", "", 200, `"sessionRefusal":"creator_never_given"`)
+	off := httptest.NewRecorder() // a Vault that makes no accounts
+	interfaces.NewHTTPServer(application.NewVaultService(store, store, store, kms, allowAll{})).Routes().ServeHTTP(off, httptest.NewRequest("GET", "/vault/v1/accounts/db", nil))
+	if !strings.Contains(off.Body.String(), `"sessionRefusal":"creator_never_given"`) {
+		t.Errorf("with the option off: %s", off.Body)
+	}
 	call("POST", "authorize-scope", `{"session_id":"s2","privileged_account_id":"db","proxy_service_id":"database-proxy","ttl_seconds":60}`, 409, `"code":"creator_never_given"`)
 
 	// With whose session it is and when it ends, an account is made for it (ADR-0240).
@@ -82,6 +96,9 @@ func TestDatabaseAccount_OnTheWire(t *testing.T) {
 	later := time.Now().Add(time.Hour).Format(time.RFC3339Nano)
 	open("s3", "2020-01-01T00:00:00Z", 409, `"code":"session_ended"`)
 	made := call("POST", "fetch-credential", open("s3", later, 200, "scope_"), 200, `"target_user":"ob_`)
+	if !strings.Contains(made, `"client_user":"app_ro"`) {
+		t.Errorf("what a native client says is missing: %s", made)
+	}
 	if strings.Contains(made, `"cHc="`) || strings.Contains(made, "reader") {
 		t.Errorf("the creator went out: %s", made)
 	}
@@ -91,6 +108,11 @@ func TestDatabaseAccount_OnTheWire(t *testing.T) {
 		t.Errorf("removed %v", answer.removed)
 	}
 	call("POST", "fetch-credential", ended, 409, `"code":"session_ended"`)
+	for range domain.MaxAccountsPerSession {
+		call("POST", "fetch-credential", open("s5", later, 200, "scope_"), 200, `"target_user":"ob_`)
+	}
+	call("POST", "fetch-credential", open("s5", later, 200, "scope_"), 409, `"code":"session_accounts_limit"`)
+	call("POST", "fetch-credential", open("s6", later, 200, "scope_"), 200, `"target_user":"ob_`) // another session is not held
 	answer.err = errors.New("dial 10.0.0.7: refused")
 	if got := call("POST", "fetch-credential", open("s4", later, 200, "scope_"), 409, `"code":"session_account_failed"`); strings.Contains(got, "10.0.0.7") {
 		t.Errorf("the text of the target reached the proxy: %s", got)

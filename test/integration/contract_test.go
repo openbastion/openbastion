@@ -33,16 +33,15 @@ type contractPair struct {
 
 // Reasons used more than once.
 const (
-	whyContext          = "RequestContext is not carried: the caller is the certificate's (ADR-0010), the actor is a flat field"
-	whyActor            = "context.actor_user_id, flattened"
-	whyTTL              = "a duration rather than an absolute expires_at: the callee's clock decides the end"
-	whyNoSessionAccount = "the Broker does not open a session with an account made for it yet (ADR-0240, increment c)"
-	whyExpiresAt        = "carried as ttl_seconds"
-	whyNoClipboard      = "SSH has no clipboard channel (ADR-0096): the Broker sends false, the SSH proxy has nothing to read"
-	whyNoScreen         = "SSH has no screen (ADR-0132): the Broker sends no screen choice, the SSH proxy has nothing to read"
-	whySignature        = "the chain signs every event itself (HMAC, ADR-0027); an emitter's signature is not carried"
-	whyDetails          = "details carries optional metadata (ADR-0068); this emitter has none to add"
-	whyEventTime        = "the event's time stays in the chain; the emitter needs only the id"
+	whyContext     = "RequestContext is not carried: the caller is the certificate's (ADR-0010), the actor is a flat field"
+	whyActor       = "context.actor_user_id, flattened"
+	whyTTL         = "a duration rather than an absolute expires_at: the callee's clock decides the end"
+	whyExpiresAt   = "carried as ttl_seconds"
+	whyNoClipboard = "SSH has no clipboard channel (ADR-0096): the Broker sends false, the SSH proxy has nothing to read"
+	whyNoScreen    = "SSH has no screen (ADR-0132): the Broker sends no screen choice, the SSH proxy has nothing to read"
+	whySignature   = "the chain signs every event itself (HMAC, ADR-0027); an emitter's signature is not carried"
+	whyDetails     = "details carries optional metadata (ADR-0068); this emitter has none to add"
+	whyEventTime   = "the event's time stays in the chain; the emitter needs only the id"
 )
 
 var contractPairs = []contractPair{
@@ -57,7 +56,7 @@ var contractPairs = []contractPair{
 	{"services/vault/password-vault/internal/interfaces/http.go", "authorizeScopeRequest", "proto/vault/v1/vault.proto", "AuthorizeScopeRequest",
 		map[string]string{"ttl_seconds": whyTTL}, map[string]string{"context": whyContext, "expires_at": whyExpiresAt}},
 	{"services/access/session-broker/internal/infrastructure/vault_client.go", "authorizeScopeRequestBody", "proto/vault/v1/vault.proto", "AuthorizeScopeRequest",
-		map[string]string{"ttl_seconds": whyTTL}, map[string]string{"context": whyContext, "expires_at": whyExpiresAt, "operator_id": whyNoSessionAccount, "session_ends_at": whyNoSessionAccount}},
+		map[string]string{"ttl_seconds": whyTTL}, map[string]string{"context": whyContext, "expires_at": whyExpiresAt}},
 	{"services/vault/password-vault/internal/interfaces/http.go", "authorizeScopeResponse", "proto/vault/v1/vault.proto", "AuthorizeScopeResponse", nil, nil},
 	{"services/access/session-broker/internal/infrastructure/vault_client.go", "authorizeScopeResponseBody", "proto/vault/v1/vault.proto", "AuthorizeScopeResponse", nil, nil},
 	{"services/vault/password-vault/internal/interfaces/http.go", "fetchCredentialRequest", "proto/vault/v1/vault.proto", "FetchCredentialRequest", nil, nil},
@@ -124,7 +123,7 @@ var contractPairs = []contractPair{
 		nil, map[string]string{"ssh_public_key": "a cluster takes a service account token (ADR-0238)"}},
 	{"services/proxy/kubernetes-proxy/internal/infrastructure/vault_client.go", "fetchCredentialResponseBody", "proto/vault/v1/vault.proto", "FetchCredentialResponse",
 		nil, map[string]string{"valid_until": "the material is good for one connection; the scope's end was checked when it was redeemed", "host_key": "a cluster is known by its authority and its name",
-			"kerberos_realm": whyKerberosRDP, "kerberos_kdcs": whyKerberosRDP, "windows_logon_domain": whyKerberosRDP, "database_name": whyDatabase, "database_mode": whyDatabase,
+			"kerberos_realm": whyKerberosRDP, "kerberos_kdcs": whyKerberosRDP, "windows_logon_domain": whyKerberosRDP, "database_name": whyDatabase, "database_mode": whyDatabase, "client_user": whyDatabase,
 			"tls_certificate_sha256": "a cluster is known by its authority and its name", "target_domain": "idem"}},
 	{"services/proxy/kubernetes-proxy/internal/infrastructure/recorder_client.go", "wireEntry", "proto/recording/v1/recording.proto", "CommandEntry",
 		nil, map[string]string{"kind": whyDatabase, "statement": whyDatabase, "outcome": whyDatabase}},
@@ -140,11 +139,11 @@ var contractPairs = []contractPair{
 	{"services/proxy/ssh-proxy/internal/infrastructure/vault_client.go", "fetchCredentialRequestBody", "proto/vault/v1/vault.proto", "FetchCredentialRequest", nil, nil},
 	{"services/proxy/ssh-proxy/internal/infrastructure/vault_client.go", "fetchCredentialResponseBody", "proto/vault/v1/vault.proto", "FetchCredentialResponse",
 		nil, map[string]string{"kubernetes": whyKubernetes, "valid_until": "the material is good for one connection; the scope's end was checked when it was redeemed",
-			"kerberos_realm": whyKerberosRDP, "kerberos_kdcs": whyKerberosRDP, "windows_logon_domain": whyKerberosRDP, "database_name": whyDatabase, "database_mode": whyDatabase}},
+			"kerberos_realm": whyKerberosRDP, "kerberos_kdcs": whyKerberosRDP, "windows_logon_domain": whyKerberosRDP, "database_name": whyDatabase, "database_mode": whyDatabase, "client_user": whyDatabase}},
 	{"services/proxy/rdp-vnc-proxy/internal/infrastructure/vault_client.go", "fetchCredentialRequestBody", "proto/vault/v1/vault.proto", "FetchCredentialRequest",
 		nil, map[string]string{"ssh_public_key": "a screen target takes no SSH certificate (ADR-0226)"}},
 	{"services/proxy/rdp-vnc-proxy/internal/infrastructure/vault_client.go", "fetchCredentialResponseBody", "proto/vault/v1/vault.proto", "FetchCredentialResponse",
-		nil, map[string]string{"kubernetes": whyKubernetes, "database_name": whyDatabase, "database_mode": whyDatabase, "valid_until": "the material is good for one connection; the scope's end was checked when it was redeemed"}},
+		nil, map[string]string{"kubernetes": whyKubernetes, "database_name": whyDatabase, "database_mode": whyDatabase, "client_user": whyDatabase, "valid_until": "the material is good for one connection; the scope's end was checked when it was redeemed"}},
 	{"services/proxy/ssh-proxy/internal/infrastructure/audit_client.go", "emitEventRequestBody", "proto/audit/v1/audit.proto", "EmitEventRequest",
 		map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature}},
 	{"services/vault/password-vault/internal/infrastructure/audit_client.go", "emitEventRequestBody", "proto/audit/v1/audit.proto", "EmitEventRequest",

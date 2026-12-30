@@ -46,6 +46,13 @@ func TestAccountLookup_CheckAccount(t *testing.T) {
 	if err := check(http.StatusOK, `{"id":"vnc-1","protocol":"vnc","targetDomain":"vnc.example.test"}`); !errors.Is(err, domain.ErrAccountTLSNotPinned) {
 		t.Fatalf("VNC account without TLS pin: %v", err)
 	}
+	// ADR-0240: the Vault says that no session opens with the account; one that makes accounts opens.
+	if err := check(http.StatusOK, `{"protocol":"postgresql","tlsCertificateSha256":"c","targetDomain":"db","sessionRefusal":"creator_never_given"}`); !errors.Is(err, domain.ErrAccountCreator) {
+		t.Fatalf("a creator: %v", err)
+	}
+	if err := check(http.StatusOK, `{"protocol":"postgresql","tlsCertificateSha256":"c","targetDomain":"db","databaseIdentity":"per_session","databaseProfile":"app_ro"}`); err != nil {
+		t.Fatalf("an account that makes one for each session: %v", err)
+	}
 	if err := check(http.StatusOK, `{"id":"k","protocol":"kubernetes","kubernetes":{"certificateAuthority":"PEM","serverName":"kubernetes"}}`); err != nil || protocol != "kubernetes" {
 		t.Fatalf("a pinned cluster: protocol=%q err=%v", protocol, err)
 	}
@@ -91,7 +98,12 @@ func TestAccountLookup_GetDatabaseIdentity(t *testing.T) {
 	if role, database, err := client.GetDatabaseIdentity(context.Background(), "acc1"); err != nil || role != "app" || database != "shop" {
 		t.Fatalf("%q %q %v", role, database, err)
 	}
-	for _, answer = range []string{`{"username":"app"}`, `{"databaseName":"shop"}`, `[]`} {
+	// The name of a creator opens nothing: the profile is what a client says.
+	answer = `{"username":"maker","databaseName":"shop","databaseIdentity":"per_session","databaseProfile":"app_ro"}`
+	if role, database, err := client.GetDatabaseIdentity(context.Background(), "acc1"); err != nil || role != "app_ro" || database != "shop" {
+		t.Fatalf("%q %q %v", role, database, err)
+	}
+	for _, answer = range []string{`{"username":"maker","databaseName":"shop","databaseIdentity":"per_session"}`, `{"username":"app"}`, `{"databaseName":"shop"}`, `[]`} {
 		if _, _, err := client.GetDatabaseIdentity(context.Background(), "acc1"); err == nil {
 			t.Errorf("%s was taken", answer)
 		}

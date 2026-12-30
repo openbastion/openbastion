@@ -38,6 +38,17 @@ func (s *PostgresStore) ReserveSessionAccount(ctx context.Context, scopeToken st
 	if failing >= domain.MaxPendingRemovals {
 		return domain.ErrTooManyRemovals
 	}
+	// Those of one session are counted one at a time.
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('vault_session_accounts:' || $1, 0))`, a.SessionID); err != nil {
+		return err
+	}
+	var made int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM vault_session_accounts WHERE session_id = $1`, a.SessionID).Scan(&made); err != nil {
+		return err
+	}
+	if made >= domain.MaxAccountsPerSession {
+		return domain.ErrTooManySessionAccounts
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO vault_session_accounts (role, account_id, session_id, operator_id, profile, state, ends_at, next_attempt_at)
 		VALUES ($1, $2, $3, $4, $5, 'creating', $6, now() + $7 * interval '1 second')`,
 		a.Role, a.AccountID, a.SessionID, a.OperatorID, a.Profile, a.EndsAt, seconds(domain.SessionAccountLease)); err != nil {
