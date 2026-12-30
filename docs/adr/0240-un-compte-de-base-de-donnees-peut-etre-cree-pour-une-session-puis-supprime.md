@@ -152,3 +152,10 @@ Choix renversables :
 **Prouvé dans Chromium**, de l'Admin UI à un PostgreSQL 16 par processus réels sous mTLS (`TestSessionAccounts_InTheAdminUI`) : refus de la base expliqué, script de la page exécuté tel quel puis accepté, compte de session affiché, suppression bloquée par un objet d'une autre base, puis faite seule une fois l'objet retiré.
 
 **Limites** : pour un compte désactivé, la liste ne se lit que par l'API. Toujours pas éprouvé sur un vrai PostgreSQL 15, 17 ou 18.
+
+**Éprouvé sur d'autres versions, 30 décembre 2026** — sur de vrais serveurs PostgreSQL 15.20, 17.12 et 18.7, ce qui lève la limite dite aux incréments (a), (b) et (d).
+
+- **15 : refusé pour sa version**, au contrôle comme à l'ouverture, et aucun compte n'est créé. Sans la borne, le contrôle l'accepterait et la création échouerait sur `GRANT … WITH INHERIT`, que cette version ne connaît pas.
+- **17 et 18 : tout ce que fait la 16.** Mêmes 29 paires de créateur et de profil, création, suppression, suppression bloquée, huit créations à la fois ; puis, par processus réels sous mTLS, le Vault tué pendant la création et la suppression, et le parcours de l'API publique à la base. L'Admin UI a été parcourue une fois sur chacune.
+- **Trouvé, sans lien avec les comptes** : PostgreSQL 18 range les `NOT NULL` parmi les contraintes, et l'explorateur du workbench les montrait une seconde fois. Il ne les liste plus.
+- **En CI** : un job rejoue ces suites à chaque PR sur des images officielles fixées par empreinte, sauf l'Admin UI, qui reste jouée sur la 16.

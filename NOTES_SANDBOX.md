@@ -8762,3 +8762,13 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Contre-épreuve** : l'ancien gris fait échouer les deux (89 textes signalés dans le navigateur) ; l'ancien chevron seul en fait signaler un.
 - **Choix renversable** : la teinte, un cran sous le texte secondaire (`#52627A`), donc moins distincte de lui qu'avant.
 - **Non lu** : les fenêtres et menus ouverts, et les écrans du Broker sur des données réelles (il tourne ici sans base, ses listes répondent 503).
+
+## 30 décembre 2026 — Les comptes de session sont éprouvés sur PostgreSQL 15, 17 et 18 (ADR-0240)
+
+- **Sur de vrais serveurs** 15.20, 17.12 et 18.7 : la 15 est refusée pour sa version et rien n'y est créé ; la 17 et la 18 font tout ce que fait la 16, Vault tué en pleine création ou suppression compris. Aucune ligne du Vault n'a dû changer.
+- **Trouvé et corrigé** : sur PostgreSQL 18, l'explorateur du workbench listait chaque `NOT NULL` une seconde fois, comme contrainte.
+- **Contre-épreuve** : sans la borne de version, le contrôle accepte un compte de la 15 et la création échoue ensuite.
+- **Mesuré** : une ouverture attend son compte 24 ms en médiane sur la 17 comme sur la 18, 26 ms au plus sur 20, tout sur la même machine.
+- **CI** : job « PostgreSQL 15, 17 and 18 as targets », exigé par le contrôle PostgreSQL existant. `scripts/ci/fetch-postgres-test-servers.sh` copie les programmes des images officielles, fixées par empreinte : une nouvelle version mineure demande de changer l'empreinte.
+- **Non éprouvé** : la base d'OpenBastion elle-même reste sur la 16 ; seules les cibles changent de version ici.
+- **Connexion à Docker Hub** : les sept étapes de la CI utilisent `docker/login-action` v4.8.0, épinglée par empreinte, au lieu d'un script recopié (ADR-0047, précision du 30 décembre 2026).

@@ -38,3 +38,5 @@ Aucune porte automatique ne protège `main` : la vérification complète (`.agen
 - **Étiquettes (`@v7`) plutôt qu'empreintes** : une étiquette se déplace ; une action compromise atteindrait la CI sans changement du dépôt.
 - **Un seul job séquentiel** : plus simple, mais un échec de l'UI masquerait celui de PostgreSQL, et la durée serait la somme de tout.
 - **GitLab CI** (évoqué par l'arborescence initiale) : le dépôt est sur GitHub.
+
+**Précision, 30 décembre 2026** — la connexion à Docker Hub passe par `docker/login-action`, l'action officielle de Docker, à la demande de Bony Kiss. C'est la première action du workflow qui n'est pas maintenue par GitHub. Elle est épinglée par empreinte de commit comme les autres (v4.8.0) et suivie par Dependabot. Elle remplace le même script recopié dans sept étapes. Un identifiant absent fait toujours échouer le job, et la connexion est maintenant effacée du runner à la fin du job. Elle reçoit le jeton Docker Hub : un changement d'empreinte se relit avant d'être fusionné.

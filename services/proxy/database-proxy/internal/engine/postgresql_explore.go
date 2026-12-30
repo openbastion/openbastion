@@ -31,9 +31,10 @@ WHERE n.nspname` + eq + `$schema AND c.relname` + eq + `$relation AND a.attnum O
 FROM pg_catalog.pg_index x JOIN pg_catalog.pg_class i ON i.oid` + eq + `x.indexrelid JOIN pg_catalog.pg_class c ON c.oid` + eq + `x.indrelid JOIN pg_catalog.pg_namespace n ON n.oid` + eq + `c.relnamespace
 WHERE n.nspname` + eq + `$schema AND c.relname` + eq + `$relation ORDER BY i.relname`
 
+	// PostgreSQL 18 writes each NOT NULL down as a constraint: the columns already say it.
 	exploreConstraints = `SELECT k.conname AS name, pg_catalog.pg_get_constraintdef(k.oid) AS definition
 FROM pg_catalog.pg_constraint k JOIN pg_catalog.pg_class c ON c.oid` + eq + `k.conrelid JOIN pg_catalog.pg_namespace n ON n.oid` + eq + `c.relnamespace
-WHERE n.nspname` + eq + `$schema AND c.relname` + eq + `$relation ORDER BY k.conname`
+WHERE n.nspname` + eq + `$schema AND c.relname` + eq + `$relation AND k.contype OPERATOR(pg_catalog.<>) 'n'::"char" ORDER BY k.conname`
 )
 
 func (c *postgreSQL) Explore(r workbench.Request) string {
