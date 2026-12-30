@@ -1,49 +1,84 @@
 package main
 
 import (
+	"errors"
+	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
 
-func TestWaitWhileRefused(t *testing.T) {
-	closed, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	address := closed.Addr().String()
-	_ = closed.Close()
+// refusing fails its first calls as a refused connection does: the body closed, nothing sent.
+type refusing struct {
+	times, calls int
+	err          error
+}
 
-	opened := make(chan time.Time, 1)
-	go func() { // the peer takes connections a moment later
-		time.Sleep(500 * time.Millisecond)
-		l, err := net.Listen("tcp", address)
-		if err != nil {
-			t.Error(err)
-			opened <- time.Now()
-			return
+func (f *refusing) RoundTrip(req *http.Request) (*http.Response, error) {
+	f.calls++
+	if f.calls > f.times {
+		return http.DefaultTransport.RoundTrip(req)
+	}
+	if req.Body != nil {
+		_, _ = io.Copy(io.Discard, req.Body)
+		_ = req.Body.Close()
+	}
+	return nil, f.err
+}
+
+func TestARefusedConnectionIsTriedAgain(t *testing.T) {
+	var bodies []string
+	peer := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, string(raw))
+	}))
+	defer peer.Close()
+	refused := &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}
+	reset := &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.ECONNRESET)}
+	post := func(url string, f *refusing, limit time.Duration, body io.Reader) error {
+		c := &http.Client{Transport: &retryRefused{next: f, limit: limit}}
+		resp, err := c.Post(url, "application/json", body)
+		if err == nil {
+			_ = resp.Body.Close()
 		}
-		opened <- time.Now()
-		t.Cleanup(func() { _ = l.Close() })
-	}()
-	waitWhileRefused("https://"+address, 10*time.Second)
-	select {
-	case at := <-opened:
-		if time.Since(at) > 2*time.Second {
-			t.Fatalf("it waited %s after the peer opened", time.Since(at))
-		}
-	default:
-		t.Fatal("it did not wait for the peer")
+		return err
 	}
 
+	// Another instance refuses after a first one answered: each connection counts on its own.
+	f := &refusing{times: 2, err: refused}
+	if err := post(peer.URL, f, 5*time.Second, strings.NewReader("whole")); err != nil || f.calls != 3 {
+		t.Fatalf("%d calls: %v", f.calls, err)
+	}
+	if len(bodies) != 1 || bodies[0] != "whole" {
+		t.Fatalf("the peer read %q", bodies)
+	}
+
+	// Once something may have been sent, never twice.
+	f = &refusing{times: 1, err: reset}
+	if err := post(peer.URL, f, 5*time.Second, strings.NewReader("x")); !errors.Is(err, syscall.ECONNRESET) || f.calls != 1 {
+		t.Fatalf("%d calls after a reset: %v", f.calls, err)
+	}
+	// A body that cannot be read again is not sent truncated.
+	f = &refusing{times: 1, err: refused}
+	if err := post(peer.URL, f, 5*time.Second, io.MultiReader(strings.NewReader("x"))); err == nil || f.calls != 1 {
+		t.Fatalf("%d calls with a body read once: %v", f.calls, err)
+	}
+	// A peer that is not there is said, after the limit; one on a Unix socket at once.
+	f = &refusing{times: 1 << 30, err: refused}
 	start := time.Now()
-	waitWhileRefused("https://127.0.0.1:1", 600*time.Millisecond)
-	if d := time.Since(start); d < 500*time.Millisecond || d > 3*time.Second {
-		t.Fatalf("a peer that never opens was waited for %s", d)
+	if err := post(peer.URL, f, 500*time.Millisecond, nil); !errors.Is(err, syscall.ECONNREFUSED) || f.calls < 2 || time.Since(start) > 3*time.Second {
+		t.Fatalf("%d calls in %s: %v", f.calls, time.Since(start), err)
 	}
-	start = time.Now()
-	waitWhileRefused("https://password-vault", 10*time.Second) // a Unix socket's base URL
-	if d := time.Since(start); d > time.Second {
-		t.Fatalf("a Unix socket was waited for %s", d)
+	f = &refusing{times: 1 << 30, err: refused}
+	if err := post("http://password-vault", f, 5*time.Second, nil); err == nil || f.calls != 1 {
+		t.Fatalf("%d calls on a Unix socket: %v", f.calls, err)
+	}
+	if len(bodies) != 1 {
+		t.Fatalf("the peer read %q", bodies)
 	}
 }

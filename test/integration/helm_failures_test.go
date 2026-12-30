@@ -60,7 +60,9 @@ func (l *helmLab) startStorage(t *testing.T) (settings object) {
 	config, _ := json.Marshal(object{"identities": []object{
 		identity("video-recorder", recorder, "Read:%", "Read:%/*", "Write:%/*", "List:%", "GetBucketObjectLockConfiguration:%", "GetObjectRetention:%/*"),
 		identity("recording-provisioner", provisioner, "GetBucketObjectLockConfiguration:%", "PutBucketObjectLockConfiguration:%")}})
-	l.run("storage", labStorage, "-e", "SEAWEEDFS_BUCKET="+bucket, "--entrypoint", "sh", seaweedImage, "/lab/start.sh", "server", "-dir=/data", "-volume.max=0", "-ip=127.0.0.1", "-ip.bind=127.0.0.1",
+	// 50 volumes, not 0: that one counts the free space by 30 GB, and a small disk gives a single volume, which
+	// SeaweedFS's own files may take before the recordings.
+	l.run("storage", labStorage, "-e", "SEAWEEDFS_BUCKET="+bucket, "--entrypoint", "sh", seaweedImage, "/lab/start.sh", "server", "-dir=/data", "-volume.max=50", "-ip=127.0.0.1", "-ip.bind=127.0.0.1",
 		"-s3", "-s3.ip.bind=0.0.0.0", "-s3.config=/lab/s3.json", "-s3.port=0", "-s3.port.https=8333", "-s3.cert.file=/lab/tls.crt", "-s3.key.file=/lab/tls.key")
 	l.write(t, "storage/tls.crt", leaf.CertPEM)
 	l.write(t, "storage/tls.key", leaf.KeyPEM)

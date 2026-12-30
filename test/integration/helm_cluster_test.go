@@ -201,6 +201,9 @@ func startHelmLab(t *testing.T, nodes int) *helmLab {
 			pods, _ := l.try("", l.kubectl, "-n", helmNamespace, "get", "pods", "-o", "wide")
 			events, _ := l.try("", l.kubectl, "-n", helmNamespace, "get", "events", "--sort-by=.lastTimestamp")
 			logs, _ := l.try("", l.kubectl, "-n", helmNamespace, "logs", "-l", "app.kubernetes.io/part-of=openbastion", "--all-containers", "--prefix", "--tail=12", "--max-log-requests=60")
+			if storage, err := dockerRun("logs", "--tail", "40", l.network+"-storage"); err == nil {
+				t.Logf("storage:\n%s", storage)
+			}
 			t.Logf("pods:\n%s\nevents:\n%s\nlogs:\n%s", pods, events[max(0, len(events)-6000):], logs)
 		}
 		if t.Failed() && os.Getenv("HELM_LAB_KEEP") != "" { // to look at it; the containers are then yours to remove
