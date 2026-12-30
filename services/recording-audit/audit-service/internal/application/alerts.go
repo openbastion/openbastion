@@ -21,6 +21,7 @@ var alertEmitters = map[string]string{
 	"vault.database_account_stuck":     "password-vault", // ADR-0240
 	"session.reevaluation_unavailable": "session-broker", // ADR-0223
 	"auth.directory_resync_failed":     "authentication", // ADR-0229
+	"auth.scim_token_expiring":         "authentication", // ADR-0244
 	ActionExportFailing:                selfEmitter,      // ADR-0227
 }
 

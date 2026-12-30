@@ -85,6 +85,10 @@ type AuthenticationService struct {
 	// The directories read again between two logins (ADR-0229 §12, directory_resync.go).
 	resyncs     domain.DirectoryResyncRepository
 	resyncEvery time.Duration
+
+	// ADR-0244 (scim.go): what the providers announce; no provider = off.
+	scim          domain.SCIMRepository
+	scimProviders []scimProvider
 }
 
 // WithClock replaces the clock; for tests.

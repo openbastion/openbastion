@@ -53,12 +53,14 @@ type SAMLEntry struct {
 	ID, Label string
 	Provider  SAMLProvider
 	Roles     RoleMap
+	SCIM      *SCIMOptions // nil: it announces nobody (ADR-0244)
 }
 
 type samlEntry struct {
 	info     ProviderInfo
 	provider SAMLProvider
 	roles    RoleMap
+	scim     *SCIMOptions
 }
 
 // SAMLLoginTTL is how long the browser has to come back from the provider's answer to a token.
@@ -68,7 +70,7 @@ const SAMLLoginTTL = time.Minute
 func (s *AuthenticationService) WithSAML(entries []SAMLEntry, attempts domain.LoginAttemptRepository, logins domain.SAMLLoginRepository) *AuthenticationService {
 	s.samlProviders = nil
 	for _, e := range entries {
-		s.samlProviders = append(s.samlProviders, samlEntry{info: ProviderInfo{ID: e.ID, Label: e.Label, Applications: e.Provider.Applications()}, provider: e.Provider, roles: e.Roles})
+		s.samlProviders = append(s.samlProviders, samlEntry{info: ProviderInfo{ID: e.ID, Label: e.Label, Applications: e.Provider.Applications()}, provider: e.Provider, roles: e.Roles, scim: e.SCIM})
 	}
 	s.attempts, s.samlLogins = attempts, logins
 	return s
@@ -217,17 +219,13 @@ func (s *AuthenticationService) FinishSAML(ctx context.Context, code, applicatio
 		s.oidcRefused(ctx, refusal.because(reason))
 		return "", 0, fmt.Errorf("%w: %s", ErrOIDCRejected, reason)
 	}
-	display := l.DisplayName
-	if display == "" {
-		display = l.Subject
-	}
-	u, err := s.externalUser(ctx, domain.SourceSAML, l.Provider, l.Subject, display, l.Roles)
+	u, err := s.signedIn(ctx, l.Provider, federatedIdentity{source: domain.SourceSAML, accounts: l.Provider, subject: l.Subject, display: l.DisplayName, announced: l.Subject}, l.Roles)
 	if err == nil {
 		// The provider's second factor is its own, as in OIDC (ADR-0243 rule 11).
 		token, expiresIn, err = s.issueWith(ctx, u, l.Roles, ActionLogin, false, map[string]string{"application": l.Application})
 	}
-	if errors.Is(err, ErrAccountDisabled) {
-		s.oidcRefused(ctx, refusal.because(reasonAccountDisabled))
+	if reason := loginRefusal(err); reason != "" {
+		s.oidcRefused(ctx, refusal.because(reason))
 		return "", 0, ErrOIDCRejected
 	}
 	return token, expiresIn, err

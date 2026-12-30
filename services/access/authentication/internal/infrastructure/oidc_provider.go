@@ -239,6 +239,7 @@ type idClaims struct {
 	AuthorizedParty   string `json:"azp"`
 	Name              string `json:"name"`
 	PreferredUsername string `json:"preferred_username"`
+	ObjectID          string `json:"oid"` // Entra ID's identifier of the person, the same at every application
 	jwt.RegisteredClaims
 }
 
@@ -294,7 +295,11 @@ func (p *OIDCProvider) VerifyIDToken(ctx context.Context, raw, nonce string) (ap
 	if name == "" {
 		name = c.PreferredUsername
 	}
-	return application.OIDCIdentity{Subject: c.Subject, Name: name, Groups: groups}, nil
+	announced := c.Subject
+	if p.cfg.TenantID != "" { // ADR-0244
+		announced = c.ObjectID
+	}
+	return application.OIDCIdentity{Subject: c.Subject, Name: name, Groups: groups, AnnouncedID: announced}, nil
 }
 
 // groups reads the configured claim from a token whose signature is already verified: a list

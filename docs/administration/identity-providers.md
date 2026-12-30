@@ -232,4 +232,41 @@ Entra ID est une entrée `oidc` du fichier, de profil `entra`, liée à **un** t
 - **Trop de groupes : refus.** Quand un utilisateur a plus de groupes qu'un jeton n'en porte, Entra remplace la liste par une référence à Microsoft Graph (`_claim_names` qui nomme les groupes, ou `hasgroups`). OpenBastion refuse alors la connexion (`401`) et **ne suit jamais** cette référence : aucune permission Graph n'est demandée. Réduisez les groupes émis (par exemple *Groups assigned to the application*) pour ces utilisateurs.
 - **Les variables `OIDC_*` ne sont jamais Entra ID** : seul le fichier déclare ce profil.
 
-*v0.0.1, à venir* — SAML et SCIM (`docs/architecture/system-overview.md`). Ce document sera mis à jour à leur livraison.
+## Recevoir les départs par SCIM (ADR-0244)
+
+Sans SCIM, quelqu'un qui quitte l'entreprise garde sa session et son jeton, une heure au plus. Avec SCIM, le fournisseur annonce le départ : rôles retirés, jeton sans valeur, sessions coupées, connexion refusée.
+
+**SCIM retire, il ne donne jamais.** Ni une personne annoncée ni un groupe annoncé ne crée un compte ou ne donne un rôle : le compte naît à la première connexion, et les rôles viennent de ce que le fournisseur y signe.
+
+**Pas encore livré** : les groupes (`/Groups` répond `404`), la garde contre une coupure de masse et l'écran. **D'ici là, qui vole le secret peut couper tous les accès de ce fournisseur**, sans pouvoir en ouvrir un. Gardez un compte local d'administration.
+
+1. Déclarez-le dans l'entrée `oidc` ou `saml` du fichier, puis redémarrez l'Authentication Service :
+
+   ```json
+   "scim": {"require_provisioned": false}
+   ```
+
+2. Créez le secret. Il est montré une fois :
+
+   ```sh
+   openbastion-cli scim create-token -authn unix:///run/openbastion/authentication/internal.sock -provider corp -days 365
+   ```
+
+3. Chez le fournisseur : l'adresse `https://<gateway>/scim/v2`, et ce secret comme jeton (*Bearer*).
+4. **Vérifiez l'`externalId`** : c'est lui qui relie la personne à son compte. Il doit être exactement ce que le fournisseur signe à la connexion, sinon un départ n'a **aucun effet** :
+
+| Entrée | `externalId` à envoyer |
+|---|---|
+| OIDC, profil `entra` | l'`objectId` de la personne (l'`oid` du jeton) |
+| OIDC | le `sub` du jeton |
+| SAML | l'identifiant stable : le `NameID` persistant, ou `subject_attribute` |
+
+Pour vérifier : connectez une personne d'essai, désactivez-la chez le fournisseur, et cherchez `auth.scim_user_revoked` dans l'audit.
+
+- **`require_provisioned: true`** refuse toute personne que le fournisseur n'a pas annoncée. Allumez-le **après** la première synchronisation complète, sinon personne n'entre.
+- **Une désactivation faite ici l'emporte.** Une personne de nouveau active chez le fournisseur ne rouvre pas un compte désactivé par un administrateur.
+- **Une personne supprimée** reste refusée jusqu'à ce qu'elle soit annoncée de nouveau.
+- **Le délai est celui du fournisseur**, qui synchronise par cycles. Pour une urgence : `openbastion-cli user disable`.
+- **Remplacer un secret** : créez le second, donnez-le au fournisseur, puis révoquez le premier (`scim tokens` les liste, `scim revoke-token -id …`). Deux au plus sont en vigueur. Une [alerte](notifications.md) part 30 jours avant la fin de chacun.
+- **Ce qui est gardé** : `externalId`, `userName`, `displayName`, `active`. Le reste (adresses, groupes, mot de passe) est accepté et oublié.
+- **Entra ID et Okta** : les formes de requête qu'ils documentent sont éprouvées (`Replace` avec `"False"` en texte, `replace` sans `path`, `PUT`), **mais rien n'a été essayé contre un vrai tenant**. Dans Entra ID, l'`externalId` n'est pas forcément l'`objectId` par défaut : contrôlez la table de correspondance.

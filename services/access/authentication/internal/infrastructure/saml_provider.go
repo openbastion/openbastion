@@ -46,7 +46,8 @@ type SAMLEntryConfig struct {
 	// UserPortal offers this provider in the User Portal too, as portal_redirect_url does for OIDC.
 	UserPortal bool `json:"user_portal"`
 	// PreviousEntityID declares a change of entity_id (ADR-0078).
-	PreviousEntityID string `json:"previous_entity_id"`
+	PreviousEntityID string      `json:"previous_entity_id"`
+	SCIM             *SCIMConfig `json:"scim"`
 }
 
 // SAMLProvider is application.SAMLProvider over one entry.

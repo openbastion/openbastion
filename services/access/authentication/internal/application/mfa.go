@@ -200,6 +200,10 @@ func (s *AuthenticationService) issueWith(ctx context.Context, u *domain.User, r
 	if current.PasswordHash != u.PasswordHash { // replaced (ADR-0229 §8) since u's was verified
 		return "", 0, ErrInvalidCredentials
 	}
+	// Cut since its provider vouched for it: by its provider (ADR-0244), or here.
+	if (u.IdentitySource == domain.SourceOIDC || u.IdentitySource == domain.SourceSAML) && current.TokenEpoch != u.TokenEpoch {
+		return "", 0, ErrAccountDisabled
+	}
 	details := s.loginDetails(u.IdentitySource, u.IdentityProvider)
 	for k, v := range extra {
 		details[k] = v

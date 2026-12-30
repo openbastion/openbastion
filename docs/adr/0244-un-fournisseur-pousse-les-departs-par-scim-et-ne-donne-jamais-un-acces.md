@@ -71,3 +71,14 @@ SCIM 2.0 (RFC 7643 et 7644) renverse le sens : le fournisseur (Entra ID, Okta) a
 | SCIM ne donne jamais un rôle, il attend la connexion suivante ? | oui |
 | `require_provisioned` faux par défaut ? | oui : l'allumer trop tôt fermerait la porte à tous |
 | La garde de masse retient aussi un vrai départ massif, à confirmer à la main ? | oui |
+
+**Livré (a), le 30 décembre 2026.** Personnes, secret, coupure et connexion refusée. Choix pris en l'écrivant, tous renversables :
+
+- **Pas encore de garde de masse** (règle 7, incrément b) : d'ici là, un secret volé peut couper tous les accès de son fournisseur. `/Groups` répond `404`.
+- Une connexion par un fournisseur qui déclare SCIM est refusée si le jeton ne porte pas la valeur de lien (`scim_no_identifier`) : sans elle, un départ ne serait jamais vu.
+- Hors Entra ID, un compte d'avant SCIM est relié par son `sub` ou son identifiant SAML sans attendre sa prochaine connexion. Pour Entra ID, dont le `sub` n'est pas l'`oid`, il faut une connexion, comme prévu.
+- Un `PUT` qui ne dit rien d'`active` ne change pas l'état : l'oubli d'un fournisseur ne réactive personne.
+- Un attribut qu'on ne garde pas est accepté et oublié, au lieu d'être refusé : un refus retiendrait le départ envoyé avec lui.
+- Une action de plus que la règle 11 : `auth.scim_token_expiring`, poussée comme alerte.
+- Le budget par adresse est de 1 500 requêtes par minute, 100 d'un coup (`SCIM_REQUEST_*`).
+- Les formes de requête d'Entra ID et d'Okta sont éprouvées d'après leur documentation lue par un moteur de recherche ; les pages elles-mêmes n'étaient pas joignables. Les échanges ne sont donc **pas** rejoués « tels quels », comme l'ADR l'exige : c'est à faire avec le guide, en (c).

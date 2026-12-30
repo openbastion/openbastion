@@ -14,6 +14,9 @@ L'API REST publique est servie par la Gateway sous `/api/v1`. Sa spécification 
 | `/auth/saml/start` | POST | auth | Commence une connexion SAML ; `browserChallenge` obligatoire (ADR-0243) |
 | `/auth/saml/{provider}/acs` | POST | auth | Reçoit la réponse du fournisseur, postée par le navigateur ; renvoie vers la page de l'application (ADR-0243) |
 | `/auth/saml/finish` | POST | auth | Échange le code de la page de retour contre un jeton, une fois, dans l'onglet de départ (ADR-0243) |
+| `/scim/v2/Users` | GET, POST | auth | Pour un fournisseur d'identité, avec son secret : cherche ou annonce une personne (ADR-0244) |
+| `/scim/v2/Users/{id}` | GET, PUT, PATCH, DELETE | auth | Lit, change ou supprime une personne annoncée ; inactive ou supprimée, elle perd tout accès (ADR-0244) |
+| `/scim/v2/ServiceProviderConfig`, `/scim/v2/ResourceTypes`, `/scim/v2/Schemas` | GET | auth | Ce que ce SCIM sait faire (ADR-0244) |
 | `/auth/ldap` | GET | auth | Dit si la connexion par annuaire est activée (ADR-0061) |
 | `/auth/ldap/login` | POST | auth | Connexion avec le mot de passe de l'annuaire LDAP ou Active Directory → jeton (ADR-0061) |
 | `/auth/mfa/verify` | POST | auth | Second facteur : le défi d'un `401 {mfa: required}` et le code TOTP → jeton (ADR-0062) |

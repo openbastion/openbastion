@@ -48,7 +48,22 @@ type OIDCEntryConfig struct {
 	Profile  string `json:"profile"`
 	TenantID string `json:"tenant_id"`
 	// Domains are those whose identifiers the login page orients to this provider (ADR-0180).
-	Domains []string `json:"domains"`
+	Domains []string    `json:"domains"`
+	SCIM    *SCIMConfig `json:"scim"`
+}
+
+// SCIMConfig declares that a provider announces its persons by SCIM (ADR-0244).
+type SCIMConfig struct {
+	// RequireProvisioned refuses the login of whoever was not announced.
+	RequireProvisioned bool `json:"require_provisioned"`
+}
+
+// Options is what the declaration asks for; nil without one.
+func (c *SCIMConfig) Options() *application.SCIMOptions {
+	if c == nil {
+		return nil
+	}
+	return &application.SCIMOptions{RequireProvisioned: c.RequireProvisioned}
 }
 
 // DirectoryEntryConfig is one directory: the fields of ADR-0061, its ID, label and role map.

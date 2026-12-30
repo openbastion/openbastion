@@ -159,6 +159,8 @@ func runService() {
 	// session actions that write — an audit event, a Vault scope, a proxy ticket — on every call.
 	actionBurst := boundedIntEnv("SESSION_ACTION_BURST", application.DefaultSessionActionBurst, 1, application.MaxSessionActionBurst)
 	actionRate := boundedIntEnv("SESSION_ACTION_RATE_PER_MINUTE", application.DefaultSessionActionRatePerMinute, 1, application.MaxSessionActionRatePerMinute)
+	scimBurst := boundedIntEnv("SCIM_REQUEST_BURST", application.DefaultSCIMBurst, 1, application.MaxSCIMBurst)
+	scimRate := boundedIntEnv("SCIM_REQUEST_RATE_PER_MINUTE", application.DefaultSCIMRatePerMinute, 1, application.MaxSCIMRatePerMinute)
 	vaultActionBurst := boundedIntEnv("VAULT_ACCOUNT_ACTION_BURST", application.DefaultVaultAccountActionBurst, 1, application.MaxVaultAccountActionBurst)
 	vaultActionRate := boundedIntEnv("VAULT_ACCOUNT_ACTION_RATE_PER_MINUTE", application.DefaultVaultAccountActionRatePerMinute, 1, application.MaxVaultAccountActionRatePerMinute)
 
@@ -182,6 +184,7 @@ func runService() {
 		WithSessionRequestLimiter(application.NewSessionRequestLimiter(sessionBurst, sessionRate)).
 		WithSessionActionLimiter(application.NewSessionActionLimiter(actionBurst, actionRate)).
 		WithVaultAccountActionLimiter(application.NewVaultAccountActionLimiter(vaultActionBurst, vaultActionRate)).
+		WithSCIMLimiter(application.NewSCIMLimiter(scimBurst, scimRate)).
 		WithProxyTrust(trust).
 		WithVideoRecorderClient(videoRecorderClient).
 		WithAuditServiceURL(origin(auditURL, mtls.AuditService)).
@@ -409,6 +412,7 @@ func runService() {
 		log.Printf("  client address: not sure, so not given to the conditions of access: a policy that names a network gives nothing until TRUSTED_PROXY_CIDRS lists the reverse proxies, or says %s (ADR-0236)", application.NoProxy)
 		log.Printf("  client address: the address of the peer (TRUSTED_PROXY_CIDRS is not set): behind a reverse proxy, every user then shares one bucket of the limits below")
 	}
+	log.Printf("  /scim/v2/: at most %d at once per client address, then %d per minute (this process only)", scimBurst, scimRate)
 	log.Printf("  per client address: login %d at once, then %d per minute; authenticated requests %d at once, then %d per minute (this process only)", loginBurst, loginRate, requestBurst, requestRate)
 	// The public listener: its clients are users with bearer tokens, and no certificate is asked of them.
 	serveErr := rt.ServePublic(":"+port, srv.Routes(), public)

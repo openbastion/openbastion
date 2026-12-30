@@ -23,6 +23,9 @@ type OIDCIdentity struct {
 	Subject string
 	Name    string
 	Groups  []string
+	// AnnouncedID is the claim the provider's SCIM announces as externalId (ADR-0244): the subject,
+	// but for Entra ID, whose subject is another at each application.
+	AnnouncedID string
 }
 
 // The applications a federated login returns to (ADR-0169): each has its own return URL at the
@@ -86,6 +89,7 @@ type OIDCEntry struct {
 	// Domains are those whose identifiers Discover orients here (ADR-0180), checked by
 	// ValidateOIDCDomains.
 	Domains []string
+	SCIM    *SCIMOptions // nil: it announces nobody (ADR-0244)
 }
 
 type oidcEntry struct {
@@ -94,6 +98,7 @@ type oidcEntry struct {
 	roles    RoleMap
 	accounts string // the identity_provider of its accounts
 	domains  []string
+	scim     *SCIMOptions
 }
 
 // accountsKey is the identity_provider under which an entry's accounts are kept: "" for the
@@ -179,7 +184,7 @@ func (s *AuthenticationService) WithOIDCProviders(entries []OIDCEntry, attempts 
 	s.oidcProviders = nil
 	for _, e := range entries {
 		s.oidcProviders = append(s.oidcProviders, oidcEntry{info: ProviderInfo{ID: e.ID, Label: e.Label, Applications: e.Provider.Applications()}, provider: e.Provider,
-			roles: e.Roles, accounts: accountsKey(e.ID, e.AdoptLegacyAccounts || e.ID == ""), domains: e.Domains})
+			roles: e.Roles, accounts: accountsKey(e.ID, e.AdoptLegacyAccounts || e.ID == ""), domains: e.Domains, scim: e.SCIM})
 	}
 	s.attempts = attempts
 	return s
@@ -380,14 +385,14 @@ func (s *AuthenticationService) FinishOIDCBound(ctx context.Context, code, state
 		s.oidcRefused(ctx, r)
 		return "", 0, ErrNoRole
 	}
-	u, err := s.federatedUser(ctx, p.accounts, id, roles)
+	u, err := s.signedIn(ctx, p.info.ID, federatedIdentity{source: domain.SourceOIDC, accounts: p.accounts, subject: id.Subject, display: id.Name, announced: id.AnnouncedID}, roles)
 	if err == nil {
 		// The provider's second factor is its own (ADR-0035): an auth.login, written first (ADR-0064),
 		// which says the application it returned to (ADR-0169).
 		token, expiresIn, err = s.issueWith(ctx, u, roles, ActionLogin, false, map[string]string{"application": a.Application})
 	}
-	if errors.Is(err, ErrAccountDisabled) { // disabled here, whatever its provider says (ADR-0229 §1)
-		r := refusal.because(reasonAccountDisabled)
+	if reason := loginRefusal(err); reason != "" {
+		r := refusal.because(reason)
 		r.name = externalName(domain.SourceOIDC, p.accounts, id.Subject)
 		s.oidcRefused(ctx, r)
 		return "", 0, ErrOIDCRejected
@@ -432,16 +437,6 @@ func (s *AuthenticationService) oidcRefused(ctx context.Context, r oidcRefusal) 
 		details["callback_application"] = r.callbackApplication
 	}
 	s.refused(ctx, name, details)
-}
-
-// federatedUser finds the account of id's subject at the provider whose accounts are kept under
-// accounts, and gives it today's roles, or makes it.
-func (s *AuthenticationService) federatedUser(ctx context.Context, accounts string, id OIDCIdentity, roles []string) (*domain.User, error) {
-	display := id.Name
-	if display == "" {
-		display = id.Subject
-	}
-	return s.externalUser(ctx, domain.SourceOIDC, accounts, id.Subject, display, roles)
 }
 
 // externalName is the name of the account that provider of source vouches for as subject.
