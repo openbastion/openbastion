@@ -1,0 +1,12 @@
+apiVersion: v2
+name: openbastion
+description: OpenBastion, one installation for one client in one namespace (ADR-0241)
+type: application
+version: 0.0.1-dev
+appVersion: 0.0.1-dev
+# pod-index labels name each proxy (1.28); preStop.sleep lets an instance leave without a shell (1.30).
+kubeVersion: ">=1.30.0-0"
+home: https://github.com/openbastion/openbastion
+sources: [https://github.com/openbastion/openbastion]
+annotations:
+  licenses: AGPL-3.0

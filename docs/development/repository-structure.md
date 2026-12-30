@@ -115,14 +115,9 @@ openbastion/
 │   ├── docker-compose/
 │   │   ├── docker-compose.yml
 │   │   └── docker-compose.dev.yml
-│   ├── helm/
-│   │   └── charts/                # un sous-dossier de chart par service, plus un chart "umbrella"
-│   └── k8s/
-│       ├── base/                  # manifestes Kustomize de base
-│       └── overlays/
-│           ├── dev/
-│           ├── staging/
-│           └── prod/
+│   └── helm/
+│       ├── admin-cli.sh           # une commande d'administration, dans un pod éphémère
+│       └── openbastion/           # un seul chart pour tous les services (ADR-0241)
 │
 ├── docs/
 │   ├── architecture/              # cette séquence de documents (00, 01, 02, …)
@@ -264,8 +259,7 @@ Règles de dépendance :
 | Sous-dossier | Usage |
 |---|---|
 | `docker-compose/` | Développement local et petites installations on-premise |
-| `helm/charts/` | Un chart par service + chart umbrella pour déploiement complet ; référence pour K8s, K3s, OpenShift |
-| `k8s/base` + `overlays/` | Approche Kustomize pour les environnements (dev/staging/prod) sans divergence de manifeste |
+| `helm/openbastion/` | Un seul chart pour tous les services, éprouvé sur k3s (ADR-0241) |
 
 ## 7. `docs/` — une section par public, un sujet par fichier
 
@@ -293,7 +287,6 @@ Une page n'existe que si son contenu décrit ce que fait le code ; ce qui est pr
 |---|---|---|
 | Module Go d'un service | `github.com/openbastion/openbastion/services/<domaine>/<service>` | `.../services/proxy/ssh-proxy` |
 | Package proto | `openbastion.<domaine>.v1` | `openbastion.proxy.v1` |
-| Chart Helm | identique au nom du dossier service, kebab-case | `ssh-proxy` |
 | Image conteneur | `ghcr.io/openbastion/<service>` | `ghcr.io/openbastion/ssh-proxy` |
 | Page de documentation | `docs/<section>/<sujet-kebab-case>.md` | `docs/security/threat-model.md` |
 | ADR | `docs/adr/NNNN-titre-kebab-case.md` | `docs/adr/0002-organisation-en-monorepo-multi-module-go.md` |

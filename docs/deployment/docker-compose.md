@@ -1,8 +1,8 @@
 # Installation
 
-**Kubernetes** : pas encore disponible. Aucun chart Helm n'est écrit ni publié ; [ADR-0241](../adr/0241-openbastion-s-installe-sur-kubernetes-par-un-chart-et-l-effet-de-chaque-panne-est-eprouve.md), accepté, en décrit la forme.
+**Kubernetes** : [`kubernetes.md`](kubernetes.md), par le chart `deploy/helm/openbastion` ([ADR-0241](../adr/0241-openbastion-s-installe-sur-kubernetes-par-un-chart-et-l-effet-de-chaque-panne-est-eprouve.md)).
 
-**Docker Compose (petit site on-premise, développement)** : `deploy/docker-compose/` (ADR-0033, mode d'emploi dans son `README.md`) — non recommandé pour un environnement de production au-delà d'un pilote. **C'est aujourd'hui le seul déploiement qui existe dans le dépôt**.
+**Docker Compose (petit site on-premise, développement)** : `deploy/docker-compose/` (ADR-0033, mode d'emploi dans son `README.md`) — non recommandé pour un environnement de production au-delà d'un pilote.
 
 ```sh
 deploy/docker-compose/init.sh       # une fois : tire les secrets dans deploy/docker-compose/.env (0600) ; refuse d'écraser

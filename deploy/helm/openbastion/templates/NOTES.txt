@@ -1,0 +1,13 @@
+OpenBastion {{ .Chart.AppVersion }} for {{ .Values.installationName }}, in {{ .Release.Namespace }}.
+
+Wait until it is up:
+  kubectl -n {{ .Release.Namespace }} rollout status statefulset/audit-service deployment/api-gateway
+
+Then, in docs/deployment/kubernetes.md:
+  - send your ingress controller to the service api-gateway, over https;
+  - create the first administrator with the admin CLI;
+  - check that your cluster applies the network policies.
+{{- if not .Values.networkPolicies.enabled }}
+
+WARNING: networkPolicies.enabled is false: any pod of the cluster may try the port of every service.
+{{- end }}

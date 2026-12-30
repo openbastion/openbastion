@@ -1,0 +1,92 @@
+{{- if .Values.networkPolicies.enabled -}}
+{{- $root := . -}}{{- $np := .Values.networkPolicies -}}
+{{- $services := include "ob.services" . | fromYaml -}}
+# The namespace is this installation's alone: closed, both ways, to all that is not opened below.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: openbastion-default-deny
+  labels: {{- include "ob.labels" (dict "root" . "name" "openbastion") | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+{{- /* The admin CLI, a pod an administrator starts for one command: docs/deployment/kubernetes.md. */}}
+{{- $cli := dict "calls" (dict "authentication" "authentication" "audit" "audit-service") }}
+{{- $callers := merge (dict "admin-cli" $cli) $services }}
+{{- range $name, $s := $callers }}
+{{- $callees := list }}{{ range $s.calls }}{{ $callees = append $callees . }}{{ end }}
+{{- range concat $callees ($s.reaches | default list) | uniq | sortAlpha }}{{ if not (hasKey $services .) }}{{ $callees = without $callees . }}{{ else if not (has . $callees) }}{{ $callees = append $callees . }}{{ end }}{{ end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: openbastion-{{ $name }}
+  labels: {{- include "ob.labels" (dict "root" $root "name" $name) | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "ob.selector" (dict "name" $name) | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    {{- $from := list }}
+    {{- range $caller, $c := $callers }}
+    {{- $its := $c.reaches | default list }}{{ range $c.calls }}{{ $its = append $its . }}{{ end }}
+    {{- if has $name $its }}{{ $from = append $from $caller }}{{ end }}
+    {{- end }}
+    {{- if $from }}
+    - from:
+        {{- range $from | uniq | sortAlpha }}
+        - podSelector: {matchLabels: {app.kubernetes.io/part-of: openbastion, app.kubernetes.io/component: {{ . }}}}
+        {{- end }}
+      ports:
+        - {port: {{ $s.port }}}
+        {{- with $s.grpcPort }}
+        - {port: {{ . }}}
+        {{- end }}
+    {{- end }}
+    {{- if $s.public }}
+    - from: {{- toYaml $np.gatewayClients | nindent 8 }}
+      ports: [{port: 8443}]
+    {{- end }}
+    {{- if eq $name "ssh-proxy" }}
+    - from: {{- toYaml $np.sshClients | nindent 8 }}
+      ports: [{port: 2222}]
+    {{- end }}
+    {{- if and (eq $name "database-proxy") $root.Values.proxies.database.native.engines }}
+    - from: {{- toYaml $np.databaseClients | nindent 8 }}
+      ports:
+        {{- range $root.Values.proxies.database.native.engines }}
+        - {port: {{ int .port }}}
+        {{- end }}
+    {{- end }}
+  egress:
+    - to: {{- toYaml $np.dns | nindent 8 }}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    {{- range $callees | uniq | sortAlpha }}
+    {{- $callee := index $services . }}
+    - to:
+        - podSelector: {matchLabels: {app.kubernetes.io/part-of: openbastion, app.kubernetes.io/component: {{ . }}}}
+      ports:
+        - {port: {{ $callee.port }}}
+        {{- with $callee.grpcPort }}
+        - {port: {{ . }}}
+        {{- end }}
+    {{- end }}
+    {{- $settings := ($s.values | default dict).settings | default dict }}
+    {{- $uses := dict "postgres" $s.database "redis" (and $s.public (include "ob.registries" $root | fromYamlArray)) "objectStorage" (hasKey $settings "S3_ENDPOINT") "transit" (hasKey $settings "TRANSIT_ADDR") }}
+    {{- range $dependency, $used := $uses }}
+    {{- if $used }}
+    - to: {{- toYaml (index $np $dependency).to | nindent 8 }}
+      ports: [{port: {{ int (index $np $dependency).port }}}]
+    {{- end }}
+    {{- end }}
+    {{- if has "targets" ($s.uses | default list) }}
+    - to:
+        {{- range $root.Values.network.targetCIDRs }}
+        - ipBlock: {cidr: {{ . | quote }}}
+        {{- end }}
+    {{- end }}
+    {{- with index $np.extraEgress $name }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}
+{{- end }}

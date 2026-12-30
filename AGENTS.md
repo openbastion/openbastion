@@ -95,6 +95,7 @@ make test                         # tests unitaires (hermétique ; les tests Pos
 make test-integration             # scénarios sur processus réels
 make test-postgres                # tests PostgreSQL réels (TEST_DATABASE_URL requis)
 make test-compose                 # pile docker-compose réelle et parcours du MVP (Docker requis, ADR-0033)
+make helm-tool test-helm          # le chart Kubernetes : refus, règles réseau, installation et chaque panne sur k3s à trois nœuds (Docker ; scripts/ci/fetch-helm-test-images.sh, ADR-0241)
 make test-rdp-interop             # pkg/rdp contre un vrai serveur RDP, FreeRDP 3 en Docker (ADR-0071)
 make test-rsync-interop           # rsync à travers le proxy vers un vrai sshd OpenSSH, deux versions de rsync en Docker (ADR-0082)
 make fuzz                         # chaque fuzzer de pkg/rdp, pkg/vnc, pkg/screenstream, pkg/cmdpolicy, pkg/workbench et des clients PostgreSQL, MySQL, Redis, MongoDB et SQL Server, et des réponses d'un cluster Kubernetes, FUZZTIME (30 s) chacun ; en CI : fuzz.yml (ADR-0071)

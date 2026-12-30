@@ -1,6 +1,6 @@
 # ADR-0241 — OpenBastion s'installe sur Kubernetes par un chart Helm, et l'effet de chaque panne est éprouvé
 
-**Statut** `Accepté` · 30 décembre 2026 · accepté par le propriétaire du projet le même jour (« Accepter ADR-0241 »), avec les trois choix recommandés en fin de document. Mise en œuvre commencée, voir en fin de document.
+**Statut** `Accepté` · 30 décembre 2026 · accepté par le propriétaire du projet le même jour (« Accepter ADR-0241 »), avec les trois choix recommandés en fin de document. Mise en œuvre complète le 30 décembre 2026, voir en fin de document.
 
 **Contexte** — GAP-011, et un critère de sortie de la v0.0.1 (`docs/roadmap.md` §3) : une installation Kubernetes en haute disponibilité. Le dépôt n'a ni chart ni manifeste. Seule existe la pile Docker Compose, déconseillée en production au-delà d'un pilote. `docs/deployment/high-availability.md` décrit une cible qu'aucun essai sur un cluster ne prouve.
 
@@ -164,3 +164,32 @@ La règle 15 corrige un défaut qui existe déjà hors de Kubernetes : elle pass
 - **Mutations** : 26. Une avait d'abord survécu (fichiers rechargés à chaque intervalle) ; un contrôle la tue. Une survit parce qu'elle ne change rien : permettre TLS 1.0 est sans effet, les suites retenues n'existent qu'à partir de TLS 1.2.
 - **Pas encore éprouvé** : la copie depuis un vrai `Secret`, et une vraie entrée devant la Gateway en TLS. L'incrément (b) le fera avec le chart.
 - **Choix renversables** : les noms des variables et de la commande, TLS 1.2, la limite de 1 Mio.
+
+*30 décembre 2026 — incrément (b) : le chart, ses refus, l'installation sur k3s*
+
+- `deploy/helm/openbastion` : un chart, dont `services.yaml` est la table de tous les services (appels, variables, secrets). Il refuse de s'installer sur une valeur manquante ou dangereuse, et la nomme : image sans empreinte, secret écrit dans les valeurs, Gateway sans TLS, plusieurs Gateways sans Redis, budget PostgreSQL dépassé. `deploy/helm/admin-cli.sh` lance une commande d'administration dans un pod éphémère.
+- **Prouvé sur un vrai k3s** : installation sous Pod Security `restricted`, clés copiées depuis de vrais `Secret`, utilisateur créé par la CLI, session SSH enregistrée, chaîne d'audit vérifiée, mise à jour qui garde les données. Aucun secret dans les pods ni dans les journaux.
+- **La table est comparée au code** : les flux ouverts à la liste des appelants de chaque service, et chaque variable à celles que le programme lit.
+- **Trouvé** : un pod peut démarrer avant que le cluster applique ses règles réseau, et sa première connexion est refusée. La CLI réessaie pendant 20 s ; un service redémarre.
+- **Limite** : k3s seulement, sans vrai contrôleur d'entrée devant la Gateway.
+
+*30 décembre 2026 — incrément (c) : plusieurs exemplaires, règles réseau, budgets, cert-manager*
+
+- Deux exemplaires par défaut, répartis sur les nœuds, avec un budget d'interruption ; une adresse publique par instance de proxy ; l'Audit Service n'a pas de réglage du nombre.
+- **Prouvé sur un vrai cluster** : l'espace de noms est fermé dans les deux sens, et seuls les flux de la table passent. Sur trois nœuds, six écrans ouverts à travers deux Gateways et leur vidéo relue.
+- **Les sondes interrogent `/healthz`, pas `/readyz`** : `/readyz` parle de dépendances communes à toutes les instances, et les retirerait toutes en même temps. Les proxys l'interrogent eux-mêmes avant chaque session.
+- **Limite** : cert-manager lui-même n'a pas tourné, ses images ne sont pas joignables d'ici. Les certificats demandés sont comparés, un par un, à ceux de l'autorité de développement.
+- **Choix renversables** : la répartition est une préférence, pas une obligation ; `/healthz`.
+
+*30 décembre 2026 — incrément (d) : le banc de pannes. ADR-0241 est complet.*
+
+- Chaque ligne du tableau des pannes, sauf la perte de Transit, est jouée en CI sur un k3s à trois nœuds (`helm.yml`), et les durées sont affichées. Celles du guide, [`kubernetes.md`](../deployment/kubernetes.md) §7, viennent d'un passage sur une machine à 4 cœurs.
+- **Mise à jour** : une session SSH et un écran ouverts avant continuent pendant l'arrêt progressif. Le trou le plus long sans nouvelle session est de 7,8 s, avec 20 s d'attente par proxy.
+- **Nœud perdu** : la session au repos de l'autre nœud continue ; rien ne s'ouvre ni ne se termine tant que personne n'a marqué le nœud, puis les sessions s'ouvrent à nouveau et la chaîne d'audit est entière.
+- **Trois faits que ce texte ne disait pas** :
+  - avec un seul DNS de cluster, la perte de son nœud arrête toute l'installation : le guide en exige deux ;
+  - pendant l'absence de l'Audit Service, une commande tapée n'est pas exécutée et sa session est coupée, car le Command Recorder veut un point de contrôle confirmé ; `high-availability.md` disait le contraire, c'est corrigé ;
+  - une commande tapée avant que le cluster retire le nœud perdu peut couper une session de l'autre nœud, si le Command Recorder joint était dessus.
+- **Contre-épreuves (règle 20)** : 32, toutes détectées : 29 règles retirées une à une d'une copie du chart, vues par les tests de rendu, et trois rejouées sur un vrai cluster — sans règles réseau, le Vault se joint de partout (règle 9) ; avec les écrans en mémoire, le ticket est refusé (règle 16) ; sans attente, les sessions ouvertes sont coupées par la mise à jour (règle 17). Trois avaient d'abord survécu ; les tests les couvrent. La règle 15 avait la sienne en (a).
+- **Limites** : la haute disponibilité des dépendances, la perte de Transit, l'arrêt progressif d'une session RDP et un autre réseau que celui de k3s ne sont pas éprouvés.
+- **Choix renversables** : 300 s d'attente par défaut, le banc à chaque changement plutôt qu'une fois par semaine.

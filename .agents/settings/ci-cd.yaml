@@ -7,6 +7,7 @@ ci:
     go: .github/workflows/go.yml              # version, build, vet, gofmt, unit, -race
     integration: .github/workflows/integration.yml
     postgres: .github/workflows/postgres.yml
+    helm: .github/workflows/helm.yml            # le chart sur k3s, un puis trois nœuds, chaque panne (ADR-0241)
     frontend: .github/workflows/frontend.yml
     security: .github/workflows/security.yml
     containers: .github/workflows/containers.yml
@@ -23,7 +24,7 @@ ci:
   required_gate:
     job: "CI / Required checks"
     behavior: "if: always() ; Changes doit réussir ; code=true : chaque workflow amont exactement success ; code=false : chacun exactement skipped et Documentation success ; autre valeur : échec (ADR-0077, ADR-0174)"
-    dependencies: [changes, docs, go, integration, compose, postgres, frontend, security, containers]
+    dependencies: [changes, docs, go, integration, compose, helm, postgres, frontend, security, containers]
   jobs:
     version: [make version-check]      # ADR-0063 : VERSION est SemVer ; sur un tag v*, le tag est v+VERSION
     go: [make proto-tools proto-lint build vet, "gofmt -l sur tout le dépôt → vide", make test]
@@ -72,5 +73,5 @@ ci:
     api: "le jeton du codespace ne lit ni la protection (403 integration) ni les rulesets (403 offre) : vérifier dans l'interface"
 cd:
   exists: false
-  deployment_reference: deploy/docker-compose (ADR-0033) ; pas de Helm ni de Kubernetes dans le dépôt
+  deployment_reference: deploy/docker-compose (ADR-0033) ; deploy/helm/openbastion pour Kubernetes (ADR-0241), éprouvé sur k3s par helm.yml
   delivery: une pull request vers main par modification vérifiée, fusionnée par l'utilisateur (policies/release-management.md) ; tags et releases sur demande seulement

@@ -1,0 +1,34 @@
+# Over minimal.yaml: every family and every feature, two instances of each, cert-manager and Transit.
+network: {deniedTargetCIDRs: [10.60.9.0/24], allowedTargetCIDRs: [100.64.0.0/10]}
+networkPolicies:
+  redis: {to: [{ipBlock: {cidr: 10.50.0.2/32}}]}
+  objectStorage: {to: [{ipBlock: {cidr: 10.50.0.3/32}}]}
+  transit: {to: [{ipBlock: {cidr: 10.50.0.4/32}}]}
+  databaseClients: [{ipBlock: {cidr: 10.0.0.0/8}}]
+  extraEgress:
+    authentication: [{to: [{ipBlock: {cidr: 10.50.0.5/32}}], ports: [{port: 636}]}]
+certificates: {source: cert-manager, certManager: {issuerRef: {name: internal-ca}}}
+redis: {address: "redis.test:6379", caConfigMap: redis-ca}
+features: {webTerminal: true, webSFTP: true, shadow: true, takeover: true}
+proxies:
+  ssh: {publicEndpoint: "ssh-{index}.bastion.test:2222"}
+  screen: {enabled: true}
+  kubernetes: {enabled: true}
+  database:
+    enabled: true
+    native: {tlsSecret: database-tls, engines: {postgresql: {port: 15432, publicEndpoint: "db-{index}.bastion.test:15432"}}}
+services:
+  api-gateway: {replicas: 2}
+  authentication: {replicas: 2, optionalSecretKeys: [LDAP_BIND_PASSWORD_FILE, MFA_SECRET_KEY_HEX], configMap: directory, files: [LDAP_CA_FILE], settings: {LOGIN_LOCKOUT_THRESHOLD: 5}}
+  authorization: {replicas: 2}
+  session-broker: {replicas: 2}
+  workflow-service: {replicas: 2}
+  password-vault: {replicas: 2, optionalSecretKeys: [TRANSIT_TOKEN_FILE], settings: {TRANSIT_ADDR: "https://transit.test:8200", TRANSIT_KEY: vault}}
+  command-recorder: {replicas: 2}
+  video-recorder:
+    optionalSecretKeys: [VIDEO_RECORDER_KMS_KEY_HEX]
+    settings: {S3_ENDPOINT: "https://s3.test", S3_BUCKET: recordings, S3_RETENTION_DAYS: 365}
+  audit-service: {settings: {AUDIT_RETENTION_MONTHS: 13}}
+  ssh-proxy: {replicas: 2}
+  rdp-vnc-proxy: {configMap: target-roots, files: [TARGET_TLS_ROOTS_FILE]}
+  database-proxy: {configMap: target-roots, files: [TARGET_TLS_ROOTS_FILE]}

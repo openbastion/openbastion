@@ -1,0 +1,53 @@
+# The Kubernetes chart (ADR-0241): what it renders and refuses, then installed for real on k3s.
+name: Kubernetes chart tests
+on:
+  workflow_call:
+permissions:
+  contents: read
+env:
+  GO_VERSION: "1.27.5"
+  GOPROXY: "https://proxy.golang.org|direct"
+jobs:
+  chart:
+    name: Chart — ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: refusals, network rules, one instance of each on k3s
+            tests: "^TestHelmChart|^TestHelm_OneInstance"
+          - name: every failure on three nodes, two instances of each
+            tests: "^TestHelm_EveryFailure"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Authenticate to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      # Integration helpers deliberately set GOPROXY=off for child-process builds.
+      - name: Warm workspace Go module cache for hermetic child builds
+        run: GOWORK=$PWD/go.work go mod download
+      - uses: ./.github/actions/setup-proto-tools
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Helm, at the pinned version
+        run: make helm-tool
+      - name: The cluster, and what an operator brings
+        run: bash scripts/ci/fetch-helm-test-images.sh
+      - name: Render, refuse, install, break
+        env:
+          HELM_TESTS: ${{ matrix.tests }}
+        run: |
+          set -o pipefail
+          make test-helm | tee "$RUNNER_TEMP/helm.log"
+      - name: The durations measured
+        if: always()
+        run: grep MEASURED "$RUNNER_TEMP/helm.log" >> "$GITHUB_STEP_SUMMARY" || true
