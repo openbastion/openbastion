@@ -28,6 +28,7 @@ Le backlog est organisé en trois axes. Les risques de sécurité sont distingu�
 
 | Sujet | État | Prochaine action |
 |---|---|---|
+| **ADR-0240 — comptes de base de données temporaires** | Accepté le 29 décembre 2026, mesures sur PostgreSQL 16.16 dans l'ADR. Aucun code. | Incrément (a) : schéma, contrats et contrôle du créateur ; puis (b), (c), (d). |
 | **ADR-0239 — plusieurs clients (GAP-007)** | Accepté et livré le 29 décembre 2026 : une installation par client, garde dans chaque base, outillage et épreuve à deux installations. | Aucun. Selon le besoin : le nom de l'installation dans les événements exportés, des limites de ressources par installation. |
 | **ADR-0127 — secrets dynamiques et rotation au résultat inconnu** | Accepté et livré le 29 décembre 2026 dans le Password Vault : résultat inconnu dit et réglé par la cible, responsable d'un compte, épreuve des valeurs témoins. | Aucun. Les comptes de base de données créés pour une session ont leur propre ADR. |
 | **ADR-0238 — shell dans un pod Kubernetes** | Accepté le 27 décembre 2026, mesuré sur un vrai k3s. | (a) livré le 27 décembre 2026 : le service `kubernetes-proxy` et un pod désigné par son nom. (b) livré le 29 décembre 2026 : le choix du pod par étiquettes. (c) livré le 29 décembre 2026 : les politiques de commande. Aucun incrément ne reste. |

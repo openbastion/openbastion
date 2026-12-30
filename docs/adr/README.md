@@ -21,7 +21,7 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 | 7 | [Break-glass](#7-break-glass) | 6 |
 | 8 | [Proxy SSH](#8-proxy-ssh) | 13 |
 | 9 | [Proxy écran RDP et VNC](#9-proxy-écran-rdp-et-vnc) | 41 |
-| 10 | [Proxy base de données](#10-proxy-base-de-données) | 3 |
+| 10 | [Proxy base de données](#10-proxy-base-de-données) | 4 |
 | 11 | [Chaîne d'audit](#11-chaîne-daudit) | 16 |
 | 12 | [Lectures auditées](#12-lectures-auditées) | 6 |
 | 13 | [Enregistrement et relecture](#13-enregistrement-et-relecture) | 11 |
@@ -238,6 +238,7 @@ Terminer le protocole SQL, séparer ticket opérateur et credential cible, et en
 | 1 | [ADR-0139](0139-le-proxy-postgresql-termine-deux-canaux-tls-et-n-expose-aucun-secret.md) | Le proxy PostgreSQL termine deux canaux TLS et n’expose aucun secret cible | Accepté |
 | 2 | [ADR-0140](0140-contrats-de-session-et-denregistrement-des-operations-postgresql.md) | Les contrats PostgreSQL séparent l’établissement de session et l’acquittement des opérations | Remplacé par ADR-0237 |
 | 3 | [ADR-0237](0237-une-base-de-donnees-s-interroge-depuis-la-console-et-le-proxy-parle-seul-a-la-cible.md) | Une base de données s'interroge depuis la console : le navigateur envoie une requête, et seul le Database Proxy parle à la cible | Accepté |
+| 4 | [ADR-0240](0240-un-compte-de-base-de-donnees-peut-etre-cree-pour-une-session-puis-supprime.md) | Un compte de base de données peut être créé pour une session, puis supprimé | Accepté |
 
 ### 11. Chaîne d'audit
 
@@ -657,3 +658,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0237](0237-une-base-de-donnees-s-interroge-depuis-la-console-et-le-proxy-parle-seul-a-la-cible.md) | Une base de données s'interroge depuis la console : le navigateur envoie une requête, et seul le Database Proxy parle à la cible | Accepté | Proxy base de données |
 | [ADR-0238](0238-un-shell-dans-un-pod-kubernetes-s-ouvre-par-un-proxy-qui-n-envoie-que-cela.md) | Un shell dans un pod Kubernetes s'ouvre par un proxy dédié, qui n'envoie rien d'autre au cluster | Accepté, mis en œuvre : (a), (b) et (c) | Proxy Kubernetes |
 | [ADR-0239](0239-une-installation-par-client-et-chaque-base-connait-la-sienne.md) | Un client a sa propre installation, et chaque base refuse les services d'une autre | Accepté, mis en œuvre | Déploiement, CI et chaîne d'approvisionnement |
+| [ADR-0240](0240-un-compte-de-base-de-donnees-peut-etre-cree-pour-une-session-puis-supprime.md) | Un compte de base de données peut être créé pour une session, puis supprimé | Accepté | Proxy base de données |
