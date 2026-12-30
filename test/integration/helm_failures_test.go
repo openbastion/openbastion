@@ -49,7 +49,7 @@ func (l *helmLab) startStorage(t *testing.T) (settings object) {
 	t.Helper()
 	const bucket = "recordings"
 	leaf := l.leaf(t, l.public, "storage", netIPs(l.ip(labStorage)), "storage.test")
-	recorder := [2]string{randomHex(t, 32), randomHex(t, 32)}
+	recorder := [2]string{l.secrets["openbastion-video-recorder"]["S3_ACCESS_KEY"], l.secrets["openbastion-video-recorder"]["S3_SECRET_KEY"]}
 	provisioner := [2]string{randomHex(t, 32), randomHex(t, 32)}
 	identity := func(name string, keys [2]string, actions ...string) object {
 		for i := range actions {
@@ -87,8 +87,34 @@ func (l *helmLab) startStorage(t *testing.T) (settings object) {
 		"-e", "S3_ACCESS_KEY="+provisioner[0], "-e", "S3_SECRET_KEY="+provisioner[1], "--entrypoint", "/usr/local/bin/recording-provisioner", l.image)
 	l.docker(t, "cp", filepath.Join(l.dir, "provisioner"), l.network+"-provisioner:/lab")
 	l.docker(t, "start", "-a", l.network+"-provisioner")
-	l.secrets["openbastion-video-recorder"]["S3_ACCESS_KEY"], l.secrets["openbastion-video-recorder"]["S3_SECRET_KEY"] = recorder[0], recorder[1]
 	return object{"S3_ENDPOINT": endpoint, "S3_BUCKET": bucket, "S3_RETENTION_DAYS": 1}
+}
+
+// withScreens starts what screens need, and gives the values for them and the onboarding of acc_screen.
+func (l *helmLab) withScreens(t *testing.T) (values object, onboard func(*helmJourney)) {
+	t.Helper()
+	target := newFakeRFBTarget(t, "vnc-target.test", "the-vault-secret-of-the-target", fakeRFBBehavior{listen: "0.0.0.0:0"})
+	l.startRedis(t)
+	storage := l.startStorage(t)
+	files := func(name string, data object) object {
+		return object{"apiVersion": "v1", "kind": "ConfigMap", "metadata": object{"name": name, "namespace": helmNamespace}, "data": data}
+	}
+	l.apply(t, files("storage", object{"S3_CA_FILE": string(l.public.CertPEM())}), files("target-roots", object{"TARGET_TLS_ROOTS_FILE": string(target.certPEM)}))
+	return object{
+		"redis":   object{"address": l.ip(labRedis) + ":6379", "caConfigMap": "operator-ca"},
+		"proxies": object{"screen": object{"enabled": true}},
+		"services": object{"rdp-vnc-proxy": object{"configMap": "target-roots", "files": []string{"TARGET_TLS_ROOTS_FILE"}},
+			"video-recorder": object{"configMap": "storage", "files": []string{"S3_CA_FILE"}, "settings": storage, "optionalSecretKeys": []string{"VIDEO_RECORDER_KMS_KEY_HEX"}}},
+	}, func(j *helmJourney) {
+		screens := screenAPI{t: t, url: j.gateway}
+		if status, body := screens.call(j.admin, http.MethodPost, "/vault/accounts", object{"id": "acc_screen", "name": "acc_screen", "username": "operator", "targetHost": fmt.Sprintf("%s:%s", l.ip(1), target.address[strings.LastIndex(target.address, ":")+1:]),
+			"protocol": "vnc", "rotationPolicy": "manual", "initialSecret": []byte("the-vault-secret-of-the-target")}); status != http.StatusCreated {
+			t.Fatalf("onboarding the screen: %d %s", status, body)
+		}
+		if status, body := screens.call(j.admin, http.MethodPut, "/vault/accounts/acc_screen/tls-pin", object{"tlsCertificateSha256": target.pin().fingerprint, "targetDomain": target.pin().domain}); status != http.StatusOK {
+			t.Fatalf("pinning: %d %s", status, body)
+		}
+	}
 }
 
 // request is one call that may fail: 0 when nothing answered.
@@ -214,21 +240,8 @@ func TestHelm_EveryFailureOfTheTableOnThreeNodes(t *testing.T) {
 	l := startHelmLab(t, 3)
 	// k3s has one DNS pod: with the node that has it, every name is lost. The guide asks for two.
 	l.kube(t, "-n", "kube-system", "scale", "deployment/coredns", "--replicas=2")
-	target := newFakeRFBTarget(t, "vnc-target.test", "the-vault-secret-of-the-target", fakeRFBBehavior{listen: "0.0.0.0:0"})
-	l.startRedis(t)
-	storage := l.startStorage(t)
-	files := func(name string, data object) object {
-		return object{"apiVersion": "v1", "kind": "ConfigMap", "metadata": object{"name": name, "namespace": helmNamespace}, "data": data}
-	}
-	l.apply(t, files("storage", object{"S3_CA_FILE": string(l.public.CertPEM())}), files("target-roots", object{"TARGET_TLS_ROOTS_FILE": string(target.certPEM)}),
-		object{"apiVersion": "v1", "kind": "Secret", "metadata": object{"name": "openbastion-video-recorder", "namespace": helmNamespace}, "stringData": l.secrets["openbastion-video-recorder"]})
-	several := object{
-		"redis":    object{"address": l.ip(labRedis) + ":6379", "caConfigMap": "operator-ca"},
-		"features": object{"webTerminal": true, "shadow": true},
-		"proxies":  object{"drainSeconds": 20, "screen": object{"enabled": true}},
-		"services": object{"rdp-vnc-proxy": object{"configMap": "target-roots", "files": []string{"TARGET_TLS_ROOTS_FILE"}},
-			"video-recorder": object{"configMap": "storage", "files": []string{"S3_CA_FILE"}, "settings": storage, "optionalSecretKeys": []string{"VIDEO_RECORDER_KMS_KEY_HEX"}}},
-	}
+	several, onboardScreen := l.withScreens(t)
+	several["features"], several["proxies"].(object)["drainSeconds"] = object{"webTerminal": true, "shadow": true}, 20
 	l.install(t, "install", l.values(2, several))
 	j := l.begin(t)
 	report := func(what string, d time.Duration, failures []string) {
@@ -275,13 +288,7 @@ func TestHelm_EveryFailureOfTheTableOnThreeNodes(t *testing.T) {
 	}
 
 	screens := screenAPI{t: t, url: j.gateway}
-	if status, body := screens.call(j.admin, http.MethodPost, "/vault/accounts", object{"id": "acc_screen", "name": "acc_screen", "username": "operator", "targetHost": fmt.Sprintf("%s:%s", l.ip(1), target.address[strings.LastIndex(target.address, ":")+1:]),
-		"protocol": "vnc", "rotationPolicy": "manual", "initialSecret": []byte("the-vault-secret-of-the-target")}); status != http.StatusCreated {
-		t.Fatalf("onboarding the screen: %d %s", status, body)
-	}
-	if status, body := screens.call(j.admin, http.MethodPut, "/vault/accounts/acc_screen/tls-pin", object{"tlsCertificateSha256": target.pin().fingerprint, "targetDomain": target.pin().domain}); status != http.StatusOK {
-		t.Fatalf("pinning: %d %s", status, body)
-	}
+	onboardScreen(j)
 	screen := func(t *testing.T) (id string) {
 		t.Helper()
 		api := screens.in(t)
@@ -346,6 +353,16 @@ func TestHelm_EveryFailureOfTheTableOnThreeNodes(t *testing.T) {
 			return status/100 == 2
 		})
 		back := time.Since(start)
+		// The Broker gives sessions to the restarted proxy before the cluster opens its address again.
+		address := net.JoinHostPort(l.nodeOf(t, "ssh-proxy-0"), "30022")
+		waitUntil(t, time.Minute, "the address of the restarted proxy", func() bool {
+			conn, err := net.DialTimeout("tcp", address, time.Second)
+			if err == nil {
+				conn.Close()
+			}
+			return err == nil
+		})
+		report("crash of one ssh-proxy: its address answers again", time.Since(start), nil)
 		shells["ssh-proxy-1"].waitClosed()
 		longest, failures := p.steady(t, 25, time.Minute)
 		report("crash of one ssh-proxy: a termination of the family", back, nil)
