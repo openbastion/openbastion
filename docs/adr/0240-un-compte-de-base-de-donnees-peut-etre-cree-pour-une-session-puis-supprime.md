@@ -1,0 +1,91 @@
+# ADR-0240 — Un compte de base de données peut être créé pour une session, puis supprimé
+
+**Statut** `Accepté` · 29 décembre 2026 · demandé par le propriétaire du projet (« rédige l'ADR des comptes de base de données temporaires »), qui l'a accepté le même jour (« Accepter ADR-0240 »). Pas encore mis en œuvre.
+
+**Contexte** — ADR-0237 ouvre les bases de données avec un compte enregistré dans le Vault, le même pour tous les opérateurs. La base ne sait donc pas qui agit, et ce compte existe en permanence. ADR-0207 (point 14) avait renvoyé ce sujet à un ADR séparé, après ADR-0127, livré depuis.
+
+Un compte temporaire se fabrique avec un autre compte, capable de créer des rôles : le **créateur**. Tout l'enjeu est de savoir ce que ce créateur peut faire, et ce qui reste si la suppression échoue.
+
+*Mesuré le 29 décembre 2026 sur PostgreSQL 16.16*
+
+| Question | Résultat |
+|---|---|
+| Un créateur (`CREATEROLE`, administrateur d'un seul rôle « profil ») peut-il donner un autre rôle ? | Non : refusé, y compris pour `pg_execute_server_program` |
+| Peut-il devenir superutilisateur, ou changer le mot de passe d'un compte qu'il n'a pas créé ? | Non |
+| Peut-il lire les données du profil ? | Pas d'emblée, mais **il peut s'en donner le droit** |
+| Le compte temporaire peut-il prolonger sa validité ou son nombre de connexions ? | Non |
+| Peut-il changer **son propre mot de passe** ? | **Oui**, et s'en resservir jusqu'à sa suppression |
+| `VALID UNTIL` coupe-t-il une session ouverte ? | **Non** : il n'empêche que les nouvelles connexions par mot de passe |
+| `DROP ROLE` coupe-t-il une session ouverte ? | **Non** : la session continue et lit encore les données |
+| `DROP ROLE` réussit-il si le compte possède un objet ? | Non : il est refusé |
+| Le créateur peut-il couper les sessions du compte ? | Seulement après s'en être donné les droits |
+| Faut-il envoyer le mot de passe à la base pour créer le compte ? | Non : elle accepte un vérificateur SCRAM déjà calculé |
+
+Avant PostgreSQL 16, la documentation dit qu'un compte `CREATEROLE` peut donner presque n'importe quel rôle : il vaut un superutilisateur.
+
+**Décision**
+
+*Périmètre*
+
+1. **PostgreSQL 16 ou plus récent d'abord.** Une version plus ancienne est refusée à l'enregistrement et à l'ouverture. Chaque autre moteur demandera ses propres mesures et un ajout daté ici.
+2. **C'est un choix par compte**, éteint par défaut : `per_session` au lieu de `shared`. Le changer demande un droit propre et s'écrit à l'audit avant d'avoir effet. Un compte `per_session` n'a **aucun repli** sur le compte partagé : si la création échoue, la session ne s'ouvre pas.
+3. **Sur la base, l'administrateur prépare deux rôles** : un profil sans connexion, qui porte les droits, et le créateur. OpenBastion n'écrit jamais les droits du profil ; il fournit le script à relire.
+
+*Qui fait quoi*
+
+4. **Le Password Vault crée et supprime**, par la connexion épinglée et gardée (`pkg/tlspin`, `pkg/targetdial`) déjà exigée des cibles. Le secret du créateur ne quitte jamais le Vault. Le Database Proxy ne reçoit que le compte temporaire. Aucun nouveau service.
+5. **Le créateur est contrôlé à chaque ouverture** : ni superutilisateur, ni `CREATEDB`, `REPLICATION` ou `BYPASSRLS`, membre d'aucun autre rôle que le profil et les comptes temporaires en cours. Le profil passe, dans les deux modes, le contrôle qu'ADR-0237 fait en `read_only`. Sinon, refus.
+6. **Personne n'ouvre de session avec le créateur** : un compte marqué créateur est refusé par le Broker et par le Vault, accès d'urgence compris.
+
+*Création*
+
+7. **Au moment où le proxy échange son scope à usage unique**, pas avant : un ticket jamais utilisé ne crée rien.
+8. **Écrire, auditer, puis créer.** Le Vault enregistre le nom à créer et obtient l'acquittement de l'audit, puis agit. Un arrêt entre les deux laisse une trace à réconcilier, jamais un compte inconnu.
+9. **Le nom est `ob_` suivi d'un identifiant aléatoire**, sans nom de personne : les journaux de la base circulent plus largement que l'audit. L'audit relie ce nom à la session et à l'opérateur.
+10. **Le mot de passe est tiré par le Vault, envoyé sous forme de vérificateur SCRAM**, et n'est jamais écrit en base. Il n'apparaît donc pas en clair dans les journaux du serveur cible.
+11. **Le compte est borné par la base** : une seule connexion, `VALID UNTIL` à la fin de la session plus deux minutes, calculé sur l'horloge de la cible, et le profil comme rôle par défaut, pour que ce qu'il crée appartienne au profil.
+
+*Suppression*
+
+12. **À la fin de la session, dans cet ordre** : interdire la connexion, couper les sessions restantes, rendre au profil les objets possédés, retirer les droits, supprimer le rôle, puis **vérifier qu'il n'existe plus**. L'ordre vient des mesures : supprimer d'abord laisserait vivante une connexion ouverte avec un mot de passe changé.
+13. **Une suppression non confirmée n'est jamais dite réussie** (ADR-0127, point 5). Elle est retentée avec un délai croissant et affichée sur la page du compte, avec le nom du rôle et la cause. Au-delà de 15 minutes, elle notifie les administrateurs.
+14. **La suppression n'attend pas l'audit.** S'il est en panne, l'événement reste dû et repart ensuite : retarder la fermeture d'un accès serait le mauvais choix.
+15. **Le balayage ne supprime que ce que le Vault a inscrit.** Un rôle `ob_…` inconnu est signalé, jamais supprimé : il peut appartenir à une autre installation (ADR-0239).
+16. **Un compte aux suppressions en attente reste utilisable jusqu'à 10 rôles**, puis refuse les ouvertures.
+
+**Preuve attendue** — sur de vrais PostgreSQL, chacune avec sa contre-épreuve :
+
+- mot de passe changé pendant la session, puis connexion directe : coupée à la fin ;
+- Vault tué entre chaque étape de la création et de la suppression ;
+- cible coupée pendant la suppression, puis revenue ;
+- créateur trop puissant, profil trop puissant, version 15 : refusés ;
+- mot de passe absent des journaux de la cible, du Vault, de l'audit et de la base ;
+- deux sessions simultanées du même compte, isolées l'une de l'autre.
+
+**Incréments** : (a) schéma, contrats et contrôle du créateur ; (b) création et suppression dans le Vault, réconciliation comprise ; (c) raccord du Broker et du proxy, éprouvé de bout en bout ; (d) écrans et guide d'administration. L'option ne s'active qu'après (c).
+
+**Conséquences**
+
+- (+) La base distingue enfin les sessions, et ses propres journaux mènent à l'opérateur par l'audit.
+- (+) Hors session, aucun compte d'accès aux données n'est actif, sauf le créateur.
+- (−) **Le Vault détient un compte plus sensible qu'avant.** Le créateur peut se donner les droits du profil : qui le vole lit et modifie ce que le profil atteint. Sa rotation reste manuelle dans cette décision.
+- (−) Le Vault ouvre des connexions PostgreSQL vers les cibles : il lui faut un accès réseau aux bases.
+- (−) Une cible qui ne répond plus à la fin d'une session garde un rôle. `VALID UNTIL` ferme les nouvelles connexions, mais une connexion directe déjà ouverte vit jusqu'au retour du Vault.
+- (−) En écriture, ce que l'opérateur a créé reste, au nom du profil : une fonction ou un déclencheur survit à sa session. Un objet créé dans une autre base du même serveur bloque la suppression, qui reste signalée.
+- (−) Chaque ouverture ajoute une connexion et plusieurs commandes à la cible. Le temps sera mesuré à l'incrément (b).
+
+**Alternatives envisagées**
+
+- **Le Database Proxy crée le compte** : il recevrait le secret du créateur, alors qu'il lit des données hostiles.
+- **Un superutilisateur comme créateur** : plus simple et valable sur toutes les versions, mais un vol donnerait tout le serveur.
+- **Se fier à `VALID UNTIL`** : ne coupe aucune session ouverte et laisse un rôle par session.
+- **Un compte par opérateur, conservé** : il distingue les personnes, mais multiplie les comptes permanents.
+- **Garder un compte partagé et annoncer l'opérateur dans `application_name`** : utile et peu coûteux, mais l'opérateur peut le changer par `SET`. Ne remplace pas cette décision.
+- **`SET ROLE` depuis un compte partagé** : l'opérateur reviendrait au compte partagé par `RESET ROLE`.
+
+**Questions tranchées à l'acceptation** — l'ADR a été accepté sans réserve : chaque réponse proposée est retenue.
+
+1. PostgreSQL 16 au minimum ? *Oui ; en dessous, le créateur vaut un superutilisateur.*
+2. Le Vault peut-il se connecter aux bases ? *Oui ; il est déjà seul à détenir le secret.*
+3. Que faire quand la suppression échoue ? *Signaler et réessayer, puis bloquer à 10 rôles en attente.*
+4. Les objets créés restent-ils au nom du profil ? *Oui ; les supprimer détruirait le travail de l'opérateur.*

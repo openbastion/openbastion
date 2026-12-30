@@ -23,7 +23,10 @@ x-service: &service
       condition: service_healthy
 
 x-tls: &tls
+  # Which client's installation this is (ADR-0239); init.sh --name draws both. Empty, as before it.
+  INSTALLATION_NAME: ${INSTALLATION_NAME:-}
   INTERNAL_TLS: required
+  TLS_TRUST_DOMAIN: ${OB_TRUST_DOMAIN:-openbastion.local}
   TLS_CERT_FILE: /pki/cert.pem
   TLS_KEY_FILE: /pki/key.pem
   TLS_CA_FILE: /pki/ca.pem
@@ -39,6 +42,7 @@ services:
     entrypoint: ["/bin/sh", "/deploy/pki.sh"]
     environment:
       OB_CERT_TTL: ${OB_CERT_TTL:-720h}
+      OB_TRUST_DOMAIN: ${OB_TRUST_DOMAIN:-openbastion.local}
     volumes:
       - pki-ca:/ca
       - pki:/pki
@@ -424,6 +428,7 @@ services:
       S3_SECRET_KEY: ${RECORDING_PROVISIONER_S3_SECRET_KEY:-}
       S3_CA_FILE: /pki/ca.pem
       S3_TLS_SERVICE: seaweedfs
+      S3_TLS_TRUST_DOMAIN: ${OB_TRUST_DOMAIN:-openbastion.local}
       S3_RETENTION_DAYS: ${VIDEO_RECORDING_RETENTION_DAYS:-365}
     volumes:
       - {type: volume, source: pki, target: /pki, read_only: true, volume: {subpath: recording-provisioner}}
@@ -447,6 +452,7 @@ services:
       S3_SECRET_KEY: ${VIDEO_RECORDER_S3_SECRET_KEY:-}
       S3_CA_FILE: /pki/ca.pem
       S3_TLS_SERVICE: seaweedfs
+      S3_TLS_TRUST_DOMAIN: ${OB_TRUST_DOMAIN:-openbastion.local}
       S3_RETENTION_DAYS: ${VIDEO_RECORDING_RETENTION_DAYS:-365}
       # Made by SeaweedFS itself (ADR-0187): this identity has no right to make a bucket.
       S3_CREATE_BUCKET: "false"

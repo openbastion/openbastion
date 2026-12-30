@@ -119,6 +119,8 @@ Critères de sortie :
 
 **Objectif :** garantir l'isolation et la continuité.
 
+> Isolation : **livrée le 29 décembre 2026** par [ADR-0239](../adr/0239-une-installation-par-client-et-chaque-base-connait-la-sienne.md), une installation par client. Les travaux de modèle tenant ci-dessous sont remplacés par cette décision ; la partie haute disponibilité reste ouverte.
+
 Travaux :
 - modèle tenant et séparation global/tenant/operator/auditor ;
 - isolation SQL, cache, index, secrets, objets, audit et tâches ;

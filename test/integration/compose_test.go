@@ -31,7 +31,9 @@ func TestCompose_TheMVPJourneyOnARealDockerComposeStack(t *testing.T) {
 	}
 	root := repoRoot(t)
 	envFile := filepath.Join(t.TempDir(), ".env")
-	init := exec.Command("sh", filepath.Join(root, "deploy/docker-compose/init.sh"), envFile)
+	// The installation of one client, with its own trust domain and its name in each database (ADR-0239).
+	// The other Compose tests start one without a name, as before.
+	init := exec.Command("sh", filepath.Join(root, "deploy/docker-compose/init.sh"), "--name", "compose-test", "--gateway-port", "18980", "--ssh-port", "18922", envFile)
 	if out, err := init.CombinedOutput(); err != nil {
 		t.Fatalf("init.sh: %v\n%s", err, out)
 	}

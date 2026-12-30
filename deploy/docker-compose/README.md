@@ -23,6 +23,9 @@ Existing installations created before ADR-0215 can then add only the new Redis s
 
 **Keep a copy of `.env` outside the host, encrypted, never in git.**
 
+Several clients on one host: one installation each, drawn with `init.sh --name <client>` and compared with
+`check-installations.sh` ([how](../../docs/deployment/several-clients.md), ADR-0239). Never copy an `.env` for another client.
+
 ## The first users
 
 No user exists, and there is no demo password. The CLI creates them, under the `admin-cli`
@@ -333,6 +336,8 @@ available Redis endpoint with the same TLS, ACL, namespace and no-fallback guara
 
 | Variable | Default | |
 |---|---|---|
+| `INSTALLATION_NAME` | unset | the client this installation serves; written in each database, which then refuses the services of another ([several clients](../../docs/deployment/several-clients.md)) |
+| `OB_TRUST_DOMAIN` | `openbastion.local` | trust domain of the internal certificates; one per installation |
 | `OB_BIND` | `127.0.0.1` | address the two ports are published on |
 | `OB_GATEWAY_PORT` | `8080` | public API |
 | `OB_SSH_PORT` | `2222` | SSH proxy |

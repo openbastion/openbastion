@@ -93,13 +93,17 @@ const createTable = `CREATE TABLE IF NOT EXISTS schema_migrations (
 // component's advisory lock for the whole pass, applies each missing migration in its
 // own transaction together with its row in schema_migrations, and refuses — before
 // applying anything — when a migration already applied no longer has the text it was
-// applied with.
+// applied with. It refuses a database of another installation (ADR-0239), before anything else.
 func Apply(ctx context.Context, db *sql.DB, component string, files fs.FS) (Result, error) {
 	var res Result
 	if component == "" {
 		return res, errors.New("a migration needs the name of its component")
 	}
 	migrations, err := Load(files)
+	if err != nil {
+		return res, err
+	}
+	installation, err := installationFromEnv()
 	if err != nil {
 		return res, err
 	}
@@ -118,6 +122,10 @@ func Apply(ctx context.Context, db *sql.DB, component string, files fs.FS) (Resu
 	// Created under the lock: two components creating it together would race exactly as
 	// the schemas did, so this one statement takes a lock of its own.
 	if err := createMigrationsTable(ctx, conn); err != nil {
+		return res, err
+	}
+	// Before anything of this component is read or changed: a database of another client is left as it is.
+	if err := claim(ctx, conn, installation); err != nil {
 		return res, err
 	}
 
@@ -178,6 +186,9 @@ func createMigrationsTable(ctx context.Context, conn *sql.Conn) error {
 	}
 	if _, err := tx.ExecContext(ctx, createTable); err != nil {
 		return fmt.Errorf("creating schema_migrations: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, createInstallation); err != nil {
+		return fmt.Errorf("creating openbastion_installation: %w", err)
 	}
 	return tx.Commit()
 }

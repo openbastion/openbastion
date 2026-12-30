@@ -317,3 +317,7 @@ Chaque service PostgreSQL accepte `DB_POOL_MAX_OPEN_CONNS` (défaut 10, bornes 1
 Dans Docker Compose, utilisez les variables hôte par service documentées dans [`postgresql-connection-budget.md`](../architecture/postgresql-connection-budget.md). Les valeurs par défaut restent 10/10. Si vous changez `max_open`, ajustez aussi `max_idle` pour qu'il ne le dépasse pas et mettez à jour `deploy/postgresql/capacity.yaml` avec le plafond d'instances réel. Avant déploiement, exécutez `make db-pool-budget-check` ; le workflow CI Go exécute le même contrôle.
 
 Chaque service publie ses statistiques `database/sql` sur `GET /metrics`, uniquement via le listener interne protégé par mTLS, donc par la socket du service quand il n'a pas de `PORT`. Prometheus sait lire une socket depuis sa version 3.15.0 ; cela n'a pas été essayé ici. Ce endpoint n'est pas exposé par la Gateway. Voir le guide d'architecture pour les noms de métriques et les limites du contrôle statique.
+
+## Nom de l'installation (ADR-0239)
+
+`INSTALLATION_NAME`, vide par défaut, se donne à tous les services qui ont une base. Un service refuse de démarrer sur la base d'une autre installation. Mise en place et changement de nom : [`several-clients.md`](several-clients.md).
