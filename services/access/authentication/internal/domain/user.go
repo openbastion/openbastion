@@ -88,7 +88,10 @@ type LoginAttempt struct {
 	// Application it was started for, whose return URL the exchange repeats, and whose page alone
 	// may end it (ADR-0169). Empty in an attempt kept before: the Admin UI's.
 	Application string
-	ExpiresAt   time.Time
+	// BrowserChallenge is the SHA-256, in base64url, of the secret kept by the browser tab that began
+	// it (ADR-0243). Empty: begun without one.
+	BrowserChallenge string
+	ExpiresAt        time.Time
 }
 
 // LoginAttemptRepository keeps login attempts until their callback, once.

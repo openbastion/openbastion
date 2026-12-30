@@ -211,6 +211,7 @@ export default {
     oidc: {
       refused: "the provider refused the sign-in",
       incomplete: "incomplete provider return",
+      otherTab: "this sign-in was not started in this tab; start again here",
       pending: "Signing in…",
     },
   },

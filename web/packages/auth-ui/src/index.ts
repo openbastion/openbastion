@@ -30,4 +30,5 @@ export {
   type TokenPair,
   type TotpEnrollment,
 } from "./ceremonies";
+export { bindFederatedLogin, takeFederatedLogin } from "./browserBinding";
 export { register, sign, WebAuthnError, type Credentials, type WebAuthnFailure } from "./webauthn";

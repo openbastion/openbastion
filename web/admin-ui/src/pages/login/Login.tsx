@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AuthFlow, AuthShell, Credentials } from "@openbastion/auth-ui";
+import { AuthFlow, AuthShell, bindFederatedLogin, Credentials } from "@openbastion/auth-ui";
 import { ArrowRight } from "@openbastion/icons";
 import { Button } from "@openbastion/ui";
 import { Api, ApiError } from "../../shared/api";
@@ -68,7 +68,7 @@ export function Login({ api, onToken, navigate, credentials }: { api: Api; onTok
     setBusy(true);
     setFederatedError(undefined);
     try {
-      const r = await api.request<{ authorizationUrl: string }>("POST", "/auth/oidc/start", provider ? { provider } : undefined);
+      const r = await api.request<{ authorizationUrl: string }>("POST", "/auth/oidc/start", { ...(provider ? { provider } : {}), ...(await bindFederatedLogin()) });
       navigate(r.authorizationUrl);
     } catch (err) {
       setFederatedError(err);
@@ -82,7 +82,7 @@ export function Login({ api, onToken, navigate, credentials }: { api: Api; onTok
     const d = await api.request<{ method: string; provider?: string }>("POST", "/auth/discover", { identifier });
     if (d.method !== "oidc" || typeof d.provider !== "string") return false;
     const body = d.provider ? { provider: d.provider, loginHint: identifier } : { loginHint: identifier };
-    const r = await api.request<{ authorizationUrl: string }>("POST", "/auth/oidc/start", body);
+    const r = await api.request<{ authorizationUrl: string }>("POST", "/auth/oidc/start", { ...body, ...(await bindFederatedLogin()) });
     navigate(r.authorizationUrl);
     return true;
   }

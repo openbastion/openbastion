@@ -253,6 +253,7 @@ export const en: Record<string, string> = {
   "Connexion en cours…": "Signing in…",
   "Le fournisseur a refusé la connexion.": "The identity provider refused the sign-in.",
   "Le retour du fournisseur est incomplet.": "The identity provider response is incomplete.",
+  "Cette connexion n'a pas été commencée dans cet onglet. Recommencez ici.": "This sign-in was not started in this tab. Start again here.",
   "Connexion refusée. Recommencez depuis la page de connexion du portail.": "Sign-in failed. Restart from the portal sign-in page.",
   "Votre identité est reconnue, mais aucun de vos groupes ne donne accès à OpenBastion.": "Your identity is recognised, but none of your groups grants access to OpenBastion.",
   "Le fournisseur d'identité n'a pas pu être joint. Réessayez plus tard.": "The identity provider could not be reached. Try again later.",

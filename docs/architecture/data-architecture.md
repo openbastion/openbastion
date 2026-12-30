@@ -744,6 +744,8 @@ CREATE TABLE IF NOT EXISTS oidc_login_attempts (
 );
 ```
 
+La migration `025` ajoute `browser_challenge` (ADR-0243) : l'empreinte SHA-256 du secret que garde l'onglet, jamais le secret ; vide pour une connexion commencée sans page.
+
 Un compte OIDC a `password_hash` vide (la connexion locale le refuse) et s'appelle `oidc:<sub>`.
 
 ### Second facteur (ADR-0062)

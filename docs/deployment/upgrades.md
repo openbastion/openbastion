@@ -246,3 +246,7 @@ Ne concerne que Docker Compose avec `--profile recording`. `-volume.max` passe d
 ## ADR-0242 (b) et (c) — cibles déclarées dans Kubernetes
 
 Rien ne change tant que `targetDiscovery.enabled` est faux et `network.clusterServices` vide. Aucune migration. Pour les allumer, suivez le [guide](kubernetes.md#9-déclarer-les-cibles-depuis-kubernetes) : le type et le certificat d'abord, puis `helm upgrade`. **Avant de revenir à une version plus ancienne**, retirez les comptes qui visent un service du cluster : ils n'ouvriraient plus de session.
+
+## ADR-0243 (a) — le retour OIDC lié à son onglet
+
+La migration `025` de l'Authentication Service ajoute une colonne, sans rien réécrire. Rien à configurer. Une connexion OIDC en cours au moment de la mise à jour est à recommencer. L'ordre des deux services est libre : le lien n'est vérifié qu'une fois l'Authentication Service et la Gateway à jour, et une connexion servie par deux versions de la Gateway peut être à recommencer. Un client qui appelle `/auth/oidc/*` sans page, un script par exemple, continue de fonctionner sans changement.

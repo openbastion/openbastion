@@ -212,6 +212,7 @@ export default {
     oidc: {
       refused: "le fournisseur a refusé la connexion",
       incomplete: "retour du fournisseur incomplet",
+      otherTab: "cette connexion n'a pas été commencée dans cet onglet ; recommencez ici",
       pending: "Connexion en cours…",
     },
   },
