@@ -1,31 +1,8 @@
 # Installation
 
-**Kubernetes (référence de production)** :
+**Kubernetes** : pas encore disponible. Aucun chart Helm n'est écrit ni publié ; [ADR-0241](../adr/0241-openbastion-s-installe-sur-kubernetes-par-un-chart-et-l-effet-de-chaque-panne-est-eprouve.md), accepté, en décrit la forme.
 
-```sh
-helm repo add openbastion https://charts.openbastion.io
-helm install openbastion openbastion/openbastion \
-  --namespace openbastion --create-namespace \
-  -f values.yaml
-```
-
-Extrait `values.yaml` minimal pour un déploiement MVP :
-
-```yaml
-postgresql:
-  external: true
-  host: postgres.internal
-oidc:
-  issuerUrl: "https://idp.example.com/realms/company"
-  clientId: "openbastion"
-  clientSecretRef: "openbastion-oidc-secret"
-sshProxy:
-  replicas: 3
-vault:
-  kmsKeyRef: "arn:aws:kms:eu-west-3:xxx:key/xxx"   # ou équivalent HSM on-premise
-```
-
-**Docker Compose (petit site on-premise, développement)** : `deploy/docker-compose/` (ADR-0033, mode d'emploi dans son `README.md`) — non recommandé pour un environnement de production au-delà d'un pilote. **C'est aujourd'hui le seul déploiement qui existe dans le dépôt** : les charts Helm ci-dessus sont la cible, pas encore écrits.
+**Docker Compose (petit site on-premise, développement)** : `deploy/docker-compose/` (ADR-0033, mode d'emploi dans son `README.md`) — non recommandé pour un environnement de production au-delà d'un pilote. **C'est aujourd'hui le seul déploiement qui existe dans le dépôt**.
 
 ```sh
 deploy/docker-compose/init.sh       # une fois : tire les secrets dans deploy/docker-compose/.env (0600) ; refuse d'écraser
