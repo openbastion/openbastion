@@ -316,6 +316,8 @@ func TestDatabaseWorkbench_InAHeadlessBrowser_AcrossRealProcesses(t *testing.T) 
 			waitUntil(t, 10*time.Second, "the change", func() bool {
 				return target.Shop(t, "SELECT CONCAT(body, '|', CONVERT(varchar(20), raw, 1)) FROM [a]]b] ORDER BY [x]]y]") == "l'atelier \\ é 你|0x00FF\nkept|0x01"
 			})
+			// The target shows the change before the page has its answer, and a running statement hides this button.
+			page.waitTrue("the end of the change", `[...document.querySelectorAll("button")].some((b) => b.innerText.trim() === "Plan d'exécution" && !b.disabled)`, 15*time.Second)
 			page.clickButton("Plan d'exécution")
 			page.waitTrue("the plan", `[...document.querySelectorAll("pre")].some((p) => p.textContent.includes("|--Clustered Index Scan"))`, 15*time.Second)
 			page.screenshot(page.dump, "workbench-sqlserver-"+target.Flavour+"-plan.png")
