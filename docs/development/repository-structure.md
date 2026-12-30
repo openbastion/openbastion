@@ -117,6 +117,7 @@ openbastion/
 │   │   └── docker-compose.dev.yml
 │   └── helm/
 │       ├── admin-cli.sh           # une commande d'administration, dans un pod éphémère
+│       ├── examples/              # Traefik devant la Gateway, éprouvé sur k3s
 │       └── openbastion/           # un seul chart pour tous les services (ADR-0241)
 │
 ├── docs/

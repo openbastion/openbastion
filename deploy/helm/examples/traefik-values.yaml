@@ -1,0 +1,12 @@
+# What OpenBastion's values say of a Traefik in the cluster (docs/deployment/kubernetes.md §4). To merge into
+# yours, with traefik.yaml beside it. The labels and the range are those of k3s.
+network:
+  # The addresses of the pods: the Gateway believes the client's address from them. Only Traefik reaches it,
+  # by the rule below.
+  trustedProxyCIDRs: [10.42.0.0/16]
+networkPolicies:
+  gatewayClients:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+      podSelector: {matchLabels: {app.kubernetes.io/name: traefik}}
+gateway:
+  tlsSecret: bastion-tls

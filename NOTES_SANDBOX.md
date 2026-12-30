@@ -8825,6 +8825,14 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **À décider un jour** : une commande tapée juste après la perte d'un nœud peut couper la session d'un autre nœud, le temps d'une connexion au Command Recorder mort.
 - **ADR-0241 complet.** GAP-011 est refermé pour k3s.
 
+## 30 décembre 2026 — La Gateway derrière le Traefik de k3s (ADR-0241)
+
+- **Livré** : `deploy/helm/examples/traefik.yaml` et `traefik-values.yaml`, expliqués dans `docs/deployment/kubernetes.md` §4, et `TestHelmIngress_…` en CI. Le chart ne change pas.
+- **Prouvé** avec le Traefik que k3s installe, les deux fichiers appliqués tels quels : session, écran par WebSocket, Gateway fermée à tout autre pod, un budget de connexions par client même avec un `X-Forwarded-For` inventé.
+- **Contre-épreuves** : 4, toutes détectées (`externalTrafficPolicy`, `trustedProxyCIDRs`, la règle réseau réservée à Traefik, l'autorité du certificat de la Gateway).
+- **Vu en rejouant le banc à trois nœuds** : après la panne d'un proxy SSH, le Broker lui confie de nouvelles sessions avant que le cluster ait rouvert son adresse (3,1 s et 7 s mesurées) ; le client reçoit « connection refused » et peut réessayer. Le banc attend désormais cette adresse et la mesure ; le guide le dit. Le comportement n'est pas changé.
+- **Non joué** : plusieurs nœuds devant Traefik, un autre contrôleur d'entrée.
+
 ## 30 décembre 2026 — Une cible déclarée est une proposition qu'on adopte (ADR-0242 a)
 
 - **Livré** : propositions et adoption au Vault, routes de la Gateway, onglet « Cibles déclarées » de l'Admin UI, et `vault.account_created` / `vault.account_withdrawn` écrits avant toute création ou tout retrait de compte.
