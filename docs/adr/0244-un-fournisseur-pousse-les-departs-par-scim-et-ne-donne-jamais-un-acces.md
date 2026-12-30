@@ -1,6 +1,6 @@
 # ADR-0244 — Un fournisseur pousse les départs par SCIM, et ne donne jamais un accès
 
-**Statut** `Proposé` · 30 décembre 2026 · demandé par le propriétaire du projet (« … au profit de SAML et SCIM »)
+**Statut** `Accepté` · proposé et accepté le 30 décembre 2026 par le propriétaire du projet (« Accepter les deux ADR »), avec les trois propositions de fin de document
 
 **Contexte** — Un compte OIDC n'est pas relu entre deux connexions (ADR-0229, règle 13), et un compte SAML ne le serait pas non plus (ADR-0243). Quelqu'un qui quitte l'entreprise garde donc sa session ouverte et son jeton, une heure au plus, tant que personne ne le désactive ici. Les annuaires LDAP, eux, sont relus toutes les 15 minutes. ADR-0229 désignait SCIM comme « la bonne suite », à décider à part.
 
@@ -64,9 +64,9 @@ SCIM 2.0 (RFC 7643 et 7644) renverse le sens : le fournisseur (Entra ID, Okta) a
 - **La bibliothèque `elimity-com/scim`** : sans version publiée, pour un sous-ensemble que la bibliothèque standard couvre.
 - **SCIM pour LDAP** : inutile, l'annuaire est déjà relu.
 
-**À décider par le propriétaire**
+**Décidé par le propriétaire le 30 décembre 2026**
 
-| Question | Proposition |
+| Question | Réponse |
 |---|---|
 | SCIM ne donne jamais un rôle, il attend la connexion suivante ? | oui |
 | `require_provisioned` faux par défaut ? | oui : l'allumer trop tôt fermerait la porte à tous |

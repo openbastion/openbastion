@@ -1,6 +1,6 @@
 # ADR-0243 — Une connexion SAML commence chez OpenBastion, et seule l'assertion signée dit qui se connecte
 
-**Statut** `Proposé` · 30 décembre 2026 · demandé par le propriétaire du projet (« … au profit de SAML et SCIM »)
+**Statut** `Accepté` · proposé et accepté le 30 décembre 2026 par le propriétaire du projet (« Accepter les deux ADR »), avec les trois propositions de fin de document, dont les dépendances `goxmldsig` et `etree`
 
 **Contexte** — La feuille de route (§6) prévoit un connecteur SAML en v0.0.1. Une entreprise dont le fournisseur d'identité ne parle que SAML 2.0 (ADFS ancien, fédération d'université ou d'administration) ne peut pas s'en servir : OpenBastion connaît les comptes locaux, LDAP et OIDC (ADR-0035, ADR-0061, ADR-0076). Un fournisseur qui parle les deux devrait rester en OIDC, plus simple à vérifier.
 
@@ -68,9 +68,9 @@ Invariants touchés : l'identité qui décide est celle que le service vérifie 
 - **Accepter la connexion lancée par le fournisseur** : sans demande, rien ne distingue une réponse volée d'une vraie.
 - **Lire les métadonnées par leur adresse** : le certificat de confiance dépendrait d'une requête au démarrage.
 
-**À décider par le propriétaire**
+**Décidé par le propriétaire le 30 décembre 2026**
 
-| Question | Proposition |
+| Question | Réponse |
 |---|---|
 | Les deux dépendances de la règle 12 ? | oui |
 | Refuser la connexion lancée depuis le portail du fournisseur ? | oui |
