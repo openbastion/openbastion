@@ -26,7 +26,7 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 | 12 | [Lectures auditées](#12-lectures-auditées) | 6 |
 | 13 | [Enregistrement et relecture](#13-enregistrement-et-relecture) | 11 |
 | 14 | [Interfaces et notifications](#14-interfaces-et-notifications) | 19 |
-| 16 | [Déploiement, CI et chaîne d'approvisionnement](#15-déploiement-ci-et-chaîne-dapprovisionnement) | 15 |
+| 15 | [Déploiement, CI et chaîne d'approvisionnement](#15-déploiement-ci-et-chaîne-dapprovisionnement) | 16 |
 | 16 | [Agents distribués](#16-agents-distribués) | 9 |
 | 17 | [Posture de sécurité](#17-posture-de-sécurité) | 3 |
 | 18 | [Alignement UI, contrats et roadmap](#18-alignement-ui-contrats-et-roadmap) | 22 |
