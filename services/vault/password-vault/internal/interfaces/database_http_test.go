@@ -53,6 +53,7 @@ func TestDatabaseAccount_OnTheWire(t *testing.T) {
 	call("GET", "accounts/db", "", 200, `"databaseIdentity":"shared"`)
 	const perSession = `{"databaseIdentity":"per_session","databaseProfile":"app_ro","actorId":"ann","actorRoles":["admin"]}`
 	call("PUT", "accounts/db/database-identity", perSession, 409, "does not create database accounts")
+	call("GET", "accounts/db/session-accounts?actorRoles=admin", "", 409, "does not create database accounts")
 	if got := call("GET", "accounts/db", "", 200, ""); strings.Contains(got, "sessionRefusal") {
 		t.Errorf("a shared account: %s", got)
 	}
@@ -102,12 +103,37 @@ func TestDatabaseAccount_OnTheWire(t *testing.T) {
 	if strings.Contains(made, `"cHc="`) || strings.Contains(made, "reader") {
 		t.Errorf("the creator went out: %s", made)
 	}
+	role := `"role":"` + strings.Split(strings.Split(made, `"target_user":"`)[1], `"`)[0] + `"`
+	call("POST", "accounts/db/session-accounts", "", 405, "")
+	call("GET", "accounts/none/session-accounts?actorRoles=admin", "", 404, "")
+	call("GET", "accounts/twin/session-accounts?actorRoles=admin", "", 200, `{"items":[],"maxPendingRemovals":10,"totalItems":0}`)
+	if got := call("GET", "accounts/db/session-accounts?actorRoles=admin", "", 200, `"operatorId":"alice","profile":"app_ro","state":"active"`); !strings.Contains(got, role) || !strings.Contains(got, `"sessionId":"s3"`) || !strings.Contains(got, `"totalItems":1`) || strings.Contains(got, "reason") {
+		t.Errorf("%s", got)
+	}
+	denied := httptest.NewRecorder()
+	interfaces.NewHTTPServer(application.NewVaultService(store, store, store, kms, denyAll{}).WithPerSessionAccounts(answer, store)).Routes().
+		ServeHTTP(denied, httptest.NewRequest("GET", "/vault/v1/accounts/db/session-accounts?actorRoles=admin", nil))
+	if denied.Code != 403 || strings.Contains(denied.Body.String(), "ob_") {
+		t.Errorf("without the right: %d %s", denied.Code, denied.Body)
+	}
+	if got := call("GET", "accounts?actorRoles=admin", "", 200, ""); strings.Contains(got, "stuckSessionAccounts") {
+		t.Errorf("nothing failed: %s", got)
+	}
 	ended := open("s3", later, 200, "scope_")
 	call("POST", "rotate-after-use", `{"accountId":"db","sessionId":"s3"}`, 200, `"owed":false`)
 	if len(answer.removed) != 1 || !strings.Contains(made, answer.removed[0]) {
 		t.Errorf("removed %v", answer.removed)
 	}
 	call("POST", "fetch-credential", ended, 409, `"code":"session_ended"`)
+	// One that cannot be removed is counted in the list, and says why; its creator may be disabled since.
+	answer.removeErr = &application.RemovalFailed{Reason: application.RemovalObjectsElsewhere, Err: errors.New("secret text of the target")}
+	call("POST", "fetch-credential", open("s7", later, 200, "scope_"), 200, `"target_user":"ob_`)
+	call("POST", "rotate-after-use", `{"accountId":"db","sessionId":"s7"}`, 200, "")
+	call("GET", "accounts?actorRoles=admin", "", 200, `"stuckSessionAccounts":1`)
+	if got := call("GET", "accounts/db/session-accounts?actorRoles=admin", "", 200, `"attempts":1,"reason":"objects_elsewhere"`); strings.Contains(got, "secret text") || !strings.Contains(got, `"removingSince":"`) {
+		t.Errorf("%s", got)
+	}
+	answer.removeErr = nil
 	for range domain.MaxAccountsPerSession {
 		call("POST", "fetch-credential", open("s5", later, 200, "scope_"), 200, `"target_user":"ob_`)
 	}
@@ -126,8 +152,9 @@ func TestDatabaseAccount_OnTheWire(t *testing.T) {
 }
 
 type creatorAnswer struct {
-	err     error
-	removed []string
+	err       error
+	removeErr error
+	removed   []string
 }
 
 func (a *creatorAnswer) CheckCreator(context.Context, application.CreatorTarget, []byte) error {
@@ -140,5 +167,5 @@ func (a *creatorAnswer) CreateAccount(context.Context, application.CreatorTarget
 
 func (a *creatorAnswer) RemoveAccount(_ context.Context, _ application.CreatorTarget, _ []byte, role string) error {
 	a.removed = append(a.removed, role)
-	return a.err
+	return errors.Join(a.err, a.removeErr)
 }

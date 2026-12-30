@@ -2,6 +2,7 @@ package infrastructure
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"time"
 
@@ -182,6 +183,43 @@ func (s *InMemoryStore) UnknownSessionRoles(_ context.Context, roles []string) (
 		}
 	}
 	return unknown, nil
+}
+
+// ListSessionAccounts is domain.SessionAccountRepository.ListSessionAccounts.
+func (s *InMemoryStore) ListSessionAccounts(_ context.Context, accountID string, limit int) ([]*domain.SessionAccount, int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var made []*domain.SessionAccount
+	for _, a := range s.made {
+		if a.AccountID == accountID {
+			one := a.SessionAccount
+			made = append(made, &one)
+		}
+	}
+	sort.Slice(made, func(i, j int) bool {
+		a, b := made[i], made[j]
+		if a.Stuck() != b.Stuck() {
+			return a.Stuck()
+		}
+		if !a.EndsAt.Equal(b.EndsAt) {
+			return a.EndsAt.Before(b.EndsAt)
+		}
+		return a.Role < b.Role
+	})
+	return made[:min(limit, len(made))], len(made), nil
+}
+
+// StuckSessionAccounts is domain.SessionAccountRepository.StuckSessionAccounts.
+func (s *InMemoryStore) StuckSessionAccounts(_ context.Context, accountIDs []string) (map[string]int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stuck := map[string]int{}
+	for _, a := range s.made {
+		if a.Stuck() && slices.Contains(accountIDs, a.AccountID) {
+			stuck[a.AccountID]++
+		}
+	}
+	return stuck, nil
 }
 
 // CountSessionAccounts is domain.SessionAccountRepository.CountSessionAccounts.

@@ -8743,3 +8743,13 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Compose** : l'option est le fichier `docker-compose.database-accounts.yml`. Son rendu a été vérifié ; la pile n'a pas démarré avec lui.
 - **Choix renversables et limites** : dans l'ADR.
 - **Reste** : écrans et guide (d).
+
+## 30 décembre 2026 — Les comptes de session se règlent et se suivent dans l'Admin UI (ADR-0240 d)
+
+- **Livré**, incrément (d), le dernier de l'ADR : bouton **Un compte par session** (profil, script des deux rôles à relire, confirmation d'un réglage sans retour, refus de la base expliqué), bouton **Comptes de session** (comptes encore sur la base, session, opérateur, cause d'une suppression en échec), et le guide d'administration.
+- **Route ajoutée** : `GET /vault/accounts/{id}/session-accounts`, réservée à qui peut régler le créateur. La liste des comptes privilégiés porte le nombre de suppressions en échec. Contrats par ajout seulement ; aucune migration, aucune dépendance.
+- **Prouvé dans Chromium** par processus réels sous mTLS et un vrai PostgreSQL 16 (`TestSessionAccounts_InTheAdminUI`) : le script de la page, exécuté tel quel, rend acceptable un compte que la base refusait ; une suppression bloquée par un objet d'une autre base est montrée avec sa cause, puis se termine seule. Rien à redire pour axe sur les deux fenêtres, à 1 400 et 400 pixels.
+- **Trouvé par ce parcours, corrigé** : la première version de la liste était un tableau plus large que sa fenêtre, en gris trop clair.
+- **Constaté, non corrigé** : le gris des textes d'aide (`text-fg-tertiary`, 2,56:1 sur blanc) est sous le seuil de 4,5:1 dans toute l'Admin UI. Les deux nouvelles fenêtres ne l'emploient pas.
+- **Mutations** : 37, toutes tuées. Une avait d'abord survécu parce qu'un test regardait la page avant son chargement ; il attend maintenant.
+- **Choix renversables et limites** : dans l'ADR.

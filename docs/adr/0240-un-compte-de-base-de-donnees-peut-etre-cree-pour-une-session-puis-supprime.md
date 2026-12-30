@@ -1,6 +1,6 @@
 # ADR-0240 — Un compte de base de données peut être créé pour une session, puis supprimé
 
-**Statut** `Accepté` · 29 décembre 2026 · demandé par le propriétaire du projet (« rédige l'ADR des comptes de base de données temporaires »), qui l'a accepté le même jour (« Accepter ADR-0240 »). Mise en œuvre commencée : incréments (a), (b) et (c) livrés.
+**Statut** `Accepté` · 29 décembre 2026 · demandé par le propriétaire du projet (« rédige l'ADR des comptes de base de données temporaires »), qui l'a accepté le même jour (« Accepter ADR-0240 »). Mise en œuvre commencée : incréments (a), (b), (c) et (d) livrés : l'ADR est mis en œuvre.
 
 **Contexte** — ADR-0237 ouvre les bases de données avec un compte enregistré dans le Vault, le même pour tous les opérateurs. La base ne sait donc pas qui agit, et ce compte existe en permanence. ADR-0207 (point 14) avait renvoyé ce sujet à un ADR séparé, après ADR-0127, livré depuis.
 
@@ -138,3 +138,17 @@ Choix renversables :
 **Prouvé de bout en bout**, de l'API publique à un PostgreSQL 16 (`TestSessionAccounts_AcrossTheWholePlatform`) : deux sessions isolées, lecture seule respectée, `psql` par le profil, et mot de passe changé par l'opérateur puis connexion directe, coupée à la fin de la session.
 
 **Limites** : une connexion fermée garde son compte jusqu'à la fin de la session. Les écrans ne montrent encore ni le réglage, ni les suppressions en attente (incrément (d)).
+
+**Précisions de l'incrément (d), 30 décembre 2026** — livré : l'Admin UI règle un compte par session, montre les comptes encore sur la base, et le guide d'administration est écrit. L'ADR est entièrement mis en œuvre ; l'option reste éteinte par défaut.
+
+Choix renversables :
+
+- **Une route de lecture, `GET /vault/accounts/{accountId}/session-accounts`** : 200 comptes au plus, ceux dont la suppression échoue d'abord, et le total à côté. Elle nomme des opérateurs et leurs sessions : il faut donc le droit de régler le créateur (`vault:account:database-identity`), pas celui de lister les comptes.
+- **Un compte désactivé garde sa liste lisible par l'API** : ce qu'il a créé peut y être encore.
+- **La liste des comptes privilégiés ne dit qu'un nombre** (`stuckSessionAccounts`), les suppressions en échec : c'est ce qui demande une action.
+- **Le script est écrit dans la page, avec les noms saisis.** Il crée les deux rôles et ne donne aucun droit au profil : l'exemple reste en commentaire. OpenBastion n'en exécute rien. Un nom qui contient un saut de ligne ne produit pas de script.
+- **Aucun bouton ne supprime un compte.** Le Vault réessaie seul ; un bouton n'enlèverait aucune des quatre causes d'échec.
+
+**Prouvé dans Chromium**, de l'Admin UI à un PostgreSQL 16 par processus réels sous mTLS (`TestSessionAccounts_InTheAdminUI`) : refus de la base expliqué, script de la page exécuté tel quel puis accepté, compte de session affiché, suppression bloquée par un objet d'une autre base, puis faite seule une fois l'objet retiré.
+
+**Limites** : pour un compte désactivé, la liste ne se lit que par l'API. Toujours pas éprouvé sur un vrai PostgreSQL 15, 17 ou 18.

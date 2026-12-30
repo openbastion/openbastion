@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -70,6 +72,17 @@ func TestSessionAccounts_AcrossTheWholePlatform(t *testing.T) {
 	third := who(other)
 	if roles := onTarget(); len(roles) != 3 || !slices.Contains(roles, first) || !slices.Contains(roles, second) || !slices.Contains(roles, third) {
 		t.Fatalf("%v, for %s, %s and %s", roles, first, second, third)
+	}
+	// The administrator reads whose each one is; the person who holds them does not.
+	reading := "/vault/accounts/" + account + "/session-accounts"
+	listed := gateway.must(admin, http.MethodGet, reading, nil, http.StatusOK)
+	for _, want := range []string{first, second, third, one, two, `"totalItems":3`} {
+		if !strings.Contains(listed, want) {
+			t.Errorf("%s is not listed: %s", want, listed)
+		}
+	}
+	if out := gateway.must(alice, http.MethodGet, reading, nil, http.StatusForbidden); strings.Contains(out, "ob_") {
+		t.Errorf("told to whom does not administer the account: %s", out)
 	}
 	// The sessions cannot reach each other's connection.
 	if got := other.run("SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE usename = '" + second + "'"); got["state"] == "ok" {
@@ -161,5 +174,102 @@ func TestSessionAccounts_AcrossTheWholePlatform(t *testing.T) {
 		if out := proc.out.String(); strings.Contains(out, "canary") || strings.Contains(out, taken) {
 			t.Errorf("the log of %s holds a secret:\n%s", name, out)
 		}
+	}
+}
+
+// ADR-0240 (d), in Chromium: an administrator runs the script the page wrote, makes the account a creator,
+// then reads what it made and why one of them is still there.
+func TestSessionAccounts_InTheAdminUI(t *testing.T) {
+	root := repoRoot(t)
+	ui, chrome := filepath.Join(root, "web", "admin-ui", "dist"), findChrome()
+	if _, err := os.Stat(filepath.Join(ui, "index.html")); err != nil || chrome == "" {
+		if os.Getenv("OPENBASTION_WORKBENCH_BROWSER_REQUIRED") != "" {
+			t.Fatalf("this test needs Chrome (%q) and %s", chrome, ui)
+		}
+		t.Skip("Chrome or the built Admin UI is missing: ", ui)
+	}
+	rig := startWorkbenchRig(t, 20940, ui, "")
+	target := rig.target
+	const secret = "canary-password-of-the-creator"
+	target.Psql(t, `CREATE ROLE "the maker" LOGIN PASSWORD '`+secret+`'`)
+	account := "acc_0_" + rig.run // first in the list, which shows twenty
+	rig.gateway.must(rig.admin, http.MethodPost, "/vault/accounts", map[string]any{"id": account, "name": account, "username": "the maker", "targetHost": target.Addr, "protocol": "postgresql",
+		"databaseName": "postgres", "rotationPolicy": "manual", "initialSecret": []byte(secret)}, http.StatusCreated)
+	rig.gateway.must(rig.admin, http.MethodPut, "/vault/accounts/"+account+"/tls-pin", map[string]any{"tlsCertificateSha256": target.Fingerprint, "targetDomain": pgtest.ServerName}, http.StatusOK)
+
+	page := startHeadlessChrome(t, chrome)
+	page.dump = os.Getenv("WORKBENCH_BROWSER_DUMP")
+	page.viewport(1400, 1000)
+	page.call("Page.navigate", map[string]any{"url": rig.gateway.url + "/ui/"})
+	page.signIn("admin"+rig.run, "a-long-password")
+	page.clickButton("Accès privilégiés")
+	page.waitTrue("the accounts", shows("Enregistrer un compte"), 15*time.Second)
+	page.eval(`document.querySelector('[role="tab"]').scrollIntoView({ block: "center", behavior: "instant" }), true`)
+	clickBrowserTab(t, page, "Comptes")
+	row := fmt.Sprintf(`[...document.querySelectorAll("tr")].find((r) => r.innerText.includes(%q))`, account)
+	act := func(label string) {
+		t.Helper()
+		page.waitTrue(label, row+fmt.Sprintf(`?.innerText.includes(%q) === true`, label), 15*time.Second)
+		page.eval(fmt.Sprintf(`[...`+row+`.querySelectorAll("button")].find((b) => b.innerText.trim() === %q).click(), true`, label))
+		page.waitTrue("the dialog", `!!document.querySelector('[role="dialog"]')`, 5*time.Second)
+	}
+	const dialog = `document.querySelector('[role="dialog"]')`
+	checked := func(name string) {
+		t.Helper()
+		injectPortalAxe(t, page, root)
+		for _, width := range []int{1400, 400} {
+			page.viewport(width, 1000)
+			time.Sleep(300 * time.Millisecond)
+			if found := evalString(t, page, `(async () => { const found = await axe.run(`+dialog+`);
+				return JSON.stringify(found.violations.map((v) => [v.id, v.nodes.map((n) => n.target + " " + n.failureSummary)])); })()`); found != "[]" {
+				t.Errorf("accessibility of %s at %d: %s", name, width, found)
+			}
+			if string(page.eval(dialog+`.scrollWidth <= `+dialog+`.clientWidth`)) != "true" {
+				t.Errorf("%s is wider than its dialog at %d", name, width)
+			}
+			page.screenshot(page.dump, fmt.Sprintf("session-accounts-%s-%d.png", name, width))
+		}
+		page.viewport(1400, 1000)
+	}
+
+	act("Un compte par session")
+	page.fill("#database-profile", `shop "read"`)
+	page.eval(`document.querySelector('[role="dialog"] input[type="checkbox"]').click(), true`)
+	page.clickButton("Créer un compte par session")
+	page.waitTrue("what the database refuses", dialog+`.innerText.includes("Le compte ne peut pas créer de rôle : donnez-lui CREATEROLE.")`, 15*time.Second)
+	checked("identity")
+	target.Psql(t, evalString(t, page, `document.querySelector("#database-creator-script").value`))
+	page.clickButton("Créer un compte par session")
+	page.waitTrue("the account's new state", `!`+dialog+` && `+row+`?.innerText.includes('un compte par session · profil shop "read"') === true`, 15*time.Second)
+
+	id := rig.session(account)
+	tab := rig.gateway.open(rig.alice, id)
+	made, _, _ := strings.Cut(cell(tab.run("SELECT session_user")), "|")
+	act("Comptes de session")
+	page.waitTrue("the account made", dialog+`.innerText.includes("`+made+`") && `+dialog+`.innerText.includes("en service")`, 15*time.Second)
+	page.clickButton("Fermer")
+	target.Psql(t, `CREATE DATABASE elsewhere;
+\connect elsewhere
+CREATE TABLE left_here (); ALTER TABLE left_here OWNER TO `+made+`;`)
+	rig.gateway.must(rig.alice, http.MethodDelete, "/sessions/"+id, nil, http.StatusOK)
+	reading := "/vault/accounts/" + account + "/session-accounts"
+	waitUntil(t, 20*time.Second, "the removal to fail", func() bool {
+		return strings.Contains(rig.gateway.must(rig.admin, http.MethodGet, reading, nil, http.StatusOK), "objects_elsewhere")
+	})
+	act("Comptes de session")
+	page.waitTrue("why it is still there", dialog+`.innerText.includes("`+made+`") && `+dialog+`.innerText.includes("dans une autre base du serveur")`, 15*time.Second)
+	checked("stuck")
+	page.clickButton("Fermer")
+	page.waitTrue("the count in the list", row+`?.innerText.includes("1 suppression en échec") === true`, 15*time.Second)
+	target.Psql(t, `\connect elsewhere
+DROP TABLE left_here;`)
+	act("Comptes de session")
+	waitUntil(t, 40*time.Second, "the Vault to remove it by itself", func() bool {
+		return strings.Contains(rig.gateway.must(rig.admin, http.MethodGet, reading, nil, http.StatusOK), `"totalItems":0`)
+	})
+	page.clickButton("Actualiser")
+	page.waitTrue("nothing left", dialog+`.innerText.includes("Aucun compte de session sur cette base.")`, 15*time.Second)
+	if left := target.Psql(t, `SELECT count(*) FROM pg_roles WHERE rolname LIKE 'ob\_%'`); left != "0" {
+		t.Errorf("%s left on the database", left)
 	}
 }

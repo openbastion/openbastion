@@ -26,6 +26,9 @@ type SessionAccount struct {
 	AlertedAt     *time.Time
 }
 
+// Stuck: its removal was tried, and failed.
+func (a *SessionAccount) Stuck() bool { return a.State == SessionAccountRemoving && a.LastError != "" }
+
 type SessionAccountState string
 
 const (
@@ -89,6 +92,11 @@ type SessionAccountRepository interface {
 	MarkSessionAccountRemoved(ctx context.Context, role string, retryIn time.Duration) error
 	// UnknownSessionRoles are those of roles that are not kept here.
 	UnknownSessionRoles(ctx context.Context, roles []string) ([]string, error)
+	// ListSessionAccounts are at most limit of those accountID made, and how many there are: first those
+	// that could not be removed, then by the end of their session.
+	ListSessionAccounts(ctx context.Context, accountID string, limit int) ([]*SessionAccount, int, error)
+	// StuckSessionAccounts is, for each of accountIDs that has some, how many could not be removed.
+	StuckSessionAccounts(ctx context.Context, accountIDs []string) (map[string]int, error)
 	// CountSessionAccounts is how many are kept, whatever their state.
 	CountSessionAccounts(ctx context.Context) (int, error)
 }

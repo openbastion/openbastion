@@ -489,6 +489,9 @@ type accountResponse struct {
 	// SessionRefusal: no session opens with the account, and why, a refusal code of authorize-scope
 	// (ADR-0240). Said of one account, not in a list; absent: nothing is known against it.
 	SessionRefusal string `json:"sessionRefusal,omitempty"`
+	// StuckSessionAccounts: how many accounts of past sessions could not be removed from the database
+	// (ADR-0240). Said in a list only; absent: none.
+	StuckSessionAccounts int `json:"stuckSessionAccounts,omitempty"`
 	// Kubernetes: the cluster and the container of a kubernetes account (ADR-0238); absent: another protocol.
 	Kubernetes *kubetarget.Target `json:"kubernetes,omitempty"`
 }
@@ -557,6 +560,10 @@ func (s *HTTPServer) handleAccountItem(w http.ResponseWriter, r *http.Request) {
 	}
 	if accountID, ok := strings.CutSuffix(id, "/database-identity"); ok {
 		s.handleSetDatabaseIdentity(w, r, accountID)
+		return
+	}
+	if accountID, ok := strings.CutSuffix(id, "/session-accounts"); ok {
+		s.handleSessionAccounts(w, r, accountID)
 		return
 	}
 	if accountID, ok := strings.CutSuffix(id, "/database-mode"); ok {
@@ -660,9 +667,16 @@ func (s *HTTPServer) handleListAccounts(w http.ResponseWriter, r *http.Request) 
 	// the one requested: a request with no parameters is page 1, size 20.
 	page, pageSize = application.ClampPage(page, pageSize)
 
+	stuck, err := s.svc.StuckRemovals(r.Context(), accounts)
+	if err != nil {
+		writeAdminError(w, "listing accounts", err)
+		return
+	}
 	items := make([]accountResponse, 0, len(accounts))
 	for _, a := range accounts {
-		items = append(items, s.toAccountResponse(a))
+		item := s.toAccountResponse(a)
+		item.StuckSessionAccounts = stuck[a.ID]
+		items = append(items, item)
 	}
 	writeJSON(w, listAccountsResponse{Items: items, Page: page, PageSize: pageSize, TotalItems: totalItems})
 }
@@ -956,6 +970,40 @@ func (s *HTTPServer) handleSetDatabaseIdentity(w http.ResponseWriter, r *http.Re
 		return
 	}
 	writeJSON(w, map[string]string{"databaseIdentity": domain.DatabasePerSession, "databaseProfile": req.DatabaseProfile})
+}
+
+// -- GET /vault/v1/accounts/{id}/session-accounts (ADR-0240) ------------------------
+
+type sessionAccountResponse struct {
+	Role       string `json:"role"`
+	SessionID  string `json:"sessionId"`
+	OperatorID string `json:"operatorId"`
+	Profile    string `json:"profile"`
+	State      string `json:"state"`
+	// SessionEndsAt is when the session ends at the latest.
+	SessionEndsAt time.Time  `json:"sessionEndsAt"`
+	RemovingSince *time.Time `json:"removingSince,omitempty"`
+	Attempts      int        `json:"attempts,omitempty"`
+	// Reason of the last removal that failed: a closed code, never the text of the database.
+	Reason string `json:"reason,omitempty"`
+}
+
+func (s *HTTPServer) handleSessionAccounts(w http.ResponseWriter, r *http.Request, accountID string) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	made, total, err := s.svc.SessionAccountsOf(r.Context(), splitCommaList(r.URL.Query().Get("actorRoles")), accountID)
+	if err != nil {
+		writeAdminError(w, "listing the session accounts of account "+accountID, err)
+		return
+	}
+	items := make([]sessionAccountResponse, 0, len(made))
+	for _, a := range made {
+		items = append(items, sessionAccountResponse{Role: a.Role, SessionID: a.SessionID, OperatorID: a.OperatorID, Profile: a.Profile, State: string(a.State),
+			SessionEndsAt: a.EndsAt, RemovingSince: a.RemovingSince, Attempts: a.Attempts, Reason: a.LastError})
+	}
+	writeJSON(w, map[string]any{"items": items, "totalItems": total, "maxPendingRemovals": domain.MaxPendingRemovals})
 }
 
 // -- PUT /vault/v1/accounts/{id}/kubernetes-authority and /kubernetes-node-access (ADR-0238) --

@@ -25,6 +25,7 @@ export const capabilityNames = [
   "accounts.commandPolicy",
   "accounts.kerberos",
   "accounts.databaseMode",
+  "accounts.databaseIdentity",
   "accounts.kubernetesNodeAccess",
   "accounts.sshAuthentication",
   "policies.create",

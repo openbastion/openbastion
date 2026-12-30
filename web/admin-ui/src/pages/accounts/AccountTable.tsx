@@ -21,6 +21,9 @@ export interface AccountActions {
   // Exact local-forwarding destinations for an SSH account (ADR-0204).
   sshTunnelPolicy: (account: Account) => void;
   databaseMode: (account: Account) => void;
+  // One account of the database for each connection, and those it made (ADR-0240).
+  databaseIdentity: (account: Account) => void;
+  sessionAccounts: (account: Account) => void;
   // The cluster a Kubernetes account recognises, and whether it may enter a container that reaches its node (ADR-0238).
   kubernetesAuthority: (account: Account) => void;
   kubernetesNodeAccess: (account: Account) => void;
@@ -95,11 +98,13 @@ export function AccountTable({ accounts, actions }: { accounts: Account[]; actio
                   : <span className={referenceCellMutedClass}>{t("accounts.reference.directAccess")}</span>}
                 <span className={referenceCellNoteClass}>{a.username}</span>
                 {a.databaseMode ? <span className={referenceCellNoteClass}>{a.databaseName} · {t(`accounts.databaseMode.name.${a.databaseMode}`)}</span> : null}
+                {a.databaseIdentity === "per_session" ? <span className={referenceCellNoteClass}>{t("accounts.databaseIdentity.perSession", { profile: a.databaseProfile })}</span> : null}
                 {a.kubernetes ? <PodShell target={a.kubernetes} /> : null}
               </td>
               <td>
                 <AccountStatePill account={a} />
                 <span className={referenceCellNoteClass}><Rotation account={a} /></span>
+                {a.stuckSessionAccounts ? <Badge className={cn(referencePillClass, referenceNotePillClass)} tone="danger">{t("accounts.sessionAccounts.stuck", { count: a.stuckSessionAccounts })}</Badge> : null}
               </td>
               <td data-slot="table-actions">
                 <div className={referenceRowActionsClass}>
@@ -150,6 +155,14 @@ export function AccountTable({ accounts, actions }: { accounts: Account[]; actio
                     <GatedButton capability="accounts.databaseMode" onClick={() => actions.databaseMode(a)}>
                       {t(a.databaseMode === "read_write" ? "accounts.table.databaseReadOnly" : "accounts.table.databaseReadWrite")}
                     </GatedButton>
+                  ) : null}
+                  {a.protocol === "postgresql" ? (
+                    <GatedButton capability="accounts.databaseIdentity" onClick={() => actions.databaseIdentity(a)}>
+                      {t(a.databaseIdentity === "per_session" ? "accounts.table.databaseProfile" : "accounts.table.databaseIdentity")}
+                    </GatedButton>
+                  ) : null}
+                  {a.databaseIdentity === "per_session" ? (
+                    <GatedButton capability="accounts.databaseIdentity" onClick={() => actions.sessionAccounts(a)}>{t("accounts.table.sessionAccounts")}</GatedButton>
                   ) : null}
                   {a.kubernetes ? (
                     <GatedButton capability="accounts.kubernetesNodeAccess" onClick={() => actions.kubernetesNodeAccess(a)}>

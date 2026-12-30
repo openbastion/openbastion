@@ -6,6 +6,8 @@ import { AdminPage } from "../../shared/ui/AdminPage";
 import { ScreenProfileDialog } from "./ScreenProfileDialog";
 import { BrowserSFTPPolicyDialog } from "./BrowserSFTPPolicyDialog";
 import { DatabaseModeDialog } from "./DatabaseModeDialog";
+import { DatabaseIdentityDialog } from "./DatabaseIdentityDialog";
+import { SessionAccountsDialog } from "./SessionAccountsDialog";
 import { KubernetesAuthorityDialog, KubernetesNodeAccessDialog } from "./KubernetesDialogs";
 import { SSHTunnelPolicyDialog } from "./SSHTunnelPolicyDialog";
 import { CommandPolicyDialog } from "./CommandPolicyDialog";
@@ -119,6 +121,8 @@ export function Accounts({
   const [browserSFTPPolicyFor, setBrowserSFTPPolicyFor] = useState<Account>();
   const [sshTunnelPolicyFor, setSSHTunnelPolicyFor] = useState<Account>();
   const [databaseModeFor, setDatabaseModeFor] = useState<Account>();
+  const [databaseIdentityFor, setDatabaseIdentityFor] = useState<Account>();
+  const [sessionAccountsFor, setSessionAccountsFor] = useState<Account>();
   const [kubernetesFor, setKubernetesFor] = useState<{ setting: "authority" | "node"; account: Account }>();
   const [commandPolicyFor, setCommandPolicyFor] = useState<Account>();
   const [kerberosFor, setKerberosFor] = useState<Account>();
@@ -336,6 +340,14 @@ export function Accounts({
       setError(undefined);
       setOk(undefined);
       setDatabaseModeFor(a);
+    },
+    databaseIdentity(a) {
+      setError(undefined);
+      setOk(undefined);
+      setDatabaseIdentityFor(a);
+    },
+    sessionAccounts(a) {
+      setSessionAccountsFor(a);
     },
     kubernetesAuthority(account) {
       setError(undefined);
@@ -819,6 +831,18 @@ export function Accounts({
           }}
         />
       ) : null}
+      {databaseIdentityFor ? (
+        <DatabaseIdentityDialog
+          account={databaseIdentityFor}
+          onCancel={() => setDatabaseIdentityFor(undefined)}
+          onSave={async (databaseProfile) => {
+            await api.request("PUT", `${accountPath(databaseIdentityFor.id)}/database-identity`, { databaseIdentity: "per_session", databaseProfile });
+            setOk(t("accounts.notices.databaseIdentity", { id: databaseIdentityFor.id, profile: databaseProfile }));
+            load();
+          }}
+        />
+      ) : null}
+      {sessionAccountsFor ? <SessionAccountsDialog account={sessionAccountsFor} onClose={() => { setSessionAccountsFor(undefined); load(); }} /> : null}
       {kubernetesFor?.setting === "authority" ? (
         <KubernetesAuthorityDialog
           account={kubernetesFor.account}
