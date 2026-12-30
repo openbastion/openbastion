@@ -79,7 +79,7 @@ func (g *GatewayServer) handleSSHTerminalAttachTicket(w http.ResponseWriter, r *
 
 // handleScreenAttachTicket delivers the one-use ticket of a screen or workbench connection the caller
 // has just opened (ADR-0201). The caller is the verified token's; the cookie is the session's.
-func (g *GatewayServer) handleScreenAttachTicket(w http.ResponseWriter, r *http.Request, attaches *infrastructure.ScreenAttachRegistry, channel string, id identity, sessionID, cookie string) {
+func (g *GatewayServer) handleScreenAttachTicket(w http.ResponseWriter, r *http.Request, attaches infrastructure.ScreenAttachStore, channel string, id identity, sessionID, cookie string) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -89,7 +89,11 @@ func (g *GatewayServer) handleScreenAttachTicket(w http.ResponseWriter, r *http.
 	if !ok {
 		return
 	}
-	ticket, attach, err := attaches.IssueAttachTicket(cookie, sessionID, id.UserID, body.AttachID, time.Now())
+	ticket, attach, err := attaches.IssueAttachTicket(r.Context(), cookie, sessionID, id.UserID, body.AttachID, time.Now())
+	if errors.Is(err, infrastructure.ErrAttachStoreUnavailable) {
+		http.Error(w, "attach ticket unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	if err != nil {
 		http.Error(w, "attach ticket unavailable", http.StatusConflict)
 		return

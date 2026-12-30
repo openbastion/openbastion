@@ -62,6 +62,22 @@ for invalid in TAKEOVER_ATTACH_REDIS_PASSWORD=short TAKEOVER_ATTACH_REDIS_PASSWO
   if takeover_acl "$tmp/invalid" "$invalid" >/dev/null 2>&1; then echo "redis ACL accepted $invalid" >&2; exit 1; fi
 done
 
+# The screens and workbenches (ADR-0241) are a fourth identity, with no right it does not use.
+if grep -F 'openbastion-screen' "$acl" >/dev/null; then echo 'screen ACL generated without a password' >&2; exit 1; fi
+screen_password="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+screen_namespace='openbastion:gateway:screen-attach'
+screen_acl() { dir="$1"; shift; takeover_acl "$dir" SCREEN_ATTACH_REDIS_PASSWORD="$screen_password" SCREEN_ATTACH_REDIS_NAMESPACE="$screen_namespace" "$@"; }
+screen_acl "$tmp/acl" >/dev/null
+test "$(grep -c '^user ' "$acl")" -eq 5
+grep -Fx "user openbastion-screen on >$screen_password ~$screen_namespace:* +ping +get +set +hset +hdel +hgetall +pexpire +pexpireat +incr +time +eval +evalsha +hello +client|setinfo" "$acl" >/dev/null
+for refused in \
+  "SCREEN_ATTACH_REDIS_NAMESPACE=$namespace" "SCREEN_ATTACH_REDIS_NAMESPACE=$shadow_namespace" "SCREEN_ATTACH_REDIS_NAMESPACE=$takeover_namespace" \
+  "SCREEN_ATTACH_REDIS_PASSWORD=$password" "SCREEN_ATTACH_REDIS_PASSWORD=$shadow_password" "SCREEN_ATTACH_REDIS_PASSWORD=$takeover_password" \
+  SCREEN_ATTACH_REDIS_USERNAME=openbastion SCREEN_ATTACH_REDIS_USERNAME=openbastion-shadow SCREEN_ATTACH_REDIS_USERNAME=openbastion-takeover \
+  SCREEN_ATTACH_REDIS_PASSWORD=abcd 'SCREEN_ATTACH_REDIS_NAMESPACE=* +@all' 'SCREEN_ATTACH_REDIS_USERNAME=a b' SCREEN_ATTACH_REDIS_NAMESPACE=; do
+  if screen_acl "$tmp/invalid" "$refused" >/dev/null 2>&1; then echo "redis ACL accepted $refused" >&2; exit 1; fi
+done
+
 existing="$tmp/existing.env"
 printf 'KEEP_ME=preserved\nSSH_TERMINAL_REDIS_PASSWORD=%s\nSSH_TERMINAL_REDIS_NAMESPACE=%s\n' "$password" "$namespace" > "$existing"
 "$root/init-redis.sh" "$existing" >/dev/null
@@ -81,8 +97,10 @@ takeover_secrets() { # an env file whose takeover secrets are drawn, and are nob
   test "$(value "$1" TAKEOVER_ATTACH_REDIS_ENCRYPTION_KEY | base64 -d | wc -c)" -eq 32
   test "$(value "$1" TAKEOVER_ATTACH_REDIS_USERNAME)" = openbastion-takeover
   test "$(value "$1" TAKEOVER_ATTACH_REDIS_NAMESPACE)" = "$takeover_namespace"
+  test "$(value "$1" SCREEN_ATTACH_REDIS_USERNAME)" = openbastion-screen
+  test "$(value "$1" SCREEN_ATTACH_REDIS_NAMESPACE)" = "$screen_namespace"
   for name in PASSWORD ENCRYPTION_KEY; do
-    test "$(for who in SSH_TERMINAL SHADOW_ATTACH TAKEOVER_ATTACH; do value "$1" "${who}_REDIS_$name"; done | sort -u | wc -l)" -eq 3
+    test "$(for who in SSH_TERMINAL SHADOW_ATTACH TAKEOVER_ATTACH SCREEN_ATTACH; do value "$1" "${who}_REDIS_$name"; done | sort -u | wc -l)" -eq 4
   done
 }
 takeover_secrets "$existing"
@@ -97,6 +115,10 @@ done
 for name in PASSWORD NAMESPACE ENCRYPTION_KEY; do
   sed "s|^TAKEOVER_ATTACH_REDIS_$name=.*|TAKEOVER_ATTACH_REDIS_$name=$(value "$existing" "SSH_TERMINAL_REDIS_$name")|" "$existing" > "$tmp/shared.env"
   if "$root/init-redis.sh" "$tmp/shared.env" >/dev/null 2>&1; then echo "init-redis.sh accepted a takeover sharing the SSH terminal's $name" >&2; exit 1; fi
+done
+for name in PASSWORD USERNAME NAMESPACE ENCRYPTION_KEY; do
+  sed "s|^SCREEN_ATTACH_REDIS_$name=.*|SCREEN_ATTACH_REDIS_$name=$(value "$existing" "TAKEOVER_ATTACH_REDIS_$name")|" "$existing" > "$tmp/shared.env"
+  if "$root/init-redis.sh" "$tmp/shared.env" >/dev/null 2>&1; then echo "init-redis.sh accepted screens sharing the takeover's $name" >&2; exit 1; fi
 done
 
 fresh="$tmp/fresh.env"

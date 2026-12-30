@@ -20,6 +20,8 @@ La fonction est désactivée par défaut. Elle exige le terminal SSH navigateur 
 |---|---|---:|---|
 | Gateway | `WEB_SSH_TERMINAL_ENABLED` | `false` | installe le rattachement SSH navigateur et son registre partagé Redis ; prérequis obligatoire |
 | Gateway | `WEB_SSH_SFTP_ENABLED` | `false` | active la route SFTP navigateur ; exige `WEB_SSH_TERMINAL_ENABLED=true` |
+| Gateway | `WEB_SCREEN_ATTACH_STORE` | `memory` | où sont gardées les ouvertures d'écrans et d'ateliers : `memory` pour **une seule** Gateway, `redis` dès qu'il y en a plusieurs (ADR-0241) ; toute autre valeur arrête le service |
+| Gateway | `SCREEN_ATTACH_REDIS_ADDR`, `_USERNAME`, `_PASSWORD`, `_NAMESPACE`, `_TLS_SERVER_NAME`, `_TLS_CA_FILE`, `_TLS_CERT_FILE`, `_TLS_KEY_FILE`, `_ENCRYPTION_KEY` | — | obligatoires avec `redis`, mêmes règles que `SSH_TERMINAL_REDIS_*` ; identité, espace de noms, mot de passe et clé distincts de ceux des trois autres registres |
 | SSH Proxy | `SSH_WEB_SFTP_ENABLED` | `false` | active le sous-système SFTP privé du proxy |
 | SSH Proxy | `SSH_WEB_SFTP_MAX_BYTES_PER_SECOND` | `1048576` | débit maximal par direction, borné côté proxy |
 | Build User Portal | `VITE_OPENBASTION_WEB_TERMINAL` | `false` | inclut le terminal web dans le build |

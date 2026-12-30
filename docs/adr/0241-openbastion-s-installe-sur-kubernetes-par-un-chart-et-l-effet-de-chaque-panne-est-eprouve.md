@@ -136,3 +136,12 @@ La règle 15 corrige un défaut qui existe déjà hors de Kubernetes : elle pass
 - **Mutations** : 10, toutes tuées. Une avait d'abord survécu (la tête non relue à la fin d'une détection) ; le test la couvre maintenant.
 - **Limite** : un Audit Service d'avant cette version ne prend pas le verrou. L'arrêter avant de démarrer le nouveau.
 - **Choix renversables** : les 10 s, les 50 essais.
+
+*30 décembre 2026 — incrément (a), deuxième partie : le registre partagé des écrans et des ateliers (règle 16)*
+
+- `WEB_SCREEN_ATTACH_STORE=redis` met ces ouvertures dans Redis, avec une identité, un espace de noms et une clé à elles. Redis choisi et injoignable arrête le démarrage ; muet ensuite, il fait répondre `503`. Il n'y a pas de repli.
+- **Prouvé** : deux Gateways qui ne partagent que Redis, en TLS 1.3 avec certificat client et les droits exacts de Compose, se relaient à chaque étape d'une ouverture. Un ticket présenté 30 fois en même temps à trois registres n'est dépensé qu'une fois. Les tests du registre en mémoire passent, inchangés dans leurs attentes, sur les deux.
+- **Une place est un bail de 30 s**, renouvelé toutes les 10 s : une Gateway tuée ne garde pas la place d'une session. Un flux ouvert survit à une panne de Redis, car le proxy le coupe sans lui.
+- **Mutations** : 27, toutes tuées. Deux avaient d'abord survécu ; un test couvre maintenant chacune.
+- **Limite** : le défaut reste `memory`, pour les installations à une Gateway. Une seconde Gateway laissée ainsi n'est pas détectée ; le chart imposera `redis`.
+- **Choix renversables** : le défaut `memory`, les 30 s, une identité Redis de plus plutôt que celle des terminaux.

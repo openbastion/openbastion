@@ -77,8 +77,8 @@ type GatewayServer struct {
 	auditURL               string
 	videoRecorder          VideoRecorderClient
 	httpClient             *http.Client
-	screenAttaches         *gatewayinfra.ScreenAttachRegistry
-	workbenchAttaches      *gatewayinfra.ScreenAttachRegistry
+	screenAttaches         gatewayinfra.ScreenAttachStore
+	workbenchAttaches      gatewayinfra.ScreenAttachStore
 	shadowAttaches         gatewayinfra.ShadowAttachStore
 	takeoverAttaches       gatewayinfra.ShadowAttachStore
 	sshTerminalSessions    gatewayinfra.SSHTerminalSessionStore
@@ -1093,13 +1093,21 @@ func (g *GatewayServer) handleSessionItem(w http.ResponseWriter, r *http.Request
 	case "attach-ticket":
 		// One route for every browser stream (ADR-0201): the cookie of the session says whether it
 		// is a screen; anything else is the SSH terminal's.
-		if cookie, err := r.Cookie("ob_session_attach"); err == nil && g.screenAttaches != nil && g.screenAttaches.HoldsCookie(cookie.Value, sessionID, time.Now()) {
-			g.handleScreenAttachTicket(w, r, g.screenAttaches, "screen", id, sessionID, cookie.Value)
-			return
-		}
-		if cookie, err := r.Cookie("ob_session_attach"); err == nil && g.workbenchAttaches.HoldsCookie(cookie.Value, sessionID, time.Now()) {
-			g.handleScreenAttachTicket(w, r, g.workbenchAttaches, "workbench", id, sessionID, cookie.Value)
-			return
+		if cookie, err := r.Cookie("ob_session_attach"); err == nil {
+			for _, channel := range []struct {
+				name  string
+				store gatewayinfra.ScreenAttachStore
+			}{{"screen", g.screenAttaches}, {workbenchChannel, g.workbenchAttaches}} {
+				held, err := channel.store.HoldsCookie(r.Context(), cookie.Value, sessionID, time.Now())
+				if err != nil {
+					http.Error(w, "attach ticket unavailable", http.StatusServiceUnavailable)
+					return
+				}
+				if held {
+					g.handleScreenAttachTicket(w, r, channel.store, channel.name, id, sessionID, cookie.Value)
+					return
+				}
+			}
 		}
 		g.handleSSHTerminalAttachTicket(w, r, id, sessionID, "terminal")
 
@@ -2094,7 +2102,7 @@ func (g *GatewayServer) handleConnectAction(w http.ResponseWriter, r *http.Reque
 		_, _ = w.Write(sanitized)
 		return
 	}
-	if g.screenAttaches == nil || g.screenDialer == nil || ticket.Ticket == "" || ticket.ProxyEndpoint == "" || !ticket.ExpiresAt.After(time.Now()) {
+	if g.screenDialer == nil || ticket.Ticket == "" || ticket.ProxyEndpoint == "" || !ticket.ExpiresAt.After(time.Now()) {
 		// Do not leak a screen ticket to the browser when the secure attach path is unavailable.
 		http.Error(w, "screen attach unavailable", http.StatusServiceUnavailable)
 		return
@@ -2104,14 +2112,14 @@ func (g *GatewayServer) handleConnectAction(w http.ResponseWriter, r *http.Reque
 	if ticket.ExpiresAt.Before(expires) {
 		expires = ticket.ExpiresAt
 	}
-	attachID, err := g.screenAttaches.Register(gatewayinfra.ScreenAttach{SessionID: sessionID, UserID: callerID, Protocol: ticket.Protocol, Endpoint: ticket.ProxyEndpoint, Ticket: ticket.Ticket, ExpiresAt: expires})
+	attachID, err := g.screenAttaches.Register(r.Context(), gatewayinfra.ScreenAttach{SessionID: sessionID, UserID: callerID, Protocol: ticket.Protocol, Endpoint: ticket.ProxyEndpoint, Ticket: ticket.Ticket, ExpiresAt: expires})
 	if err != nil {
 		http.Error(w, "screen attach unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	// The cookie attaches nothing by itself: each connection also needs its own one-use ticket
 	// (POST /sessions/{id}/attach-ticket, ADR-0201).
-	cookie, cookieExpires, err := g.screenAttaches.EnsureSessionCookie(sessionID, callerID, ticket.ExpiresAt)
+	cookie, cookieExpires, err := g.screenAttaches.EnsureSessionCookie(r.Context(), sessionID, callerID, ticket.ExpiresAt)
 	if err != nil {
 		http.Error(w, "screen attach unavailable", http.StatusServiceUnavailable)
 		return
@@ -2136,13 +2144,16 @@ func (g *GatewayServer) handleScreenAttach(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "query parameters are not accepted", http.StatusBadRequest)
 		return
 	}
-	if g.screenAttaches == nil || g.screenDialer == nil {
+	if g.screenDialer == nil {
 		http.Error(w, "screen attach unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	cookie, err := r.Cookie("ob_session_attach")
-	if err != nil || !g.screenAttaches.HoldsCookie(cookie.Value, sessionID, time.Now()) {
+	if err != nil {
 		http.Error(w, "screen attach expired or unavailable", http.StatusUnauthorized)
+		return
+	}
+	if !g.admitAttachCookie(w, r, g.screenAttaches, cookie.Value, sessionID, "screen attach expired or unavailable") {
 		return
 	}
 	client, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{"openbastion.screen.v1"}, OriginPatterns: g.screenOrigins})
@@ -2156,19 +2167,24 @@ func (g *GatewayServer) handleScreenAttach(w http.ResponseWriter, r *http.Reques
 	ticket, err := readAttachTicket(r.Context(), client)
 	var attach gatewayinfra.ScreenAttach
 	if err == nil {
-		attach, err = g.screenAttaches.Consume(cookie.Value, ticket, sessionID, time.Now())
+		attach, err = g.screenAttaches.Consume(r.Context(), cookie.Value, ticket, sessionID, time.Now())
+	}
+	if errors.Is(err, gatewayinfra.ErrAttachStoreUnavailable) {
+		_ = client.Close(websocket.StatusTryAgainLater, "screen attach unavailable")
+		return
 	}
 	if err != nil {
 		writeScreenEnd(client, screenstream.EndCodeTicketInvalid, "ticket_invalid")
 		_ = client.Close(websocket.StatusPolicyViolation, "invalid attach")
 		return
 	}
-	defer g.screenAttaches.ReleaseSession(sessionID)
-	if !g.screenAttaches.AllowUpgrade(attach.UserID, time.Now()) {
+	ctx, giveBack := holdPlace(r.Context(), g.screenAttaches, sessionID, attach.AttachID)
+	defer giveBack()
+	if allowed, err := g.screenAttaches.AllowUpgrade(ctx, attach.UserID, time.Now()); err != nil || !allowed {
 		_ = client.Close(websocket.StatusTryAgainLater, "screen upgrade rate limit")
 		return
 	}
-	upstream, err := g.screenDialer.Dial(r.Context(), attach.Endpoint, attach.Ticket)
+	upstream, err := g.screenDialer.Dial(ctx, attach.Endpoint, attach.Ticket)
 	if err != nil {
 		_ = client.Close(websocket.StatusTryAgainLater, "screen proxy unavailable")
 		return
@@ -2178,7 +2194,7 @@ func (g *GatewayServer) handleScreenAttach(w http.ResponseWriter, r *http.Reques
 	// that may not paste to 64 bytes.
 	client.SetReadLimit(screenstream.MaxClipboardInputBytes)
 	upstream.SetReadLimit(screenstream.MaxPNGBytes + screenstream.HeaderSize + screenstream.MaxSessionIDBytes + 1024)
-	if err := relayScreenWebSockets(r.Context(), client, upstream); err != nil {
+	if err := relayScreenWebSockets(ctx, client, upstream); err != nil {
 		log.Printf("api-gateway: screen relay ended for session %s", sessionID)
 	}
 }

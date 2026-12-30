@@ -8787,3 +8787,11 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Coût mesuré** : 0,32 ms puis 0,65 ms par ajout, en médiane, base locale.
 - **Limite** : un Audit Service d'une version antérieure ne prend pas le verrou ; l'arrêter avant de démarrer le nouveau. L'instance unique reste la règle, pour les ancres et les archives.
 - **Reste de l'incrément (a)** : registre partagé des écrans et ateliers, arrêt progressif des proxys, écouteur TLS de la Gateway, copie des clés.
+
+## 30 décembre 2026 — Écrans et ateliers s'ouvrent à travers plusieurs Gateways (ADR-0241 a, deuxième partie)
+
+- **Livré** : `WEB_SCREEN_ATTACH_STORE=redis` et `SCREEN_ATTACH_REDIS_*`. Sans eux, rien ne change : le registre reste en mémoire, pour une seule Gateway.
+- **Prouvé** sur de vrais Redis : deux Gateways qui se relaient, ticket dépensé une fois sur 30 essais simultanés, bail rendu par une Gateway morte, rien d'utilisable dans Redis. 27 mutations, toutes tuées ; deux avaient d'abord survécu.
+- **Non joué** : un écran RDP ou VNC réel à travers deux Gateways. Le parcours à deux Gateways ouvre un atelier, avec un proxy de test.
+- **Compose** : `init-redis.sh` ajoute les secrets manquants à une installation existante ; ils ne servent qu'avec `redis`.
+- **Reste de l'incrément (a)** : arrêt progressif des proxys, écouteur TLS de la Gateway, copie des clés.

@@ -197,7 +197,8 @@
 | Symptôme | Cause probable | Action |
 |---|---|---|
 | Un client tiers de `/sessions/{id}/screen` est fermé au plus tard cinq secondes après l'ouverture, sans image | Il s'appuie sur l'ancien contrat : le cookie `ob_screen_attach` n'existe plus et le cookie seul n'ouvre plus d'écran | Demander un ticket par `POST /sessions/{id}/attach-ticket` avec l'`attachId` rendu par `connect`, puis envoyer `{"type":"attach","ticket":"…"}` en premier message texte |
-| `POST /sessions/{id}/attach-ticket` répond `401` ou `409` pour un écran, avec plusieurs réplicas du Gateway | Le registre des écrans est en mémoire, dans le Gateway qui a répondu à `connect` ; Redis ne porte que les terminaux SSH (ADR-0215) | Garder l'affinité de `connect`, `attach-ticket` et de l'Upgrade `/screen` vers le même réplica ; après un redémarrage, refaire `connect` |
+| `POST /sessions/{id}/attach-ticket` répond `401` ou `409` pour un écran ou un atelier, avec plusieurs réplicas du Gateway | `WEB_SCREEN_ATTACH_STORE` vaut `memory` (le défaut) : le registre est dans le Gateway qui a répondu à `connect` | Régler `WEB_SCREEN_ATTACH_STORE=redis` et `SCREEN_ATTACH_REDIS_*` sur **tous** les réplicas (`high-availability.md`) ; puis refaire `connect` |
+| Ouvrir un écran ou un atelier répond `503`, ou une terminaison reste « en attente », avec `WEB_SCREEN_ATTACH_STORE=redis` | Redis ne répond pas au registre des écrans (ADR-0241) ; il n'y a pas de repli en mémoire | Rétablir Redis, puis refaire l'ouverture ou la terminaison ; les flux déjà ouverts ont continué |
 
 ### Politiques de commande (ADR-0228)
 

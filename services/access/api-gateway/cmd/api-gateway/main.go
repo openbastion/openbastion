@@ -183,6 +183,39 @@ func runService() {
 		WithWorkflowServiceURL(origin(workflowServiceURL, mtls.WorkflowService)).
 		WithSnippetStore(snippetStore)
 
+	// The screens and the workbenches: in memory for one Gateway, in Redis for several (ADR-0241 §16).
+	// Redis chosen and not usable stops the start; there is no way back to memory.
+	switch os.Getenv("WEB_SCREEN_ATTACH_STORE") {
+	case "", "memory":
+		log.Printf("api-gateway: screens and database workbenches keep their attachments in this process's memory: run ONE Gateway, or set WEB_SCREEN_ATTACH_STORE=redis")
+	case "redis":
+		redisConfig, err := infrastructure.LoadScreenAttachRedisConfig(os.Getenv)
+		if err != nil {
+			log.Fatalf("api-gateway: screen attach Redis configuration: %v", err)
+		}
+		redisClient, err := infrastructure.NewSSHTerminalRedisClient(context.Background(), redisConfig)
+		if err != nil {
+			log.Fatalf("api-gateway: screen attach Redis connection unavailable (TLS/mTLS or ACL verification failed)")
+		}
+		defer redisClient.Close()
+		screens, workbenches, err := infrastructure.NewScreenAttachRedisStores(redisClient, redisConfig)
+		if err != nil {
+			log.Fatalf("api-gateway: screen attach Redis store: %v", err)
+		}
+		for _, store := range []*infrastructure.ScreenAttachRedisStore{screens, workbenches} {
+			verifyCtx, verifyCancel := context.WithTimeout(context.Background(), 3*time.Second)
+			err := store.Verify(verifyCtx)
+			verifyCancel()
+			if err != nil {
+				log.Fatalf("api-gateway: screen attach Redis script/ACL preflight failed: %v", err)
+			}
+		}
+		srv.WithAttachStores(screens, workbenches)
+		log.Printf("api-gateway: screens and database workbenches share their attachments through Redis")
+	default:
+		log.Fatalf("api-gateway: invalid WEB_SCREEN_ATTACH_STORE %q (expected memory or redis)", os.Getenv("WEB_SCREEN_ATTACH_STORE"))
+	}
+
 	// Shadow app-ticket state is isolated from SSH terminal state and shared across
 	// Gateway replicas when Redis is selected. Production never falls back to memory.
 	switch os.Getenv("WEB_SHADOW_ATTACH_STORE") {
