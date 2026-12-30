@@ -8772,3 +8772,10 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **CI** : job « PostgreSQL 15, 17 and 18 as targets », exigé par le contrôle PostgreSQL existant. `scripts/ci/fetch-postgres-test-servers.sh` copie les programmes des images officielles, fixées par empreinte : une nouvelle version mineure demande de changer l'empreinte.
 - **Non éprouvé** : la base d'OpenBastion elle-même reste sur la 16 ; seules les cibles changent de version ici.
 - **Connexion à Docker Hub** : les sept étapes de la CI utilisent `docker/login-action` v4.8.0, épinglée par empreinte, au lieu d'un script recopié (ADR-0047, précision du 30 décembre 2026).
+
+## 30 décembre 2026 — ADR-0241 proposé : l'installation sur Kubernetes (GAP-011)
+
+- **Proposé, rien de mis en œuvre** : un chart Helm pour les services d'OpenBastion, les dépendances à l'exploitant, deux exemplaires partout sauf l'Audit Service, et un banc qui joue chaque panne.
+- **Mesuré par des sondes non livrées** : deux Audit Services qui écrivent en même temps sur la même base brisent la chaîne sans qu'aucun écrit soit refusé (440 événements, 193 têtes prolongées deux fois, `verify-chain` en `409`). La règle « instance unique » d'ADR-0028 n'est gardée par rien. Sur un vrai k3s, un Secret monté est en `0440` avec `fsGroup`, illisible sans : nos services, qui exigent `0400` ou `0600`, le refusent.
+- **Corrigé** : `docs/deployment/docker-compose.md` donnait une commande `helm install` vers un chart qui n'existe pas, et `upgrades.md` un `helm upgrade`.
+- **Attend** : la décision du propriétaire du projet, et trois réponses en fin d'ADR.
