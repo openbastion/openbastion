@@ -20,7 +20,7 @@ open `http://127.0.0.1:8080/ui/`.
 
 What it does: local and federated login, on the sign-in page shared with the User Portal
 (`AuthShell` and `AuthFlow` of `@openbastion/auth-ui`, ADR-0168: the identifier, then the password;
-OIDC return page at `/ui/oidc/callback`); privileged
+return pages at `/ui/oidc/callback` and, for a SAML provider, `/ui/saml/callback`, ADR-0243); privileged
 accounts (list, onboard, rotate, disable); creating a policy; break-glass requests to decide,
 a session by id, terminating it; reading back a recording. What it cannot do, because the API
 cannot: list policies, list audit events.

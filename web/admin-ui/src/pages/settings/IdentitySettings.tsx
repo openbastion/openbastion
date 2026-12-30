@@ -26,6 +26,12 @@ export function IdentitySettings() {
             badge={<ReferenceState tone="success">{t("settings.identities.badge.supported")}</ReferenceState>}
           />
           <ReferenceRow
+            mark={t("settings.identities.providers.saml.mark")}
+            title={t("settings.identities.providers.saml.title")}
+            description={t("settings.identities.providers.saml.description")}
+            badge={<ReferenceState tone="success">{t("settings.identities.badge.supported")}</ReferenceState>}
+          />
+          <ReferenceRow
             mark={t("settings.identities.providers.ad.mark")}
             title={t("settings.identities.providers.ad.title")}
             description={t("settings.identities.providers.ad.description")}

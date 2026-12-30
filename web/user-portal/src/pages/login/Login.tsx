@@ -5,7 +5,7 @@ import { LanguageSwitcher } from "../../shared/i18n/LanguageSwitcher";
 import { useEffect, useState } from "react";
 import { Alert as UiAlert, Button } from "@openbastion/ui";
 import { useDirectories } from "./directories";
-import { useProviders } from "./providers";
+import { type Protocol, useProviders } from "./providers";
 
 // Login to the portal (UP-01): the sign-in of @openbastion/auth-ui (ADR-0165) — a local account
 // (POST /auth/login), then whatever second factor its roles require: a code, a security key, the
@@ -13,7 +13,8 @@ import { useProviders } from "./providers";
 // the same page (AuthShell, ADR-0168), in the portal's blue. A directory of the organisation when
 // the Gateway lists one (POST /auth/ldap/login, ADR-0061), chosen by the user, never picked for
 // them (ADR-0076). A federated provider when the Gateway offers it to the portal (ADR-0169): the
-// attempt is opened for the portal, and returns to /portal/oidc/callback.
+// attempt is opened for the portal, and returns to /portal/oidc/callback, or /portal/saml/callback
+// for a SAML provider (ADR-0243).
 
 const r = text.authRefusal;
 
@@ -45,7 +46,9 @@ export function Login({
   navigate?: (url: string) => void;
 }) {
   const directories = useDirectories(api);
-  const providers = useProviders(api);
+  const providers = useProviders(api, "oidc");
+  const saml = useProviders(api, "saml");
+  const offered = [...providers.map((p) => ({ ...p, protocol: "oidc" as const })), ...saml.map((p) => ({ ...p, protocol: "saml" as const }))];
   const [passkey, setPasskey] = useState(false);
   useEffect(() => {
     let live = true;
@@ -68,13 +71,13 @@ export function Login({
     return (await api.request<{ accessToken: string }>("POST", path, body)).accessToken;
   }
 
-  async function federated(provider: string) {
+  async function federated(protocol: Protocol, provider: string) {
     setBusy(true);
     setFederatedError(undefined);
     try {
       // The return URL is never sent: the service takes the portal's from its configuration.
       const body = provider ? { provider, application: "user-portal" } : { application: "user-portal" };
-      const r = await api.request<{ authorizationUrl: string }>("POST", "/auth/oidc/start", { ...body, ...(await bindFederatedLogin()) });
+      const r = await api.request<{ authorizationUrl: string }>("POST", `/auth/${protocol}/start`, { ...body, ...(await bindFederatedLogin()) });
       navigate(r.authorizationUrl);
     } catch (err) {
       setFederatedError(err instanceof ApiError && err.status === 429 ? text.authRefusal.tooMany : text.auth.oidc.startFailed);
@@ -95,12 +98,12 @@ export function Login({
   }
 
   const before =
-    providers.length > 0 ? (
+    offered.length > 0 ? (
       <div className="grid gap-2">
-        {providers.map((p) => (
+        {offered.map((p) => (
           <Button
             key={p.id}
-            onClick={() => federated(p.id)}
+            onClick={() => federated(p.protocol, p.id)}
             disabled={busy}
             className="relative flex min-h-[var(--ob-login-control-height)] w-full justify-center rounded-login-control border-login-border bg-login-surface px-12 py-[0.7rem] text-[0.88rem] font-semibold text-login-text shadow-none [&:hover:not(:disabled)]:border-login-card-border [&:hover:not(:disabled)]:bg-login-header [&:hover:not(:disabled)]:text-login-text [&:hover:disabled]:border-login-border [&:hover:disabled]:bg-login-surface"
           >

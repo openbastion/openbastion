@@ -52,9 +52,9 @@ describe("User Portal — UP-01", () => {
     expect(screen.getByText("dba, oncall")).toBeTruthy();
     // The login page reads the directories anonymously (ADR-0168); never with a token.
     // The login page's readings (directories, providers) carry no token.
-    expect(calls.filter((c) => c.path === "/auth/ldap" || c.path === "/auth/oidc").every((c) => c.auth === undefined)).toBe(true);
+    expect(calls.filter((c) => c.path === "/auth/ldap" || c.path === "/auth/oidc" || c.path === "/auth/saml").every((c) => c.auth === undefined)).toBe(true);
     // The login carries no token; the one read that follows (the catalogue, UP-02) carries it.
-    expect(calls.filter((c) => c.path !== "/auth/ldap" && c.path !== "/auth/oidc" && c.path !== "/auth/passkey" && c.path !== "/auth/me/login-approvals")).toEqual([
+    expect(calls.filter((c) => c.path !== "/auth/ldap" && c.path !== "/auth/oidc" && c.path !== "/auth/saml" && c.path !== "/auth/passkey" && c.path !== "/auth/me/login-approvals")).toEqual([
       { method: "POST", path: "/auth/login", body: { username: "alice", password: "pw-alice" }, auth: undefined },
       { method: "GET", path: "/me/accounts", body: undefined, auth: `Bearer ${token}` },
     ]);

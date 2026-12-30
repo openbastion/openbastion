@@ -211,6 +211,8 @@ export default {
     oidc: {
       refused: "the provider refused the sign-in",
       incomplete: "incomplete provider return",
+      noRole: "your identity is recognised, but none of your groups gives access to OpenBastion",
+      unavailable: "the sign-in cannot be completed now; try again later",
       otherTab: "this sign-in was not started in this tab; start again here",
       pending: "Signing in…",
     },
@@ -720,6 +722,11 @@ export default {
           title: "OpenID Connect",
           description: "Authorisation code + PKCE, issuer validation and group → role mapping.",
         },
+        saml: {
+          mark: "SAML",
+          title: "SAML 2.0",
+          description: "Signed assertion required, pinned certificate, sign-in always started here.",
+        },
         ad: {
           mark: "AD",
           title: "Active Directory",
@@ -767,11 +774,11 @@ export default {
         subtitle: "Local and directory accounts can require an additional factor.",
         totp: { mark: "6", title: "TOTP", description: "One-time code, secret sealed with AES-256-GCM." },
         webauthn: { mark: "F2", title: "WebAuthn / FIDO2", description: "Compatible security keys and passkeys." },
-        note: "OIDC accounts use their IdP’s factor.",
+        note: "OIDC and SAML accounts use their IdP’s factor.",
       },
       limits: {
         title: "Not available at this stage",
-        body: "SAML, SCIM, Kerberos, RADIUS, PKI and periodic directory synchronisation. Not to be confused with the OIDC/LDAP capabilities.",
+        body: "SCIM, Kerberos, RADIUS and PKI. Not to be confused with the OIDC, SAML and LDAP capabilities.",
       },
     },
     integrations: {

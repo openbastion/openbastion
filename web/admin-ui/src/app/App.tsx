@@ -3,7 +3,7 @@ import { BrowserRouter, MemoryRouter, Navigate, Route, Routes, useLocation, useN
 import { Api, claims } from "../shared/api";
 import { SignedInContext } from "../shared/session";
 import { Login } from "../pages/login/Login";
-import { OidcCallback } from "../pages/login/OidcCallback";
+import { FederatedCallback } from "../pages/login/FederatedCallback";
 import { Accounts } from "../pages/accounts/Accounts";
 import { Overview } from "../pages/overview/Overview";
 import { AuditCompliance } from "../pages/audit/AuditCompliance";
@@ -69,10 +69,11 @@ export function App({
   }, [api, token]);
 
   if (!token) {
-    if (location.pathname.startsWith("/ui/oidc/callback"))
+    const protocol = location.pathname.startsWith("/ui/oidc/callback") ? "oidc" : location.pathname.startsWith("/ui/saml/callback") ? "saml" : null;
+    if (protocol)
       return (
         <>
-          <OidcCallback api={api} onToken={onToken} location={location} />
+          <FederatedCallback api={api} onToken={onToken} location={location} protocol={protocol} />
           <LegalNotice />
         </>
       );

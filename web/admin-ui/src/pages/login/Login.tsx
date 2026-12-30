@@ -35,11 +35,11 @@ function rememberUsername(username: string | null): void {
 // Login: the sign-in page shared with the User Portal (ADR-0168) — AuthShell and AuthFlow of
 // @openbastion/auth-ui — with what only the Admin UI offers in its first step: a local account
 // (POST /auth/login), one of the organisation's directories when the Gateway lists them
-// (POST /auth/ldap/login, ADR-0061), or one of its providers (ADR-0035). With several, each is
+// (POST /auth/ldap/login, ADR-0061), or one of its providers (OIDC, ADR-0035; SAML, ADR-0243). With several, each is
 // named by its id (ADR-0076): the page never picks one for the user.
 export function Login({ api, onToken, navigate, credentials }: { api: Api; onToken: (t: string) => void; navigate: (url: string) => void; credentials?: Credentials }) {
   const { t } = useAppTranslation();
-  const { directories, oidc, passkey } = useLoginSources(api);
+  const { directories, oidc, saml, passkey } = useLoginSources(api);
   const factorText = useFactorText();
   const factorError = useFactorError();
   const [choice, setChoice] = useState<Source | null>(null);
@@ -64,11 +64,11 @@ export function Login({ api, onToken, navigate, credentials }: { api: Api; onTok
     return r.accessToken;
   }
 
-  async function federated(provider: string) {
+  async function federated(protocol: "oidc" | "saml", provider: string) {
     setBusy(true);
     setFederatedError(undefined);
     try {
-      const r = await api.request<{ authorizationUrl: string }>("POST", "/auth/oidc/start", { ...(provider ? { provider } : {}), ...(await bindFederatedLogin()) });
+      const r = await api.request<{ authorizationUrl: string }>("POST", `/auth/${protocol}/start`, { ...(provider ? { provider } : {}), ...(await bindFederatedLogin()) });
       navigate(r.authorizationUrl);
     } catch (err) {
       setFederatedError(err);
@@ -87,13 +87,17 @@ export function Login({ api, onToken, navigate, credentials }: { api: Api; onTok
     return true;
   }
 
+  const offered = [
+    ...(oidc ?? [{ id: "", label: "" }]).map((p) => ({ ...p, protocol: "oidc" as const })),
+    ...saml.map((p) => ({ ...p, protocol: "saml" as const })),
+  ];
   const providers =
-    oidc === null || oidc.length > 0 ? (
+    offered.length > 0 ? (
       <div className="grid gap-2">
-        {(oidc ?? [{ id: "", label: "" }]).map((p) => (
+        {offered.map((p) => (
           <Button
             key={p.id}
-            onClick={() => federated(p.id)}
+            onClick={() => federated(p.protocol, p.id)}
             disabled={busy}
             className="relative flex min-h-[var(--ob-login-control-height)] w-full justify-center rounded-login-control border-login-border bg-login-surface px-12 py-[0.7rem] text-[0.88rem] font-semibold text-login-text shadow-none [&:hover:not(:disabled)]:border-login-card-border [&:hover:not(:disabled)]:bg-login-header [&:hover:not(:disabled)]:text-login-text [&:hover:disabled]:border-login-border [&:hover:disabled]:bg-login-surface"
           >

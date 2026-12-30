@@ -91,7 +91,7 @@ Les variables ci-dessus déclarent **un** émetteur OIDC et **un** annuaire. Pou
 
 ## Un fournisseur SAML 2.0 (ADR-0243)
 
-Une entrée de la liste `saml` du fichier. **Les boutons de l'Admin UI et du User Portal ne sont pas encore livrés** (incrément c) : aujourd'hui, l'API fonctionne, les écrans ne la proposent pas.
+Une entrée de la liste `saml` du fichier. Chaque fournisseur a son bouton sur la page de connexion de l'Admin UI, et sur celle du User Portal si `user_portal` est vrai.
 
 ```json
 {"saml": [
@@ -127,7 +127,61 @@ Une entrée de la liste `saml` du fichier. **Les boutons de l'Admin UI et du Use
 - **Les refus à l'audit** : `auth.login_refused`, avec les raisons d'OIDC et `response_malformed`, `signature_refused`, `certificate_expired`, `assertion_refused`, `provider_refused`. Le détail, sans un mot de la réponse, est dans le journal du service.
 - **Orienter par domaine** (ci-dessous) ne vaut pas encore pour SAML.
 
-Essayé avec Keycloak 26.5 seulement. Chez Keycloak, le client a `Name ID format` à `persistent` avec `Force name ID format`, `Sign assertions` allumé, `Client signature required` éteint, et un mapper `Group list` nommé `groups`, sans chemin complet.
+- **Une personne reconnue mais sans rôle** le lit sur la page de retour ; pour tout autre refus, la page ne dit pas pourquoi : la raison est à l'audit.
+
+### Régler Keycloak
+
+Essayé avec Keycloak 26.5, dans un vrai navigateur. Un client SAML :
+
+- **Client ID** : la valeur de `sp_entity_id`. **Valid redirect URIs** et **Assertion Consumer Service POST Binding URL** : la valeur d'`acs_url`.
+- `Name ID format` à `persistent`, avec `Force name ID format` ; `Force POST binding` allumé.
+- `Sign assertions` allumé, en `RSA_SHA256` ; `Client signature required` éteint ; pas de chiffrement des assertions.
+- Un mapper `Group list` nommé `groups`, sans chemin complet, et un mapper `User Property` pour `displayName`.
+- `entity_id` : `https://<hôte>/realms/<royaume>` ; `sso_url` : la même adresse suivie de `/protocol/saml`. Le certificat est celui de la clé de signature du royaume (`RS256`).
+
+### Régler Microsoft Entra ID
+
+**Non essayé** : écrit d'après la documentation de Microsoft. Entra ID parle aussi OIDC, et le [profil `entra`](#microsoft-entra-id-adr-0079) est à préférer ; SAML ne sert que si votre organisation l'impose. Une application d'entreprise hors galerie :
+
+- **Identifier (Entity ID)** : `sp_entity_id`. **Reply URL** : `acs_url`. Laissez *Sign on URL* vide ou mettez-y la page de connexion d'OpenBastion.
+- `entity_id` est l'*identificateur Microsoft Entra* que montre l'écran (`https://sts.windows.net/<tenant>/`, barre finale comprise), `sso_url` son *URL de connexion*, et le certificat celui qu'il propose en Base64.
+- **Option de signature** : `Sign SAML assertion` ou `Sign SAML response and assertion`, jamais la réponse seule ; algorithme SHA-256.
+- `subject_attribute` : `http://schemas.microsoft.com/identity/claims/objectidentifier`. Le `NameID` proposé par défaut est l'UPN, qui est refusé.
+- **Groupes** : ajoutez une revendication de groupes limitée aux *groupes affectés à l'application*. Au-delà de 150 groupes, imbriqués compris, Entra ID ne les envoie plus et la connexion est refusée. `groups_attribute` : `http://schemas.microsoft.com/ws/2008/06/identity/claims/groups` ; la table des rôles porte les identifiants d'objet des groupes, pas leurs noms.
+
+```json
+{"id": "entra-saml", "label": "Microsoft", "entity_id": "https://sts.windows.net/<tenant>/",
+ "sso_url": "https://login.microsoftonline.com/<tenant>/saml2", "certificate_file": "/etc/openbastion/entra-saml.pem",
+ "sp_entity_id": "https://bastion.example", "acs_url": "https://bastion.example/auth/saml/entra-saml/acs",
+ "subject_attribute": "http://schemas.microsoft.com/identity/claims/objectidentifier",
+ "groups_attribute": "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups",
+ "role_map_file": "/etc/openbastion/entra-roles.json"}
+```
+
+### Régler AD FS
+
+**Non essayé** : comparez ce qu'AD FS envoie avec ce qui suit à la première connexion. Une approbation de partie de confiance (*relying party trust*), saisie à la main :
+
+- **Identificateur** : `sp_entity_id`. **Point de terminaison SAML** : *Assertion Consumer*, liaison `POST`, `acs_url`. Aucun certificat de chiffrement.
+- `entity_id` : l'identificateur du service de fédération (`Get-AdfsProperties`, champ `Identifier` ; en général `http://<hôte>/adfs/services/trust`), exactement, `http` compris. `sso_url` : `https://<hôte>/adfs/ls/`.
+- **La signature**, à poser explicitement :
+
+```powershell
+Set-AdfsRelyingPartyTrust -TargetName "OpenBastion" -SamlResponseSignature AssertionOnly `
+  -SignatureAlgorithm "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"
+```
+
+- **Une règle d'émission personnalisée**, qui donne l'`objectGUID`, les noms de groupes et le nom affiché :
+
+```text
+c:[Type == "http://schemas.microsoft.com/ws/2008/06/identity/claims/windowsaccountname", Issuer == "AD AUTHORITY"]
+ => issue(store = "Active Directory",
+          types = ("objectguid", "http://schemas.xmlsoap.org/claims/Group", "displayname"),
+          query = ";objectGUID,tokenGroups,displayName;{0}", param = c.Value);
+```
+
+  Avec elle : `"subject_attribute": "objectguid"`, `"groups_attribute": "http://schemas.xmlsoap.org/claims/Group"`, `"name_attribute": "displayname"`.
+- **Le certificat de signature change tout seul**, chaque année par défaut, quelques semaines ou jours avant sa fin. OpenBastion ne télécharge rien : mettez le nouveau dans `next_certificate_file` dès qu'il apparaît comme secondaire (`Get-AdfsCertificate -CertificateType Token-Signing`), et redémarrez avant qu'il devienne principal. Sinon, toutes les connexions AD FS sont refusées à partir de ce jour-là.
 
 ## Un annuaire est relu entre deux connexions (ADR-0229)
 
