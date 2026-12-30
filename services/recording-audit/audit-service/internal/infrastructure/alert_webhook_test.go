@@ -277,6 +277,22 @@ func TestAlertWebhook_ASCIMSecretAboutToEndIsSaidInWords(t *testing.T) {
 	}
 }
 
+func TestAlertWebhook_SCIMDeparturesThatWaitAreSaidInWords(t *testing.T) {
+	r := newReceiver(t, 200)
+	a, _ := alertWebhook(t, r.srv.URL, time.Second)
+	e := overdue("evt_9", "corp")
+	e.Action, e.ResourceType = "auth.scim_departures_held", "identity_provider"
+	a.Notify(context.Background(), e)
+	eventually(t, "one delivery", func() bool { return r.count() == 1 })
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var m map[string]any
+	_ = json.Unmarshal(r.bodies[0], &m)
+	if text, _ := m["text"].(string); !strings.Contains(text, "identity provider corp announces so many departures that they wait for an administrator") || !strings.Contains(text, "evt_9") {
+		t.Fatalf("%q", text)
+	}
+}
+
 func TestAlertWebhook_AnUnsignedChannelOrABadRetryIsRefused(t *testing.T) {
 	e, err := webhook.New("https://alerts.example/hook")
 	if err != nil {

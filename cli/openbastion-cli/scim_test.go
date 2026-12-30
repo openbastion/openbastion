@@ -18,11 +18,12 @@ import (
 func TestSCIM_WhatIsRefusedBeforeTheNetwork(t *testing.T) {
 	t.Setenv("INTERNAL_TLS", "required")
 	for args, want := range map[string]string{
-		"scim":                                 "usage:",
-		"scim create-token -authn https://a:1": "needs -authn and -provider",
-		"scim create-token -provider corp":     "needs -authn and -provider",
-		"scim tokens":                          "needs -authn",
-		"scim revoke-token -authn https://a:1": "needs -authn and -id",
+		"scim":                                                "usage:",
+		"scim create-token -authn https://a:1":                "needs -authn and -provider",
+		"scim create-token -provider corp":                    "needs -authn and -provider",
+		"scim tokens":                                         "needs -authn",
+		"scim revoke-token -authn https://a:1":                "needs -authn and -id",
+		"scim confirm-departures -authn https://a:1":          "needs -authn and -provider",
 		"scim create-token -authn https://a:1 -provider corp": "TLS_",
 	} {
 		if err := run(strings.Fields(args), strings.NewReader(""), &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), want) {
@@ -71,6 +72,12 @@ func TestSCIM_TheSecretIsShownOnce_AndTheListSaysItsState(t *testing.T) {
 				return
 			}
 			w.WriteHeader(http.StatusNoContent)
+		case "POST /auth/v1/scim-departures/confirm":
+			if body["provider"] != "corp" || body["hours"] != 2.0 && body["hours"] != 0.0 {
+				http.Error(w, "refused", http.StatusBadRequest)
+				return
+			}
+			_, _ = io.WriteString(w, `{"provider": "corp", "until": "2027-01-02T03:04:05Z"}`)
 		default:
 			t.Errorf("%s %s", r.Method, r.URL)
 		}
@@ -87,6 +94,15 @@ func TestSCIM_TheSecretIsShownOnce_AndTheListSaysItsState(t *testing.T) {
 		t.Fatalf("%q %v", out, err)
 	}
 	if out, err := do("scim create-token -provider nobody"); err == nil || !strings.Contains(err.Error(), "404: no such provider") || out != "" {
+		t.Fatalf("%q %v", out, err)
+	}
+	if out, err := do("scim confirm-departures -provider corp"); err != nil || !strings.Contains(out, "until 2027-01-02T03:04:05Z") {
+		t.Fatalf("%q %v", out, err)
+	}
+	if out, err := do("scim confirm-departures -provider corp -hours 0"); err != nil || !strings.Contains(out, "stays") || strings.Contains(out, "2027") {
+		t.Fatalf("%q %v", out, err)
+	}
+	if out, err := do("scim confirm-departures -provider corp -hours 9"); err == nil || out != "" {
 		t.Fatalf("%q %v", out, err)
 	}
 	out, err := do("scim tokens")

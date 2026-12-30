@@ -286,7 +286,7 @@ func TestSCIMHTTP_SaysWhatItIs(t *testing.T) {
 	}
 	for _, name := range []string{"ResourceTypes", "Schemas"} {
 		list := s.do("GET", name, "", 200)["Resources"].([]any)
-		if len(list) != 1 || list[0].(map[string]any)["name"] != "User" {
+		if len(list) != 2 || list[0].(map[string]any)["name"] != "User" || list[1].(map[string]any)["name"] != "Group" {
 			t.Errorf("%s: %v", name, list)
 		}
 	}

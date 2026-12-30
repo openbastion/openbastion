@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -22,8 +23,8 @@ func newRealm() domain.SCIMRealm {
 	return domain.SCIMRealm{Provider: id, Source: domain.SourceOIDC, Accounts: id}
 }
 
-func owedFor(u domain.User) domain.AuditEvent {
-	return domain.AuditEvent{Action: "revoked", ResourceType: "account", ResourceID: u.ID, Details: map[string]string{"n": "x"}}
+func owedFor(u domain.User, left []string) domain.AuditEvent {
+	return domain.AuditEvent{Action: "revoked", ResourceType: "account", ResourceID: u.ID, Details: map[string]string{"n": "x", "had": strings.Join(u.Roles, ","), "left": strings.Join(left, ",")}}
 }
 
 func announce(t *testing.T, s adminStore, realm domain.SCIMRealm, external, name string, active bool) domain.SCIMPerson {
@@ -186,7 +187,7 @@ func TestSCIM_ADisabledAccountStaysSo_AndRequiredMeansAnnounced(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := s.DisableUser(ctx, u.ID, time.Now(), owedFor(*u)); err != nil {
+		if err := s.DisableUser(ctx, u.ID, time.Now(), owedFor(*u, nil)); err != nil {
 			t.Fatal(err)
 		}
 		before, _ := s.GetByID(ctx, u.ID)
@@ -284,8 +285,9 @@ func TestSCIM_TheListIsFilteredAndPaged(t *testing.T) {
 // A login and a departure at the same moment: whichever comes first, the account ends with no role.
 func TestSCIM_ALoginNeverOutlivesADepartureOfTheSameMoment(t *testing.T) {
 	onBothStores(t, func(t *testing.T, s adminStore, _ *sql.DB) {
-		ctx, realm := context.Background(), newRealm()
+		ctx := context.Background()
 		for i := range 25 {
+			realm := newRealm() // as many departures from one would wait
 			ext := uniqueUsername("race")
 			p := announce(t, s, realm, ext, ext, true)
 			if i%2 == 0 { // the account exists already, or this is its first login

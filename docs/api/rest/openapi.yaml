@@ -473,6 +473,144 @@ paths:
         "429": { $ref: "#/components/responses/SCIMTooMany" }
         "503": { $ref: "#/components/responses/SCIMUnavailable" }
 
+  /scim/v2/Groups:
+    servers: [ { url: "https://{host}", variables: { host: { default: bastion.example.com } } } ]
+    get:
+      tags: [auth]
+      summary: Cherche des groupes annoncés par ce fournisseur (ADR-0244)
+      description: >
+        Sans leurs membres : chaque groupe se lit par son identifiant.
+      security: [ { scimSecret: [] } ]
+      parameters:
+        - { name: filter, in: query, schema: { type: string }, description: '`externalId` ou `displayName`, `eq`, et une valeur entre guillemets ; rien d''autre' }
+        - { name: startIndex, in: query, schema: { type: integer, default: 1 } }
+        - { name: count, in: query, schema: { type: integer, default: 100, maximum: 200 }, description: "0 : le total seul" }
+      responses:
+        "200":
+          description: Une page (`ListResponse`)
+          content:
+            application/scim+json:
+              schema:
+                type: object
+                properties:
+                  schemas: { type: array, items: { type: string } }
+                  totalResults: { type: integer }
+                  startIndex: { type: integer }
+                  itemsPerPage: { type: integer }
+                  Resources: { type: array, items: { $ref: "#/components/schemas/SCIMGroup" } }
+        "400": { $ref: "#/components/responses/SCIMInvalid" }
+        "401": { $ref: "#/components/responses/SCIMRefused" }
+        "404": { $ref: "#/components/responses/SCIMNotFound" }
+        "429": { $ref: "#/components/responses/SCIMTooMany" }
+        "503": { $ref: "#/components/responses/SCIMUnavailable" }
+    post:
+      tags: [auth]
+      summary: Annonce un groupe (ADR-0244)
+      description: >
+        Ne donne aucun rôle à ses membres. Un membre inconnu est passé.
+      security: [ { scimSecret: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema: { $ref: "#/components/schemas/SCIMGroup" }
+      responses:
+        "201":
+          description: Annoncé ; `Location` donne son adresse
+          content:
+            application/scim+json:
+              schema: { $ref: "#/components/schemas/SCIMGroup" }
+        "400": { $ref: "#/components/responses/SCIMInvalid" }
+        "409": { $ref: "#/components/responses/SCIMConflict" }
+        "413": { $ref: "#/components/responses/SCIMTooLarge" }
+        "401": { $ref: "#/components/responses/SCIMRefused" }
+        "404": { $ref: "#/components/responses/SCIMNotFound" }
+        "429": { $ref: "#/components/responses/SCIMTooMany" }
+        "503": { $ref: "#/components/responses/SCIMUnavailable" }
+
+  /scim/v2/Groups/{id}:
+    servers: [ { url: "https://{host}", variables: { host: { default: bastion.example.com } } } ]
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^group_[0-9a-f]{16}$" } }
+    get:
+      tags: [auth]
+      summary: Lit un groupe (ADR-0244)
+      description: >
+        Avec ses membres, sauf `excludedAttributes=members`.
+      security: [ { scimSecret: [] } ]
+      parameters:
+        - { name: excludedAttributes, in: query, schema: { type: string }, description: "Seul `members` compte" }
+      responses:
+        "200":
+          description: Le groupe
+          content:
+            application/scim+json:
+              schema: { $ref: "#/components/schemas/SCIMGroup" }
+        "401": { $ref: "#/components/responses/SCIMRefused" }
+        "404": { $ref: "#/components/responses/SCIMNotFound" }
+        "429": { $ref: "#/components/responses/SCIMTooMany" }
+        "503": { $ref: "#/components/responses/SCIMUnavailable" }
+    put:
+      tags: [auth]
+      summary: Remplace un groupe (ADR-0244)
+      description: >
+        Ce que le corps ne dit pas reste : sans `members`, personne ne sort. Qui sort
+        perd aussitôt les rôles que ce groupe seul valait.
+      security: [ { scimSecret: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema: { $ref: "#/components/schemas/SCIMGroup" }
+      responses:
+        "200":
+          description: Le groupe
+          content:
+            application/scim+json:
+              schema: { $ref: "#/components/schemas/SCIMGroup" }
+        "400": { $ref: "#/components/responses/SCIMInvalid" }
+        "409": { $ref: "#/components/responses/SCIMConflict" }
+        "413": { $ref: "#/components/responses/SCIMTooLarge" }
+        "401": { $ref: "#/components/responses/SCIMRefused" }
+        "404": { $ref: "#/components/responses/SCIMNotFound" }
+        "429": { $ref: "#/components/responses/SCIMTooMany" }
+        "503": { $ref: "#/components/responses/SCIMUnavailable" }
+    patch:
+      tags: [auth]
+      summary: Change un groupe ou ses membres (ADR-0244)
+      description: >
+        Qui sort du groupe, ou d'un groupe renommé, perd aussitôt les rôles que lui seul
+        valait ; sans rôle, il perd tout accès. Qui entre ne gagne rien avant sa
+        prochaine connexion. `503` avec `Retry-After` : trop de départs à la fois, un
+        administrateur doit confirmer ; rien n'est fait.
+      security: [ { scimSecret: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema: { $ref: "#/components/schemas/SCIMPatch" }
+      responses:
+        "204": { description: Fait }
+        "400": { $ref: "#/components/responses/SCIMInvalid" }
+        "409": { $ref: "#/components/responses/SCIMConflict" }
+        "413": { $ref: "#/components/responses/SCIMTooLarge" }
+        "401": { $ref: "#/components/responses/SCIMRefused" }
+        "404": { $ref: "#/components/responses/SCIMNotFound" }
+        "429": { $ref: "#/components/responses/SCIMTooMany" }
+        "503": { $ref: "#/components/responses/SCIMUnavailable" }
+    delete:
+      tags: [auth]
+      summary: Supprime un groupe (ADR-0244)
+      description: >
+        Tous ses membres en sortent, avec les mêmes effets qu'un `PATCH`.
+      security: [ { scimSecret: [] } ]
+      responses:
+        "204": { description: Supprimé }
+        "401": { $ref: "#/components/responses/SCIMRefused" }
+        "404": { $ref: "#/components/responses/SCIMNotFound" }
+        "429": { $ref: "#/components/responses/SCIMTooMany" }
+        "503": { $ref: "#/components/responses/SCIMUnavailable" }
+
   /scim/v2/ServiceProviderConfig:
     servers: [ { url: "https://{host}", variables: { host: { default: bastion.example.com } } } ]
     get:
@@ -492,7 +630,7 @@ paths:
     servers: [ { url: "https://{host}", variables: { host: { default: bastion.example.com } } } ]
     get:
       tags: [auth]
-      summary: Les ressources servies, `User` seulement (ADR-0244)
+      summary: Les ressources servies, `User` et `Group` (ADR-0244)
       description: >
         RFC 7643 et 7644.
       security: [ { scimSecret: [] } ]
@@ -6012,7 +6150,7 @@ components:
         application/scim+json:
           schema: { $ref: "#/components/schemas/SCIMError" }
     SCIMUnavailable:
-      description: "À réessayer : la base ou l'Authentication Service ne répond pas"
+      description: "À réessayer : la base ou l'Authentication Service ne répond pas, ou trop de départs à la fois attendent un administrateur (`Retry-After`)"
       content:
         application/scim+json:
           schema: { $ref: "#/components/schemas/SCIMError" }
@@ -6045,6 +6183,20 @@ components:
         displayName: { type: string }
         active: { type: boolean, default: true }
         meta: { type: object, readOnly: true, properties: { resourceType: { type: string }, created: { type: string, format: date-time }, lastModified: { type: string, format: date-time }, location: { type: string } } }
+    SCIMGroup:
+      type: object
+      description: "Reconnu dans la table des rôles par `externalId` ou par `displayName` (ADR-0244)"
+      required: [displayName]
+      properties:
+        schemas: { type: array, items: { type: string } }
+        id: { type: string, readOnly: true }
+        externalId: { type: string, maxLength: 256 }
+        displayName: { type: string, maxLength: 256 }
+        members:
+          type: array
+          maxItems: 20000
+          items: { type: object, required: [value], properties: { value: { type: string, description: "L'`id` d'une personne ; un inconnu ou un groupe est passé" } } }
+        meta: { type: object, readOnly: true, properties: { resourceType: { type: string }, created: { type: string, format: date-time }, lastModified: { type: string, format: date-time }, location: { type: string } } }
     SCIMPatch:
       type: object
       required: [Operations]
@@ -6059,7 +6211,7 @@ components:
             required: [op]
             properties:
               op: { type: string, description: "`add`, `replace` ou `remove`, sans casse" }
-              path: { type: string, description: "Un attribut ; absent, `value` est un objet d'attributs" }
+              path: { type: string, description: "Un attribut, ou `members[value eq \"…\"]` d'un groupe, à retirer ; absent, `value` est un objet d'attributs" }
               value: {}
     SCIMError:
       type: object

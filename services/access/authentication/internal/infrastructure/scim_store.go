@@ -27,7 +27,7 @@ func lockSCIM(ctx context.Context, tx *sql.Tx, provider string, exclusive bool) 
 	return err
 }
 
-func (s *PostgresStore) scimTx(ctx context.Context, provider string, do func(*sql.Tx) error) error {
+func (s *PostgresStore) scimTx(ctx context.Context, provider string, exists error, do func(*sql.Tx) error) error {
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		if err := lockSCIM(ctx, tx, provider, true); err != nil {
 			return err
@@ -35,7 +35,7 @@ func (s *PostgresStore) scimTx(ctx context.Context, provider string, do func(*sq
 		return do(tx)
 	})
 	if uniqueViolation(err) {
-		return domain.ErrPersonExists
+		return exists
 	}
 	return err
 }
@@ -57,8 +57,8 @@ func scanPerson(row interface{ Scan(...any) error }) (domain.SCIMPerson, error) 
 }
 
 // CreateSCIMPerson is domain.SCIMRepository.CreateSCIMPerson.
-func (s *PostgresStore) CreateSCIMPerson(ctx context.Context, realm domain.SCIMRealm, p domain.SCIMPerson, owed func(domain.User) domain.AuditEvent) (domain.SCIMPerson, error) {
-	err := s.scimTx(ctx, realm.Provider, func(tx *sql.Tx) (err error) {
+func (s *PostgresStore) CreateSCIMPerson(ctx context.Context, realm domain.SCIMRealm, p domain.SCIMPerson, owed domain.SCIMOwed) (domain.SCIMPerson, error) {
+	err := s.scimTx(ctx, realm.Provider, domain.ErrPersonExists, func(tx *sql.Tx) (err error) {
 		if err := dropMark(ctx, tx, realm.Provider, p.ExternalID); err != nil {
 			return err
 		}
@@ -77,7 +77,7 @@ func dropMark(ctx context.Context, tx *sql.Tx, provider, externalID string) erro
 	return err
 }
 
-func endInactive(ctx context.Context, tx *sql.Tx, realm domain.SCIMRealm, p domain.SCIMPerson, owed func(domain.User) domain.AuditEvent) error {
+func endInactive(ctx context.Context, tx *sql.Tx, realm domain.SCIMRealm, p domain.SCIMPerson, owed domain.SCIMOwed) error {
 	if p.Active {
 		return nil
 	}
@@ -85,35 +85,99 @@ func endInactive(ctx context.Context, tx *sql.Tx, realm domain.SCIMRealm, p doma
 }
 
 // endAnnounced takes every role, and what lets it in, from each account of the person externalID.
-func endAnnounced(ctx context.Context, tx *sql.Tx, realm domain.SCIMRealm, externalID string, owed func(domain.User) domain.AuditEvent) error {
+func endAnnounced(ctx context.Context, tx *sql.Tx, realm domain.SCIMRealm, externalID string, owed domain.SCIMOwed) error {
+	return takeRoles(ctx, tx, realm, []string{externalID}, func(string, []string) []string { return nil }, owed)
+}
+
+// takeRoles leaves each account of the persons externalIDs with what left gives of the roles it has:
+// the same, some, or none, which cuts it. Too many cuts are a SCIMHeldError.
+func takeRoles(ctx context.Context, tx *sql.Tx, realm domain.SCIMRealm, externalIDs []string, left func(externalID string, roles []string) []string, owed domain.SCIMOwed) error {
+	var confirmed bool
+	var since time.Time // the cuts the guard counts
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(max(confirmed_until) > now(), false), GREATEST(max(confirmed_until), LEAST(now(), max(held_at)) - make_interval(secs => $2))
+		FROM scim_guards WHERE provider = $1`, realm.Provider, domain.SCIMGuardWindow.Seconds()).Scan(&confirmed, &since); err != nil {
+		return err
+	}
 	rows, err := tx.QueryContext(ctx, `
-		SELECT id, username, display_name, password_hash, roles, identity_source, identity_provider, external_subject, disabled_at, token_epoch
+		SELECT id, username, display_name, password_hash, roles, identity_source, identity_provider, external_subject, disabled_at, token_epoch,
+			CASE announced_id WHEN '' THEN external_subject ELSE announced_id END, COALESCE(scim_cut_at > $4, false)
 		FROM users WHERE identity_source = $1 AND identity_provider = $2 AND roles <> '{}'
-			AND (announced_id = $3 OR announced_id = '' AND external_subject = $3) ORDER BY id FOR UPDATE`, realm.Source, realm.Accounts, externalID)
+			AND (announced_id = ANY($3) OR announced_id = '' AND external_subject = ANY($3)) ORDER BY id FOR UPDATE`,
+		realm.Source, realm.Accounts, pq.Array(externalIDs), since)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
-	var accounts []*domain.User
+	type loss struct {
+		u    *domain.User
+		left []string
+	}
+	var losses []loss
+	would := 0
 	for rows.Next() {
-		u, err := scanUser(rows)
+		var link string
+		var counted bool
+		u, err := scanUser(moreColumns{rows, []any{&link, &counted}})
 		if err != nil {
 			return err
 		}
-		accounts = append(accounts, u)
+		l := loss{u, left(link, u.Roles)}
+		if len(l.left) == len(u.Roles) {
+			continue
+		}
+		losses = append(losses, l)
+		if len(l.left) == 0 && !counted && u.DisabledAt == nil { // a disabled account has no access to lose
+			would++
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	for _, u := range accounts {
-		if _, err := tx.ExecContext(ctx, `UPDATE users SET roles = '{}', token_epoch = token_epoch + 1 WHERE id = $1`, u.ID); err != nil {
+	if would > 0 && !confirmed {
+		if err := guard(ctx, tx, realm, since, would); err != nil {
 			return err
 		}
-		if err := endAccess(ctx, tx, u.ID, owed(*u)); err != nil {
+	}
+	for _, l := range losses {
+		if len(l.left) > 0 {
+			if _, err := tx.ExecContext(ctx, `UPDATE users SET roles = $2 WHERE id = $1`, l.u.ID, pq.Array(l.left)); err != nil {
+				return err
+			}
+			if err := Changes.Add(ctx, tx, l.u.ID); err != nil {
+				return err
+			}
+			if err := oweAudit(ctx, tx, owed(*l.u, l.left)); err != nil {
+				return err
+			}
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET roles = '{}', token_epoch = token_epoch + 1, scim_cut_at = now() WHERE id = $1`, l.u.ID); err != nil {
+			return err
+		}
+		if err := endAccess(ctx, tx, l.u.ID, owed(*l.u, nil)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// moreColumns scans the columns of a user, then more.
+type moreColumns struct {
+	*sql.Rows
+	more []any
+}
+
+func (r moreColumns) Scan(into ...any) error { return r.Rows.Scan(append(into, r.more...)...) }
+
+// guard refuses to cut that many accounts more than those cut since then, when that is too many.
+func guard(ctx context.Context, tx *sql.Tx, realm domain.SCIMRealm, since time.Time, would int) error {
+	var accounts, cut int
+	if err := tx.QueryRowContext(ctx, `
+		SELECT count(*) FILTER (WHERE roles <> '{}' OR scim_cut_at > $3), count(*) FILTER (WHERE scim_cut_at > $3)
+		FROM users WHERE identity_source = $1 AND identity_provider = $2 AND disabled_at IS NULL`, realm.Source, realm.Accounts, since).Scan(&accounts, &cut); err != nil {
+		return err
+	}
+	return domain.SCIMGuard(accounts, cut, would)
 }
 
 // SCIMPerson is domain.SCIMRepository.SCIMPerson.
@@ -147,8 +211,8 @@ func (s *PostgresStore) SCIMPersons(ctx context.Context, provider string, f doma
 }
 
 // ChangeSCIMPerson is domain.SCIMRepository.ChangeSCIMPerson.
-func (s *PostgresStore) ChangeSCIMPerson(ctx context.Context, realm domain.SCIMRealm, id string, c domain.SCIMPersonChange, owed func(domain.User) domain.AuditEvent) (p domain.SCIMPerson, err error) {
-	err = s.scimTx(ctx, realm.Provider, func(tx *sql.Tx) error {
+func (s *PostgresStore) ChangeSCIMPerson(ctx context.Context, realm domain.SCIMRealm, id string, c domain.SCIMPersonChange, owed domain.SCIMOwed) (p domain.SCIMPerson, err error) {
+	err = s.scimTx(ctx, realm.Provider, domain.ErrPersonExists, func(tx *sql.Tx) error {
 		before, err := scanPerson(tx.QueryRowContext(ctx, `SELECT `+personColumns+` FROM scim_persons WHERE provider = $1 AND id = $2 AND deleted_at IS NULL`, realm.Provider, id))
 		if err != nil {
 			return err
@@ -170,11 +234,14 @@ func (s *PostgresStore) ChangeSCIMPerson(ctx context.Context, realm domain.SCIMR
 }
 
 // DeleteSCIMPerson is domain.SCIMRepository.DeleteSCIMPerson.
-func (s *PostgresStore) DeleteSCIMPerson(ctx context.Context, realm domain.SCIMRealm, id string, owed func(domain.User) domain.AuditEvent) error {
-	return s.scimTx(ctx, realm.Provider, func(tx *sql.Tx) error {
+func (s *PostgresStore) DeleteSCIMPerson(ctx context.Context, realm domain.SCIMRealm, id string, owed domain.SCIMOwed) error {
+	return s.scimTx(ctx, realm.Provider, domain.ErrPersonExists, func(tx *sql.Tx) error {
 		p, err := scanPerson(tx.QueryRowContext(ctx, `UPDATE scim_persons SET active = false, deleted_at = now(), updated_at = now()
 			WHERE provider = $1 AND id = $2 AND deleted_at IS NULL RETURNING `+personColumns, realm.Provider, id))
 		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM scim_members WHERE person_id = $1`, id); err != nil {
 			return err
 		}
 		return endAnnounced(ctx, tx, realm, p.ExternalID, owed)
@@ -193,10 +260,6 @@ func (s *PostgresStore) SignInAnnounced(ctx context.Context, realm domain.SCIMRe
 }
 
 func (s *PostgresStore) signInAnnounced(ctx context.Context, realm domain.SCIMRealm, externalID string, required bool, u domain.User) (out *domain.User, err error) {
-	roles := u.Roles
-	if roles == nil {
-		roles = []string{}
-	}
 	err = s.inTx(ctx, func(tx *sql.Tx) error {
 		if err := lockSCIM(ctx, tx, realm.Provider, false); err != nil {
 			return err
@@ -209,11 +272,21 @@ func (s *PostgresStore) signInAnnounced(ctx context.Context, realm domain.SCIMRe
 		if err := mayEnter(err == nil, active, deleted, required); err != nil {
 			return err
 		}
+		var withheld []string
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(array_agg(role), '{}') FROM scim_withheld_roles WHERE provider = $1 AND external_id = $2 AND until > now()`,
+			realm.Provider, externalID).Scan(pq.Array(&withheld)); err != nil {
+			return err
+		}
+		roles, err := notWithheld(u.Roles, withheld)
+		if err != nil {
+			return err
+		}
 		out, err = scanUser(tx.QueryRowContext(ctx, `
 			SELECT id, username, display_name, password_hash, roles, identity_source, identity_provider, external_subject, disabled_at, token_epoch
 			FROM users WHERE identity_source = $1 AND identity_provider = $2 AND external_subject = $3 FOR UPDATE`, realm.Source, realm.Accounts, u.ExternalSubject))
 		if errors.Is(err, ErrUserNotFound) {
 			out = &u
+			out.Roles = roles
 			_, err := tx.ExecContext(ctx, `
 				INSERT INTO users (id, username, display_name, password_hash, roles, identity_source, identity_provider, external_subject, announced_id)
 				VALUES ($1, $2, $3, '', $4, $5, $6, $7, $8)`, u.ID, u.Username, u.DisplayName, pq.Array(roles), realm.Source, realm.Accounts, u.ExternalSubject, externalID)
@@ -249,6 +322,15 @@ func mayEnter(announced, active, deleted, required bool) error {
 		return domain.ErrPersonNotAnnounced
 	}
 	return nil
+}
+
+// notWithheld is roles without withheld; none left is ErrRolesWithheld.
+func notWithheld(roles, withheld []string) ([]string, error) {
+	left := slices.DeleteFunc(append([]string{}, roles...), func(r string) bool { return slices.Contains(withheld, r) })
+	if len(left) == 0 && len(roles) > 0 {
+		return nil, domain.ErrRolesWithheld
+	}
+	return left, nil
 }
 
 const tokenColumns = `id, provider, token_hash, created_at, expires_at, revoked_at`
@@ -350,7 +432,11 @@ type memorySCIMToken struct {
 type memorySCIM struct {
 	persons   []*memoryPerson
 	tokens    []*memorySCIMToken
-	announced map[string]string // user id → users.announced_id
+	announced map[string]string    // user id → users.announced_id
+	cutAt     map[string]time.Time // user id → users.scim_cut_at
+	groups    []*memoryGroup
+	withheld  map[memoryWithheld]time.Time
+	guards    map[string]memoryGuard // by provider
 }
 
 func (s *InMemoryStore) scimPerson(provider, id string) *memoryPerson {
@@ -376,35 +462,84 @@ func (s *InMemoryStore) scimTaken(provider, id string, p domain.SCIMPerson) bool
 	return false
 }
 
-func (s *InMemoryStore) endAnnounced(realm domain.SCIMRealm, externalID string, owed func(domain.User) domain.AuditEvent) {
+func (s *InMemoryStore) endAnnounced(realm domain.SCIMRealm, externalID string, owed domain.SCIMOwed) error {
+	return s.takeRoles(realm, []string{externalID}, func(string, []string) []string { return nil }, owed)
+}
+
+// takeRoles is that of PostgresStore. It changes nothing when it fails.
+func (s *InMemoryStore) takeRoles(realm domain.SCIMRealm, externalIDs []string, left func(externalID string, roles []string) []string, owed domain.SCIMOwed) error {
+	losses := map[string][]string{}
+	accounts, cut, would := 0, 0, 0
+	g := s.scim.guards[realm.Provider]
+	since := time.Now()
+	if !g.held.IsZero() {
+		since = g.held
+	}
+	if since = since.Add(-domain.SCIMGuardWindow); g.confirmed.After(since) {
+		since = g.confirmed
+	}
 	for id, u := range s.byID {
+		if u.IdentitySource != realm.Source || u.IdentityProvider != realm.Accounts {
+			continue
+		}
+		recent := s.scim.cutAt[id].After(since)
+		if u.DisabledAt == nil && (recent || len(u.Roles) > 0) {
+			accounts++
+			if recent {
+				cut++
+			}
+		}
 		link := s.scim.announced[id]
 		if link == "" {
 			link = u.ExternalSubject
 		}
-		if u.IdentitySource != realm.Source || u.IdentityProvider != realm.Accounts || link != externalID || len(u.Roles) == 0 {
+		if len(u.Roles) == 0 || !slices.Contains(externalIDs, link) {
 			continue
 		}
-		e := owed(*copyUser(u))
-		u.Roles = nil
+		l := left(link, u.Roles)
+		if len(l) == len(u.Roles) {
+			continue
+		}
+		losses[id] = l
+		if len(l) == 0 && !recent && u.DisabledAt == nil {
+			would++
+		}
+	}
+	if !time.Now().Before(g.confirmed) {
+		if err := domain.SCIMGuard(accounts, cut, would); err != nil {
+			return err
+		}
+	}
+	for id, l := range losses {
+		u := s.byID[id]
+		e := owed(*copyUser(u), l)
+		u.Roles = l
+		if len(l) > 0 {
+			s.oweAudit(e)
+			continue
+		}
 		u.TokenEpoch++
+		s.scim.cutAt[id] = time.Now()
 		s.endAccess(id, e)
 	}
+	return nil
 }
 
 // CreateSCIMPerson is domain.SCIMRepository.CreateSCIMPerson.
-func (s *InMemoryStore) CreateSCIMPerson(_ context.Context, realm domain.SCIMRealm, p domain.SCIMPerson, owed func(domain.User) domain.AuditEvent) (domain.SCIMPerson, error) {
+func (s *InMemoryStore) CreateSCIMPerson(_ context.Context, realm domain.SCIMRealm, p domain.SCIMPerson, owed domain.SCIMOwed) (domain.SCIMPerson, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.scimTaken(realm.Provider, "", p) {
 		return p, domain.ErrPersonExists
 	}
+	if !p.Active {
+		if err := s.endAnnounced(realm, p.ExternalID, owed); err != nil {
+			return p, err
+		}
+	}
 	p.CreatedAt = time.Now()
 	p.UpdatedAt = p.CreatedAt
 	s.scim.persons = append(s.scim.persons, &memoryPerson{SCIMPerson: p, provider: realm.Provider})
-	if !p.Active {
-		s.endAnnounced(realm, p.ExternalID, owed)
-	}
 	return p, nil
 }
 
@@ -434,36 +569,44 @@ func (s *InMemoryStore) SCIMPersons(_ context.Context, provider string, f domain
 }
 
 // ChangeSCIMPerson is domain.SCIMRepository.ChangeSCIMPerson.
-func (s *InMemoryStore) ChangeSCIMPerson(_ context.Context, realm domain.SCIMRealm, id string, c domain.SCIMPersonChange, owed func(domain.User) domain.AuditEvent) (domain.SCIMPerson, error) {
+func (s *InMemoryStore) ChangeSCIMPerson(_ context.Context, realm domain.SCIMRealm, id string, c domain.SCIMPersonChange, owed domain.SCIMOwed) (domain.SCIMPerson, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := s.scimPerson(realm.Provider, id)
 	if p == nil {
 		return domain.SCIMPerson{}, domain.ErrPersonNotFound
 	}
-	if after := c.Of(p.SCIMPerson); after != p.SCIMPerson {
+	after := c.Of(p.SCIMPerson)
+	if after != p.SCIMPerson {
 		if s.scimTaken(realm.Provider, id, after) {
 			return after, domain.ErrPersonExists
 		}
 		after.UpdatedAt = time.Now()
-		p.SCIMPerson = after
 	}
-	if !p.Active {
-		s.endAnnounced(realm, p.ExternalID, owed)
+	if !after.Active {
+		if err := s.endAnnounced(realm, after.ExternalID, owed); err != nil {
+			return after, err
+		}
 	}
-	return p.SCIMPerson, nil
+	p.SCIMPerson = after
+	return after, nil
 }
 
 // DeleteSCIMPerson is domain.SCIMRepository.DeleteSCIMPerson.
-func (s *InMemoryStore) DeleteSCIMPerson(_ context.Context, realm domain.SCIMRealm, id string, owed func(domain.User) domain.AuditEvent) error {
+func (s *InMemoryStore) DeleteSCIMPerson(_ context.Context, realm domain.SCIMRealm, id string, owed domain.SCIMOwed) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := s.scimPerson(realm.Provider, id)
 	if p == nil {
 		return domain.ErrPersonNotFound
 	}
+	if err := s.endAnnounced(realm, p.ExternalID, owed); err != nil {
+		return err
+	}
 	p.Active, p.deleted = false, true
-	s.endAnnounced(realm, p.ExternalID, owed)
+	for _, g := range s.scim.groups {
+		g.Members = slices.DeleteFunc(g.Members, func(m string) bool { return m == id })
+	}
 	return nil
 }
 
@@ -481,6 +624,17 @@ func (s *InMemoryStore) SignInAnnounced(_ context.Context, realm domain.SCIMReal
 	if err := mayEnter(announced, person.Active, person.deleted, required); err != nil {
 		return nil, err
 	}
+	var withheld []string
+	for w, until := range s.scim.withheld {
+		if w.provider == realm.Provider && w.externalID == externalID && time.Now().Before(until) {
+			withheld = append(withheld, w.role)
+		}
+	}
+	roles, err := notWithheld(u.Roles, withheld)
+	if err != nil {
+		return nil, err
+	}
+	u.Roles = roles
 	for id, have := range s.byID {
 		if have.IdentitySource != realm.Source || have.IdentityProvider != realm.Accounts || have.ExternalSubject != u.ExternalSubject {
 			continue

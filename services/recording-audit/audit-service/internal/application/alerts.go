@@ -22,6 +22,7 @@ var alertEmitters = map[string]string{
 	"session.reevaluation_unavailable": "session-broker", // ADR-0223
 	"auth.directory_resync_failed":     "authentication", // ADR-0229
 	"auth.scim_token_expiring":         "authentication", // ADR-0244
+	"auth.scim_departures_held":        "authentication", // ADR-0244
 	ActionExportFailing:                selfEmitter,      // ADR-0227
 }
 

@@ -1,8 +1,8 @@
 package integration_test
 
-// ADR-0244 (a), on real processes over mutual TLS and PostgreSQL, through the public Gateway: a person
+// ADR-0244, on real processes over mutual TLS and PostgreSQL, through the public Gateway: a person
 // their provider announces gone is out at the next request, with the Audit Service stopped, and their
-// open session is cut. And what a stolen secret is worth: it takes access away, and gives none.
+// open session is cut; one who leaves a group loses what it was worth. And what a stolen secret is worth: it takes access away, and gives none.
 
 import (
 	"crypto/tls"
@@ -54,7 +54,7 @@ func TestSCIM_ADepartureCutsEverything_WithTheAuditStopped_OverMutualTLS(t *test
 	)
 	run := fmt.Sprint(time.Now().UnixNano())
 	corp, partner := "corp-"+run, "partner-"+run
-	adminRole, vaultRole, dba := "adm"+run, "vlt"+run, "dba"+run
+	adminRole, vaultRole, dba, net := "adm"+run, "vlt"+run, "dba"+run, "net"+run
 	alice, accountID := "sub-alice-"+run, "acc_244"+run
 	account := "oidc:" + corp + ":" + alice
 	t.Cleanup(func() { forgetIssuerBindings(t, db, corp, partner) })
@@ -75,7 +75,7 @@ func TestSCIM_ADepartureCutsEverything_WithTheAuditStopped_OverMutualTLS(t *test
 	entry := func(id string) (*testIdP, string) {
 		idp := startTestIdP(t, id, clientSecret)
 		return idp, fmt.Sprintf(`{"id": %q, "label": %q, "issuer": %q, "client_id": %q, "client_secret_file": %q, "redirect_url": "http://127.0.0.1:5173/oidc/callback", "role_map_file": %q, "scim": {}}`,
-			id, id, idp.srv.URL, id, writeFile(t, conf, id+".secret", clientSecret, 0o600), writeFile(t, conf, "roles.json", `{"dbas": ["`+dba+`"]}`, 0o644))
+			id, id, idp.srv.URL, id, writeFile(t, conf, id+".secret", clientSecret, 0o600), writeFile(t, conf, "roles.json", `{"dbas": ["`+dba+`"], "nets": ["`+net+`"]}`, 0o644))
 	}
 	idp, corpEntry := entry(corp)
 	partnerIdP, partnerEntry := entry(partner)
@@ -300,6 +300,97 @@ func TestSCIM_ADepartureCutsEverything_WithTheAuditStopped_OverMutualTLS(t *test
 	if status != http.StatusOK {
 		t.Fatalf("active again: %d %s", status, token)
 	}
+
+	// She is in two groups, and leaves the one that opens her session: it is cut, and she is not.
+	idp.as(alice, "dbas", "nets")
+	if status, token = login(corp); status != http.StatusOK {
+		t.Fatalf("%d %s", status, token)
+	}
+	status, raw = public(http.MethodPost, "/sessions", token, `{"targetAccountId": "`+accountID+`", "protocol": "ssh", "justification": "j", "durationMinutes": 30}`)
+	if status != http.StatusCreated {
+		t.Fatalf("session: %d %s", status, raw)
+	}
+	session = jsonField(t, raw, "id")
+	groupOf := func(name string, members ...string) string {
+		t.Helper()
+		status, raw := public("POST", "/scim/v2/Groups", secret, `{"schemas": ["urn:ietf:params:scim:schemas:core:2.0:Group"], "displayName": "`+name+`"}`)
+		if status != 201 {
+			t.Fatalf("group: %d %s", status, raw)
+		}
+		path := "/scim/v2/Groups/" + jsonField(t, raw, "id")
+		for i, m := range members {
+			members[i] = `{"$ref": null, "value": "` + strings.TrimPrefix(m, "/scim/v2/Users/") + `"}`
+		}
+		if status, raw := public("PATCH", path, secret, patch(`{"op": "Add", "path": "members", "value": [`+strings.Join(members, ",")+`]}`)); status != 204 {
+			t.Fatalf("members: %d %s", status, raw)
+		}
+		return path
+	}
+	dbas := groupOf("dbas", person)
+	groupOf("nets", person)
+	outOf := patch(`{"op": "Remove", "path": "members", "value": [{"$ref": null, "value": "` + strings.TrimPrefix(person, "/scim/v2/Users/") + `"}]}`)
+	if status, raw := public("PATCH", dbas, partnerSecret, outOf); status != 404 {
+		t.Fatalf("the partner's secret on the group: %d %s", status, raw)
+	}
+	if status, raw := public("PATCH", dbas, secret, outOf); status != 204 {
+		t.Fatalf("she leaves the group: %d %s", status, raw)
+	}
+	waitUntil(t, 10*time.Second, "the cut of the session she may no longer have", func() bool {
+		return count(`SELECT count(*) FROM sessions WHERE id = $1 AND status = 'terminated'`, session) == 1
+	})
+	if status, raw := public("GET", "/sessions/"+session, token, ""); status != http.StatusOK {
+		t.Fatalf("her other role: %d %s", status, raw)
+	}
+	waitUntil(t, 20*time.Second, "the lost role in the audit", func() bool {
+		return count(`SELECT count(*) FROM audit_events WHERE action = 'auth.scim_roles_reduced' AND actor_id = $1 AND resource_id = $2 AND details->>'roles_removed' = $3 AND details->>'roles_left' = $4`,
+			"scim:"+corp, account, dba, net) == 1
+	})
+	// Her provider still signs the group: what it had signed before does not give the role back.
+	if status, token = login(corp); status != http.StatusOK {
+		t.Fatalf("%d %s", status, token)
+	}
+	if status, raw = public(http.MethodPost, "/sessions", token, `{"targetAccountId": "`+accountID+`", "protocol": "ssh", "justification": "j", "durationMinutes": 30}`); status == http.StatusCreated {
+		t.Fatalf("the role came back: %s", raw)
+	}
+
+	// A group of eleven taken away by mistake: nobody of it is out until an administrator says so.
+	var team []string
+	for i := range 11 {
+		id := fmt.Sprintf("%s-%d", run, i)
+		if _, err := db.Exec(`INSERT INTO users (id, username, display_name, password_hash, roles, identity_source, identity_provider, external_subject) VALUES ($1, $1, $1, '', $2, 'oidc', $3, $1)`, id, `{`+dba+`}`, corp); err != nil {
+			t.Fatal(err)
+		}
+		status, raw := public("POST", "/scim/v2/Users", secret, `{"externalId": "`+id+`", "userName": "`+id+`"}`)
+		if status != 201 {
+			t.Fatalf("%d %s", status, raw)
+		}
+		team = append(team, jsonField(t, raw, "id"))
+	}
+	everyone := patch(`{"op": "Add", "path": "members", "value": [{"value": "` + strings.Join(team, `"}, {"value": "`) + `"}]}`)
+	if status, raw := public("PATCH", dbas, secret, everyone); status != 204 {
+		t.Fatalf("%d %s", status, raw)
+	}
+	const still = `SELECT count(*) FROM users WHERE identity_provider = $1 AND id LIKE $2 || '-%' AND cardinality(roles) = 1`
+	for range 2 { // a provider tries again
+		if status, raw := public("DELETE", dbas, secret, ""); status != 503 || !strings.Contains(raw, "administrator") {
+			t.Fatalf("a mass departure: %d %s", status, raw)
+		}
+	}
+	if n := count(still, corp, run); n != 11 {
+		t.Fatalf("%d of 11 keep their role", n)
+	}
+	const heldEvents = `SELECT count(*) FROM audit_events WHERE action = 'auth.scim_departures_held' AND resource_id = $1 AND details->>'would_cut' = '11'`
+	waitUntil(t, 20*time.Second, "the departures held in the audit", func() bool { return count(heldEvents, corp) == 1 })
+	cli("scim", "confirm-departures", "-provider", corp)
+	if status, raw := public("DELETE", dbas, secret, ""); status != 204 {
+		t.Fatalf("confirmed: %d %s", status, raw)
+	}
+	if n := count(still, corp, run); n != 0 {
+		t.Fatalf("%d keep their role", n)
+	}
+	if n := count(heldEvents, corp); n != 1 {
+		t.Fatalf("said %d times", n)
+	}
 	// Disabled here, active there: here wins.
 	cli("user", "disable", "-username", account, "-reason", "under investigation")
 	var before, after time.Time
@@ -340,7 +431,7 @@ func TestSCIM_ADepartureCutsEverything_WithTheAuditStopped_OverMutualTLS(t *test
 	waitUntil(t, 60*time.Second, "the end of the partner's secret in the audit", func() bool {
 		return count(`SELECT count(*) FROM audit_events WHERE action = 'auth.scim_token_expiring' AND resource_id = $1`, partner) == 1
 	})
-	for action, want := range map[string]int{"auth.scim_token_created": 2, "auth.scim_token_revoked": 1} {
+	for action, want := range map[string]int{"auth.scim_token_created": 2, "auth.scim_token_revoked": 1, "auth.scim_departures_confirmed": 1} {
 		waitUntil(t, 20*time.Second, action, func() bool { return count(`SELECT count(*) FROM audit_events WHERE action = $1`, action) == want })
 	}
 	// The second departure took its roles from the account disabled meanwhile: one event more, no other.

@@ -16,7 +16,10 @@ import (
 	"github.com/openbastion/openbastion/services/access/api-gateway/internal/interfaces"
 )
 
-const aPerson = "person_0123456789abcdef"
+const (
+	aPerson = "person_0123456789abcdef"
+	aGroup  = "group_0123456789abcdef"
+)
 
 func scimGateway(t *testing.T, limiter *application.RateLimiter, answer http.HandlerFunc) http.Handler {
 	t.Helper()
@@ -46,6 +49,7 @@ func TestSCIM_PassesItsRoutesOn(t *testing.T) {
 		w.Header().Set("Content-Type", "application/scim+json")
 		w.Header().Set("Location", "/scim/v2/Users/x")
 		w.Header().Set("X-Internal", "1")
+		w.Header().Set("Retry-After", "600")
 		w.WriteHeader(http.StatusCreated)
 		_, _ = io.WriteString(w, `{"id": "x"}`)
 	})
@@ -59,12 +63,18 @@ func TestSCIM_PassesItsRoutesOn(t *testing.T) {
 		{"PUT", "/scim/v2/Users/" + aPerson, "x", "PUT /auth/v1/scim/v2/Users/" + aPerson + " x"},
 		{"PATCH", "/scim/v2/Users/" + aPerson, "x", "PATCH /auth/v1/scim/v2/Users/" + aPerson + " x"},
 		{"DELETE", "/scim/v2/Users/" + aPerson, "", "DELETE /auth/v1/scim/v2/Users/" + aPerson + " "},
+		{"GET", "/scim/v2/Groups?filter=displayName+eq+%22a%22&excludedAttributes=members", "", "GET /auth/v1/scim/v2/Groups?excludedAttributes=members&filter=displayName+eq+%22a%22 "},
+		{"POST", "/scim/v2/Groups", "x", "POST /auth/v1/scim/v2/Groups x"},
+		{"GET", "/scim/v2/Groups/" + aGroup, "", "GET /auth/v1/scim/v2/Groups/" + aGroup + " "},
+		{"PUT", "/scim/v2/Groups/" + aGroup, "x", "PUT /auth/v1/scim/v2/Groups/" + aGroup + " x"},
+		{"PATCH", "/scim/v2/Groups/" + aGroup, "x", "PATCH /auth/v1/scim/v2/Groups/" + aGroup + " x"},
+		{"DELETE", "/scim/v2/Groups/" + aGroup, "", "DELETE /auth/v1/scim/v2/Groups/" + aGroup + " "},
 	} {
 		rec := scimRequest(gw, c[0], c[1], c[2])
 		if seen != c[3] {
 			t.Errorf("%v: passed on %q", c, seen)
 		}
-		if rec.Code != 201 || rec.Body.String() != `{"id": "x"}` || rec.Header().Get("Location") != "/scim/v2/Users/x" || rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("X-Internal") != "" {
+		if rec.Code != 201 || rec.Body.String() != `{"id": "x"}` || rec.Header().Get("Location") != "/scim/v2/Users/x" || rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("X-Internal") != "" || rec.Header().Get("Retry-After") != "600" {
 			t.Errorf("%v: %d %s %v", c, rec.Code, rec.Body, rec.Header())
 		}
 	}
@@ -82,7 +92,7 @@ func scimStatus(t *testing.T, rec *httptest.ResponseRecorder) string {
 func TestSCIM_NothingElseGoesThrough(t *testing.T) {
 	gw := scimGateway(t, nil, func(_ http.ResponseWriter, r *http.Request) { t.Errorf("passed on: %s %s", r.Method, r.URL) })
 	for _, c := range [][2]string{
-		{"GET", "/scim/v2/Groups"}, {"POST", "/scim/v2/Bulk"}, {"GET", "/scim/v2/Me"}, {"GET", "/scim/v2/"}, {"GET", "/scim/"}, {"DELETE", "/scim/v2/Users"},
+		{"GET", "/scim/v2/Groups/x"}, {"GET", "/scim/v2/Groups/group_..%2F..%2Fverify"}, {"GET", "/scim/v2/Users/" + aPerson + "0"}, {"DELETE", "/scim/v2/Groups"}, {"POST", "/scim/v2/Bulk"}, {"GET", "/scim/v2/Me"}, {"GET", "/scim/v2/"}, {"GET", "/scim/"}, {"DELETE", "/scim/v2/Users"},
 		{"GET", "/scim/v2/Users/x"}, {"GET", "/scim/v2/Users/" + aPerson + "/x"}, {"GET", "/scim/v2/Users/..%2F..%2Fverify"}, {"GET", "/scim/v2/Users/" + aPerson + "%0A"}, {"POST", "/scim/v2/tokens"},
 	} {
 		if rec := scimRequest(gw, c[0], c[1], ""); rec.Code != 404 || scimStatus(t, rec) != "404" {
@@ -120,7 +130,7 @@ func TestSCIM_ItsBudgetIsItsOwn(t *testing.T) {
 	for i, want := range []int{204, 404, 204, 429, 429} { // the unknown route is counted; the other budgets hold 1
 		path := "/scim/v2/Users/" + aPerson
 		if i == 1 {
-			path = "/scim/v2/Groups"
+			path = "/scim/v2/Me"
 		}
 		rec := scimRequest(gw, "DELETE", path, "")
 		if rec.Code != want {

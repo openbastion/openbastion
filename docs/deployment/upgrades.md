@@ -258,3 +258,7 @@ La migration `026` ajoute une table. Rien ne change tant que `IDENTITY_PROVIDERS
 ## ADR-0244 (a) — les départs par SCIM
 
 La migration `027` ajoute deux tables et une colonne vide à `users`. Rien ne change tant qu'aucune entrée de `IDENTITY_PROVIDERS_FILE` ne porte `scim`. Mettez à jour l'**Audit Service d'abord** : l'ancien enregistre `auth.scim_token_expiring` mais ne le pousse pas. Ensuite l'Authentication Service, **toutes ses répliques**, puis la Gateway, et seulement alors déclarez `scim` : une ancienne réplique laisserait entrer une personne annoncée partie. **Avant de revenir à une version plus ancienne**, retirez `scim` du fichier : il serait refusé, et le service ne démarrerait pas.
+
+## ADR-0244 (b) — les groupes SCIM et la garde de masse
+
+La migration `028` ajoute quatre tables et une colonne vide à `users`. Rien ne change sans `scim` dans `IDENTITY_PROVIDERS_FILE`. Même ordre que pour (a) : l'**Audit Service d'abord**, sinon `auth.scim_departures_held` est enregistré sans être poussé ; puis toutes les répliques de l'Authentication Service, puis la Gateway. Si `scim` est déjà déclaré, une coupure de plus de la moitié des comptes d'un fournisseur en une heure attend désormais un administrateur. **Avant de revenir en arrière**, arrêtez la synchronisation des groupes chez le fournisseur : l'ancienne version répond `404` à `/Groups` et n'a pas de garde.

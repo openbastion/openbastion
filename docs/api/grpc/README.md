@@ -658,7 +658,7 @@ message EmitEventResponse {
 
 Les détails sont des métadonnées bornées (clé `a-z`, chiffres, `_` et `.` ; valeur UTF-8 sans contrôle, 256 octets au plus ; 16 entrées). Ils sont persistés et archivés avec l'événement. Leur première émission fait passer la chaîne au hash v4 ; les événements suivants restent en v4, tandis que les anciens hashes v1 à v3 restent vérifiables. Pour ADR-0067, le Broker y place la référence `ticket`, jamais un secret.
 
-**Alertes poussées (ADR-0045).** Le contrat d'`EmitEvent` ne change pas. Après l'écriture, un événement dont le couple (action, émetteur du certificat) est une alerte déclarée — aujourd'hui `vault.rotation_overdue` et `vault.database_account_stuck` écrits par `password-vault`, `session.reevaluation_unavailable` écrit par `session-broker`, `auth.directory_resync_failed` et `auth.scim_token_expiring` écrits par `authentication` et `audit.export_failing` écrit par l'Audit Service lui-même — est poussé par l'Audit Service vers `ALERT_NOTIFY_URL`, hors de la requête : la réponse n'attend pas le canal et n'en dit rien. Le même événement écrit par un autre émetteur est enregistré et n'est pas poussé. Le message sortant est décrit dans `docs/administration/notifications.md` ; ce n'est pas un contrat gRPC.
+**Alertes poussées (ADR-0045).** Le contrat d'`EmitEvent` ne change pas. Après l'écriture, un événement dont le couple (action, émetteur du certificat) est une alerte déclarée — aujourd'hui `vault.rotation_overdue` et `vault.database_account_stuck` écrits par `password-vault`, `session.reevaluation_unavailable` écrit par `session-broker`, `auth.directory_resync_failed`, `auth.scim_token_expiring` et `auth.scim_departures_held` écrits par `authentication` et `audit.export_failing` écrit par l'Audit Service lui-même — est poussé par l'Audit Service vers `ALERT_NOTIFY_URL`, hors de la requête : la réponse n'attend pas le canal et n'en dit rien. Le même événement écrit par un autre émetteur est enregistré et n'est pas poussé. Le message sortant est décrit dans `docs/administration/notifications.md` ; ce n'est pas un contrat gRPC.
 
 ## 8. Broker/Gateway/Workflow Service → Authorization Service — `Authorization`
 
@@ -1072,12 +1072,13 @@ La Gateway ne renvoie le navigateur que vers une page à elle : une `application
 
 ## SCIM : les routes de l'Authentication Service (ADR-0244)
 
-HTTP/JSON sous mTLS. `/auth/v1/scim/v2/…`, certificat `api-gateway` seulement : les routes publiques de `openapi.yaml`, mêmes chemins, mêmes corps (`application/scim+json`). La Gateway transmet la méthode, le corps (64 Kio au plus), `Authorization` et les paramètres `filter`, `startIndex` et `count`, rien d'autre ; c'est l'Authentication Service qui dit de quel fournisseur est le secret. Une réponse qui n'est pas du SCIM devient `503`.
+HTTP/JSON sous mTLS. `/auth/v1/scim/v2/…`, certificat `api-gateway` seulement : les routes publiques de `openapi.yaml`, mêmes chemins, mêmes corps (`application/scim+json`). La Gateway transmet la méthode, le corps (64 Kio au plus), `Authorization` et les paramètres `filter`, `startIndex`, `count` et `excludedAttributes`, rien d'autre ; c'est l'Authentication Service qui dit de quel fournisseur est le secret. Une réponse qui n'est pas du SCIM devient `503`.
 
-Les secrets, certificat `admin-cli` seulement :
+Les secrets et la garde de masse, certificat `admin-cli` seulement :
 
 | Route | Corps | Réponse |
 |---|---|---|
 | `POST /auth/v1/scim-tokens` | `provider`, `days` (1 à 365) | `200` : `id`, `provider`, `created_at`, `expires_at`, `revoked_at` nul, et `secret`, cette fois seulement ; `400` durée ; `404` ce fournisseur ne porte pas `scim` ; `409` déjà deux en vigueur ; `503` base ou audit |
 | `GET /auth/v1/scim-tokens` | — | `{"tokens": […]}`, sans `secret` ni empreinte |
 | `POST /auth/v1/scim-tokens/revoke` | `id` | `204` ; `404` inconnu, fini ou déjà révoqué |
+| `POST /auth/v1/scim-departures/confirm` | `provider`, `hours` (0 à 24, obligatoire) | `200` : `provider`, `until` ; les départs de ce fournisseur passent tous jusque-là, et `0` garde la garde en repartant de zéro ; `400` durée ; `404` ce fournisseur ne porte pas `scim` ; `503` base ou audit, rien n'est fait |

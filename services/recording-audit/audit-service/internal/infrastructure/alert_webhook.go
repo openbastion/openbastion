@@ -112,6 +112,8 @@ func alertText(e domain.Event) string {
 		return fmt.Sprintf("OpenBastion alert: the accounts of directory %s are no longer kept up to date: a departure there has no effect here until the next login (audit event %s).", res, id)
 	case "auth.scim_token_expiring":
 		return fmt.Sprintf("OpenBastion alert: the SCIM secret of identity provider %s ends within 30 days; once it has ended, a departure there is no longer seen here (audit event %s).", res, id)
+	case "auth.scim_departures_held":
+		return fmt.Sprintf("OpenBastion alert: identity provider %s announces so many departures that they wait for an administrator; until then its departures may have no effect here (audit event %s).", res, id)
 	case "audit.export_failing":
 		return fmt.Sprintf("OpenBastion alert: the audit journal no longer reaches the SIEM (export %s); events are still written here (audit event %s).", res, id)
 	default:
