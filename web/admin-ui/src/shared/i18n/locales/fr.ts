@@ -212,6 +212,8 @@ export default {
     oidc: {
       refused: "le fournisseur a refusé la connexion",
       incomplete: "retour du fournisseur incomplet",
+      noRole: "votre identité est reconnue, mais aucun de vos groupes ne donne accès à OpenBastion",
+      unavailable: "la connexion ne peut pas être terminée maintenant ; réessayez plus tard",
       otherTab: "cette connexion n'a pas été commencée dans cet onglet ; recommencez ici",
       pending: "Connexion en cours…",
     },
@@ -721,6 +723,11 @@ export default {
           title: "OpenID Connect",
           description: "Code d’autorisation + PKCE, validation de l’émetteur et mapping groupes → rôles.",
         },
+        saml: {
+          mark: "SAML",
+          title: "SAML 2.0",
+          description: "Assertion signée exigée, certificat épinglé, connexion toujours commencée ici.",
+        },
         ad: {
           mark: "AD",
           title: "Active Directory",
@@ -768,11 +775,11 @@ export default {
         subtitle: "Les comptes locaux et d’annuaire peuvent exiger un facteur supplémentaire.",
         totp: { mark: "6", title: "TOTP", description: "Code à usage unique, secret scellé AES-256-GCM." },
         webauthn: { mark: "F2", title: "WebAuthn / FIDO2", description: "Clés de sécurité et passkeys compatibles." },
-        note: "Les comptes OIDC utilisent le facteur de leur IdP.",
+        note: "Les comptes OIDC et SAML utilisent le facteur de leur IdP.",
       },
       limits: {
         title: "Non disponibles à ce stade",
-        body: "SAML, SCIM, Kerberos, RADIUS, PKI et synchronisation périodique des annuaires. Ne pas confondre avec les capacités OIDC/LDAP.",
+        body: "SCIM, Kerberos, RADIUS et PKI. Ne pas confondre avec les capacités OIDC, SAML et LDAP.",
       },
     },
     integrations: {

@@ -1,19 +1,20 @@
 import { useEffect, useState } from "react";
 import { Api } from "../../shared/api";
 
-// A federated provider (ADR-0035), named by its id (ADR-0076): never its issuer.
+// A federated provider (OIDC, ADR-0035; SAML, ADR-0243), named by its id (ADR-0076): never its issuer.
+export type Protocol = "oidc" | "saml";
 export type Provider = { id: string; label: string };
 
-// The providers GET /auth/oidc offers to the portal (ADR-0169): those whose `applications` name
+// The providers GET /auth/oidc or /auth/saml offers to the portal (ADR-0169): those whose `applications` name
 // user-portal, that is those with a portal return URL. An entry without the field — an older
 // server — or any answer outside the contract offers nothing: fail-closed, the local account and
 // the directories stay.
-export function useProviders(api: Api): Provider[] {
+export function useProviders(api: Api, protocol: Protocol): Provider[] {
   const [providers, setProviders] = useState<Provider[]>([]);
   useEffect(() => {
     let live = true;
     api
-      .request<{ enabled?: unknown; providers?: unknown }>("GET", "/auth/oidc")
+      .request<{ enabled?: unknown; providers?: unknown }>("GET", `/auth/${protocol}`)
       .then((r) => {
         if (!live || r?.enabled !== true || !Array.isArray(r.providers)) return;
         setProviders(
@@ -26,6 +27,6 @@ export function useProviders(api: Api): Provider[] {
     return () => {
       live = false;
     };
-  }, [api]);
+  }, [api, protocol]);
   return providers;
 }

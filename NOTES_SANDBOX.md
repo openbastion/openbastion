@@ -8888,3 +8888,11 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Dépendances nouvelles**, dans le seul module `authentication` : `goxmldsig` 1.6.2, `etree` 1.8.1, et `clockwork` 0.5.0 qu'elles tirent.
 - **Choix renversables** : voir la fin d'ADR-0243.
 - **Non joué** : Entra ID et ADFS ; l'ECDSA avec un vrai fournisseur ; une installation Compose ou Helm avec SAML.
+
+## 30 décembre 2026 — Les boutons SAML des deux applications, et le guide (ADR-0243 c)
+
+- **Livré** : un bouton par fournisseur SAML dans l'Admin UI et le User Portal, leurs pages de retour, l'écran « Identités & SSO » à jour, et le guide Keycloak, Entra ID et AD FS. **ADR-0243 est complet.**
+- **Prouvé dans Chromium** avec un vrai Keycloak 26.5, la vraie Gateway et les deux applications construites : du bouton à l'application, une personne sans rôle qui lit pourquoi, et un lien de retour envoyé à quelqu'un d'autre, qui n'envoie rien. Rejoué en CI avec les tests PostgreSQL.
+- **Contre-épreuves** : 25, toutes détectées. Une condition, la même dans les deux applications, avait d'abord survécu : un retour portant à la fois une erreur et un code.
+- **Choix renversables** : voir la fin d'ADR-0243.
+- **Non joué** : Entra ID et AD FS ; un autre navigateur que Chromium ; SAML avec Compose ou Helm (le chart ne monte pas encore les fichiers nécessaires, `backlog.md`).

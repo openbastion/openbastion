@@ -84,3 +84,9 @@ Invariants touchés : l'identité qui décide est celle que le service vérifie 
 - Un attribut écrit plusieurs fois apporte toutes ses valeurs (Keycloak écrit `Role` une fois par rôle) ; l'identifiant, lui, doit être unique.
 - Les signatures ECDSA au format de la norme (r et s côte à côte) sont converties : la bibliothèque ne sait lire que le format de Go.
 - L'orientation par domaine (ADR-0180) ne couvre pas SAML.
+
+**Livré (c), le 30 décembre 2026.** Les boutons des deux applications, leurs pages de retour, et le guide. L'ADR est complet. Choix renversables :
+
+- Les boutons SAML suivent les boutons OIDC, sans dire le protocole : le libellé du fournisseur suffit à la personne.
+- La page de retour ne montre que trois refus (sans rôle, indisponible, refusé), d'une liste fixe ; une adresse forgée ne peut pas y écrire un texte.
+- Entra ID et AD FS sont documentés sans avoir été essayés ; le guide le dit.

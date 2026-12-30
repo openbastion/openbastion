@@ -49,6 +49,7 @@ func TestUI_EveryAnswerCarriesTheStrictPolicy_AndTheRoutesGetThePage(t *testing.
 		{"/ui/", "<!doctype html>", "no-store", 200},
 		{"/ui/index.html", "<!doctype html>", "no-store", 200},
 		{"/ui/oidc/callback", "<!doctype html>", "no-store", 200}, // the OIDC return page is the app
+		{"/ui/saml/callback", "<!doctype html>", "no-store", 200}, // and the SAML one
 		{"/ui/accounts", "<!doctype html>", "no-store", 200},
 		{"/ui/assets/app.js", `console.log("ui")`, "", 200},
 		{"/ui/assets/missing.js", "", "", 404},

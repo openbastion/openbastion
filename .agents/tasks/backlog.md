@@ -28,8 +28,8 @@ Le backlog est organisé en trois axes. Les risques de sécurité sont distingu�
 
 | Sujet | État | Prochaine action |
 |---|---|---|
-| **ADR-0243 — connexion SAML** | Accepté le 30 décembre 2026. **(a) et (b) livrés** : le retour OIDC lié à son onglet ; SAML dans l'Authentication Service et la Gateway, essayé avec Keycloak. | (c) les boutons et les pages de retour des deux applications, puis le guide Entra ID, ADFS et Keycloak. |
 | **ADR-0244 — SCIM** | Accepté le 30 décembre 2026. | (a) personnes, (b) groupes, (c) l'écran. |
+| **SAML avec Entra ID et AD FS** | ADR-0243 est livré et essayé avec Keycloak seulement ; le guide d'Entra ID et d'AD FS est écrit d'après leur documentation, sans essai. L'orientation par domaine (ADR-0180) ne couvre pas SAML. | Un essai avec un vrai tenant et un vrai AD FS, qui demandent l'infrastructure de l'utilisateur. |
 | **Fournisseurs d'identité par fichier, avec Helm** | Lu dans le chart le 30 décembre 2026, non reproduit : il monte `IDENTITY_PROVIDERS_FILE`, mais pas les fichiers que celui-ci nomme (tables de rôles, secrets, certificats SAML). Une seule source, par les variables `OIDC_*` ou `LDAP_*`, n'est pas concernée. | Monter ces fichiers depuis un ConfigMap et un Secret, et le prouver sur k3s. |
 | **Secrets Manager (ADR-0005)** | Mis de côté par le propriétaire le 30 décembre 2026, au profit de SAML et SCIM. Aucun ADR ni code. | À décider avant de reprendre : par où une application lit son secret, et comment elle prouve qui elle est. |
 | **ADR-0242 — cibles déclarées dans Kubernetes** | **Complet, livré le 30 décembre 2026** : (a) propositions, adoption, écran, audit ; (b) `target-discovery`, le type `OpenBastionTarget`, le chart, le guide ; (c) services du cluster ouverts un par un. | Rien d'obligatoire. Non rejoué : le terminal d'un pod déclaré puis adopté, de bout en bout. Écarté par le propriétaire pour l'instant : l'adoption sans personne. |

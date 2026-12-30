@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Api } from "../../shared/api";
 import { Login } from "./Login";
-import { OidcCallback } from "./OidcCallback";
+import { FederatedCallback } from "./FederatedCallback";
 
 // ADR-0169: the portal offers the providers that have a portal return URL, opens the attempt for
 // the portal, and finishes it on its own return page.
@@ -111,7 +111,7 @@ describe("portal OIDC return page (ADR-0169 § 4)", () => {
     const replace = vi.spyOn(window.history, "replaceState");
     const onToken = vi.fn();
     const { api, calls } = fakeApi({ "POST /auth/oidc/callback": { body: { accessToken: "tok" } } });
-    render(<OidcCallback api={api} onToken={onToken} location={at("?code=c1&state=s1")} />);
+    render(<FederatedCallback api={api} onToken={onToken} location={at("?code=c1&state=s1")} />);
     await waitFor(() => expect(onToken).toHaveBeenCalledWith("tok"));
     expect(replace).toHaveBeenCalledWith(null, "", "/portal/");
     expect(replace.mock.invocationCallOrder[0]).toBeLessThan(Math.min(...onToken.mock.invocationCallOrder));
@@ -123,7 +123,7 @@ describe("portal OIDC return page (ADR-0169 § 4)", () => {
     sessionStorage.clear();
     const onToken = vi.fn();
     const { api, calls } = fakeApi({ "POST /auth/oidc/callback": { body: { accessToken: "attacker" } } });
-    render(<OidcCallback api={api} onToken={onToken} location={at("?code=c1&state=s1")} />);
+    render(<FederatedCallback api={api} onToken={onToken} location={at("?code=c1&state=s1")} />);
     expect((await screen.findByRole("alert")).textContent).toBe("Cette connexion n'a pas été commencée dans cet onglet. Recommencez ici.");
     expect(calls).toEqual([]);
     expect(onToken).not.toHaveBeenCalled();
@@ -135,7 +135,7 @@ describe("portal OIDC return page (ADR-0169 § 4)", () => {
       ["?code=c1", "Le retour du fournisseur est incomplet."],
     ]) {
       const { api, calls } = fakeApi({});
-      const { unmount } = render(<OidcCallback api={api} onToken={() => {}} location={at(search)} />);
+      const { unmount } = render(<FederatedCallback api={api} onToken={() => {}} location={at(search)} />);
       expect((await screen.findByRole("alert")).textContent).toBe(said);
       expect(calls).toEqual([]);
       unmount();
@@ -144,7 +144,7 @@ describe("portal OIDC return page (ADR-0169 § 4)", () => {
 
   it("says a refused callback without the API's detail, and offers to start again", async () => {
     const { api } = fakeApi({ "POST /auth/oidc/callback": { status: 401, body: "the attempt was started for admin-ui" } });
-    render(<OidcCallback api={api} onToken={() => {}} location={at("?code=c1&state=s1")} />);
+    render(<FederatedCallback api={api} onToken={() => {}} location={at("?code=c1&state=s1")} />);
     expect((await screen.findByRole("alert")).textContent).toBe("Connexion refusée. Recommencez depuis la page de connexion du portail.");
     expect(screen.getByRole("link", { name: "Recommencer" }).getAttribute("href")).toBe("/portal/");
   });
@@ -161,5 +161,53 @@ describe("the portal's routing of the return (ADR-0169)", () => {
     unmount();
     render(<App api={fakeApi({}).api} location={{ pathname: "/portal/", search: "?code=c&state=s" } as Location} />);
     expect(await screen.findByLabelText("Identifiant")).toBeTruthy();
+  });
+});
+
+describe("a login with a SAML provider, from the portal (ADR-0243)", () => {
+  const at = (search: string) => ({ pathname: "/portal/saml/callback", search }) as Location;
+
+  it("offers only those of the portal, and opens the login for the portal", async () => {
+    const navigate = vi.fn();
+    const { api, calls } = fakeApi({ "GET /auth/saml": { body: listing }, "POST /auth/saml/start": { body: { authorizationUrl: "https://idp.example/sso" } } });
+    render(<Login api={api} onToken={() => {}} navigate={navigate} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Se connecter avec Corp" }));
+    expect(screen.queryByRole("button", { name: "Se connecter avec Partner" })).toBeNull();
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("https://idp.example/sso"));
+    expect(calls).toEqual([{ path: "/auth/saml/start", body: { provider: "corp", application: "user-portal", browserChallenge: challenge } }]);
+  });
+
+  it("finishes at /portal/saml/callback, for the portal, with the tab's secret", async () => {
+    const { App } = await import("../../app/App");
+    const { api, calls } = fakeApi({ "POST /auth/saml/finish": { status: 401 } });
+    render(<App api={api} location={{ pathname: "/portal/saml/callback", search: "?code=c" } as Location} />);
+    expect((await screen.findByRole("alert")).textContent).toContain("Connexion refusée");
+    expect(calls).toEqual([{ path: "/auth/saml/finish", body: { code: "c", application: "user-portal", browserSecret: "tab-secret" } }]);
+  });
+
+  it.each([
+    ["?error=no_role", "aucun de vos groupes"],
+    ["?error=refused&code=c&state=s", "refusé la connexion"],
+    ["?error=refused", "refusé la connexion"],
+    ["", "incomplet"],
+  ])("says why at %s, and sends nothing", async (search, says) => {
+    const { api, calls } = fakeApi({});
+    render(<FederatedCallback api={api} onToken={() => {}} location={at(search)} protocol="saml" />);
+    expect((await screen.findByRole("alert")).textContent).toContain(says);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("says that the service is unavailable, not that the provider refused", async () => {
+    const { api } = fakeApi({});
+    render(<FederatedCallback api={api} onToken={() => {}} location={at("?error=unavailable")} protocol="saml" />);
+    expect((await screen.findByRole("alert")).textContent).not.toContain("refusé");
+  });
+
+  it("sends nothing for a login another tab began", async () => {
+    sessionStorage.clear();
+    const { api, calls } = fakeApi({ "POST /auth/saml/finish": { body: { accessToken: "attacker" } } });
+    render(<FederatedCallback api={api} onToken={() => {}} location={at("?code=c")} protocol="saml" />);
+    expect((await screen.findByRole("alert")).textContent).toContain("pas été commencée dans cet onglet");
+    expect(calls).toHaveLength(0);
   });
 });

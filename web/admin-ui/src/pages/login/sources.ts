@@ -25,10 +25,11 @@ export function mfaChallenge(err: unknown): Challenge | null {
 
 // Which sources the Gateway turns on. Unknown — an older Gateway, or any refusal — leaves the page
 // as it was before their listing: local login only, one federated button.
-export function useLoginSources(api: Api): { directories: Provider[]; oidc: Provider[] | null; passkey: boolean } {
+export function useLoginSources(api: Api): { directories: Provider[]; oidc: Provider[] | null; saml: Provider[]; passkey: boolean } {
   const [directories, setDirectories] = useState<Provider[]>([]);
   // null: the Gateway did not list its providers — one button, as before ADR-0076.
   const [oidc, setOidc] = useState<Provider[] | null>(null);
+  const [saml, setSaml] = useState<Provider[]>([]); // ADR-0243
   const [passkey, setPasskey] = useState(false);
 
   useEffect(() => {
@@ -53,10 +54,14 @@ export function useLoginSources(api: Api): { directories: Provider[]; oidc: Prov
         if (list !== null) setOidc(r.enabled ? list : []);
       })
       .catch(() => {}); // unknown: one button, as before
+    api
+      .request<{ enabled: boolean; providers?: Provider[] }>("GET", "/auth/saml")
+      .then((r) => { if (live && r?.enabled === true) setSaml(providers(r, "providers") ?? []); })
+      .catch(() => {}); // a Gateway without SAML: no button
     return () => {
       live = false;
     };
   }, [api]);
 
-  return { directories, oidc, passkey };
+  return { directories, oidc, saml, passkey };
 }

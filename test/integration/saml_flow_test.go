@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -211,7 +212,13 @@ func TestPostgresFlow_SAMLLoginWithARealKeycloak(t *testing.T) {
 	audit := startService(t, root, auditBin, "19951")
 	spy := startAuditSpy(t, audit.baseURL)
 	authn := startService(t, root, authnBin, "19952", "DATABASE_URL="+dsn, "TOKEN_SIGNING_KEY_HEX="+testKMSKeyHex(t), "SKIP_DEMO_SEED=1", "AUDIT_URL="+spy.baseURL, "IDENTITY_PROVIDERS_FILE="+providers)
-	startService(t, root, gatewayBin, "19953", "AUTHENTICATION_URL="+authn.baseURL, "CLIENT_LOGIN_BURST=100")
+	gatewayEnv := []string{"AUTHENTICATION_URL=" + authn.baseURL, "CLIENT_LOGIN_BURST=100", "CLIENT_REQUEST_BURST=1000"}
+	adminUI, portal, chrome := filepath.Join(root, "web", "admin-ui", "dist"), filepath.Join(root, "web", "user-portal", "dist"), findChrome()
+	built := fileExists(filepath.Join(adminUI, "index.html")) && fileExists(filepath.Join(portal, "index.html"))
+	if built {
+		gatewayEnv = append(gatewayEnv, "ADMIN_UI_DIR="+adminUI, "USER_PORTAL_DIR="+portal)
+	}
+	startService(t, root, gatewayBin, "19953", gatewayEnv...)
 
 	refusedFor := func(t *testing.T, reason string) {
 		t.Helper()
@@ -300,5 +307,61 @@ func TestPostgresFlow_SAMLLoginWithARealKeycloak(t *testing.T) {
 		if status, out := postJSONTo(t, samlGateway+"/auth/saml/start", map[string]string{"provider": partner, "application": "user-portal", "browserChallenge": strings.Repeat("A", 43)}); status != http.StatusNotFound {
 			t.Fatalf("%d %v", status, out)
 		}
+	})
+
+	// The tab's secret lives in the page: only a browser shows that it survives the way to the provider.
+	t.Run("in a real browser, from the button to the application", func(t *testing.T) {
+		if chrome == "" || !built {
+			t.Skip("no Chrome, or the applications are not built (make ui-build) — skipping the browser part")
+		}
+		says := func(text string) string {
+			b, _ := json.Marshal(text)
+			return fmt.Sprintf(`!!document.body && document.body.innerText.includes(%s)`, b)
+		}
+		offers := func(label string) string {
+			return fmt.Sprintf(`[...document.querySelectorAll("button")].some((b) => b.innerText.trim() === "Se connecter avec %s")`, label)
+		}
+		through := func(t *testing.T, page *cdpPage, address, user string) {
+			t.Helper()
+			page.call("Page.navigate", map[string]any{"url": samlGateway + address})
+			page.waitTrue("the provider's button", offers("corp"), 30*time.Second)
+			if string(page.eval(offers("partner"))) == "true" && address == "/portal/" {
+				t.Fatal("the portal offers a provider that is not its own")
+			}
+			page.clickButton("Se connecter avec corp")
+			page.waitTrue("Keycloak's form", `!!document.querySelector("#username") && !!document.querySelector("#password")`, 30*time.Second)
+			page.eval(fmt.Sprintf(`(() => { document.querySelector("#username").value = %q; document.querySelector("#password").value = "kc-password-1"; document.querySelector("#kc-login").click(); return true; })()`, user))
+		}
+		for address, inside := range map[string]string{"/ui/": `!!document.querySelector("nav button")`, "/portal/": says("Mon espace")} {
+			t.Run(address, func(t *testing.T) {
+				page := startHeadlessChrome(t, chrome)
+				page.call("Emulation.setLocaleOverride", map[string]any{"locale": "fr-FR"})
+				through(t, page, address, "alice")
+				page.waitTrue("the application", inside, 30*time.Second)
+				if left := string(page.eval(`location.search + JSON.stringify(sessionStorage) + JSON.stringify(localStorage)`)); strings.Contains(left, "code=") || strings.Contains(left, "federated-login") {
+					t.Fatalf("left behind: %s", left)
+				}
+
+				bob := startHeadlessChrome(t, chrome)
+				bob.call("Emulation.setLocaleOverride", map[string]any{"locale": "fr-FR"})
+				through(t, bob, address, "bob")
+				bob.waitTrue("why bob is refused", says("aucun de vos groupes"), 30*time.Second)
+			})
+		}
+		t.Run("a return link sent to somebody else", func(t *testing.T) {
+			tab := newSAMLTab(t, "secret-of-the-senders-tab-0123456789")
+			action, response := tab.signIn(t, corp, "admin-ui", "alice")
+			page, code, refused := tab.post(t, action, response)
+			if code == "" {
+				t.Fatalf("no code: %q", refused)
+			}
+			victim := startHeadlessChrome(t, chrome)
+			victim.call("Page.navigate", map[string]any{"url": samlGateway + page + "?code=" + url.QueryEscape(code)})
+			victim.waitTrue("the refusal", says("commencée dans cet onglet"), 30*time.Second)
+			// Nothing was sent: the code still serves the tab that began.
+			if status, body := finishSAML(t, code, "admin-ui", tab.secret); status != http.StatusOK {
+				t.Fatalf("finish: %d %s", status, body)
+			}
+		})
 	})
 }

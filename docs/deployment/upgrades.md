@@ -253,4 +253,4 @@ La migration `025` de l'Authentication Service ajoute une colonne, sans rien ré
 
 ## ADR-0243 (b) — connexion SAML
 
-La migration `026` ajoute une table. Rien ne change tant que `IDENTITY_PROVIDERS_FILE` n'a pas de liste `saml`. Mettez à jour l'Authentication Service **et** la Gateway avant d'en déclarer une : une ancienne Gateway n'a pas les routes, et refuse la liste des comptes (`503`) dès qu'un compte SAML existe. **Avant de revenir à une version plus ancienne**, retirez la liste `saml` : le fichier serait refusé, et le service ne démarrerait pas.
+La migration `026` ajoute une table. Rien ne change tant que `IDENTITY_PROVIDERS_FILE` n'a pas de liste `saml`. Mettez à jour l'Authentication Service, la Gateway **et** les deux applications avant d'en déclarer une : une ancienne Gateway n'a pas les routes, et refuse la liste des comptes (`503`) dès qu'un compte SAML existe. **Avant de revenir à une version plus ancienne**, retirez la liste `saml` : le fichier serait refusé, et le service ne démarrerait pas.

@@ -140,6 +140,16 @@ describe("App", () => {
   });
 });
 
+describe("the SAML return page (ADR-0243)", () => {
+  it("is at /ui/saml/callback", async () => {
+    vi.spyOn(window.history, "replaceState").mockImplementation(() => {});
+    window.sessionStorage.setItem("openbastion.federated-login", "secret");
+    const { api } = fakeApi({ "POST /auth/saml/finish": { body: { accessToken: fakeToken("saml:corp:1", ["dba"]), expiresIn: 3600 } }, "GET /vault/accounts": { body: { items: [], page: 1, pageSize: 20, totalItems: 0 } } });
+    render(<App api={api} location={{ pathname: "/ui/saml/callback", search: "?code=c" } as Location} navigate={vi.fn()} />);
+    expect(await screen.findByRole("button", { name: /saml:corp:1.*dba/ })).toBeTruthy();
+  });
+});
+
 describe("Command palette — ADR-0073 UX-02", () => {
   async function signIn(api: ReturnType<typeof fakeApi>["api"]) {
     render(<App api={api} location={{ pathname: "/ui/", search: "" } as Location} navigate={vi.fn()} />);
