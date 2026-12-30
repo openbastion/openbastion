@@ -385,6 +385,55 @@ jobs:
           source "$RUNNER_TEMP/postgres-test-env.sh"
           GOWORK=$PWD/go.work go test -v ./test/integration/... -run '^TestKubernetes' -count=1 -timeout=900s
 
+  # The accounts made for a session, and the PostgreSQL client and workbench, on the versions the other jobs do
+  # not run: 15 is refused, 17 and 18 do everything 16 does (ADR-0240). OpenBastion's own database stays 16.
+  postgres-versions:
+    name: PostgreSQL 15, 17 and 18 as targets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Authenticate to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        shell: bash
+        run: |
+          if [[ -z "${DOCKERHUB_USERNAME:-}" || -z "${DOCKERHUB_TOKEN:-}" ]]; then
+            echo "::error::Configure the Actions secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a Docker Hub access token) to pull CI images reliably."
+            exit 1
+          fi
+          printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      # Integration helpers deliberately set GOPROXY=off for child-process builds.
+      - name: Warm workspace Go module cache for hermetic child builds
+        run: GOWORK=$PWD/go.work go mod download
+      - uses: ./.github/actions/setup-postgres-test
+      - uses: ./.github/actions/setup-proto-tools
+        with:
+          go-version: "${{ env.GO_VERSION }}"
+      - name: Generate Protobuf contracts
+        run: make proto-gen
+      - name: Fetch a real PostgreSQL 15, 17 and 18
+        run: bash scripts/ci/fetch-postgres-test-servers.sh "$RUNNER_TEMP/pgtest"
+      - name: Refuse 15; the client, the workbench and the accounts of a session on 17 and 18
+        env:
+          REQUIRE_POSTGRES_VERSIONS: "1"
+        run: |
+          source "$RUNNER_TEMP/postgres-test-env.sh"
+          export GOWORK=$PWD/go.work POSTGRES_TEST_SERVERS="$RUNNER_TEMP/pgtest"
+          for version in 17 18; do
+            export POSTGRES_TEST_VERSION=$version
+            go test ./services/vault/password-vault/internal/infrastructure/ -run 'CheckCreator|CreatorQuery|SessionAccount_' -v -count=1
+            go test ./pkg/pgclient/ ./services/proxy/database-proxy/internal/engine/ ./services/proxy/database-proxy/internal/interfaces/ -count=1
+            # The browser journey runs on 16, in postgres-integration-rest: the page does not know the version.
+            go test ./test/integration/ -run '^TestSessionAccounts_Across|^TestDatabaseIdentity_' -v -count=1 -timeout=600s
+          done
+
   # Keep the existing required status-check name stable (ADR-0077). This gate fails closed if
   # any parallel suite fails, is cancelled, or is skipped.
   postgres:
@@ -395,6 +444,7 @@ jobs:
       - postgres-vnc
       - postgres-rdp-recording
       - postgres-kubernetes
+      - postgres-versions
       - postgres-worm
     if: ${{ always() }}
     runs-on: ubuntu-24.04
@@ -407,6 +457,7 @@ jobs:
           VNC_RESULT: ${{ needs.postgres-vnc.result }}
           RDP_RESULT: ${{ needs.postgres-rdp-recording.result }}
           KUBERNETES_RESULT: ${{ needs.postgres-kubernetes.result }}
+          VERSIONS_RESULT: ${{ needs.postgres-versions.result }}
           WORM_RESULT: ${{ needs.postgres-worm.result }}
         run: |
           printf 'PostgreSQL unit + dedicated + integration: %s\n' "$CORE_RESULT"
@@ -414,12 +465,14 @@ jobs:
           printf 'PostgreSQL real TigerVNC: %s\n' "$VNC_RESULT"
           printf 'PostgreSQL RDP recording: %s\n' "$RDP_RESULT"
           printf 'PostgreSQL Kubernetes shell: %s\n' "$KUBERNETES_RESULT"
+          printf 'PostgreSQL 15, 17 and 18 as targets: %s\n' "$VERSIONS_RESULT"
           printf 'PostgreSQL + SeaweedFS WORM recovery: %s\n' "$WORM_RESULT"
           test "$CORE_RESULT" = success
           test "$REST_RESULT" = success
           test "$VNC_RESULT" = success
           test "$RDP_RESULT" = success
           test "$KUBERNETES_RESULT" = success
+          test "$VERSIONS_RESULT" = success
           test "$WORM_RESULT" = success
 
   postgres-worm:

@@ -279,7 +279,7 @@ Trois noms à connaître :
 
 **Avant de commencer**
 
-- PostgreSQL 16 ou plus récent, joignable depuis le Vault.
+- PostgreSQL 16 ou plus récent (éprouvé sur 16, 17 et 18), joignable depuis le Vault.
 - L'option est allumée ([configuration](../deployment/configuration.md)).
 - Un utilisateur de la base réservé à cet usage, un par installation d'OpenBastion. **Le réglage est sans retour** : tout autre enregistrement de cet utilisateur sur ce serveur n'ouvrira plus de session. Pour garder un accès partagé, prenez un autre utilisateur.
 - Le droit `vault:account:database-identity` sur `vault:account-admin:{accountId}`.
