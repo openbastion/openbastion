@@ -10,6 +10,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -23,6 +24,9 @@ import (
 // Store is the persistence port: append-only, except that what has been verified and archived
 // (ADR-0032) leaves from the start of the chain.
 type Store interface {
+	// Append writes e only if it was signed on the last event of the chain, whatever process wrote
+	// it; otherwise nothing is written and the error is domain.ErrChainHeadMoved (ADR-0241 §15).
+	// The same holds of every other method that appends.
 	Append(ctx context.Context, e *domain.Event) error
 	Last(ctx context.Context) (*domain.Event, error) // nil, nil if the chain is empty
 	All(ctx context.Context) ([]*domain.Event, error)
@@ -212,19 +216,17 @@ func (s *AuditService) EmitEventAsWithDetails(ctx context.Context, emitter, acto
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	e, err := s.nextEvent(ctx, emitter, actorID, action, resourceType, resourceID, details, success)
+	e, err := s.extendChain(ctx, emitter, actorID, action, resourceType, resourceID, details, success, func(e *domain.Event) error {
+		if _, alert := MatchSessionAlert(e); alert {
+			appender, ok := s.store.(DetectionAppender)
+			if !ok {
+				return ErrSessionAlertDetectionUnavailable
+			}
+			return appender.AppendWithDetection(ctx, e, SessionAlertCatalogVersion, MaxPendingSessionAlertDetections)
+		}
+		return s.store.Append(ctx, e)
+	})
 	if err != nil {
-		return nil, err
-	}
-	if _, alert := MatchSessionAlert(e); alert {
-		appender, ok := s.store.(DetectionAppender)
-		if !ok {
-			return nil, ErrSessionAlertDetectionUnavailable
-		}
-		if err := appender.AppendWithDetection(ctx, e, SessionAlertCatalogVersion, MaxPendingSessionAlertDetections); err != nil {
-			return nil, err
-		}
-	} else if err := s.store.Append(ctx, e); err != nil {
 		return nil, err
 	}
 	tip := *e
@@ -466,6 +468,29 @@ var idCounter int64
 // e.ID to be stable and included in the hash input.
 func nextID() string {
 	return fmt.Sprintf("evt_%d_%d", time.Now().UTC().UnixNano(), atomic.AddInt64(&idCounter, 1))
+}
+
+// maxChainAttempts bounds how often an event is signed again. Each refusal means another process
+// extended the chain meanwhile; with the two processes of an update, the chance to lose this many
+// times in a row is negligible.
+const maxChainAttempts = 50
+
+// extendChain signs the next event and hands it to write, which appends it in one transaction
+// under the store's lock. If another process moved the head since it was read, nothing was
+// written: the event is signed again on the new head (ADR-0241 §15). The caller holds s.mu.
+func (s *AuditService) extendChain(ctx context.Context, emitter, actorID, action, resourceType, resourceID string, details map[string]string, success bool, write func(*domain.Event) error) (*domain.Event, error) {
+	for attempt := 1; ; attempt++ {
+		e, err := s.nextEvent(ctx, emitter, actorID, action, resourceType, resourceID, details, success)
+		if err != nil {
+			return nil, err
+		}
+		if err = write(e); err == nil {
+			return e, nil
+		}
+		if !errors.Is(err, domain.ErrChainHeadMoved) || attempt == maxChainAttempts {
+			return nil, err
+		}
+	}
 }
 
 // nextEvent is the next event of the chain, signed, not yet appended. The caller holds s.mu.

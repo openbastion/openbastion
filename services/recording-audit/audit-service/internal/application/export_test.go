@@ -345,14 +345,9 @@ func TestExport_StopsBeforeAnEventThatDoesNotVerify(t *testing.T) {
 		b := newExportBench(t)
 		b.start(t, "siem", false)
 		emitN(t, b.svc, 7)
-		tampered := infrastructure.NewInMemoryStore()
+		tampered := infrastructure.NewInMemoryStoreHolding(tamper(b.chain(t)))
 		cursors, _ := b.store.ExportCursors(context.Background())
 		_ = tampered.OpenExport(context.Background(), cursors[0])
-		for _, e := range tamper(b.chain(t)) {
-			if err := tampered.Append(context.Background(), e); err != nil {
-				t.Fatal(err)
-			}
-		}
 		b.store = tampered
 		b.restart(t)
 		b.start(t, "siem", false)

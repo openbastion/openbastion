@@ -1,6 +1,6 @@
 # ADR-0241 — OpenBastion s'installe sur Kubernetes par un chart Helm, et l'effet de chaque panne est éprouvé
 
-**Statut** `Accepté` · 30 décembre 2026 · accepté par le propriétaire du projet le même jour (« Accepter ADR-0241 »), avec les trois choix recommandés en fin de document. Pas encore mis en œuvre.
+**Statut** `Accepté` · 30 décembre 2026 · accepté par le propriétaire du projet le même jour (« Accepter ADR-0241 »), avec les trois choix recommandés en fin de document. Mise en œuvre commencée, voir en fin de document.
 
 **Contexte** — GAP-011, et un critère de sortie de la v0.0.1 (`docs/roadmap.md` §3) : une installation Kubernetes en haute disponibilité. Le dépôt n'a ni chart ni manifeste. Seule existe la pile Docker Compose, déconseillée en production au-delà d'un pilote. `docs/deployment/high-availability.md` décrit une cible qu'aucun essai sur un cluster ne prouve.
 
@@ -124,3 +124,15 @@ La règle 15 corrige un défaut qui existe déjà hors de Kubernetes : elle pass
 1. **Dépendances à la charge de l'exploitant** : le chart n'installe ni PostgreSQL, ni Redis, ni stockage, ni Transit.
 2. **Où trouver l'image.** Rien n'est publié aujourd'hui, et ADR-0094 réserve la publication au propriétaire du projet. Pour l'instant, l'exploitant construit l'image et la pousse dans son registre. Publier des images signées ferait l'objet d'une étape à part.
 3. **L'Audit Service en un seul exemplaire** pour cette version : une panne arrête les nouvelles sessions le temps de son retour.
+
+**Mise en œuvre**
+
+*30 décembre 2026 — incrément (a), première partie : le verrou de la chaîne d'audit (règle 15)*
+
+- Les six chemins qui prolongent la chaîne prennent le même verrou, relisent la tête dans la même transaction, et refusent un événement signé sur une autre tête. L'événement est alors signé à nouveau, 50 fois au plus.
+- **Prouvé** : deux vrais Audit Services écrivent 200 événements chacun en même temps ; les 400 sont là, aucune tête n'est prolongée deux fois, et chacun des deux répond `200` à `verify-chain`. Les mêmes écritures brisaient la chaîne avant.
+- **Un processus figé ne garde pas le verrou** : PostgreSQL le reprend après 10 s sans commande. Sans ce délai, un nœud perdu au mauvais instant aurait arrêté l'audit jusqu'à ce que le serveur remarque la connexion morte.
+- **Coût mesuré** : un ajout passe de 0,32 à 0,65 ms en médiane, base sur la même machine. Avec une base distante, compter quatre allers-retours de plus.
+- **Mutations** : 10, toutes tuées. Une avait d'abord survécu (la tête non relue à la fin d'une détection) ; le test la couvre maintenant.
+- **Limite** : un Audit Service d'avant cette version ne prend pas le verrou. L'arrêter avant de démarrer le nouveau.
+- **Choix renversables** : les 10 s, les 50 essais.

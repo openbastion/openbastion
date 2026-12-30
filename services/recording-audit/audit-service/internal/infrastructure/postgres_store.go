@@ -96,15 +96,34 @@ func (s *PostgresStore) AppendRecordingCheckpoint(ctx context.Context, e *domain
 }
 
 func (s *PostgresStore) Append(ctx context.Context, e *domain.Event) error {
-	return appendEvent(ctx, s.db, e)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := lockAuditChain(ctx, tx); err != nil {
+		return err
+	}
+	if err := checkAuditChainHead(ctx, tx, e); err != nil {
+		return err
+	}
+	if err := appendEvent(ctx, tx, e); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
+// lockAuditChain makes this transaction the only one, of any process, that may extend the chain
+// (ADR-0241 §15). Every append takes it before reading the head. A process that stops answering
+// while it holds it — a lost node, whose connection the server still believes in — loses it after
+// 10 s without a statement: PostgreSQL ends the transaction.
 func lockAuditChain(ctx context.Context, tx *sql.Tx) error {
-	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(731947201)`)
+	_, err := tx.ExecContext(ctx, `SELECT set_config('idle_in_transaction_session_timeout', '10s', true), pg_advisory_xact_lock(731947201)`)
 	return err
 }
 
-// checkAuditChainHead prevents a detection transaction from appending against a stale head.
+// checkAuditChainHead refuses an event signed on a head that is no longer the last event. The
+// caller holds the chain's lock: the head cannot move before its transaction ends.
 func checkAuditChainHead(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }, e *domain.Event) error {
@@ -116,7 +135,7 @@ func checkAuditChainHead(ctx context.Context, q interface {
 		return err
 	}
 	if !bytes.Equal(lastHash, e.PrevHash) {
-		return fmt.Errorf("audit chain head moved; event was not appended")
+		return domain.ErrChainHeadMoved
 	}
 	return nil
 }
@@ -321,6 +340,9 @@ func (s *PostgresStore) AppendAttestation(ctx context.Context, e *domain.Event, 
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := lockAuditChain(ctx, tx); err != nil {
+		return err
+	}
 	var revision int64
 	err = tx.QueryRowContext(ctx, `SELECT revision FROM session_metadata_heads WHERE session_id = $1 FOR UPDATE`, head.SessionID).Scan(&revision)
 	switch {
@@ -332,6 +354,9 @@ func (s *PostgresStore) AppendAttestation(ctx context.Context, e *domain.Event, 
 		return err
 	case previous == nil || uint64(revision) != previous.Revision:
 		return fmt.Errorf("the head of session %s moved: nothing written", head.SessionID)
+	}
+	if err := checkAuditChainHead(ctx, tx, e); err != nil {
+		return err
 	}
 	if err := appendEvent(ctx, tx, e); err != nil {
 		return err
@@ -435,15 +460,8 @@ func (s *PostgresStore) CompleteDetection(ctx context.Context, item domain.Alert
 	if err := lockAuditChain(ctx, tx); err != nil {
 		return err
 	}
-	var lastHash []byte
-	err = tx.QueryRowContext(ctx, `SELECT hash FROM audit_events ORDER BY seq DESC LIMIT 1`).Scan(&lastHash)
-	if errors.Is(err, sql.ErrNoRows) {
-		lastHash = nil
-	} else if err != nil {
+	if err := checkAuditChainHead(ctx, tx, event); err != nil {
 		return err
-	}
-	if !bytes.Equal(lastHash, event.PrevHash) {
-		return fmt.Errorf("audit chain head moved during detection")
 	}
 	if err := appendEvent(ctx, tx, event); err != nil {
 		return err

@@ -115,11 +115,10 @@ func (s *AuditService) processDetection(ctx context.Context, store SessionAlertD
 		"alert_id": alert.ID, "rule_id": rule.ID, "rule_version": rule.Version,
 		"source_event_id": source.ID, "severity": string(rule.Severity),
 	}
-	event, err := s.nextEvent(ctx, "audit-service", source.ActorID, "session.alert.detected", "session", source.ResourceID, details, true)
+	event, err := s.extendChain(ctx, "audit-service", source.ActorID, "session.alert.detected", "session", source.ResourceID, details, true, func(e *domain.Event) error {
+		return store.CompleteDetection(ctx, item, alert, e)
+	})
 	if err != nil {
-		return err
-	}
-	if err := store.CompleteDetection(ctx, item, alert, event); err != nil {
 		if errors.Is(err, domain.ErrAlertDetectionAlreadyProcessed) {
 			return nil
 		}
