@@ -75,6 +75,22 @@ deploy/helm/admin-cli.sh acme audit verify-chain </dev/null
 
 **Clients SSH et clients de base de données.** Chaque instance de proxy a sa propre adresse : un ticket est lié à une instance. Avec deux instances, `proxies.ssh.publicEndpoint: "ssh-{index}.bastion.example.com:2222"` demande deux noms, `ssh-0…` et `ssh-1…`, chacun vers le service `ssh-proxy-public-<index>`. N'ajoutez jamais un répartiteur commun devant.
 
+### Avec Traefik, sur k3s
+
+La Gateway est l'API d'OpenBastion, pas un contrôleur d'entrée : elle se place derrière le vôtre. Avec le Traefik livré par k3s, partez de deux fichiers, éprouvés tels quels en CI :
+
+- `deploy/helm/examples/traefik-values.yaml`, à fusionner dans vos valeurs : la Gateway n'accepte que Traefik, et croit de lui l'adresse du client ;
+- `deploy/helm/examples/traefik.yaml` : la route, la vérification du certificat de la Gateway, et l'adresse réelle des clients. Changez-y l'espace de noms et le nom `bastion.example.com`.
+
+```sh
+kubectl -n acme create secret tls bastion-tls --cert=bastion.crt --key=bastion.key
+kubectl -n acme create configmap gateway-ca --from-file=ca.crt    # si votre propre autorité a signé ce certificat
+kubectl apply -f traefik.yaml
+helm install openbastion deploy/helm/openbastion -n acme -f acme.yaml -f traefik-values.yaml --wait
+```
+
+Ne retirez pas `externalTrafficPolicy: Local` : sans lui, tous vos utilisateurs ont la même adresse et partagent un seul budget de connexions. Avec plusieurs nœuds, faites alors pointer le nom vers ceux qui portent Traefik. Les sessions SSH et les clients natifs ne passent pas par Traefik.
+
 ## 5. Vérifier les règles réseau
 
 Le chart ferme l'espace de noms et n'ouvre que les flux nécessaires. **Il ne peut pas vérifier que votre cluster applique ces règles** ; certains réseaux les ignorent en silence. Faites l'essai, depuis un autre espace de noms :
@@ -101,7 +117,7 @@ Mesuré le 30 décembre 2026 sur un k3s à trois nœuds, tous sur une même mach
 |---|---|---|
 | Un exemplaire de `api-gateway` s'arrête net | Celles du navigateur qu'il relayait se ferment ; les autres continuent | Refusées 0,3 s au plus |
 | … de `authentication`, `authorization`, `session-broker`, `password-vault`, `command-recorder` | Continuent | Refusées 0,2 à 0,5 s au plus |
-| … d'un proxy SSH | **Les siennes sont coupées**, celles de l'autre continuent | Refusées 0,6 s ; les terminaisons de la famille reviennent en 0,8 s |
+| … d'un proxy SSH | **Les siennes sont coupées**, celles de l'autre continuent | Refusées 0,6 s ; les terminaisons de la famille reviennent en 0,8 s. Une session confiée à l'instance qui redémarre n'ouvre son port qu'après 3 à 7 s : le client `ssh` réessaie |
 | `audit-service` s'arrête net | Continuent **au repos** ; une commande tapée n'est pas exécutée et coupe sa session | Refusées 6,8 s |
 | PostgreSQL absent | Non rejoué : une commande que personne n'enregistre n'est pas exécutée (ADR-0008) | Refusées jusqu'à son retour, plus 0,7 s |
 | Redis absent | Non rejoué : les terminaux du navigateur se ferment (ADR-0215) | SSH natif s'ouvre ; écrans et ateliers refusés jusqu'à son retour, plus 0,8 s |
@@ -138,4 +154,4 @@ Pour une maintenance prévue, utilisez `kubectl drain NOEUD --ignore-daemonsets 
 - **La clé d'hôte du proxy SSH est tirée à chaque démarrage** : après un redémarrage, un client `ssh` signale une clé changée.
 - **Les limites de débit de la Gateway sont par instance** : deux Gateways, deux fois le budget.
 - Qui administre le cluster lit ses `Secret` : il est dans le périmètre de confiance.
-- Non éprouvés ici : la perte de Transit, un vrai contrôleur d'entrée, un vrai cert-manager, un réseau autre que celui de k3s, la haute disponibilité de vos dépendances, l'arrêt progressif d'une session RDP.
+- Non éprouvés ici : la perte de Transit, un contrôleur d'entrée autre que le Traefik de k3s, un vrai cert-manager, un réseau autre que celui de k3s, la haute disponibilité de vos dépendances, l'arrêt progressif d'une session RDP.

@@ -4,6 +4,8 @@ package integration_test
 // beside them, as an operator has them. It needs Docker, helm, and minutes: it runs with HELM_CLUSTER_TEST=1.
 
 import (
+	"cmp"
+	"context"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
@@ -43,6 +45,7 @@ var databaseServices = []string{"api-gateway", "authentication", "authorization"
 
 // helmLab is a cluster and what stands beside it, on one network of the Docker engine.
 type helmLab struct {
+	gateway                           string // its URL, when an ingress controller stands before it
 	dir, network, kubeconfig, kubectl string
 	subnet                            string // its first three numbers
 	nodes                             []string
@@ -166,8 +169,9 @@ func randomHex(t *testing.T, size int) string {
 	return hex.EncodeToString(raw)
 }
 
-// startHelmLab starts the cluster, and beside it all that the chart does not install.
-func startHelmLab(t *testing.T, nodes int) *helmLab {
+// startHelmLab starts the cluster, and beside it all that the chart does not install. ingress is the images of
+// the Traefik that k3s brings, when it is to stand before the Gateway.
+func startHelmLab(t *testing.T, nodes int, ingress ...string) *helmLab {
 	t.Helper()
 	if os.Getenv("HELM_CLUSTER_TEST") == "" {
 		t.Skip("HELM_CLUSTER_TEST not set — skipping the chart on a real cluster (it starts k3s in Docker)")
@@ -176,7 +180,7 @@ func startHelmLab(t *testing.T, nodes int) *helmLab {
 	data := filepath.Join(repoRoot(t), "test/integration/testdata")
 
 	l.image = openbastionImage(t, l.dir)
-	images := []string{l.image, coreDNSImage, pauseImage, podImage}
+	images := append([]string{l.image, coreDNSImage, pauseImage, podImage}, ingress...)
 	l.docker(t, append([]string{"save", "-o", filepath.Join(l.dir, "images.tar")}, images...)...)
 
 	l.network = "helm-" + randomHex(t, 4)
@@ -222,7 +226,11 @@ func startHelmLab(t *testing.T, nodes int) *helmLab {
 		name := fmt.Sprintf("node-%d", i)
 		args := []string{"--privileged", "--tmpfs", "/run", "--tmpfs", "/var/run", "-v", l.network + ":/shared", "-e", "K3S_TOKEN=" + token, "--entrypoint", "sh", k3sImage, "/lab/node.sh"}
 		if i == 0 {
-			args = append(args, "server", "--disable", "traefik,servicelb,metrics-server,local-storage", "--node-ip", l.ip(10))
+			disabled := "metrics-server,local-storage"
+			if len(ingress) == 0 {
+				disabled += ",traefik,servicelb"
+			}
+			args = append(args, "server", "--disable", disabled, "--node-ip", l.ip(10))
 			if nodes > 1 { // the services are on the others, which can then be lost without the cluster's own API
 				args = append(args, "--node-taint", "node-role.kubernetes.io/control-plane=:NoSchedule")
 			}
@@ -332,7 +340,8 @@ func (l *helmLab) startSSHTarget(t *testing.T, run func(string, int, ...string))
 	l.docker(t, "start", l.network+"-target")
 }
 
-// makeSecrets does what docs/deployment/kubernetes.md asks of the operator, before the chart.
+// makeSecrets does what docs/deployment/kubernetes.md asks of the operator, before the chart. Whole at once: a
+// node that has just started was seen to keep the first version of a Secret changed a moment later.
 func (l *helmLab) makeSecrets(t *testing.T) {
 	t.Helper()
 	services := append([]string{"admin-cli", "ssh-proxy", "rdp-vnc-proxy", "database-proxy", "kubernetes-proxy"}, databaseServices...)
@@ -352,7 +361,7 @@ func (l *helmLab) makeSecrets(t *testing.T) {
 	l.secrets["gateway-tls"] = map[string]string{"tls.crt": string(gateway.CertPEM), "tls.key": string(gateway.KeyPEM)}
 	for service, keys := range map[string][]string{
 		"authentication": {"TOKEN_SIGNING_KEY_HEX"}, "session-broker": {"SESSION_METADATA_HMAC_KEY_FILE"}, "password-vault": {"KMS_KEY_HEX"},
-		"audit-service": {"AUDIT_CHAIN_KEY_HEX"}, "command-recorder": {"KMS_KEY_HEX"}, "video-recorder": {"VIDEO_RECORDER_KMS_KEY_HEX"},
+		"audit-service": {"AUDIT_CHAIN_KEY_HEX"}, "command-recorder": {"KMS_KEY_HEX"}, "video-recorder": {"VIDEO_RECORDER_KMS_KEY_HEX", "S3_ACCESS_KEY", "S3_SECRET_KEY"},
 	} {
 		for _, key := range keys {
 			l.secrets["openbastion-"+service][key] = randomHex(t, 32)
@@ -438,6 +447,9 @@ func (l *helmLab) install(t *testing.T, verb string, values object) {
 	if out, err := l.helm(t, verb, values); err != nil {
 		t.Fatalf("helm %s: %v\n%s", verb, err, out)
 	}
+	if l.gateway != "" { // reached through an ingress controller
+		return
+	}
 	// The Gateway's port is the cluster's to choose: the chart does not fix one.
 	l.kube(t, "patch", "service", "api-gateway", "--type=json", `-p=[{"op":"replace","path":"/spec/ports/0/nodePort","value":`+gatewayNodePort+`}]`)
 }
@@ -448,7 +460,10 @@ func (l *helmLab) trustPublicCA(t *testing.T) {
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM(l.public.CertPEM())
 	before := http.DefaultClient
-	http.DefaultClient = &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{DisableKeepAlives: true, TLSClientConfig: &tls.Config{RootCAs: roots}}}
+	http.DefaultClient = &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{DisableKeepAlives: true, TLSClientConfig: &tls.Config{RootCAs: roots},
+		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) { // the DNS an operator has
+			return new(net.Dialer).DialContext(ctx, network, strings.Replace(address, "bastion.example.com:", l.ip(10)+":", 1))
+		}}}
 	t.Cleanup(func() { http.DefaultClient = before })
 }
 
@@ -470,7 +485,7 @@ type helmJourney struct {
 func (l *helmLab) begin(t *testing.T) *helmJourney {
 	t.Helper()
 	l.trustPublicCA(t)
-	j := &helmJourney{gateway: "https://" + l.ip(10) + ":" + gatewayNodePort}
+	j := &helmJourney{gateway: cmp.Or(l.gateway, "https://"+l.ip(10)+":"+gatewayNodePort)}
 	waitUntil(t, time.Minute, "the Gateway to answer", func() bool {
 		resp, err := http.DefaultClient.Get(j.gateway + "/healthz")
 		if err != nil {

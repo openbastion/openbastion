@@ -1,0 +1,46 @@
+# The Traefik that k3s installs, in front of the Gateway (docs/deployment/kubernetes.md §4). Yours to change:
+# the namespace acme and the name bastion.example.com. The Secret bastion-tls, of type kubernetes.io/tls, is
+# the certificate of that name: Traefik and the Gateway present the same one.
+---
+# Without this Traefik sees every client under an address of the cluster: one budget of requests for everybody,
+# and that address in the audit. HelmChartConfig is k3s's; elsewhere, set it on Traefik's own Service.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    service:
+      spec:
+        externalTrafficPolicy: Local
+---
+# Traefik checks the Gateway: TLS, for this name. Remove rootCAs if a public authority signs bastion-tls;
+# else the ConfigMap gateway-ca has your authority in ca.crt. Never insecureSkipVerify.
+apiVersion: traefik.io/v1alpha1
+kind: ServersTransport
+metadata:
+  name: openbastion
+  namespace: acme
+spec:
+  serverName: bastion.example.com
+  rootCAs:
+    - configMap: gateway-ca
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: openbastion
+  namespace: acme
+spec:
+  entryPoints: [websecure]
+  routes:
+    - kind: Rule
+      match: Host(`bastion.example.com`)
+      services:
+        - name: api-gateway
+          port: 443
+          scheme: https
+          serversTransport: openbastion
+  tls:
+    secretName: bastion-tls
