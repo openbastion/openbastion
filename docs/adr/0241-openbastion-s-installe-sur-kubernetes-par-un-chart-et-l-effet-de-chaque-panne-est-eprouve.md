@@ -1,6 +1,6 @@
 # ADR-0241 — OpenBastion s'installe sur Kubernetes par un chart Helm, et l'effet de chaque panne est éprouvé
 
-**Statut** `Proposé` · 30 décembre 2026 · demandé par le propriétaire du projet (« Rédiger cet ADR »)
+**Statut** `Accepté` · 30 décembre 2026 · accepté par le propriétaire du projet le même jour (« Accepter ADR-0241 »), avec les trois choix recommandés en fin de document. Pas encore mis en œuvre.
 
 **Contexte** — GAP-011, et un critère de sortie de la v0.0.1 (`docs/roadmap.md` §3) : une installation Kubernetes en haute disponibilité. Le dépôt n'a ni chart ni manifeste. Seule existe la pile Docker Compose, déconseillée en production au-delà d'un pilote. `docs/deployment/high-availability.md` décrit une cible qu'aucun essai sur un cluster ne prouve.
 
@@ -119,8 +119,8 @@ La règle 15 corrige un défaut qui existe déjà hors de Kubernetes : elle pass
 - **Un `Deployment` pour l'Audit Service** : deux processus se recouvrent à chaque mise à jour.
 - **Un maillage de services pour le chiffrement** : perd l'identité de l'appelant, voir ADR-0010.
 
-**À confirmer par le propriétaire du projet**
+**Confirmé par le propriétaire du projet, 30 décembre 2026**
 
-1. **Dépendances à ta charge** (recommandé) : le chart n'installe ni PostgreSQL, ni Redis, ni stockage, ni Transit.
-2. **Où trouver l'image.** Rien n'est publié aujourd'hui, et ADR-0094 réserve la publication à ta décision. Recommandé pour l'instant : l'exploitant construit l'image et la pousse dans son registre. Publier des images signées ferait l'objet d'une étape à part.
-3. **L'Audit Service en un seul exemplaire** (recommandé pour cette version) : une panne arrête les nouvelles sessions le temps de son retour.
+1. **Dépendances à la charge de l'exploitant** : le chart n'installe ni PostgreSQL, ni Redis, ni stockage, ni Transit.
+2. **Où trouver l'image.** Rien n'est publié aujourd'hui, et ADR-0094 réserve la publication au propriétaire du projet. Pour l'instant, l'exploitant construit l'image et la pousse dans son registre. Publier des images signées ferait l'objet d'une étape à part.
+3. **L'Audit Service en un seul exemplaire** pour cette version : une panne arrête les nouvelles sessions le temps de son retour.

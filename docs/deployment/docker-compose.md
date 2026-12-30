@@ -1,6 +1,6 @@
 # Installation
 
-**Kubernetes** : pas encore disponible. Aucun chart Helm n'est écrit ni publié ; [ADR-0241](../adr/0241-openbastion-s-installe-sur-kubernetes-par-un-chart-et-l-effet-de-chaque-panne-est-eprouve.md), proposé, en décrit la forme.
+**Kubernetes** : pas encore disponible. Aucun chart Helm n'est écrit ni publié ; [ADR-0241](../adr/0241-openbastion-s-installe-sur-kubernetes-par-un-chart-et-l-effet-de-chaque-panne-est-eprouve.md), accepté, en décrit la forme.
 
 **Docker Compose (petit site on-premise, développement)** : `deploy/docker-compose/` (ADR-0033, mode d'emploi dans son `README.md`) — non recommandé pour un environnement de production au-delà d'un pilote. **C'est aujourd'hui le seul déploiement qui existe dans le dépôt**.
 

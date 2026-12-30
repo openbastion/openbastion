@@ -340,7 +340,7 @@ Installer, vérifier à chaque commit, épingler, analyser et mettre à jour les
 | 13 | [ADR-0189](0189-postgresql-n-accepte-du-reseau-que-tls-et-chaque-service-le-verifie-par-son-nom.md) | PostgreSQL n'accepte du réseau que TLS, et chaque service le vérifie par son nom | Accepté |
 | 14 | [ADR-0217](0217-images-windows-preinstallees-services-github-actions.md) | Les images Windows préinstallées s’exécutent comme services GitHub Actions, épinglées par digest | Accepté |
 | 15 | [ADR-0239](0239-une-installation-par-client-et-chaque-base-connait-la-sienne.md) | Un client a sa propre installation, et chaque base refuse les services d'une autre | Accepté, mis en œuvre |
-| 16 | [ADR-0241](0241-openbastion-s-installe-sur-kubernetes-par-un-chart-et-l-effet-de-chaque-panne-est-eprouve.md) | OpenBastion s'installe sur Kubernetes par un chart Helm, et l'effet de chaque panne est éprouvé | Proposé |
+| 16 | [ADR-0241](0241-openbastion-s-installe-sur-kubernetes-par-un-chart-et-l-effet-de-chaque-panne-est-eprouve.md) | OpenBastion s'installe sur Kubernetes par un chart Helm, et l'effet de chaque panne est éprouvé | Accepté |
 
 ### 16. Agents distribués
 
@@ -660,4 +660,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0238](0238-un-shell-dans-un-pod-kubernetes-s-ouvre-par-un-proxy-qui-n-envoie-que-cela.md) | Un shell dans un pod Kubernetes s'ouvre par un proxy dédié, qui n'envoie rien d'autre au cluster | Accepté, mis en œuvre : (a), (b) et (c) | Proxy Kubernetes |
 | [ADR-0239](0239-une-installation-par-client-et-chaque-base-connait-la-sienne.md) | Un client a sa propre installation, et chaque base refuse les services d'une autre | Accepté, mis en œuvre | Déploiement, CI et chaîne d'approvisionnement |
 | [ADR-0240](0240-un-compte-de-base-de-donnees-peut-etre-cree-pour-une-session-puis-supprime.md) | Un compte de base de données peut être créé pour une session, puis supprimé | Accepté | Proxy base de données |
-| [ADR-0241](0241-openbastion-s-installe-sur-kubernetes-par-un-chart-et-l-effet-de-chaque-panne-est-eprouve.md) | OpenBastion s'installe sur Kubernetes par un chart Helm, et l'effet de chaque panne est éprouvé | Proposé | Déploiement, CI et chaîne d'approvisionnement |
+| [ADR-0241](0241-openbastion-s-installe-sur-kubernetes-par-un-chart-et-l-effet-de-chaque-panne-est-eprouve.md) | OpenBastion s'installe sur Kubernetes par un chart Helm, et l'effet de chaque panne est éprouvé | Accepté | Déploiement, CI et chaîne d'approvisionnement |
