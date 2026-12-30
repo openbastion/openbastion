@@ -48,12 +48,17 @@ func TestDatabaseIdentity_TheCreatorIsCheckedThenNeverGiven(t *testing.T) {
 		t.Fatal(out)
 	}
 
-	// Neither its own record, nor another of the same user, nor a session asked for before.
-	for name, session := range map[string]string{"the creator": rig.session(creator), "its twin": rig.session(twin), "a session of before": before} {
-		status, out, _ := gateway.call(alice, http.MethodPost, "/sessions/"+session+"/connect", map[string]any{"transport": "workbench"})
-		if status != http.StatusConflict || !strings.Contains(out, "no session opens with it") {
-			t.Errorf("%s: %d %s", name, status, out)
-		}
+	// Another record of the same user is refused as soon as a session is asked for, and one asked for
+	// before opens nothing. The creator opens, as somebody else (TestSessionAccounts_AcrossTheWholePlatform).
+	rig.ask["targetAccountId"] = twin
+	if out := gateway.must(alice, http.MethodPost, "/sessions", rig.ask, http.StatusConflict); !strings.Contains(out, "no session opens with it") {
+		t.Errorf("its twin: %s", out)
+	}
+	if out := gateway.must(alice, http.MethodPost, "/sessions/"+before+"/connect", map[string]any{"transport": "workbench"}, http.StatusConflict); !strings.Contains(out, "no session opens with it") {
+		t.Errorf("a session of before: %s", out)
+	}
+	if got := gateway.open(alice, rig.session(creator)); got.first["type"] != "ready" || !strings.HasPrefix(cell(got.run("SELECT session_user")), "ob_") {
+		t.Errorf("the creator: %v", got.first)
 	}
 	if got := gateway.open(alice, rig.session(rig.good)).first; got["type"] != "ready" {
 		t.Fatalf("another account of the server: %v", got)

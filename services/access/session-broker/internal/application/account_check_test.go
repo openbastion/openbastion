@@ -21,6 +21,7 @@ func TestCreateSession_TheAccountMustExistAndBePinned(t *testing.T) {
 	}{
 		"unknown account":   {domain.ErrAccountNotFound, domain.ErrAccountNotFound, true, true},
 		"not pinned":        {domain.ErrAccountNotPinned, domain.ErrAccountNotPinned, true, true},
+		"a creator":         {domain.ErrAccountCreator, domain.ErrAccountCreator, true, true},
 		"the Vault is down": {errors.New("dial tcp 10.9.8.4:8081: connection refused"), domain.ErrUnavailable, false, false},
 	} {
 		t.Run(name, func(t *testing.T) {

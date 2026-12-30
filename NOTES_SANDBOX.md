@@ -8731,3 +8731,15 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Migration 026** : la table `vault_session_accounts` et trois colonnes sur les scopes, rejouable. Contrat : deux champs ajoutés à `AuthorizeScope`. Nouvelle alerte : `vault.database_account_stuck`. Aucune dépendance nouvelle.
 - **Choix renversables et limites** : dans l'ADR.
 - **Reste** : raccord du Broker et du Database Proxy (c), écrans et guide (d).
+
+## 30 décembre 2026 — Une session PostgreSQL s'ouvre avec un compte créé pour elle (ADR-0240 c)
+
+- **Livré**, incrément (c) : un compte `per_session` ouvre maintenant des sessions, dans le workbench et par un client natif. Chaque connexion a son compte `ob_…`, supprimé à la fin de la session. Éteint par défaut.
+- **Prouvé de bout en bout**, de l'API publique à un vrai PostgreSQL 16, par processus réels sous mTLS (`TestSessionAccounts_AcrossTheWholePlatform`) : deux sessions isolées, lecture seule respectée, `psql` par le nom du profil, créateur et compte tiré au sort refusés comme noms, compte impossible à créer dit à l'opérateur, et mot de passe changé par l'opérateur puis connexion directe, coupée à la fin de la session. L'audit mène du compte à la personne ; aucun secret dans les journaux.
+- **Un créateur est refusé dès `POST /sessions`**, donc avant toute approbation ; le refus au scope reste.
+- **Borne ajoutée** : 50 comptes par session, connexions fermées comprises, tenue aussi sous demandes simultanées.
+- **Mutations** : 31. Deux avaient d'abord survécu par manque de tests, ajoutés ; toutes sont tuées.
+- **Contrats**, par ajout seulement : `client_user` dans `FetchCredentialResponse`, `sessionRefusal` sur un compte, trois codes de fin du workbench. Aucune migration, aucune dépendance.
+- **Compose** : l'option est le fichier `docker-compose.database-accounts.yml`. Son rendu a été vérifié ; la pile n'a pas démarré avec lui.
+- **Choix renversables et limites** : dans l'ADR.
+- **Reste** : écrans et guide (d).

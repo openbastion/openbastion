@@ -112,7 +112,7 @@ func runService() {
 	if roots := databaseRoots(); roots != nil {
 		svc.WithPerSessionAccounts(infrastructure.PostgresCreators{Roots: roots, Policy: targetPolicy, Unknown: made.UnknownSessionRoles}, made)
 		go removeSessionAccounts(svc)
-		log.Print("password-vault: DATABASE_PER_SESSION_ACCOUNTS=true: a PostgreSQL account can create one account for each session (ADR-0240); the Session Broker of this version does not ask for it yet: such an account opens no session")
+		log.Print("password-vault: DATABASE_PER_SESSION_ACCOUNTS=true: a PostgreSQL account can create one account for each session (ADR-0240)")
 	} else if left, err := made.CountSessionAccounts(context.Background()); err != nil {
 		log.Fatalf("password-vault: the session accounts left on the databases could not be read: %v", err)
 	} else if left > 0 {

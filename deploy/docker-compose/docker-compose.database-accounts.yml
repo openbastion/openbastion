@@ -1,0 +1,8 @@
+# One account for each database session (ADR-0240): the Vault connects to the PostgreSQL servers, creates
+# the account of a session and removes it. Added to docker-compose.yml with --profile database; see README.md.
+services:
+  password-vault:
+    environment:
+      DATABASE_PER_SESSION_ACCOUNTS: "true"
+      TARGET_TLS_ROOTS_FILE: /run/secrets/database-target-ca
+    secrets: [database-target-ca]

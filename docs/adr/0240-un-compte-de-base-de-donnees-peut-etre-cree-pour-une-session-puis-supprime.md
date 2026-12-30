@@ -1,6 +1,6 @@
 # ADR-0240 — Un compte de base de données peut être créé pour une session, puis supprimé
 
-**Statut** `Accepté` · 29 décembre 2026 · demandé par le propriétaire du projet (« rédige l'ADR des comptes de base de données temporaires »), qui l'a accepté le même jour (« Accepter ADR-0240 »). Mise en œuvre commencée : incrément (a) livré.
+**Statut** `Accepté` · 29 décembre 2026 · demandé par le propriétaire du projet (« rédige l'ADR des comptes de base de données temporaires »), qui l'a accepté le même jour (« Accepter ADR-0240 »). Mise en œuvre commencée : incréments (a), (b) et (c) livrés.
 
 **Contexte** — ADR-0237 ouvre les bases de données avec un compte enregistré dans le Vault, le même pour tous les opérateurs. La base ne sait donc pas qui agit, et ce compte existe en permanence. ADR-0207 (point 14) avait renvoyé ce sujet à un ADR séparé, après ADR-0127, livré depuis.
 
@@ -123,3 +123,18 @@ Choix renversables :
 **Trouvé en le faisant** : PostgreSQL ne laisse pas un créateur sans privilège couper les sessions d'un rôle qu'il a créé, ni donner des objets à un profil dont il n'a que l'administration. D'où les deux attributions temporaires ci-dessus, vérifiées sur la version 16.
 
 **Limites** : éteindre l'option arrête aussi les suppressions en attente ; le Vault dit au démarrage combien de comptes restent. La liste des comptes en attente n'est pas encore lisible par l'API (incrément (d)). Toujours pas éprouvé sur un vrai PostgreSQL 15, 17 ou 18.
+
+**Précisions de l'incrément (c), 30 décembre 2026** — livré : le Session Broker dit au Vault à qui est la session et quand elle finit, et le Database Proxy ouvre la base avec le compte créé. **Un compte `per_session` ouvre maintenant des sessions**, dans le workbench et par un client natif. L'option reste éteinte par défaut.
+
+Choix renversables :
+
+- **Un client natif donne le nom du profil.** Le compte de la session est tiré au sort pendant la connexion : personne ne peut le nommer d'avance. Le Vault rend les deux noms (`client_user`, champ ajouté à `FetchCredentialResponse`). Le nom du créateur est refusé et n'est pas montré.
+- **Un compte par connexion, pas par session.** Un ticket ouvre une connexion et échange un scope : chaque onglet du workbench et chaque client a le sien. L'audit les relie tous à la session.
+- **50 comptes au plus par session**, connexions fermées comprises : sinon, une boucle de reconnexions remplirait la base de rôles. Au-delà, il faut une autre session (`session_accounts_limit`).
+- **Le refus vient dès la demande de session.** Le Vault dit, en rendant un compte, qu'aucune session ne s'ouvre avec lui (`sessionRefusal`) : le second enregistrement d'un créateur, ou tout compte `per_session` quand l'option est éteinte. Personne n'est donc invité à approuver une session impossible. Le refus au moment du scope reste.
+- **L'opérateur lit pourquoi la connexion n'ouvre pas** : compte non créé, trop de suppressions en attente, ou trop de connexions. La cause venue de la base reste dans le journal du Vault.
+- **Avec Docker Compose, l'option est un fichier à part** (`docker-compose.database-accounts.yml`) : une installation qui ne s'en sert pas ne change pas.
+
+**Prouvé de bout en bout**, de l'API publique à un PostgreSQL 16 (`TestSessionAccounts_AcrossTheWholePlatform`) : deux sessions isolées, lecture seule respectée, `psql` par le profil, et mot de passe changé par l'opérateur puis connexion directe, coupée à la fin de la session.
+
+**Limites** : une connexion fermée garde son compte jusqu'à la fin de la session. Les écrans ne montrent encore ni le réglage, ni les suppressions en attente (incrément (d)).

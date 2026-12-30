@@ -254,6 +254,9 @@ func (s *HTTPServer) handleSessionsCollection(w http.ResponseWriter, r *http.Req
 	case errors.Is(err, domain.ErrAccountTLSNotPinned):
 		http.Error(w, domain.ErrAccountTLSNotPinned.Error(), http.StatusConflict)
 		return
+	case errors.Is(err, domain.ErrAccountCreator):
+		http.Error(w, domain.ErrAccountCreator.Error(), http.StatusConflict)
+		return
 	case errors.Is(err, domain.ErrTooManyPending):
 		// The requester's own quota (ADR-0013): it says how many, and it frees itself.
 		http.Error(w, err.Error(), http.StatusTooManyRequests)

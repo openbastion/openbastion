@@ -23,9 +23,12 @@ type Credential struct {
 	// TargetHost and HostKey are the target the Vault gave the secret for (ADR-0039): its
 	// address and pinned SSH host key. TargetUser, TLSCertificateSHA256 and TargetDomain carry
 	// the target account and trust metadata for graphical protocols (ADR-0071).
-	TargetHost           string
-	HostKey              string
-	TargetUser           string
+	TargetHost string
+	HostKey    string
+	TargetUser string
+	// ClientUser is what a native client of a database calls itself, when the Vault made TargetUser for
+	// this session (ADR-0240); empty: TargetUser.
+	ClientUser           string
 	TargetDatabase       string
 	DatabaseMode         string
 	TLSCertificateSHA256 string
@@ -47,6 +50,7 @@ type Fetched struct {
 	TargetHost           string
 	HostKey              string
 	TargetUser           string
+	ClientUser           string
 	TargetDatabase       string
 	DatabaseMode         string
 	TLSCertificateSHA256 string
@@ -140,7 +144,7 @@ func (f *CredentialFetcher) Fetch(ctx context.Context, scopeToken string) (*Cred
 	c := newCredential(got.Type, got.Material)
 	c.privateKey = got.PrivateKey
 	c.TargetHost, c.HostKey = got.TargetHost, got.HostKey
-	c.TargetUser, c.TargetDatabase, c.DatabaseMode = got.TargetUser, got.TargetDatabase, got.DatabaseMode
+	c.TargetUser, c.ClientUser, c.TargetDatabase, c.DatabaseMode = got.TargetUser, got.ClientUser, got.TargetDatabase, got.DatabaseMode
 	c.TLSCertificateSHA256, c.TargetDomain = got.TLSCertificateSHA256, got.TargetDomain
 	c.TargetSpec = got.TargetSpec
 	c.KerberosRealm, c.WindowsLogonDomain, c.KerberosKDCs = got.KerberosRealm, got.WindowsLogonDomain, append([]string(nil), got.KerberosKDCs...)

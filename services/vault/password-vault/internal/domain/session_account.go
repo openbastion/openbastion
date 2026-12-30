@@ -43,6 +43,8 @@ const (
 	SessionAccountLease = 2 * time.Minute
 	// MaxPendingRemovals of an account: with as many removals that failed, it opens no session.
 	MaxPendingRemovals = 10
+	// MaxAccountsPerSession: each connection to the database has its own, kept until the session ends.
+	MaxAccountsPerSession = 50
 )
 
 var sessionRole = regexp.MustCompile(`^ob_[0-9a-f]{32}$`)
@@ -53,6 +55,8 @@ func IsSessionRole(name string) bool { return sessionRole.MatchString(name) }
 var (
 	// ErrSessionEnded: the session of the scope is over. Nothing is made for it.
 	ErrSessionEnded = errors.New("the session is over")
+	// ErrTooManySessionAccounts: this session opened MaxAccountsPerSession connections already.
+	ErrTooManySessionAccounts = errors.New("the session has opened as many connections to the database as one session may")
 	// ErrTooManyRemovals: too many accounts of past sessions could not be removed from the target.
 	ErrTooManyRemovals = errors.New("too many accounts of past sessions could not be removed from the database: no session opens until they are")
 )
@@ -61,7 +65,7 @@ var (
 // forgotten once it is known not to exist.
 type SessionAccountRepository interface {
 	// ReserveSessionAccount writes a, creating, for the scope that asks for it. ErrSessionEnded when
-	// EndSession was told of its session; ErrTooManyRemovals. The three are one step: a session that
+	// EndSession was told of its session; ErrTooManyRemovals; ErrTooManySessionAccounts. The four are one step: a session that
 	// ends meanwhile finds the role, or prevents it.
 	ReserveSessionAccount(ctx context.Context, scopeToken string, a *SessionAccount) error
 	// ActivateSessionAccount says that role exists; false when it is to be removed already.

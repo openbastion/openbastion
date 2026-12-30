@@ -99,6 +99,18 @@ The `database` profile starts the Database Proxy, which opens databases in the c
 
 The proxy opens no port on the host, and a target without TLS is refused.
 
+### One account for each session (ADR-0240)
+
+Off by default. With it, the Vault can create an account on a PostgreSQL 16 server or later for each connection of a session, and remove it at the end: the database tells the sessions apart, and the creating account is never given to anybody.
+
+```sh
+docker compose --env-file deploy/docker-compose/.env \
+  -f deploy/docker-compose/docker-compose.yml \
+  -f deploy/docker-compose/docker-compose.database-accounts.yml --profile database up -d --build --wait
+```
+
+The Vault then connects to the database servers itself, with the authorities of `DATABASE_TARGET_CA_FILE`. An account set this way never becomes shared again. Do not take the file away while session accounts remain: the Vault says how many when it starts, and nothing else removes them.
+
 ### Native clients (ADR-0139)
 
 Off by default. With them, a person opens a PostgreSQL, MySQL, MariaDB, Redis, Valkey, MongoDB or SQL Server session with `psql`, `mysql`, `redis-cli`, `mongosh`, `sqlcmd`, DBeaver or a driver: the session page gives an address and a ticket, valid five minutes and once, to be used as the password. The proxy then publishes one port for PostgreSQL, one for MySQL and MariaDB, one for Redis and Valkey, one for MongoDB, and one for SQL Server.

@@ -264,3 +264,16 @@ func TestApproval_IsRefusedWhenTheRequestersRightIsGone(t *testing.T) {
 		})
 	}
 }
+
+// An account that lost its pin, or that now only makes others (ADR-0240), exists: the Vault refuses the
+// scope and says why, which a failure of the question would hide.
+func TestConnect_AnAccountNoSessionOpensWithIsTheVaultsToRefuse(t *testing.T) {
+	for _, state := range []error{domain.ErrAccountNotPinned, domain.ErrAccountTLSNotPinned, domain.ErrAccountCreator} {
+		f := newReevaluationFixture()
+		f.save(t, "s", nil)
+		f.accounts.checkErr = state
+		if _, _, _, err := f.broker.Connect(context.Background(), "s", requester); err != nil {
+			t.Errorf("%v: %v", state, err)
+		}
+	}
+}

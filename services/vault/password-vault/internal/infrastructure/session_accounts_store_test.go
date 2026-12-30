@@ -143,6 +143,25 @@ func sessionAccountStore(t *testing.T, store sessionStore, db *sql.DB) {
 		t.Errorf("still kept: %v", err)
 	}
 
+	// Each connection has its own, up to a bound that holds however many are asked for at once.
+	crowd := uniqueID("s")
+	answers := make(chan error, domain.MaxAccountsPerSession+10)
+	for range cap(answers) {
+		token := scope(crowd)
+		go func() { _, err := reserve(token, crowd, later); answers <- err }()
+	}
+	refused := 0
+	for range cap(answers) {
+		if err := <-answers; errors.Is(err, domain.ErrTooManySessionAccounts) {
+			refused++
+		} else {
+			check(err)
+		}
+	}
+	if refused != 10 {
+		t.Errorf("%d of %d refused", refused, cap(answers))
+	}
+
 	// Nobody told the end: its time is enough.
 	two := uniqueID("s")
 	silent, err := reserve(scope(two), two, past)

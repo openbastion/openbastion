@@ -342,9 +342,11 @@ type fetchCredentialResponse struct {
 	CredentialType     string `json:"credential_type"`
 	CredentialMaterial []byte `json:"credential_material"`
 	// The target identity for the secret: SSH host key or graphical TLS pin/name (ADR-0039, ADR-0071).
-	TargetHost           string `json:"target_host"`
-	HostKey              string `json:"host_key"`
-	TargetUser           string `json:"target_user"`
+	TargetHost string `json:"target_host"`
+	HostKey    string `json:"host_key"`
+	TargetUser string `json:"target_user"`
+	// ClientUser: what a native client calls itself, when target_user was made for its session (ADR-0240).
+	ClientUser           string `json:"client_user,omitempty"`
 	TLSCertificateSHA256 string `json:"tls_certificate_sha256"`
 	TargetDomain         string `json:"target_domain"`
 	// The account's realm and KDCs (ADR-0100): set, the session authenticates with Kerberos alone,
@@ -411,7 +413,7 @@ func (s *HTTPServer) handleFetchCredential(w http.ResponseWriter, r *http.Reques
 		http.Error(w, err.Error(), status)
 		return
 	}
-	response := fetchCredentialResponse{CredentialType: d.Type, CredentialMaterial: d.Material, TargetHost: d.TargetHost, HostKey: d.HostKey, TargetUser: d.TargetUser, TLSCertificateSHA256: d.TLSCertificateSHA256, TargetDomain: d.TargetDomain}
+	response := fetchCredentialResponse{CredentialType: d.Type, CredentialMaterial: d.Material, TargetHost: d.TargetHost, HostKey: d.HostKey, TargetUser: d.TargetUser, ClientUser: d.ClientUser, TLSCertificateSHA256: d.TLSCertificateSHA256, TargetDomain: d.TargetDomain}
 	if d.DatabaseName != "" {
 		response.DatabaseName, response.DatabaseMode = d.DatabaseName, d.DatabaseMode
 	}
@@ -484,6 +486,9 @@ type accountResponse struct {
 	// DatabaseIdentity: who its sessions are on the target, and the profile they get (ADR-0240).
 	DatabaseIdentity string `json:"databaseIdentity,omitempty"`
 	DatabaseProfile  string `json:"databaseProfile,omitempty"`
+	// SessionRefusal: no session opens with the account, and why, a refusal code of authorize-scope
+	// (ADR-0240). Said of one account, not in a list; absent: nothing is known against it.
+	SessionRefusal string `json:"sessionRefusal,omitempty"`
 	// Kubernetes: the cluster and the container of a kubernetes account (ADR-0238); absent: another protocol.
 	Kubernetes *kubetarget.Target `json:"kubernetes,omitempty"`
 }
@@ -594,7 +599,16 @@ func (s *HTTPServer) handleAccountItem(w http.ResponseWriter, r *http.Request) {
 			writeAdminError(w, "reading account "+id, err)
 			return
 		}
-		writeJSON(w, s.toAccountResponse(account))
+		out := s.toAccountResponse(account)
+		refused, err := s.svc.OpensNoSession(r.Context(), account)
+		if err != nil {
+			writeAdminError(w, "reading account "+id, err)
+			return
+		}
+		if refused {
+			out.SessionRefusal = RefusalCreator
+		}
+		writeJSON(w, out)
 
 	case http.MethodDelete:
 		// actorRoles travels in the query string, not a JSON body — a
@@ -1201,6 +1215,7 @@ const (
 	// Of fetch-credential, for an account that makes one for each session (ADR-0240).
 	RefusalSessionAccountFailed  = "session_account_failed"
 	RefusalSessionAccountPending = "session_accounts_pending" // too many could not be removed
+	RefusalSessionAccountLimit   = "session_accounts_limit"   // one session opened too many connections
 	RefusalSessionEnded          = "session_ended"
 )
 
@@ -1208,6 +1223,8 @@ func sessionAccountRefusal(err error) string {
 	switch {
 	case errors.Is(err, domain.ErrTooManyRemovals):
 		return RefusalSessionAccountPending
+	case errors.Is(err, domain.ErrTooManySessionAccounts):
+		return RefusalSessionAccountLimit
 	case errors.Is(err, domain.ErrSessionEnded):
 		return RefusalSessionEnded
 	case errors.Is(err, application.ErrSessionAccount):

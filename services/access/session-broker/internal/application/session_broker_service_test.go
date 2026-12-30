@@ -43,20 +43,21 @@ func (f *fakeAuthz) CheckAccess(ctx context.Context, actorRoles []string, resour
 type fakeVaultAuthorizer struct {
 	calls        int
 	lastProxyID  string
+	last         application.ScopeRequest
 	scopeToken   string
 	authorizeErr error
 }
 
-func (f *fakeVaultAuthorizer) AuthorizeScope(ctx context.Context, sessionID, accountID, proxyServiceID string, ttl time.Duration) (string, time.Time, error) {
+func (f *fakeVaultAuthorizer) AuthorizeScope(_ context.Context, request application.ScopeRequest) (string, time.Time, error) {
 	f.calls++
-	f.lastProxyID = proxyServiceID
+	f.last, f.lastProxyID = request, request.ProxyServiceID
 	if f.authorizeErr != nil {
 		return "", time.Time{}, f.authorizeErr
 	}
 	if f.scopeToken == "" {
 		f.scopeToken = "scope-token-fake"
 	}
-	return f.scopeToken, time.Now().UTC().Add(ttl), nil
+	return f.scopeToken, time.Now().UTC().Add(request.TTL), nil
 }
 
 type fakeAudit struct {

@@ -168,7 +168,7 @@ func (s *VaultService) deliverSessionAccount(ctx context.Context, creator *domai
 	// Best effort: that it was asked for is written already.
 	_ = s.emitWithDetails(work, grant.OperatorID, auditSessionMade, creator.ID, details, true)
 	delivered = true
-	return Delivered{Type: "password", Material: password, TargetHost: creator.TargetHost, TargetUser: role, TLSCertificateSHA256: creator.TLSCertificateSHA256,
+	return Delivered{Type: "password", Material: password, TargetHost: creator.TargetHost, TargetUser: role, ClientUser: creator.DatabaseProfile, TLSCertificateSHA256: creator.TLSCertificateSHA256,
 		TargetDomain: creator.TargetDomain, DatabaseName: creator.DatabaseName, DatabaseMode: creator.DatabaseMode}, nil
 }
 
