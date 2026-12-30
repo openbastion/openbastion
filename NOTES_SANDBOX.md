@@ -8841,3 +8841,12 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Change pour l'existant** : sans Audit Service, créer ou retirer un compte répond `503`. Les tests d'intégration qui démarraient un Vault sans audit reçoivent un puits (`withAuditSink`).
 - **Choix renversables** : voir la fin d'ADR-0242.
 - **Non joué** : l'écran relié à un vrai cluster ; les parcours Docker Compose et Helm n'ont pas été rejoués ici.
+
+## 30 décembre 2026 — Déclarer une cible depuis Kubernetes, jusqu'à la session (ADR-0242 b et c)
+
+- **Livré** : `services/vault/target-discovery`, le type `OpenBastionTarget` (`deploy/helm/openbastiontarget.yaml`), le chart (`targetDiscovery`, `network.clusterServices`), le guide, et les services du cluster ouverts un par un dans `pkg/targetdial`. **ADR-0242 est complet.** Tout est éteint par défaut.
+- **Prouvé sur un vrai k3s** à un nœud : déclarer, adopter, ouvrir une session ; droits du jeton ; coupure de l'API ; services et ports non ouverts. Un job de plus dans `helm.yml`.
+- **Contre-épreuves** : 44, toutes détectées. Une avait d'abord survécu : un contrôle redondant de l'adresse du cluster, retiré.
+- **Vu en l'écrivant** : un client SSH qui raccroche pendant la résolution DNS annule la connexion, et aucun `session.target_refused` n'est écrit. C'est normal : rien n'a été refusé. Le premier jet du test s'y était trompé.
+- **Choix renversables** : voir la fin d'ADR-0242. Le principal : l'exploitant donne aussi le `clusterIP`.
+- **Non joué** : le terminal d'un pod déclaré puis adopté ; les autres protocoles vers un service du cluster ; un autre cluster que k3s.

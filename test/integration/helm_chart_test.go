@@ -108,6 +108,9 @@ func chartObjects(t *testing.T, rendered string) map[string]map[string]object {
 		}
 		o := object(raw)
 		kind, name := o.str("kind"), o.str("metadata", "name")
+		if namespace := o.str("metadata", "namespace"); namespace != "" {
+			name = namespace + "/" + name
+		}
 		if byKind[kind] == nil {
 			byKind[kind] = map[string]object{}
 		}
@@ -200,6 +203,18 @@ func TestHelmChart_RefusesWhatIsMissingAndSaysWhich(t *testing.T) {
 		{"the object store is not said", "networkPolicies.objectStorage.to is required", append(full, "--set", "networkPolicies.objectStorage.to=null")},
 		{"Transit is not said", "networkPolicies.transit.to is required", append(full, "--set", "networkPolicies.transit.to=null")},
 		{"the targets are not said", "network.targetCIDRs is required", []string{"--set", "network.targetCIDRs=null"}},
+		{"the cluster's API is not said", "networkPolicies.kubernetesApi.to is required", append(full, "--set", "networkPolicies.kubernetesApi.to=null")},
+		{"no namespace to read", "targetDiscovery.namespaces is required", append(full, "--set", "targetDiscovery.namespaces=null")},
+		{"every namespace", "namespaces/0", append(full, "--set", "targetDiscovery.namespaces={*}")},
+		{"targets declared beside OpenBastion", "own namespace declares nothing", append(full, "--set", "targetDiscovery.namespaces={shop}", "--namespace", "shop")},
+		{"half a cluster", "needs address, serverName and caConfigMap together", append(full, "--set", "targetDiscovery.cluster.serverName=")},
+		{"declared pods and nobody to open them", "targetDiscovery.cluster needs proxies.kubernetes", append(full, "--set", "proxies.kubernetes.enabled=false")},
+		{"two of target-discovery", "replicas", append(full, "--set", "services.target-discovery.replicas=2")},
+		{"a service of OpenBastion opened", "own namespace, which is never a target", append(full, "--set", "targetDiscovery.namespaces={billing}", "--namespace", "shop")},
+		{"the cluster's API opened", "the API of the cluster is never opened", append(full, "--set", "network.clusterServices[0].namespace=default,network.clusterServices[0].name=kubernetes", "--namespace", "acme")},
+		{"a service opened without its address", "clusterIP", append(full, "--set", "network.clusterServices[0].clusterIP=null")},
+		{"a service opened on every pod", "podLabels", append(full, "--set-json", "network.clusterServices[0].podLabels={}")},
+		{"a service opened from the settings", "the chart sets it itself", []string{"--set", "services.ssh-proxy.settings.TARGET_CLUSTER_SERVICES=x"}},
 		{"two Audit Services", "replicas", []string{"--set", "services.audit-service.replicas=2"}},
 		{"a misspelt value", "instalationName", []string{"--set", "instalationName=acme"}},
 	} {
@@ -232,7 +247,7 @@ func TestHelmChart_OpensTheFlowsOfTheCallersTablesAndNoOther(t *testing.T) {
 	peers := func(o object, field string) []string {
 		var names []string
 		for _, p := range o.list(field) {
-			if labels := p.at("podSelector", "matchLabels"); labels != nil {
+			if labels := p.at("podSelector", "matchLabels"); labels != nil && p["namespaceSelector"] == nil {
 				if p.str("podSelector", "matchLabels", "app.kubernetes.io/part-of") != "openbastion" {
 					t.Errorf("a peer is not told to be OpenBastion's: %v", p)
 				}
@@ -246,10 +261,6 @@ func TestHelmChart_OpensTheFlowsOfTheCallersTablesAndNoOther(t *testing.T) {
 	for _, path := range files {
 		service := filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(path))))
 		want := callersOf(t, path, identities)
-		// ADR-0242: the Vault knows target-discovery already; the chart opens its flow with the service itself.
-		if i := slices.Index(want, "target-discovery"); i >= 0 && service == "password-vault" {
-			want = slices.Delete(want, i, i+1)
-		}
 		slices.Sort(want)
 		for _, caller := range want {
 			out[caller] = append(out[caller], service)
@@ -282,7 +293,7 @@ func TestHelmChart_OpensTheFlowsOfTheCallersTablesAndNoOther(t *testing.T) {
 		}
 		service := strings.TrimPrefix(name, "openbastion-")
 		var got []string
-		targets := false
+		targets, opened, cluster := false, 0, 0
 		for _, rule := range policy.list("spec", "egress") {
 			if len(rule.list("to")) == 0 {
 				t.Errorf("%s: a rule that names no destination opens to all", name)
@@ -292,6 +303,15 @@ func TestHelmChart_OpensTheFlowsOfTheCallersTablesAndNoOther(t *testing.T) {
 				targets = true
 			} else if len(rule.list("ports")) == 0 {
 				t.Errorf("%s: %v on every port", name, rule["to"])
+			}
+			if rule.str("to", 0, "namespaceSelector", "matchLabels", "kubernetes.io/metadata.name") == "shop" {
+				if fmt.Sprint(rule.at("to", 0, "podSelector", "matchLabels"), rule["ports"]) != "map[app:db] [map[port:15432]]" || len(rule.list("to")) != 1 {
+					t.Errorf("%s: the opened service is more than itself: %v", name, rule)
+				}
+				opened++
+			}
+			if rule.str("to", 0, "ipBlock", "cidr") == "10.50.0.9/32" {
+				cluster++
 			}
 		}
 		want := out[service]
@@ -303,9 +323,15 @@ func TestHelmChart_OpensTheFlowsOfTheCallersTablesAndNoOther(t *testing.T) {
 		if targets != reaches {
 			t.Errorf("%s reaches the targets: %v, want %v", service, targets, reaches)
 		}
+		if (opened == 1) != reaches {
+			t.Errorf("%s reaches the opened service: %d", service, opened)
+		}
+		if (cluster == 1) != (service == "target-discovery") {
+			t.Errorf("%s reaches the API of the cluster: %d", service, cluster)
+		}
 	}
-	if len(policies) != 15 { // 13 services, the CLI, the default
-		t.Errorf("%d network policies, want 15", len(policies))
+	if len(policies) != 16 { // 14 services, the CLI, the default
+		t.Errorf("%d network policies, want 16", len(policies))
 	}
 	for service, w := range workloads(objects) { // and each address it is given is one it may call
 		for variable, value := range environment(w) {
@@ -334,8 +360,8 @@ func TestHelmChart_EveryPodIsConfinedAndNoSecretIsInIt(t *testing.T) {
 				t.Error("the chart makes a Secret or a ConfigMap: it only names them")
 			}
 			for kind := range objects {
-				if strings.Contains(kind, "Role") {
-					t.Errorf("the chart asks for a %s: no pod speaks to the cluster", kind)
+				if strings.Contains(kind, "Role") && (kind == "ClusterRole" || kind == "ClusterRoleBinding" || name != "full") {
+					t.Errorf("the chart asks for a %s", kind)
 				}
 			}
 			for service, w := range workloads(objects) {
@@ -350,6 +376,14 @@ func TestHelmChart_EveryPodIsConfinedAndNoSecretIsInIt(t *testing.T) {
 					if pod[field] != nil {
 						t.Errorf("%s: %s", service, field)
 					}
+				}
+				// ADR-0242 §5: one service speaks to the cluster, under an identity of its own.
+				account := map[bool]string{true: "openbastion-target-discovery", false: "openbastion"}[service == "target-discovery"]
+				if got := pod.str("serviceAccountName"); got != account {
+					t.Errorf("%s runs as %s, want %s", service, got, account)
+				}
+				if projected := fmt.Sprint(pod["volumes"]); strings.Contains(projected, "serviceAccountToken") != (service == "target-discovery") {
+					t.Errorf("%s: a token of the cluster: %s", service, projected)
 				}
 				secretVolumes := map[string]bool{}
 				for _, v := range pod.list("volumes") {
@@ -398,11 +432,38 @@ func TestHelmChart_EveryPodIsConfinedAndNoSecretIsInIt(t *testing.T) {
 	}
 }
 
+// Rule 5: the right to list the declarations of the namespaces named, and nothing else.
+func TestHelmChart_TargetDiscoveryMayListTheDeclarationsOfItsNamespacesOnly(t *testing.T) {
+	objects := mustRender(t, append(fullValues(t), "--namespace", "acme")...)
+	if len(objects["Role"]) != 2 || len(objects["RoleBinding"]) != 2 {
+		t.Fatalf("%d roles, %d bindings, want one of each in two namespaces", len(objects["Role"]), len(objects["RoleBinding"]))
+	}
+	for _, namespace := range []string{"shop", "billing"} {
+		name := namespace + "/openbastion-target-discovery-acme"
+		if rules := fmt.Sprint(objects["Role"][name].at("rules")); rules != "[map[apiGroups:[openbastion.com] resources:[openbastiontargets] verbs:[list]]]" {
+			t.Errorf("%s: %s", name, rules)
+		}
+		if to := fmt.Sprint(objects["RoleBinding"][name].at("subjects")); to != "[map[kind:ServiceAccount name:openbastion-target-discovery namespace:acme]]" {
+			t.Errorf("%s: %s", name, to)
+		}
+	}
+	if out := mustRender(t, append(fullValues(t), "--set", "targetDiscovery.createRoles=false")...); len(out["Role"])+len(out["RoleBinding"]) != 0 {
+		t.Error("createRoles=false writes a role in the namespaces of others")
+	}
+	off := mustRender(t)
+	if workloads(off)["target-discovery"] != nil || off["ServiceAccount"]["openbastion-target-discovery"] != nil {
+		t.Error("target-discovery is there without being asked for")
+	}
+	if off["CustomResourceDefinition"] != nil || objects["CustomResourceDefinition"] != nil {
+		t.Error("the chart installs the type: its withdrawal would delete what teams declared")
+	}
+}
+
 func TestHelmChart_TheInstancesAndTheAddressesOfEachService(t *testing.T) {
 	objects := mustRender(t, fullValues(t)...)
 	all := workloads(objects)
-	if len(all) != 13 {
-		t.Fatalf("%d services, want 13", len(all))
+	if len(all) != 14 {
+		t.Fatalf("%d services, want 14", len(all))
 	}
 	for service, w := range all {
 		replicas := w.at("spec", "replicas").(int)
@@ -410,7 +471,7 @@ func TestHelmChart_TheInstancesAndTheAddressesOfEachService(t *testing.T) {
 		if (w.str("kind") == "StatefulSet") != (proxy || service == "audit-service") {
 			t.Errorf("%s is a %s", service, w.str("kind"))
 		}
-		if want := map[bool]int{true: 1, false: 2}[service == "audit-service"]; replicas != want {
+		if want := map[bool]int{true: 1, false: 2}[service == "audit-service" || service == "target-discovery"]; replicas != want {
 			t.Errorf("%s has %d instances, want %d", service, replicas, want)
 		}
 		budget := objects["PodDisruptionBudget"][service]
@@ -427,7 +488,11 @@ func TestHelmChart_TheInstancesAndTheAddressesOfEachService(t *testing.T) {
 		if grace := w.at("spec", "template", "spec", "terminationGracePeriodSeconds").(int); proxy && (drain != 300 || grace < drain+30) {
 			t.Errorf("%s drains for %d s and is killed after %d s (rule 17)", service, drain, grace)
 		}
-		if service != "api-gateway" {
+		if service == "target-discovery" { // it listens on nothing
+			if objects["Service"][service] != nil || w.at("spec", "template", "spec", "containers", 0, "ports") != nil || w.at("spec", "template", "spec", "containers", 0, "readinessProbe") != nil {
+				t.Errorf("%s has a port, or is asked for one", service)
+			}
+		} else if service != "api-gateway" {
 			probe := fmt.Sprint(w.at("spec", "template", "spec", "containers", 0, "readinessProbe", "exec", "command"))
 			// Not /readyz: a dependency they share would take every instance out at once.
 			if probe != "[/usr/local/bin/"+service+" probe --path /healthz]" {
@@ -477,8 +542,8 @@ func TestHelmChart_TheInstancesAndTheAddressesOfEachService(t *testing.T) {
 		t.Errorf("the Gateway's own TLS and its proxies: %v", gateway)
 	}
 	certificates := objects["Certificate"]
-	if len(certificates) != 14 { // 13 services and the CLI
-		t.Errorf("%d certificates, want 14", len(certificates))
+	if len(certificates) != 15 { // 14 services and the CLI
+		t.Errorf("%d certificates, want 15", len(certificates))
 	}
 	for name, c := range certificates {
 		service := strings.TrimPrefix(name, "openbastion-")
@@ -553,7 +618,7 @@ func TestHelmChart_EveryVariableIsReadByItsService(t *testing.T) {
 			t.Errorf("%s: nothing reads %s", service, name)
 		}
 	}
-	if seen != len(all) || seen != 13 {
+	if seen != len(all) || seen != 14 {
 		t.Errorf("%d services checked, the chart has %d", seen, len(all))
 	}
 }

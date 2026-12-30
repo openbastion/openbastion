@@ -27,9 +27,6 @@ func TestPostgresFlow_ATargetDeclaredInKubernetes_IsAdoptedByAPerson_NeverByWhoD
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	root, p := repoRoot(t), newTestPKI(t)
-	if _, err := pki.IssueToDir(p.ca, p.dir, mtls.TargetDiscovery, pki.IssueOptions{TTL: time.Hour}); err != nil {
-		t.Fatal(err)
-	}
 	bin := func(path, name string) string { return buildBinary(t, root, path, name+"-242") }
 	at := func(port string) string { return "https://127.0.0.1:" + port }
 	run := fmt.Sprint(time.Now().UnixNano())
@@ -95,7 +92,7 @@ func TestPostgresFlow_ATargetDeclaredInKubernetes_IsAdoptedByAPerson_NeverByWhoD
 
 	// Only target-discovery reports, and it does nothing else — not even with an administrator's role in hand.
 	for _, service := range pki.StandardServices {
-		if service == mtls.PasswordVault {
+		if service == mtls.PasswordVault || service == mtls.TargetDiscovery {
 			continue
 		}
 		if status, raw := report(p.clientAs(t, service), "10.60.1.9:22"); status != http.StatusForbidden || raw != guardRefusal {

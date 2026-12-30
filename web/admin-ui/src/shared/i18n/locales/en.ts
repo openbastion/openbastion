@@ -2114,6 +2114,8 @@ export default {
         database: "The database name is missing or invalid.",
         pods: "The pods, the container or the command are invalid.",
         no_cluster: "The cluster is not set in the Vault's configuration.",
+        service: "The name or port of the service is invalid.",
+        service_closed: "This service is not opened in the installation's configuration.",
         description: "The description is too long or holds control characters.",
         unreadable: "the namespace could not be read.",
         too_many: "the namespace declares too many targets; none is taken.",

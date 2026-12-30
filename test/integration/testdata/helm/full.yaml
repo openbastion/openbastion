@@ -1,9 +1,15 @@
-# Over minimal.yaml: every family and every feature, two instances of each, cert-manager and Transit.
-network: {deniedTargetCIDRs: [10.60.9.0/24], allowedTargetCIDRs: [100.64.0.0/10]}
+# Over minimal.yaml: every family and every feature, two instances of each, cert-manager, Transit,
+# targets declared in two namespaces and one service of the cluster.
+network:
+  deniedTargetCIDRs: [10.60.9.0/24]
+  allowedTargetCIDRs: [100.64.0.0/10]
+  clusterServices: [{namespace: shop, name: db, port: 5432, clusterIP: 10.43.7.9, podLabels: {app: db}, podPort: 15432}]
+targetDiscovery: {enabled: true, namespaces: [shop, billing], cluster: {address: "k8s.test:6443", serverName: k8s.test}}
 networkPolicies:
   redis: {to: [{ipBlock: {cidr: 10.50.0.2/32}}]}
   objectStorage: {to: [{ipBlock: {cidr: 10.50.0.3/32}}]}
   transit: {to: [{ipBlock: {cidr: 10.50.0.4/32}}]}
+  kubernetesApi: {to: [{ipBlock: {cidr: 10.50.0.9/32}}]}
   databaseClients: [{ipBlock: {cidr: 10.0.0.0/8}}]
   extraEgress:
     authentication: [{to: [{ipBlock: {cidr: 10.50.0.5/32}}], ports: [{port: 636}]}]

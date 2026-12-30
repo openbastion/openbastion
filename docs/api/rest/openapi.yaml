@@ -6853,7 +6853,7 @@ components:
         status: { type: string, enum: [proposed, dismissed, adopted, refused, withdrawn], description: "`proposed` avec un accountId : modifiée depuis l'adoption ; `withdrawn` : disparue, et son compte existe encore" }
         digest: { type: string, description: "Nomme exactement ce qui est rendu ici ; une décision le renvoie" }
         changedAt: { type: string, format: date-time }
-        problem: { type: string, enum: [spec, protocol, address, address_refused, username, database, pods, no_cluster, description] }
+        problem: { type: string, enum: [spec, protocol, address, address_refused, service, service_closed, username, database, pods, no_cluster, description] }
         accountId: { type: string }
         protocol: { type: string }
         targetHost: { type: string }

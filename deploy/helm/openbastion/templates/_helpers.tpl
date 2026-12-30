@@ -1,15 +1,16 @@
 {{/* The table of services.yaml, without those of a family that is off; the values of each beside it. */}}
 {{- define "ob.services" -}}
 {{- $out := dict -}}
+{{- $families := merge (dict "discovery" .Values.targetDiscovery) .Values.proxies -}}
 {{- range $name, $s := .Files.Get "services.yaml" | fromYaml -}}
-{{- if or (not $s.family) (index $.Values.proxies (default "" $s.family) | default dict).enabled -}}
+{{- if or (not $s.family) (index $families (default "" $s.family) | default dict).enabled -}}
 {{- $_ := set $out $name (merge (dict "values" (index $.Values.services $name | default dict)) $s) -}}
 {{- end -}}
 {{- end -}}
 {{- toYaml $out -}}
 {{- end -}}
 
-{{- define "ob.replicas" -}}{{ if eq .name "audit-service" }}1{{ else }}{{ .s.values.replicas | default 1 }}{{ end }}{{- end -}}
+{{- define "ob.replicas" -}}{{ if or (eq .name "audit-service") .s.clusterToken }}1{{ else }}{{ .s.values.replicas | default 1 }}{{ end }}{{- end -}}
 
 {{- define "ob.secret" -}}{{ .s.values.secret | default (printf "openbastion-%s" .name) }}{{- end -}}
 
@@ -64,7 +65,8 @@ imagePullPolicy: IfNotPresent
 {{- $root := .root -}}{{- $s := .s -}}{{- $name := .name -}}
 {{- $v := $root.Values -}}
 {{- $env := dict "INTERNAL_TLS" "required" "INSTALLATION_NAME" $v.installationName "TLS_TRUST_DOMAIN" $v.trustDomain
-      "TLS_CERT_FILE" "/pki/tls.crt" "TLS_KEY_FILE" "/pki/tls.key" "TLS_CA_FILE" "/pki/ca.crt" "PORT" (toString ($s.port | default 8443)) -}}
+      "TLS_CERT_FILE" "/pki/tls.crt" "TLS_KEY_FILE" "/pki/tls.key" "TLS_CA_FILE" "/pki/ca.crt" -}}
+{{- if or $s.port $s.public }}{{ $_ := set $env "PORT" (toString ($s.port | default 8443)) }}{{ end -}}
 {{- $all := $root.Files.Get "services.yaml" | fromYaml -}}
 {{- range $variable, $callee := $s.calls -}}
 {{- $_ := set $env $variable (printf "https://%s:%v" $callee (hasSuffix "_GRPC_URL" $variable | ternary (index $all $callee).grpcPort (index $all $callee).port)) -}}
@@ -77,6 +79,20 @@ imagePullPolicy: IfNotPresent
 {{- if has "targets" ($s.uses | default list) -}}
 {{- $_ := set $env "TARGET_ALLOWED_CIDRS" (join "," $v.network.allowedTargetCIDRs) -}}
 {{- $_ := set $env "TARGET_DENIED_CIDRS" (join "," (concat $v.network.clusterCIDRs $v.network.deniedTargetCIDRs | uniq)) -}}
+{{- $_ := set $env "POD_NAMESPACE" $root.Release.Namespace -}}
+{{- $opened := list -}}
+{{- range $v.network.clusterServices }}{{ $opened = append $opened (printf "%s.%s.svc.%s:%v=%s" .name .namespace $v.network.clusterDomain (int .port) .clusterIP) }}{{ end -}}
+{{- $_ := set $env "TARGET_CLUSTER_SERVICES" (join "," $opened) -}}
+{{- end -}}
+{{- if and $v.targetDiscovery.enabled (or $s.clusterToken (eq $name "password-vault")) -}}
+{{- $_ := set $env "TARGET_DISCOVERY_NAMESPACES" (join "," $v.targetDiscovery.namespaces) -}}
+{{- if $s.clusterToken -}}
+{{- $_ := set $env "TARGET_DISCOVERY_TOKEN_FILE" "/cluster/token" }}{{ $_ := set $env "TARGET_DISCOVERY_API_CA_FILE" "/cluster/ca.crt" -}}
+{{- else if $v.targetDiscovery.cluster.address -}}
+{{- $_ := set $env "TARGET_DISCOVERY_CLUSTER_ADDRESS" $v.targetDiscovery.cluster.address -}}
+{{- $_ := set $env "TARGET_DISCOVERY_CLUSTER_SERVER_NAME" $v.targetDiscovery.cluster.serverName -}}
+{{- $_ := set $env "TARGET_DISCOVERY_CLUSTER_CA_FILE" "/cluster/ca.crt" -}}
+{{- end -}}
 {{- end -}}
 {{- if $s.proxy }}{{ $_ := set $env "PROXY_DRAIN_SECONDS" (toString $v.proxies.drainSeconds) }}{{ end -}}
 {{- if and $s.proxy (ne $name "ssh-proxy") -}}

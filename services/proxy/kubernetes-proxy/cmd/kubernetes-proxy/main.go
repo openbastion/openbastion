@@ -97,11 +97,11 @@ func runService() {
 	audit := &infrastructure.AuditClient{BaseURL: auditService.BaseURL, Client: auditService.Client}
 	recorder := &infrastructure.RecorderClient{BaseURL: recorderService.BaseURL, Client: recorderService.Client}
 
-	targetPolicy, err := targetdial.ParsePolicy(os.Getenv("TARGET_ALLOWED_CIDRS"), os.Getenv("TARGET_DENIED_CIDRS"))
+	targetPolicy, err := targetdial.PolicyFromEnv(os.Getenv)
 	if err != nil {
 		log.Fatalf("kubernetes-proxy: %v", err)
 	}
-	log.Printf("kubernetes-proxy: target addresses: exceptions %s (TARGET_ALLOWED_CIDRS), also refused %s (TARGET_DENIED_CIDRS)", targetPolicy.Allowed(), targetPolicy.Denied())
+	log.Printf("kubernetes-proxy: target addresses: exceptions %s (TARGET_ALLOWED_CIDRS), also refused %s (TARGET_DENIED_CIDRS), services of the cluster %s (TARGET_CLUSTER_SERVICES)", targetPolicy.Allowed(), targetPolicy.Denied(), targetPolicy.Services())
 	pending, err := domain.NewTicketStore(1024, nil)
 	if err != nil {
 		log.Fatalf("kubernetes-proxy: %v", err)

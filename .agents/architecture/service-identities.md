@@ -2,7 +2,7 @@
 
 Le graphe d'appels entre services. La source de vérité des appelants autorisés est le `internal/interfaces/callers.go` de chaque service ; ce schéma la résume.
 
-Les noms de service sont ceux des SAN URI `spiffe://<domaine>/<service>` : `api-gateway`, `authentication`, `authorization`, `session-broker`, `workflow-service`, `ssh-proxy`, `password-vault`, `audit-service`, `command-recorder`, `video-recorder`, `seaweedfs`, `postgres`, `rdp-vnc-proxy`, `database-proxy`, `kubernetes-proxy`, `target-discovery` (ADR-0242 : admis par le Vault, le service et son certificat arrivent avec l'incrément (b)) et `admin-cli`. `postgres` est un certificat serveur seulement : PostgreSQL n'appelle personne, et chaque service le vérifie par ce nom (`sslmode=verify-full`, ADR-0189).
+Les noms de service sont ceux des SAN URI `spiffe://<domaine>/<service>` : `api-gateway`, `authentication`, `authorization`, `session-broker`, `workflow-service`, `ssh-proxy`, `password-vault`, `audit-service`, `command-recorder`, `video-recorder`, `seaweedfs`, `postgres`, `rdp-vnc-proxy`, `database-proxy`, `kubernetes-proxy`, `target-discovery` (ADR-0242, sur Kubernetes seulement ; il n'écoute sur aucun port) et `admin-cli`. `postgres` est un certificat serveur seulement : PostgreSQL n'appelle personne, et chaque service le vérifie par ce nom (`sslmode=verify-full`, ADR-0189).
 
 ```
 utilisateur ──HTTP──► api-gateway ──► authentication (login, verify, profil de l'appelant ; ADR-0163)
@@ -35,6 +35,7 @@ session-broker, api-gateway ──► database-proxy (establish-session et revok
 database-proxy ──► password-vault (fetch-credential) · audit-service · command-recorder
 session-broker, api-gateway ──► kubernetes-proxy (establish-session et revoke-session ; terminal, ADR-0238)
 kubernetes-proxy ──► password-vault (fetch-credential) · audit-service · command-recorder
+target-discovery ──► password-vault (declared-targets, ADR-0242) · API du cluster (liste des OpenBastionTarget)
 admin-cli ──► authentication (création utilisateur) · audit-service (vérification chaîne)
 ```
 

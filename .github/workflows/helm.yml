@@ -20,6 +20,8 @@ jobs:
             tests: "^TestHelmChart|^TestHelm_OneInstance"
           - name: behind the Traefik of k3s
             tests: "^TestHelmIngress"
+          - name: targets declared in the cluster
+            tests: "^TestHelmDiscovery"
           - name: every failure on three nodes, two instances of each
             tests: "^TestHelm_EveryFailure"
     steps:

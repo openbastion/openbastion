@@ -48,6 +48,7 @@ openbastion/
 │   │   └── http-web-proxy/
 │   ├── vault/
 │   │   ├── password-vault/
+│   │   ├── target-discovery/
 │   │   └── secrets-manager/
 │   ├── recording-audit/
 │   │   ├── session-recorder/

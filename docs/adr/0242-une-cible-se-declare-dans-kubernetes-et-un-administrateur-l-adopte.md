@@ -137,3 +137,21 @@ Choix renversables :
 **Prouvé** par processus réels sous mTLS et sur PostgreSQL 16 (`TestPostgresFlow_ATargetDeclaredInKubernetes_IsAdoptedByAPerson_NeverByWhoDeclaresIt`) : aucune autre identité ne déclare, et `target-discovery` est refusé partout ailleurs dans le Vault ; aucun secret ne sort pour une proposition ; adoption périmée refusée ; Audit Service arrêté, rien ne change ; l'ordre exact des événements. **Contre-épreuves** : 25, toutes détectées, dont les règles 7, 9, 12 et 15. Deux avaient d'abord survécu : une comparaison redondante, retirée, et le verrou de ligne, que son test ne voyait que par chance ; il en a maintenant un qui attend le verrou.
 
 **Limites** : l'écran est éprouvé avec une API simulée, pas encore d'un vrai cluster à une session (incrément (b)).
+
+**Précisions des incréments (b) et (c), 30 décembre 2026** — livrés ensemble. ADR-0242 est complet.
+
+Choix renversables :
+
+- **`target-discovery` relit tout, toutes les 30 s**, au lieu de suivre les changements : son jeton n'a ainsi que le verbe `list`. Un changement est vu au plus tard à la lecture suivante.
+- **Ni port, ni sonde.** Une sonde demanderait un port ou un fichier de plus. L'écran dit la date de la dernière lecture de chaque espace, et ce qui l'empêche.
+- **Toute lecture incomplète est un échec** : liste coupée, plus de 200 déclarations, autre type, autre version, déclaration d'un autre espace, redirection. Il n'en sort jamais une liste vide.
+- **L'exploitant donne aussi l'adresse du service** (`clusterIP`), ce que la règle 16 ne disait pas. Le nom seul ne suffit pas : l'équipe qui tient l'espace choisit ce qu'il répond. Un nom qui répond une autre adresse est refusé (`cluster_service_moved`), et le nom est demandé en entier, sans la liste de recherche du pod. En contrepartie, un service recréé doit être corrigé dans les valeurs, sauf si son `clusterIP` est fixé ; un service sans adresse propre ne peut pas être ouvert.
+- **Une équipe déclare un service de son espace par `service: {name, port}`**, jamais par son nom DNS : `address` avec le nom d'un service ouvert est refusé, sinon un autre espace pourrait le proposer.
+- **Le schéma du type refuse tôt** deux formes, un champ inconnu envoyé par `kubectl`, un protocole absent. Le Vault relit tout de même.
+- **Le nom du droit créé dans un espace porte celui de l'installation** : deux installations peuvent lire le même espace.
+
+**Prouvé sur un vrai k3s** (`TestHelmDiscovery_ATargetDeclaredInTheClusterIsAdoptedAndOpened`, en CI) : une équipe sans le droit ne déclare pas ; déclarée, adoptée par l'API publique, la cible ouvre une session SSH enregistrée sur un service du cluster. Le jeton liste les déclarations de deux espaces, et rien d'autre. Chemin vers l'API coupé, puis droit retiré : tout reste affiché, l'écran le dit, et une session s'ouvre pendant la coupure. Un autre service, un autre port, l'adresse sans le nom, le nom court, un service d'OpenBastion et l'API du cluster sont refusés, et inscrits à l'audit ; un service recréé l'est aussi. Les règles réseau disent la même chose que la garde. La désinstallation laisse les déclarations.
+
+**Contre-épreuves** : 44, toutes détectées. Une avait d'abord survécu : un contrôle redondant de l'adresse du cluster, retiré.
+
+**Limites** : le terminal d'un pod déclaré n'a pas été rejoué de l'adoption à la session ; seule sa proposition l'est. Le service opéré est SSH : les autres protocoles passent par la même garde, sans essai propre sur un cluster. k3s seulement.

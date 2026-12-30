@@ -1,0 +1,35 @@
+{{- if .Values.targetDiscovery.enabled -}}
+{{- $labels := include "ob.labels" (dict "root" . "name" "target-discovery") -}}
+# ADR-0242 §5: the one identity with a right in the cluster. It lists the declarations of the namespaces named
+# here, and nothing else: no ClusterRole, no other resource, no other verb.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: openbastion-target-discovery
+  labels: {{- $labels | nindent 4 }}
+automountServiceAccountToken: false
+{{- if .Values.targetDiscovery.createRoles }}
+{{- range .Values.targetDiscovery.namespaces }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  # Two installations may read the same namespace: each has its own.
+  name: openbastion-target-discovery-{{ $.Release.Namespace }}
+  namespace: {{ . }}
+  labels: {{- $labels | nindent 4 }}
+rules:
+  - {apiGroups: [openbastion.com], resources: [openbastiontargets], verbs: [list]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: openbastion-target-discovery-{{ $.Release.Namespace }}
+  namespace: {{ . }}
+  labels: {{- $labels | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: openbastion-target-discovery-{{ $.Release.Namespace }}}
+subjects:
+  - {kind: ServiceAccount, name: openbastion-target-discovery, namespace: {{ $.Release.Namespace }}}
+{{- end }}
+{{- end }}
+{{- end }}

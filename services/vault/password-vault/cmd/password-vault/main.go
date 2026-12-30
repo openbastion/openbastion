@@ -19,6 +19,7 @@ import (
 	"github.com/openbastion/openbastion/pkg/command"
 	"github.com/openbastion/openbastion/pkg/dbpool"
 	"github.com/openbastion/openbastion/pkg/hostkey/sshcert"
+	"github.com/openbastion/openbastion/pkg/kubetarget"
 	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/pkg/processsecurity"
 	"github.com/openbastion/openbastion/pkg/targetdial"
@@ -104,11 +105,11 @@ func runService() {
 		log.Fatalf("password-vault: %v", err)
 	}
 	// The addresses a target may have (ADR-0222): a value it cannot read stops the Vault.
-	targetPolicy, err := targetdial.ParsePolicy(os.Getenv("TARGET_ALLOWED_CIDRS"), os.Getenv("TARGET_DENIED_CIDRS"))
+	targetPolicy, err := targetdial.PolicyFromEnv(os.Getenv)
 	if err != nil {
 		log.Fatalf("password-vault: %v", err)
 	}
-	log.Printf("password-vault: target addresses: exceptions %s (TARGET_ALLOWED_CIDRS), also refused %s (TARGET_DENIED_CIDRS)", targetPolicy.Allowed(), targetPolicy.Denied())
+	log.Printf("password-vault: target addresses: exceptions %s (TARGET_ALLOWED_CIDRS), also refused %s (TARGET_DENIED_CIDRS), services of the cluster %s (TARGET_CLUSTER_SERVICES)", targetPolicy.Allowed(), targetPolicy.Denied(), targetPolicy.Services())
 	audit := &infrastructure.AuditHTTPClient{BaseURL: auditService.BaseURL, Client: auditService.Client}
 	svc.WithRotation(infrastructure.SSHTargetChanger{Policy: targetPolicy}, audit)
 	targetDiscovery(svc, declared, targetPolicy)
@@ -290,7 +291,7 @@ func rotateEvery(svc *application.VaultService, every time.Duration) {
 // targetDiscovery reads which namespaces may declare targets (ADR-0242): none by default. A value it
 // cannot read stops the Vault.
 func targetDiscovery(svc *application.VaultService, declared domain.TargetDeclarationRepository, policy targetdial.Policy) {
-	namespaces, err := application.ParseWatchedNamespaces(os.Getenv("TARGET_DISCOVERY_NAMESPACES"))
+	namespaces, err := kubetarget.ParseNamespaces(os.Getenv("TARGET_DISCOVERY_NAMESPACES"))
 	if err != nil {
 		log.Fatalf("password-vault: TARGET_DISCOVERY_NAMESPACES: %v", err)
 	}
@@ -308,7 +309,7 @@ func targetDiscovery(svc *application.VaultService, declared domain.TargetDeclar
 	if len(namespaces) == 0 {
 		return
 	}
-	svc.WithTargetDiscovery(application.TargetDiscovery{Declarations: declared, Namespaces: namespaces, Refused: policy.Check, Cluster: cluster})
+	svc.WithTargetDiscovery(application.TargetDiscovery{Declarations: declared, Namespaces: namespaces, Refused: policy.Check, Service: policy.ClusterService, OpensHost: policy.OpensHost, Cluster: cluster})
 	log.Printf("password-vault: targets may be declared by the namespaces %s, pods included: %t (TARGET_DISCOVERY_NAMESPACES); an administrator adopts each one", strings.Join(namespaces, ", "), cluster != nil)
 }
 
