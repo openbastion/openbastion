@@ -8849,4 +8849,12 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Corrigé** : un message en cours d'envoi au moment de la coupure a 2 s pour partir, puis vient la raison ; aucun message n'est envoyé après la coupure. Sans coupure, un résultat garde ses 15 s.
 - **Effet** : face à un navigateur qui ne lit plus, une coupure prend jusqu'à 2 s de plus.
 - **Contre-épreuves** : 3, toutes détectées (délai de 2 s sur tous les envois, envoi permis après la coupure, attente sans borne).
-- **Lu, non reproduit** : les écrans RDP et VNC envoient leurs images avec le contexte de la session (`pkg/proxycore/screen.go`) ; le même défaut y est probable (`backlog.md`).
+- ~~**Lu, non reproduit** : le même défaut est probable pour les images des écrans RDP et VNC.~~ Faux : voir la section suivante.
+
+## 30 décembre 2026 — Un écran coupé dès son ouverture dit pourquoi (ADR-0071)
+
+- **Rectifié** : une image en cours d'envoi ne prive pas l'opérateur de la raison d'une coupure. Elle part déjà avec un contexte détaché de la session, et `TestServeScreen_RevocationLetsTheFrameUnderWayFinishThenSaysWhy` le vérifie.
+- **Trouvé et corrigé** : le premier message, HELLO, partait encore avec le contexte de la session. Une révocation à cet instant fermait la connexion sans raison. Il a maintenant son propre délai, 2 s.
+- **Corrigé aussi** : cet envoi n'avait pas de borne ; un navigateur qui ne lisait rien pouvait retenir la session.
+- **Contre-épreuve** : les deux tests échouent sur l'ancien code ; le premier échoue encore si HELLO reprend le contexte de la session avec un délai.
+- **Limite connue, inchangée** : une image qui met plus de 500 ms à partir après une coupure est abandonnée, et la raison avec elle. C'est la borne choisie pour ne pas retenir la fin d'une session.

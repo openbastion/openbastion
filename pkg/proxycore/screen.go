@@ -165,6 +165,9 @@ func clipboardOnly(pending []screenstream.Message) []screenstream.Message {
 	return kept
 }
 
+// screenHelloTimeout bounds the write of the HELLO, a few hundred bytes.
+const screenHelloTimeout = 2 * time.Second
+
 // The display does not end with the relay's context: an interrupted write closes a WebSocket, and
 // the END that says why the session ended must still get through. close is what bounds it.
 func newScreenDisplay(ctx context.Context, sink ScreenSink) *screenDisplay {
@@ -821,7 +824,11 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 	if _, err := screenstream.Encode(hello); err != nil {
 		return fmt.Errorf("proxycore: invalid screen HELLO: %w", err)
 	}
-	if err := sink.Send(ctx, hello); err != nil {
+	// As for the display, the END must still get through when the session ends during this write.
+	helloCtx, helloCancel := context.WithTimeout(context.WithoutCancel(ctx), screenHelloTimeout)
+	err = sink.Send(helloCtx, hello)
+	helloCancel()
+	if err != nil {
 		operatorLeft = true
 		return err
 	}
