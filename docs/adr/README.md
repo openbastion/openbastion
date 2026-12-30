@@ -15,7 +15,7 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 | 1 | [Fondations du code](#1-fondations-du-code) | 7 |
 | 2 | [Communication entre services](#2-communication-entre-services) | 5 |
 | 3 | [Invariants de sécurité transverses](#3-invariants-de-sécurité-transverses) | 10 |
-| 4 | [Identité et authentification](#4-identité-et-authentification) | 20 |
+| 4 | [Identité et authentification](#4-identité-et-authentification) | 22 |
 | 5 | [Coffre, secrets et confiance dans les cibles](#5-coffre-secrets-et-confiance-dans-les-cibles) | 16 |
 | 6 | [Sessions : cycle de vie et contrôle](#6-sessions--cycle-de-vie-et-contrôle) | 16 |
 | 7 | [Break-glass](#7-break-glass) | 6 |
@@ -102,6 +102,8 @@ Qui se connecte, par quel fournisseur, avec quel second facteur ; l'audit des co
 | 18 | [ADR-0186](0186-les-refus-d-une-connexion-federee-sont-ecrits-a-l-audit.md) | Les refus d'une connexion fédérée sont écrits à l'audit, sous un nom que l'attaquant ne choisit pas | Accepté |
 | 19 | [ADR-0200](0200-l-enrolement-webauthn-se-fait-en-quatre-etapes.md) | L'enrôlement WebAuthn se fait en quatre étapes, avec le contrat existant | Accepté |
 | 20 | [ADR-0229](0229-un-utilisateur-se-desactive-et-ses-roles-se-reverifient-tant-que-son-jeton-vit.md) | Un utilisateur se crée, change de rôles et se désactive par l'API publique ; un compte désactivé n'entre plus, et ses rôles se revérifient tant que son jeton vit | Accepté, mis en œuvre |
+| 21 | [ADR-0243](0243-une-connexion-saml-commence-ici-et-seule-l-assertion-signee-dit-qui-se-connecte.md) | Une connexion SAML commence chez OpenBastion, et seule l'assertion signée dit qui se connecte | Proposé |
+| 22 | [ADR-0244](0244-un-fournisseur-pousse-les-departs-par-scim-et-ne-donne-jamais-un-acces.md) | Un fournisseur pousse les départs par SCIM, et ne donne jamais un accès | Proposé |
 
 ### 5. Coffre, secrets et confiance dans les cibles
 
@@ -663,3 +665,5 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0240](0240-un-compte-de-base-de-donnees-peut-etre-cree-pour-une-session-puis-supprime.md) | Un compte de base de données peut être créé pour une session, puis supprimé | Accepté | Proxy base de données |
 | [ADR-0241](0241-openbastion-s-installe-sur-kubernetes-par-un-chart-et-l-effet-de-chaque-panne-est-eprouve.md) | OpenBastion s'installe sur Kubernetes par un chart Helm, et l'effet de chaque panne est éprouvé | Accepté | Déploiement, CI et chaîne d'approvisionnement |
 | [ADR-0242](0242-une-cible-se-declare-dans-kubernetes-et-un-administrateur-l-adopte.md) | Une cible se déclare dans Kubernetes, et n'ouvre aucun accès tant qu'un administrateur ne l'a pas adoptée | Accepté | Coffre, secrets et confiance dans les cibles |
+| [ADR-0243](0243-une-connexion-saml-commence-ici-et-seule-l-assertion-signee-dit-qui-se-connecte.md) | Une connexion SAML commence chez OpenBastion, et seule l'assertion signée dit qui se connecte | Proposé | Identité et authentification |
+| [ADR-0244](0244-un-fournisseur-pousse-les-departs-par-scim-et-ne-donne-jamais-un-acces.md) | Un fournisseur pousse les départs par SCIM, et ne donne jamais un accès | Proposé | Identité et authentification |
