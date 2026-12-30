@@ -8771,3 +8771,4 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Mesuré** : une ouverture attend son compte 24 ms en médiane sur la 17 comme sur la 18, 26 ms au plus sur 20, tout sur la même machine.
 - **CI** : job « PostgreSQL 15, 17 and 18 as targets », exigé par le contrôle PostgreSQL existant. `scripts/ci/fetch-postgres-test-servers.sh` copie les programmes des images officielles, fixées par empreinte : une nouvelle version mineure demande de changer l'empreinte.
 - **Non éprouvé** : la base d'OpenBastion elle-même reste sur la 16 ; seules les cibles changent de version ici.
+- **Connexion à Docker Hub** : les sept étapes de la CI utilisent `docker/login-action` v4.8.0, épinglée par empreinte, au lieu d'un script recopié (ADR-0047, précision du 30 décembre 2026).
