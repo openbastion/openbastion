@@ -6,7 +6,7 @@ import (
 	"io"
 	"strconv"
 
-	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/celltext"
+	"github.com/openbastion/openbastion/pkg/pgclient/celltext"
 )
 
 // Limits bound what is kept of a reply. Bytes counts what the values take once written in JSON.

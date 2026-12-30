@@ -13,7 +13,7 @@ import (
 
 	"golang.org/x/text/encoding"
 
-	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/celltext"
+	"github.com/openbastion/openbastion/pkg/pgclient/celltext"
 )
 
 // Column of a result.

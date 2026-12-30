@@ -164,6 +164,9 @@ func TestAlerts_EachAlertIsRaisedByAServiceThatExists(t *testing.T) {
 	if got["vault.rotation_overdue"] != mtls.PasswordVault {
 		t.Fatalf("vault.rotation_overdue is raised by %q, want %q", got["vault.rotation_overdue"], mtls.PasswordVault)
 	}
+	if got["vault.database_account_stuck"] != mtls.PasswordVault { // ADR-0240
+		t.Fatalf("vault.database_account_stuck is raised by %q", got["vault.database_account_stuck"])
+	}
 	for action, emitter := range got {
 		if !mtls.ValidServiceName(emitter) {
 			t.Fatalf("%s names %q, which is not a service name", action, emitter)

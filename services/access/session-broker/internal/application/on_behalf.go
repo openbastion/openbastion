@@ -148,7 +148,7 @@ func (s *SessionBrokerService) CreateOnBehalf(ctx context.Context, in OnBehalfIn
 	approval, protocol, err := s.accounts.CheckAccount(ctx, in.AccountID)
 	switch {
 	case errors.Is(err, domain.ErrAccountNotFound), errors.Is(err, domain.ErrAccountNotPinned),
-		errors.Is(err, domain.ErrAccountTLSNotPinned), errors.Is(err, domain.ErrUnsupportedProtocol):
+		errors.Is(err, domain.ErrAccountTLSNotPinned), errors.Is(err, domain.ErrAccountCreator), errors.Is(err, domain.ErrUnsupportedProtocol):
 		return refuse(reasonAccountRefused, err)
 	case err != nil:
 		return nil, fmt.Errorf("%w: checking the account: %v", domain.ErrUnavailable, err)

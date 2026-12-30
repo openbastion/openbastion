@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/celltext"
+	"github.com/openbastion/openbastion/pkg/pgclient/celltext"
 )
 
 // The tokens of an answer (MS-TDS 2.2.7).

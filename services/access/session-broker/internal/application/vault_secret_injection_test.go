@@ -30,6 +30,10 @@ func TestInjectVaultSecretWithStepUp_KeepsGrantAndSecretOutOfGatewayAndBrokerPro
 	if mfa.verifyBinding != want || mfa.consumeBinding != want || mfa.consumedGrant != "opaque-action-grant" {
 		t.Fatalf("MFA verify/consume mismatch: verify=%+v consume=%+v", mfa.verifyBinding, mfa.consumeBinding)
 	}
+	// Neither whose session it is nor its end: the Vault refuses an account that makes one for each session.
+	if vault.last.OperatorID != "" || !vault.last.SessionEndsAt.IsZero() || vault.last.TTL != application.SecretInjectionScopeTTL {
+		t.Fatalf("the scope is asked with %+v", vault.last)
+	}
 	if vault.calls != 1 || vault.lastProxyID != "ssh-proxy" {
 		t.Fatalf("Vault scope not bound to SSH proxy: %+v", vault)
 	}

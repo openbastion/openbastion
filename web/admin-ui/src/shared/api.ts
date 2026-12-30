@@ -200,9 +200,29 @@ export interface Account {
   // A database account (ADR-0237): the database it opens, and whether its sessions may write.
   databaseName?: string;
   databaseMode?: "read_only" | "read_write";
+  // Who its sessions are on the database (ADR-0240): "per_session", an account made for each connection
+  // with the rights of the profile. The number is of those that could not be removed since.
+  databaseIdentity?: "shared" | "per_session";
+  databaseProfile?: string;
+  stuckSessionAccounts?: number;
   // A Kubernetes account (ADR-0238): the cluster it recognises and the container its shell opens in.
   kubernetes?: KubernetesTarget;
 }
+
+// An account the Vault made on a database for one connection of a session (ADR-0240).
+export interface SessionAccount {
+  role: string;
+  sessionId: string;
+  operatorId: string;
+  profile: string;
+  state: "creating" | "active" | "removing" | "removed";
+  sessionEndsAt: string;
+  removingSince?: string;
+  attempts?: number;
+  reason?: string; // why its last removal failed
+}
+
+export interface SessionAccounts { items: SessionAccount[]; totalItems: number; maxPendingRemovals: number }
 
 export interface KubernetesTarget {
   certificateAuthority: string;

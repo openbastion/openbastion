@@ -2644,6 +2644,52 @@ func (g *GatewayServer) handleVaultAccountItem(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	// PUT /vault/accounts/{id}/database-identity makes a PostgreSQL account the creator of one account for
+	// each session (ADR-0240). The Vault asks the target whether it may, and audits before persisting.
+	if accountID, ok := strings.CutSuffix(rest, "/database-identity"); ok {
+		if r.Method != http.MethodPut {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if accountID == "" || strings.Contains(accountID, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		if !g.admitVaultAccountAction(w, id) {
+			return
+		}
+		var body struct {
+			DatabaseIdentity string `json:"databaseIdentity"`
+			DatabaseProfile  string `json:"databaseProfile"`
+		}
+		dec := json.NewDecoder(io.LimitReader(r.Body, 16<<10))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&body); err != nil || body.DatabaseIdentity == "" || body.DatabaseProfile == "" {
+			http.Error(w, "the body requires databaseIdentity, per_session, and databaseProfile", http.StatusBadRequest)
+			return
+		}
+		g.forwardJSON(w, r.Context(), http.MethodPut, g.vaultURL+"/vault/v1/accounts/"+neturl.PathEscape(accountID)+"/database-identity", map[string]any{
+			"databaseIdentity": body.DatabaseIdentity, "databaseProfile": body.DatabaseProfile, "actorRoles": id.Roles, "actorId": id.UserID,
+		})
+		return
+	}
+
+	// GET /vault/accounts/{id}/session-accounts lists the accounts a creator made on its database that are
+	// still there, or may be (ADR-0240). The Vault decides who may read it, by the roles of the token.
+	if accountID, ok := strings.CutSuffix(rest, "/session-accounts"); ok {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if accountID == "" || strings.Contains(accountID, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		q := neturl.Values{"actorRoles": {strings.Join(id.Roles, ",")}}
+		g.forwardPassthrough(w, r, http.MethodGet, g.vaultURL+"/vault/v1/accounts/"+neturl.PathEscape(accountID)+"/session-accounts?"+q.Encode())
+		return
+	}
+
 	// PUT /vault/accounts/{id}/kubernetes-authority pins the authority and the name of the cluster of a
 	// kubernetes account, and .../kubernetes-node-access says whether its container may reach the node
 	// (ADR-0238). The Vault checks both, and audits before persisting.

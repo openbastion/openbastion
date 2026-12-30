@@ -5,6 +5,7 @@ package infrastructure_test
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -1088,11 +1089,67 @@ func TestPostgresStore_DatabaseAccount_RoundTripsAndIsConstrained(t *testing.T) 
 	if err := store.SetDatabaseMode(ctx, uniqueID("none"), domain.DatabaseReadOnly); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("an unknown account: %v", err)
 	}
+	// ADR-0240: the creator of session accounts, and the records of the same user on the same server.
+	same := account(func(a *domain.PrivilegedAccount) {})
+	same.TargetHost = strings.ToUpper(a.TargetHost)
+	pinned, other := account(func(a *domain.PrivilegedAccount) {}), account(func(a *domain.PrivilegedAccount) {})
+	someone := account(func(a *domain.PrivilegedAccount) { a.Username = "someone" })
+	someone.TargetHost = a.TargetHost
+	pin := hex.EncodeToString([]byte(uniqueID("p")))
+	pin = (pin + strings.Repeat("0", 64))[:64]
+	for _, record := range []*domain.PrivilegedAccount{same, pinned, other, someone} {
+		if err := store.Create(ctx, record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{a.ID, pinned.ID} {
+		if err := store.SetTLSPin(ctx, id, pin, "db.internal"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	creators := func(want ...*domain.PrivilegedAccount) {
+		t.Helper()
+		for _, record := range []*domain.PrivilegedAccount{same, pinned, other, someone} {
+			stored, err := store.Get(ctx, record.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := store.IsDatabaseCreator(ctx, stored); err != nil || got != slices.Contains(want, record) {
+				t.Errorf("%s: a creator %v, %v", record.TargetHost, got, err)
+			}
+		}
+	}
+	creators()
+	for _, profile := range []string{"", strings.Repeat("a", 64)} {
+		if err := store.SetDatabasePerSession(ctx, a.ID, profile); err == nil {
+			t.Errorf("the profile %q was stored", profile)
+		}
+	}
+	if err := store.SetDatabasePerSession(ctx, a.ID, "app_ro"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.Get(ctx, a.ID); err != nil || got.DatabaseIdentity != domain.DatabasePerSession || got.DatabaseProfile != "app_ro" {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	if got, err := store.Get(ctx, same.ID); err != nil || got.DatabaseIdentity != domain.DatabaseShared || got.DatabaseProfile != "" {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	creators(same, pinned)
+	if err := store.Disable(ctx, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	creators(same, pinned)
+	if err := store.SetDatabasePerSession(ctx, a.ID, "app_rw"); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("a disabled account: %v", err)
+	}
 	mysql := account(func(a *domain.PrivilegedAccount) {
 		a.Protocol, a.DatabaseName = domain.ProtocolMySQL, strings.Repeat("é", 64)
 	})
 	if err := store.Create(ctx, mysql); err != nil {
 		t.Fatal(err)
+	}
+	if err := store.SetDatabasePerSession(ctx, mysql.ID, "app_ro"); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("a MySQL account became a creator: %v", err)
 	}
 	if err := store.SetTLSPin(ctx, mysql.ID, strings.Repeat("a", 64), "db.internal"); err != nil {
 		t.Fatalf("a MySQL server cannot be pinned: %v", err)

@@ -28,7 +28,7 @@ func (allowAuthz) CheckAccess(context.Context, []string, string, string) (bool, 
 
 type okVault struct{}
 
-func (okVault) AuthorizeScope(context.Context, string, string, string, time.Duration) (string, time.Time, error) {
+func (okVault) AuthorizeScope(context.Context, application.ScopeRequest) (string, time.Time, error) {
 	return "scope", time.Now().Add(time.Minute), nil
 }
 
@@ -186,7 +186,7 @@ func TestConnect_AFailingDependencyIsA503_WithoutItsCause(t *testing.T) {
 // pinlessVault refuses every scope as the Vault does for an account with no pinned host key.
 type pinlessVault struct{}
 
-func (pinlessVault) AuthorizeScope(context.Context, string, string, string, time.Duration) (string, time.Time, error) {
+func (pinlessVault) AuthorizeScope(context.Context, application.ScopeRequest) (string, time.Time, error) {
 	return "", time.Time{}, fmt.Errorf("authorize-scope: %w", domain.ErrAccountNotPinned)
 }
 
@@ -332,6 +332,7 @@ func TestCreateSession_TheAccountIsCheckedFirst_OverHTTP(t *testing.T) {
 	}{
 		"unknown":                   {domain.ErrAccountNotFound, http.StatusNotFound, "privileged account not found"},
 		"unpinned SSH":              {domain.ErrAccountNotPinned, http.StatusConflict, "no pinned host key"},
+		"a creator of accounts":     {domain.ErrAccountCreator, http.StatusConflict, "no session opens with it"},
 		"unpinned graphical target": {domain.ErrAccountTLSNotPinned, http.StatusConflict, "no pinned TLS certificate"},
 		"Vault down":                {fmt.Errorf("Get \"http://10.9.8.4:8081/vault/v1/accounts/acc1\": %s", leak), http.StatusServiceUnavailable, "try again shortly"},
 	} {

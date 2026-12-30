@@ -96,6 +96,13 @@ type AccountRepository interface {
 	SetCommandPolicy(ctx context.Context, id string, policy cmdpolicy.Policy) error
 	// SetDatabaseMode says whether the sessions of a database account may write (ADR-0237).
 	SetDatabaseMode(ctx context.Context, id, mode string) error
+	// SetDatabasePerSession makes id, a PostgreSQL account, the creator of an account for each session,
+	// with the rights of profile (ADR-0240). Nothing makes it shared again.
+	SetDatabasePerSession(ctx context.Context, id, profile string) error
+	// IsDatabaseCreator says whether a creates the accounts of sessions, under its own record or another
+	// one: the same user on the same server, known by its address or its certificate.
+	// A disabled record counts: what its account may do on the target has not changed.
+	IsDatabaseCreator(ctx context.Context, a *PrivilegedAccount) (bool, error)
 	// What changes in the target of a Kubernetes account (ADR-0238). Each touches its own fields only: two
 	// administrators at once never undo each other.
 	SetKubernetesAuthority(ctx context.Context, id, authority, serverName string) error

@@ -10,11 +10,11 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/openbastion/openbastion/pkg/pgclient"
+	"github.com/openbastion/openbastion/pkg/pgclient/pgwire"
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/pkg/workbench"
 	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/engine"
-	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/pgclient"
-	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/pgwire"
 )
 
 // NativeTarget is the target of a native client: engine.NativePostgreSQL.

@@ -6,7 +6,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/celltext"
+	"github.com/openbastion/openbastion/pkg/pgclient/celltext"
 )
 
 // ErrResultTooLarge: the statement gave more than may be kept. Nothing it did is kept.

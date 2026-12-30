@@ -1153,6 +1153,85 @@ func TestHandleVaultAccountItem_TheDatabaseMode(t *testing.T) {
 	}
 }
 
+// ADR-0240: the identity of the sessions is changed by whom the token says, within the same budget.
+func TestHandleVaultAccountItem_TheIdentityOfADatabaseAccount(t *testing.T) {
+	const validToken = "tok-admin"
+	authSrv := newFakeTokenVerifierServer(t, validToken, "user_admin", "admin1", []string{"operator"})
+	defer authSrv.Close()
+	broker := newCapturingSessionBroker(t)
+	defer broker.srv.Close()
+	vault := newCapturingVault(t)
+	defer vault.srv.Close()
+	gw := newTestGateway(t, authSrv.URL, broker.srv.URL, vault.srv.URL, "").
+		WithVaultAccountActionLimiter(application.NewVaultAccountActionLimiter(3, 1))
+	call := func(method, path, token, body string) int {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		gw.Routes().ServeHTTP(rec, req)
+		return rec.Code
+	}
+	const path, body = "/vault/accounts/acc1/database-identity", `{"databaseIdentity":"per_session","databaseProfile":"app_ro"}`
+	for _, tc := range []struct {
+		name, method, path, token, body string
+		want                            int
+	}{
+		{"another method", "POST", path, validToken, body, 405},
+		{"nested path", "PUT", "/vault/accounts/a/b/database-identity", validToken, body, 404},
+		{"unknown token", "PUT", path, "other", body, 401},
+		{"no profile", "PUT", path, validToken, `{"databaseIdentity":"per_session"}`, 400},
+		{"an identity", "PUT", path, validToken, `{"databaseIdentity":"per_session","databaseProfile":"app_ro","actorId":"root"}`, 400},
+	} {
+		if got := call(tc.method, tc.path, tc.token, tc.body); got != tc.want || vault.lastPinPath != "" {
+			t.Errorf("%s: %d, forwarded to %q", tc.name, got, vault.lastPinPath)
+		}
+	}
+	if got := call("PUT", path, validToken, body); got != 200 || vault.lastPinPath != "/vault/v1/accounts/acc1/database-identity" {
+		t.Fatalf("%d, forwarded to %q", got, vault.lastPinPath)
+	}
+	if sent, _ := json.Marshal(vault.lastPin); string(sent) != `{"actorId":"user_admin","actorRoles":["operator"],"databaseIdentity":"per_session","databaseProfile":"app_ro"}` {
+		t.Fatalf("forwarded %s", sent)
+	}
+	if got := call("PUT", path, validToken, body); got != 429 {
+		t.Errorf("beyond the budget of the changes: %d", got)
+	}
+}
+
+// ADR-0240: what a creator made is read with the roles of the token, never those of the request.
+func TestHandleVaultAccountItem_TheSessionAccountsOfACreator(t *testing.T) {
+	const validToken = "tok-admin"
+	authSrv := newFakeTokenVerifierServer(t, validToken, "user_admin", "admin1", []string{"operator", "dba"})
+	defer authSrv.Close()
+	broker := newCapturingSessionBroker(t)
+	defer broker.srv.Close()
+	var asked string
+	vault := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = r.Method + " " + r.URL.String()
+		_, _ = w.Write([]byte(`{"items":[{"role":"ob_1"}],"totalItems":1}`))
+	}))
+	defer vault.Close()
+	gw := newTestGateway(t, authSrv.URL, broker.srv.URL, vault.URL, "")
+	for _, tc := range []struct {
+		method, path, token string
+		want                int
+		asked               string
+	}{
+		{"POST", "/vault/accounts/acc1/session-accounts", validToken, 405, ""},
+		{"GET", "/vault/accounts/a/b/session-accounts", validToken, 404, ""},
+		{"GET", "/vault/accounts/acc1/session-accounts", "other", 401, ""},
+		{"GET", "/vault/accounts/acc1/session-accounts?actorRoles=root", validToken, 200, "GET /vault/v1/accounts/acc1/session-accounts?actorRoles=operator%2Cdba"},
+	} {
+		asked = ""
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		req.Header.Set("Authorization", "Bearer "+tc.token)
+		rec := httptest.NewRecorder()
+		gw.Routes().ServeHTTP(rec, req)
+		if rec.Code != tc.want || asked != tc.asked || (tc.want == 200 && !strings.Contains(rec.Body.String(), `"ob_1"`)) {
+			t.Errorf("%s %s: %d %s, asked %q", tc.method, tc.path, rec.Code, rec.Body, asked)
+		}
+	}
+}
+
 // ADR-0238: the authority of a cluster and the access to its node are changed one at a time, by whom the
 // token says, within the budget of the account changes.
 func TestHandleVaultAccountItem_TheClusterOfAKubernetesAccount(t *testing.T) {

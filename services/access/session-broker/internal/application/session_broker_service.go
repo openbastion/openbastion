@@ -42,7 +42,17 @@ type AuthorizationClient interface {
 // (ADR-0003). This is the invariant enforced at the Go type level, not
 // just in documentation.
 type VaultAuthorizer interface {
-	AuthorizeScope(ctx context.Context, sessionID, accountID, proxyServiceID string, ttl time.Duration) (scopeToken string, expiresAt time.Time, err error)
+	AuthorizeScope(ctx context.Context, request ScopeRequest) (scopeToken string, expiresAt time.Time, err error)
+}
+
+// ScopeRequest is the connection a scope is asked for.
+type ScopeRequest struct {
+	SessionID, AccountID, ProxyServiceID string
+	TTL                                  time.Duration
+	// OperatorID and SessionEndsAt are for an account that makes one for each session (ADR-0240): who it
+	// is made for, and when it must be gone. Without both, the Vault refuses such an account.
+	OperatorID    string
+	SessionEndsAt time.Time
 }
 
 // AuditEmitter is the port to AuditIngestion (proto/audit/v1/audit.proto). Every session
@@ -97,8 +107,8 @@ type AccountLookup interface {
 	// GetCommandPolicy returns the command policy of an SSH or Kubernetes account (ADR-0228). A Vault that does
 	// not say is an error, never "no policy".
 	GetCommandPolicy(ctx context.Context, accountID string) (cmdpolicy.Policy, error)
-	// GetDatabaseIdentity returns the role and the database of a database account: a native client has
-	// to name them (ADR-0139).
+	// GetDatabaseIdentity returns what a native client has to name (ADR-0139): the database, and the role
+	// of the account, or its profile when an account is made for each session (ADR-0240).
 	GetDatabaseIdentity(ctx context.Context, accountID string) (role, database string, err error)
 }
 
@@ -576,7 +586,7 @@ func (s *SessionBrokerService) createSession(ctx context.Context, requestedBy st
 	// than granted — or approved, for a break-glass — to fail at connect (ADR-0043).
 	accountRequiresApproval, accountProtocol, err := s.accounts.CheckAccount(ctx, privilegedAccountID)
 	if err != nil {
-		if !errors.Is(err, domain.ErrAccountNotFound) && !errors.Is(err, domain.ErrAccountNotPinned) && !errors.Is(err, domain.ErrAccountTLSNotPinned) && !errors.Is(err, domain.ErrUnsupportedProtocol) {
+		if !errors.Is(err, domain.ErrAccountNotFound) && !errors.Is(err, domain.ErrAccountNotPinned) && !errors.Is(err, domain.ErrAccountTLSNotPinned) && !errors.Is(err, domain.ErrAccountCreator) && !errors.Is(err, domain.ErrUnsupportedProtocol) {
 			return nil, fmt.Errorf("%w: checking the account: %w", domain.ErrUnavailable, err)
 		}
 		sess.Status = domain.StatusDenied
@@ -1192,7 +1202,8 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 		}
 	}
 
-	scopeToken, _, err := s.vault.AuthorizeScope(ctx, sess.ID, sess.PrivilegedAccountID, proxyServiceID, ttl)
+	scopeToken, _, err := s.vault.AuthorizeScope(ctx, ScopeRequest{SessionID: sess.ID, AccountID: sess.PrivilegedAccountID, ProxyServiceID: proxyServiceID, TTL: ttl,
+		OperatorID: sess.Holder(), SessionEndsAt: sess.ExpiresAt})
 	if err != nil {
 		return "", "", "", time.Time{}, fmt.Errorf("authorizing vault scope: %w", err)
 	}

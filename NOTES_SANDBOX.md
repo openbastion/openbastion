@@ -8703,3 +8703,53 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Installations existantes** : rien ne change sans nom. Le nommage est décrit dans `docs/deployment/several-clients.md` ; garder le même `COMPOSE_PROJECT_NAME`, sinon Compose crée des volumes vides.
 - **Non éprouvé ici** : la pile Compose nommée n'a pas démarré sur cette machine (pas d'accès aux modules depuis BuildKit). Deux des tests Compose de la CI en démarrent maintenant une, enregistrement vidéo compris.
 - **Limites** : dans l'ADR et le modèle de menace. Sur une même machine, l'administrateur voit tous les clients ; un fichier de secrets recopié en entier emporte aussi le nom.
+
+## 29 décembre 2026 — Le créateur des comptes de session est contrôlé, et n'est donné à personne (ADR-0240 a)
+
+- **Livré**, incrément (a) : `PUT /vault/accounts/{id}/database-identity` fait d'un compte PostgreSQL le créateur des comptes de session, après avoir interrogé la base. Éteint par défaut (`DATABASE_PER_SESSION_ACCOUNTS`). **Rien n'est encore créé** : un compte ainsi réglé n'ouvre aucune session.
+- **Le créateur est refusé partout** : sous son enregistrement ou un autre du même utilisateur sur le même serveur, et pour un scope émis avant le changement.
+- **Prouvé sur PostgreSQL 16.16** : 29 paires de créateur et de profil, dont trois acceptées ; mot de passe, certificat, nom ou adresse refusés. Puis par processus réels sous mTLS (`TestDatabaseIdentity_TheCreatorIsCheckedThenNeverGiven`).
+- **Trouvé par ce parcours, corrigé** : l'opérateur refusé lisait « service indisponible ». Il lit maintenant la cause, et l'administrateur aussi, car la Gateway tait le texte de toute réponse 5xx.
+- **Mutations** : 53. Quatre avaient d'abord survécu : trois par manque de tests, ajoutés, et une sur un contrôle inutile, retiré. Les 52 qui restent sont tuées.
+- **Déplacé** : le client PostgreSQL du Database Proxy est maintenant `pkg/pgclient`, partagé avec le Vault.
+- **Migration 025** : deux colonnes, rejouable ; les comptes existants ne changent pas.
+- **Choix renversables et limites** : dans l'ADR. Non éprouvé : un vrai PostgreSQL 15.
+- **Reste** : création et suppression (b), raccord (c), écrans et guide (d).
+
+## 30 décembre 2026 — Un terminal de pod coupé dès son ouverture dit pourquoi (ADR-0238 a, correction)
+
+- **Trouvé par la CI** (`TestKubernetesTerminal_ACutByTheGatewayStillSaysWhy`, rouge par intermittence) : une session terminée pendant que la Gateway accusait l'ouverture du terminal fermait la connexion du navigateur sans raison. Rien ne passait de plus ; seule la cause manquait à l'opérateur.
+- **Corrigé** : l'accusé s'écrit sous le même délai que le relais, qui laisse au proxy le temps de donner sa raison.
+- **Mesuré**, sous `-race` et huit processus à la fois : 9 échecs sur 120 avant, 0 sur 120 après.
+
+## 30 décembre 2026 — Le Vault crée le compte de la session, puis le supprime (ADR-0240 b)
+
+- **Livré**, incrément (b) : à l'échange du scope, le Vault crée sur la base un compte `ob_…` pour cette seule session ; à la fin, il coupe ses connexions, donne ses objets au profil, supprime le compte et vérifie son absence. Éteint par défaut. **Le Broker ne le demande pas encore** : un compte `per_session` n'ouvre toujours aucune session.
+- **Prouvé par processus réels sous mTLS et un vrai PostgreSQL 16** (`TestSessionAccounts_AcrossCrashesOfTheVault`) : Vault tué pendant la création, juste après, pendant la suppression et juste après ; cible coupée puis revenue ; fin jamais annoncée ; audit arrêté ; mot de passe changé par l'opérateur ; deux sessions isolées ; compte d'une autre installation signalé et laissé en place. Les mots de passe de session sont absents des journaux de la cible, du Vault et de l'audit, et de la base.
+- **Mesuré** : une ouverture attend son compte 28 ms en médiane, 33 ms au plus sur 20, tout sur la même machine.
+- **Mutations** : 30. Une avait d'abord survécu par manque d'un test, ajouté (le compte de session ne peut pas redonner le profil) ; toutes sont tuées.
+- **Migration 026** : la table `vault_session_accounts` et trois colonnes sur les scopes, rejouable. Contrat : deux champs ajoutés à `AuthorizeScope`. Nouvelle alerte : `vault.database_account_stuck`. Aucune dépendance nouvelle.
+- **Choix renversables et limites** : dans l'ADR.
+- **Reste** : raccord du Broker et du Database Proxy (c), écrans et guide (d).
+
+## 30 décembre 2026 — Une session PostgreSQL s'ouvre avec un compte créé pour elle (ADR-0240 c)
+
+- **Livré**, incrément (c) : un compte `per_session` ouvre maintenant des sessions, dans le workbench et par un client natif. Chaque connexion a son compte `ob_…`, supprimé à la fin de la session. Éteint par défaut.
+- **Prouvé de bout en bout**, de l'API publique à un vrai PostgreSQL 16, par processus réels sous mTLS (`TestSessionAccounts_AcrossTheWholePlatform`) : deux sessions isolées, lecture seule respectée, `psql` par le nom du profil, créateur et compte tiré au sort refusés comme noms, compte impossible à créer dit à l'opérateur, et mot de passe changé par l'opérateur puis connexion directe, coupée à la fin de la session. L'audit mène du compte à la personne ; aucun secret dans les journaux.
+- **Un créateur est refusé dès `POST /sessions`**, donc avant toute approbation ; le refus au scope reste.
+- **Borne ajoutée** : 50 comptes par session, connexions fermées comprises, tenue aussi sous demandes simultanées.
+- **Mutations** : 31. Deux avaient d'abord survécu par manque de tests, ajoutés ; toutes sont tuées.
+- **Contrats**, par ajout seulement : `client_user` dans `FetchCredentialResponse`, `sessionRefusal` sur un compte, trois codes de fin du workbench. Aucune migration, aucune dépendance.
+- **Compose** : l'option est le fichier `docker-compose.database-accounts.yml`. Son rendu a été vérifié ; la pile n'a pas démarré avec lui.
+- **Choix renversables et limites** : dans l'ADR.
+- **Reste** : écrans et guide (d).
+
+## 30 décembre 2026 — Les comptes de session se règlent et se suivent dans l'Admin UI (ADR-0240 d)
+
+- **Livré**, incrément (d), le dernier de l'ADR : bouton **Un compte par session** (profil, script des deux rôles à relire, confirmation d'un réglage sans retour, refus de la base expliqué), bouton **Comptes de session** (comptes encore sur la base, session, opérateur, cause d'une suppression en échec), et le guide d'administration.
+- **Route ajoutée** : `GET /vault/accounts/{id}/session-accounts`, réservée à qui peut régler le créateur. La liste des comptes privilégiés porte le nombre de suppressions en échec. Contrats par ajout seulement ; aucune migration, aucune dépendance.
+- **Prouvé dans Chromium** par processus réels sous mTLS et un vrai PostgreSQL 16 (`TestSessionAccounts_InTheAdminUI`) : le script de la page, exécuté tel quel, rend acceptable un compte que la base refusait ; une suppression bloquée par un objet d'une autre base est montrée avec sa cause, puis se termine seule. Rien à redire pour axe sur les deux fenêtres, à 1 400 et 400 pixels.
+- **Trouvé par ce parcours, corrigé** : la première version de la liste était un tableau plus large que sa fenêtre, en gris trop clair.
+- **Constaté, non corrigé** : le gris des textes d'aide (`text-fg-tertiary`, 2,56:1 sur blanc) est sous le seuil de 4,5:1 dans toute l'Admin UI. Les deux nouvelles fenêtres ne l'emploient pas.
+- **Mutations** : 37, toutes tuées. Une avait d'abord survécu parce qu'un test regardait la page avant son chargement ; il attend maintenant.
+- **Choix renversables et limites** : dans l'ADR.

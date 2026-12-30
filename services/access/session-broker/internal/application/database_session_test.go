@@ -98,8 +98,9 @@ func connectWorkbench(t *testing.T, database string) {
 	if len(proxy.told) != 8 || proxy.told[0] != sess.ID || proxy.told[1] != "alice" || proxy.told[2] != database || proxy.calls != 0 {
 		t.Fatalf("told %v, %d other calls", proxy.told, proxy.calls)
 	}
-	if vault.lastProxyID != "database-proxy" {
-		t.Fatalf("the scope is for %q", vault.lastProxyID)
+	// The Vault is told whose session it is, and when it ends: it may make an account for it (ADR-0240).
+	if vault.last.OperatorID != "alice" || !vault.last.SessionEndsAt.Equal(sess.ExpiresAt) || vault.last.SessionID != sess.ID || vault.last.AccountID != "acc1" || vault.last.ProxyServiceID != "database-proxy" {
+		t.Fatalf("the scope is asked with %+v", vault.last)
 	}
 }
 

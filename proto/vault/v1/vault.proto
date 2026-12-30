@@ -34,6 +34,7 @@ service VaultAccountAdmin {
   rpc RotateSecret(RotateSecretRequest) returns (RotateSecretResponse);
   rpc SetHostKey(SetHostKeyRequest) returns (SetHostKeyResponse);   // épingle ou ré-épingle la clé SSH (ADR-0039), audité avant
   rpc SetDatabaseMode(SetDatabaseModeRequest) returns (SetDatabaseModeResponse); // ce que les sessions d'un compte de base peuvent faire (ADR-0237), audité avant
+  rpc SetDatabaseIdentity(SetDatabaseIdentityRequest) returns (SetDatabaseIdentityResponse); // un compte créé pour chaque session (ADR-0240) ; la cible est interrogée, puis l'audit
   rpc SetKubernetesAuthority(SetKubernetesAuthorityRequest) returns (SetKubernetesAuthorityResponse); // autorité et nom du cluster (ADR-0238), audité avant
   rpc SetKubernetesNodeAccess(SetKubernetesNodeAccessRequest) returns (SetKubernetesNodeAccessResponse); // conteneurs qui atteignent leur nœud (ADR-0238), audité avant
   rpc SetTLSPin(SetTLSPinRequest) returns (SetTLSPinResponse);       // épingle ou ré-épingle le certificat TLS et le nom de cible (ADR-0071), audité avant
@@ -47,6 +48,9 @@ message AuthorizeScopeRequest {
   string privileged_account_id = 3;
   string proxy_service_id = 4;     // identité mTLS du proxy autorisé à échanger ce scope
   google.protobuf.Timestamp expires_at = 5;
+  // Exigés pour un compte qui en crée un par session (ADR-0240) ; ignorés pour tout autre.
+  string operator_id = 6;          // à qui est la session
+  google.protobuf.Timestamp session_ends_at = 7; // quand elle finit : le compte créé ne lui survit pas
 }
 
 message AuthorizeScopeResponse {
@@ -79,6 +83,7 @@ message FetchCredentialResponse {
   string database_name = 12;       // la base qu'un compte postgresql, mysql, redis, mongodb ou sqlserver ouvre (ADR-0237) ; vide pour tout autre
   string database_mode = 13;       // "read_only" ou "read_write" : ce que la session peut y faire
   KubernetesTarget kubernetes = 14; // compte "kubernetes" seulement (ADR-0238)
+  string client_user = 15;         // le nom qu'un client natif donne quand target_user a été créé pour sa session (ADR-0240) : le profil ; vide : target_user
 }
 
 // La seule chose qu'une session d'un compte "kubernetes" ouvre, et comment son cluster se prouve (ADR-0238).
@@ -141,6 +146,8 @@ message PrivilegedAccount {
   KubernetesTarget kubernetes = 20;   // compte "kubernetes" (ADR-0238)
   google.protobuf.Timestamp rotation_unconfirmed_since = 21; // résultat de la dernière rotation inconnu depuis (ADR-0127)
   string owner = 22;                  // qui répond du compte ; affiché seulement (ADR-0127)
+  string database_identity = 23;      // compte de base : "shared" | "per_session" (ADR-0240)
+  string database_profile = 24;       // "per_session" : le rôle dont chaque compte créé reçoit les droits
 }
 
 message SetHostKeyRequest {
@@ -168,6 +175,18 @@ message SetDatabaseModeRequest {
 
 message SetDatabaseModeResponse {
   string database_mode = 1;
+}
+
+message SetDatabaseIdentityRequest {
+  openbastion.common.v1.RequestContext context = 1;
+  string account_id = 2;
+  string database_identity = 3;      // "per_session" ; un compte ne redevient jamais "shared"
+  string database_profile = 4;       // un rôle PostgreSQL sans connexion, administré par le compte
+}
+
+message SetDatabaseIdentityResponse {
+  string database_identity = 1;
+  string database_profile = 2;
 }
 
 message SetKubernetesAuthorityRequest {

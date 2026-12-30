@@ -141,6 +141,16 @@ describe("the workbench of a session", () => {
     expect(w.queries()).toEqual(["SELECT 1"]);
   });
 
+  it("says why the account of a session is not there", async () => {
+    for (const [code, says] of [["session_account_failed", /n'a pas pu être créé/], ["session_accounts_pending", /restent à supprimer/], ["session_accounts_limit", /a ouvert trop de connexions/]] as const) {
+      const w = start(() => null);
+      await screen.findByRole("button", { name: /customers/ });
+      act(() => { w.sockets[0].onmessage!.call(w.sockets[0] as WebSocket, { data: JSON.stringify({ type: "end", code }) } as MessageEvent); });
+      expect(await screen.findByText(says)).toBeTruthy();
+      w.unmount();
+    }
+  });
+
   it("opens four connections at most, and closes them all on leaving", async () => {
     const w = start(() => null);
     await waitFor(() => expect(w.sockets).toHaveLength(1));

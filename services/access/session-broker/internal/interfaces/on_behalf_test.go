@@ -74,6 +74,7 @@ func TestOnBehalfOverHTTP(t *testing.T) {
 		"without their right":    {authz: denyAction("session:create"), code: 403, says: `"code":"beneficiary_not_eligible"`, neverIts: "right"},
 		"directory down":         {users: directorySays{err: errors.New("dial tcp 10.0.0.4")}, code: 503, says: `"code":"unavailable"`, neverIts: "10.0.0.4"},
 		"no such account":        {account: accountSays{err: domain.ErrAccountNotFound}, code: 404, says: `"code":"account_not_found"`},
+		"a creator":              {account: accountSays{err: domain.ErrAccountCreator}, code: 409, says: `"code":"account_conflict"`},
 		"not pinned":             {account: accountSays{err: domain.ErrAccountNotPinned}, code: 409, says: `"code":"account_conflict"`},
 		"the caller approves":    {account: accountSays{approval: true}, manager: "u_admin", code: 409, says: `"code":"approver_is_initiator"`},
 		"nobody approves":        {account: accountSays{approval: true}, code: 409, says: `"code":"no_approver"`},

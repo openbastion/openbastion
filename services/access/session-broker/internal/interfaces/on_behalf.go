@@ -100,6 +100,7 @@ func onBehalfError(err error) (status int, code, message string) {
 		{domain.ErrProtocolMismatch, http.StatusConflict, codeAccountConflict},
 		{domain.ErrAccountNotPinned, http.StatusConflict, codeAccountConflict},
 		{domain.ErrAccountTLSNotPinned, http.StatusConflict, codeAccountConflict},
+		{domain.ErrAccountCreator, http.StatusConflict, codeAccountConflict},
 	} {
 		if errors.Is(err, known.err) {
 			return known.status, known.code, known.err.Error()

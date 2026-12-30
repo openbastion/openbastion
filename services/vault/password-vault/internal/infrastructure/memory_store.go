@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,6 +24,7 @@ type InMemoryStore struct {
 	accounts map[string]*domain.PrivilegedAccount
 	secrets  map[string][]*domain.SecretVersion // accountID -> versions, append-only order
 	scopes   map[string]*domain.ScopeGrant
+	made     map[string]*sessionAccount // by role
 }
 
 func NewInMemoryStore() *InMemoryStore {
@@ -30,6 +32,7 @@ func NewInMemoryStore() *InMemoryStore {
 		accounts: map[string]*domain.PrivilegedAccount{},
 		secrets:  map[string][]*domain.SecretVersion{},
 		scopes:   map[string]*domain.ScopeGrant{},
+		made:     map[string]*sessionAccount{},
 	}
 }
 
@@ -66,6 +69,9 @@ func copyAccount(a *domain.PrivilegedAccount) *domain.PrivilegedAccount {
 	}
 	if cp.DatabaseMode == "" {
 		cp.DatabaseMode = domain.DatabaseReadOnly // the default of the column
+	}
+	if cp.DatabaseIdentity == "" {
+		cp.DatabaseIdentity = domain.DatabaseShared
 	}
 	cp.Kubernetes = a.Kubernetes.Clone()
 	return &cp
@@ -220,6 +226,31 @@ func (s *InMemoryStore) SetDatabaseMode(ctx context.Context, id, mode string) er
 	}
 	a.DatabaseMode = mode
 	return nil
+}
+
+// SetDatabasePerSession is domain.AccountRepository.SetDatabasePerSession.
+func (s *InMemoryStore) SetDatabasePerSession(ctx context.Context, id, profile string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, ok := s.accounts[id]
+	if !ok || a.DisabledAt != nil || a.Protocol != domain.ProtocolPostgreSQL {
+		return domain.ErrNotFound
+	}
+	a.DatabaseIdentity, a.DatabaseProfile = domain.DatabasePerSession, profile
+	return nil
+}
+
+// IsDatabaseCreator is domain.AccountRepository.IsDatabaseCreator.
+func (s *InMemoryStore) IsDatabaseCreator(ctx context.Context, a *domain.PrivilegedAccount) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, other := range s.accounts {
+		if other.DatabaseIdentity == domain.DatabasePerSession && other.Username == a.Username &&
+			(strings.EqualFold(other.TargetHost, a.TargetHost) || (a.TLSCertificateSHA256 != "" && other.TLSCertificateSHA256 == a.TLSCertificateSHA256)) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // SetKubernetesAuthority is domain.AccountRepository.SetKubernetesAuthority.

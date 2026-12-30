@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"crypto/x509"
 	"database/sql"
 	"log"
 	"os"
@@ -63,6 +64,7 @@ func runService() {
 	var accounts domain.AccountRepository
 	var secrets domain.SecretRepository
 	var scopes domain.ScopeRepository
+	var made domain.SessionAccountRepository
 
 	if dsn != "" {
 		ctx := context.Background()
@@ -76,11 +78,11 @@ func runService() {
 		}
 		poolDB, poolConfig = db, config
 		store := infrastructure.NewPostgresStore(db)
-		accounts, secrets, scopes = store, store, store
+		accounts, secrets, scopes, made = store, store, store, store
 		log.Printf("password-vault: using PostgreSQL at %s", redactDSN(dsn))
 	} else {
 		store := infrastructure.NewInMemoryStore()
-		accounts, secrets, scopes = store, store, store
+		accounts, secrets, scopes, made = store, store, store, store
 		log.Printf("password-vault: DATABASE_URL not set, using in-memory storage (dev/test only)")
 	}
 
@@ -107,6 +109,15 @@ func runService() {
 	log.Printf("password-vault: target addresses: exceptions %s (TARGET_ALLOWED_CIDRS), also refused %s (TARGET_DENIED_CIDRS)", targetPolicy.Allowed(), targetPolicy.Denied())
 	audit := &infrastructure.AuditHTTPClient{BaseURL: auditService.BaseURL, Client: auditService.Client}
 	svc.WithRotation(infrastructure.SSHTargetChanger{Policy: targetPolicy}, audit)
+	if roots := databaseRoots(); roots != nil {
+		svc.WithPerSessionAccounts(infrastructure.PostgresCreators{Roots: roots, Policy: targetPolicy, Unknown: made.UnknownSessionRoles}, made)
+		go removeSessionAccounts(svc)
+		log.Print("password-vault: DATABASE_PER_SESSION_ACCOUNTS=true: a PostgreSQL account can create one account for each session (ADR-0240)")
+	} else if left, err := made.CountSessionAccounts(context.Background()); err != nil {
+		log.Fatalf("password-vault: the session accounts left on the databases could not be read: %v", err)
+	} else if left > 0 {
+		log.Printf("password-vault: ALERT %d session account(s) are written down and may still exist on the databases: with DATABASE_PER_SESSION_ACCOUNTS off, nothing removes them (ADR-0240)", left)
+	}
 	go targetPolicy.Announce(context.Background(), func(ctx context.Context, details map[string]string) error {
 		return audit.EmitEventWithDetails(ctx, "", "vault.target_policy_loaded", "service", "password-vault", details, true)
 	}, func(format string, args ...any) { log.Printf("password-vault: "+format, args...) })
@@ -188,6 +199,27 @@ func redactDSN(dsn string) string {
 // discarded when it was generated, so it identifies no machine.
 const demoHostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC+pXuNMSq8lVqUNZ0A+gFlXPmbP+09vCp5Y/mHuzYpS"
 
+// databaseRoots are the authorities of the databases where the Vault creates accounts for sessions
+// (ADR-0240); nil, the default: it creates none. The system's authorities are never used.
+func databaseRoots() *x509.CertPool {
+	switch v := os.Getenv("DATABASE_PER_SESSION_ACCOUNTS"); v {
+	case "", "false":
+		return nil
+	case "true":
+	default:
+		log.Fatalf("password-vault: DATABASE_PER_SESSION_ACCOUNTS is true or false, got %q", v)
+	}
+	pem, err := os.ReadFile(os.Getenv("TARGET_TLS_ROOTS_FILE"))
+	if err != nil {
+		log.Fatalf("password-vault: DATABASE_PER_SESSION_ACCOUNTS needs TARGET_TLS_ROOTS_FILE, the PEM authorities of the databases: %v", err)
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(pem) {
+		log.Fatal("password-vault: TARGET_TLS_ROOTS_FILE contains no usable PEM certificate")
+	}
+	return roots
+}
+
 func boundedIntEnv(name string, def, min, max int) int {
 	v := os.Getenv(name)
 	if v == "" {
@@ -198,6 +230,22 @@ func boundedIntEnv(name string, def, min, max int) int {
 		log.Fatalf("password-vault: %s must be a number between %d and %d, got %q", name, min, max, v)
 	}
 	return n
+}
+
+// sessionAccountSweep is how often what is left to remove is looked at: one indexed query when nothing is.
+const sessionAccountSweep = 10 * time.Second
+
+// removeSessionAccounts removes the accounts of sessions whose removal is due (ADR-0240).
+func removeSessionAccounts(svc *application.VaultService) {
+	for ; ; time.Sleep(sessionAccountSweep) {
+		removed, failed, err := svc.RemoveDueSessionAccounts(context.Background())
+		if removed > 0 || failed > 0 {
+			log.Printf("password-vault: accounts of past sessions: %d removed, %d still to be", removed, failed)
+		}
+		if err != nil {
+			log.Printf("password-vault: the accounts of past sessions could not be read: %v", err)
+		}
+	}
 }
 
 // rotateEvery runs one sweep of scheduled rotations every interval, each bounded in time.

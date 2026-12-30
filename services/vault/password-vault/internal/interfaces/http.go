@@ -179,6 +179,12 @@ func (s *HTTPServer) handleRotateAfterUse(w http.ResponseWriter, r *http.Request
 	if req.EndedAt != nil {
 		endedAt = *req.EndedAt
 	}
+	// The same notice, told until it is recorded, ends the account made for the session (ADR-0240).
+	if err := s.svc.EndDatabaseSession(r.Context(), req.SessionID); err != nil {
+		log.Printf("password-vault: the end of session %s could not be recorded: %v", req.SessionID, err)
+		http.Error(w, "the end of the session could not be recorded, tell it again", http.StatusServiceUnavailable)
+		return
+	}
 	res, err := s.svc.RotateAfterUse(r.Context(), req.AccountID, endedAt)
 	if errors.Is(err, domain.ErrNotFound) {
 		http.Error(w, "account not found", http.StatusNotFound)
@@ -204,6 +210,8 @@ func writeAdminError(w http.ResponseWriter, what string, err error) {
 		msg = "account not found"
 	case errors.Is(err, domain.ErrAlreadyExists):
 		msg = domain.ErrAlreadyExists.Error()
+	case errors.Is(err, application.ErrCreatorUnreached):
+		msg = application.ErrCreatorUnreached.Error() // why is in this log
 	case errors.Is(err, application.ErrAuditUnavailable):
 		msg = application.ErrAuditUnavailable.Error()
 	case errors.Is(err, application.ErrAccessDenied),
@@ -215,7 +223,7 @@ func writeAdminError(w http.ResponseWriter, what string, err error) {
 		errors.Is(err, application.ErrRotationRefused), errors.Is(err, application.ErrRotationUnverified),
 		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, domain.ErrInvalidShadowPolicy), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH), errors.Is(err, application.ErrNoShell),
 		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, application.ErrKerberosNeedsName), errors.Is(err, sshtunnel.ErrInvalidPolicy), errors.Is(err, cmdpolicy.ErrInvalidPolicy), errors.Is(err, judge.ErrInvalidTrial),
-		errors.Is(err, domain.ErrInvalidDatabaseName), errors.Is(err, domain.ErrInvalidDatabaseMode), errors.Is(err, application.ErrNotDatabase),
+		errors.Is(err, domain.ErrInvalidDatabaseName), errors.Is(err, domain.ErrInvalidDatabaseMode), errors.Is(err, application.ErrNotDatabase), errors.Is(err, domain.ErrInvalidDatabaseProfile), errors.Is(err, application.ErrPerSessionEngine), errors.Is(err, application.ErrPerSessionOff), errors.As(err, new(*application.CreatorRefused)),
 		errors.Is(err, kubetarget.ErrInvalid), errors.Is(err, kubetarget.ErrInvalidToken), errors.Is(err, application.ErrBadClusterAddress), errors.Is(err, application.ErrNotKubernetes), errors.Is(err, domain.ErrBadOwner):
 		msg = err.Error()
 	default:
@@ -239,7 +247,8 @@ func adminErrorStatus(err error) int {
 	case errors.Is(err, domain.ErrNotFound):
 		return http.StatusNotFound
 	case errors.Is(err, application.ErrNoReconciliation), errors.Is(err, domain.ErrRotationInProgress), errors.Is(err, application.ErrNoHostKey), errors.Is(err, application.ErrNoTLSPin),
-		errors.Is(err, application.ErrKerberosNeedsName), errors.Is(err, application.ErrNoStoredSecret), errors.Is(err, domain.ErrReconcilesOthers):
+		errors.Is(err, application.ErrKerberosNeedsName), errors.Is(err, application.ErrNoStoredSecret), errors.Is(err, domain.ErrReconcilesOthers), errors.As(err, new(*application.CreatorRefused)),
+		errors.Is(err, application.ErrPerSessionOff), errors.Is(err, application.ErrCreatorUnreached): // a 5xx would reach the administrator without its text
 		return http.StatusConflict
 	case errors.Is(err, application.ErrRotationRefused), errors.Is(err, application.ErrRotationUnverified):
 		return http.StatusBadGateway
@@ -252,7 +261,7 @@ func adminErrorStatus(err error) int {
 	case errors.Is(err, application.ErrBadSSHAuthentication), errors.Is(err, application.ErrErasureNotConfirmed), errors.Is(err, sshcert.ErrAccountID), errors.Is(err, application.ErrBadHostKey), errors.Is(err, application.ErrBadTLSPin), errors.Is(err, application.ErrBadTargetDomain), errors.Is(err, application.ErrUnsupportedProtocol), errors.Is(err, application.ErrBadRotationInterval),
 		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, domain.ErrInvalidShadowPolicy), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH), errors.Is(err, application.ErrNoShell),
 		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, sshtunnel.ErrInvalidPolicy), errors.Is(err, cmdpolicy.ErrInvalidPolicy), errors.Is(err, judge.ErrInvalidTrial),
-		errors.Is(err, domain.ErrInvalidDatabaseName), errors.Is(err, domain.ErrInvalidDatabaseMode), errors.Is(err, application.ErrNotDatabase),
+		errors.Is(err, domain.ErrInvalidDatabaseName), errors.Is(err, domain.ErrInvalidDatabaseMode), errors.Is(err, application.ErrNotDatabase), errors.Is(err, domain.ErrInvalidDatabaseProfile), errors.Is(err, application.ErrPerSessionEngine),
 		errors.Is(err, kubetarget.ErrInvalid), errors.Is(err, kubetarget.ErrInvalidToken), errors.Is(err, application.ErrBadClusterAddress), errors.Is(err, application.ErrNotKubernetes), errors.Is(err, domain.ErrBadOwner):
 		return http.StatusBadRequest
 	case errors.Is(err, application.ErrAccessDenied):
@@ -268,6 +277,9 @@ type authorizeScopeRequest struct {
 	PrivilegedAccountID string `json:"privileged_account_id"`
 	ProxyServiceID      string `json:"proxy_service_id"`
 	TTLSeconds          int    `json:"ttl_seconds"`
+	// For an account that makes one for each session (ADR-0240): whose it is, and when it ends.
+	OperatorID    string     `json:"operator_id,omitempty"`
+	SessionEndsAt *time.Time `json:"session_ends_at,omitempty"`
 }
 
 type authorizeScopeResponse struct {
@@ -281,8 +293,12 @@ func (s *HTTPServer) handleAuthorizeScope(w http.ResponseWriter, r *http.Request
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	ttl := time.Duration(req.TTLSeconds) * time.Second
-	token, expiresAt, err := s.svc.AuthorizeScope(r.Context(), req.SessionID, req.PrivilegedAccountID, req.ProxyServiceID, ttl)
+	scope := application.ScopeRequest{SessionID: req.SessionID, AccountID: req.PrivilegedAccountID, ProxyServiceID: req.ProxyServiceID,
+		TTL: time.Duration(req.TTLSeconds) * time.Second, OperatorID: req.OperatorID}
+	if req.SessionEndsAt != nil {
+		scope.SessionEndsAt = *req.SessionEndsAt
+	}
+	token, expiresAt, err := s.svc.AuthorizeSessionScope(r.Context(), scope)
 	if err != nil {
 		// The refusal says its reason by a stable code (ADR-0042): the Broker tells the operator
 		// what to do from the code, never from this text.
@@ -292,6 +308,14 @@ func (s *HTTPServer) handleAuthorizeScope(w http.ResponseWriter, r *http.Request
 		}
 		if errors.Is(err, application.ErrNoTLSPin) {
 			writeRefusal(w, http.StatusConflict, RefusalNoPinnedTLSPin, err.Error()) // pin the graphical target first (ADR-0071)
+			return
+		}
+		if code := sessionAccountRefusal(err); code != "" {
+			writeRefusal(w, http.StatusConflict, code, err.Error())
+			return
+		}
+		if errors.Is(err, application.ErrCreatorNeverGiven) {
+			writeRefusal(w, http.StatusConflict, RefusalCreator, err.Error())
 			return
 		}
 		writeRefusal(w, http.StatusForbidden, RefusalRefused, err.Error())
@@ -318,9 +342,11 @@ type fetchCredentialResponse struct {
 	CredentialType     string `json:"credential_type"`
 	CredentialMaterial []byte `json:"credential_material"`
 	// The target identity for the secret: SSH host key or graphical TLS pin/name (ADR-0039, ADR-0071).
-	TargetHost           string `json:"target_host"`
-	HostKey              string `json:"host_key"`
-	TargetUser           string `json:"target_user"`
+	TargetHost string `json:"target_host"`
+	HostKey    string `json:"host_key"`
+	TargetUser string `json:"target_user"`
+	// ClientUser: what a native client calls itself, when target_user was made for its session (ADR-0240).
+	ClientUser           string `json:"client_user,omitempty"`
 	TLSCertificateSHA256 string `json:"tls_certificate_sha256"`
 	TargetDomain         string `json:"target_domain"`
 	// The account's realm and KDCs (ADR-0100): set, the session authenticates with Kerberos alone,
@@ -368,7 +394,12 @@ func (s *HTTPServer) handleFetchCredential(w http.ResponseWriter, r *http.Reques
 		}
 		if errors.Is(err, application.ErrSSHAuthorityUnavailable) || errors.Is(err, application.ErrAuditUnavailable) {
 			log.Printf("password-vault: fetch-credential: %v", err)
-			http.Error(w, "no certificate could be delivered: try again shortly", http.StatusServiceUnavailable)
+			http.Error(w, "nothing could be delivered: try again shortly", http.StatusServiceUnavailable)
+			return
+		}
+		if code := sessionAccountRefusal(err); code != "" {
+			log.Printf("password-vault: fetch-credential: %v", err)
+			writeRefusal(w, http.StatusConflict, code, "no account could be created for the session: the log of the Vault says why")
 			return
 		}
 		if errors.Is(err, application.ErrSSHPublicKeyRequired) {
@@ -382,7 +413,7 @@ func (s *HTTPServer) handleFetchCredential(w http.ResponseWriter, r *http.Reques
 		http.Error(w, err.Error(), status)
 		return
 	}
-	response := fetchCredentialResponse{CredentialType: d.Type, CredentialMaterial: d.Material, TargetHost: d.TargetHost, HostKey: d.HostKey, TargetUser: d.TargetUser, TLSCertificateSHA256: d.TLSCertificateSHA256, TargetDomain: d.TargetDomain}
+	response := fetchCredentialResponse{CredentialType: d.Type, CredentialMaterial: d.Material, TargetHost: d.TargetHost, HostKey: d.HostKey, TargetUser: d.TargetUser, ClientUser: d.ClientUser, TLSCertificateSHA256: d.TLSCertificateSHA256, TargetDomain: d.TargetDomain}
 	if d.DatabaseName != "" {
 		response.DatabaseName, response.DatabaseMode = d.DatabaseName, d.DatabaseMode
 	}
@@ -452,6 +483,15 @@ type accountResponse struct {
 	// DatabaseName and DatabaseMode of an account that opens a database (ADR-0237); absent: it opens none.
 	DatabaseName string `json:"databaseName,omitempty"`
 	DatabaseMode string `json:"databaseMode,omitempty"`
+	// DatabaseIdentity: who its sessions are on the target, and the profile they get (ADR-0240).
+	DatabaseIdentity string `json:"databaseIdentity,omitempty"`
+	DatabaseProfile  string `json:"databaseProfile,omitempty"`
+	// SessionRefusal: no session opens with the account, and why, a refusal code of authorize-scope
+	// (ADR-0240). Said of one account, not in a list; absent: nothing is known against it.
+	SessionRefusal string `json:"sessionRefusal,omitempty"`
+	// StuckSessionAccounts: how many accounts of past sessions could not be removed from the database
+	// (ADR-0240). Said in a list only; absent: none.
+	StuckSessionAccounts int `json:"stuckSessionAccounts,omitempty"`
 	// Kubernetes: the cluster and the container of a kubernetes account (ADR-0238); absent: another protocol.
 	Kubernetes *kubetarget.Target `json:"kubernetes,omitempty"`
 }
@@ -479,6 +519,7 @@ func (s *HTTPServer) toAccountResponse(a *domain.PrivilegedAccount) accountRespo
 	}
 	if domain.IsDatabase(a.Protocol) {
 		out.DatabaseName, out.DatabaseMode = a.DatabaseName, a.DatabaseMode
+		out.DatabaseIdentity, out.DatabaseProfile = a.DatabaseIdentity, a.DatabaseProfile
 	}
 	return out
 }
@@ -515,6 +556,14 @@ func (s *HTTPServer) handleAccountItem(w http.ResponseWriter, r *http.Request) {
 	}
 	if accountID, ok := strings.CutSuffix(id, "/command-policy"); ok {
 		s.handleSetCommandPolicy(w, r, accountID)
+		return
+	}
+	if accountID, ok := strings.CutSuffix(id, "/database-identity"); ok {
+		s.handleSetDatabaseIdentity(w, r, accountID)
+		return
+	}
+	if accountID, ok := strings.CutSuffix(id, "/session-accounts"); ok {
+		s.handleSessionAccounts(w, r, accountID)
 		return
 	}
 	if accountID, ok := strings.CutSuffix(id, "/database-mode"); ok {
@@ -557,7 +606,16 @@ func (s *HTTPServer) handleAccountItem(w http.ResponseWriter, r *http.Request) {
 			writeAdminError(w, "reading account "+id, err)
 			return
 		}
-		writeJSON(w, s.toAccountResponse(account))
+		out := s.toAccountResponse(account)
+		refused, err := s.svc.OpensNoSession(r.Context(), account)
+		if err != nil {
+			writeAdminError(w, "reading account "+id, err)
+			return
+		}
+		if refused {
+			out.SessionRefusal = RefusalCreator
+		}
+		writeJSON(w, out)
 
 	case http.MethodDelete:
 		// actorRoles travels in the query string, not a JSON body — a
@@ -609,9 +667,16 @@ func (s *HTTPServer) handleListAccounts(w http.ResponseWriter, r *http.Request) 
 	// the one requested: a request with no parameters is page 1, size 20.
 	page, pageSize = application.ClampPage(page, pageSize)
 
+	stuck, err := s.svc.StuckRemovals(r.Context(), accounts)
+	if err != nil {
+		writeAdminError(w, "listing accounts", err)
+		return
+	}
 	items := make([]accountResponse, 0, len(accounts))
 	for _, a := range accounts {
-		items = append(items, s.toAccountResponse(a))
+		item := s.toAccountResponse(a)
+		item.StuckSessionAccounts = stuck[a.ID]
+		items = append(items, item)
 	}
 	writeJSON(w, listAccountsResponse{Items: items, Page: page, PageSize: pageSize, TotalItems: totalItems})
 }
@@ -879,6 +944,68 @@ func (s *HTTPServer) handleSetDatabaseMode(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, map[string]string{"databaseMode": req.DatabaseMode})
 }
 
+// -- PUT /vault/v1/accounts/{id}/database-identity (ADR-0240) -----------------------
+
+type setDatabaseIdentityRequest struct {
+	DatabaseIdentity string   `json:"databaseIdentity"`
+	DatabaseProfile  string   `json:"databaseProfile"`
+	ActorRoles       []string `json:"actorRoles"`
+	ActorID          string   `json:"actorId"`
+}
+
+func (s *HTTPServer) handleSetDatabaseIdentity(w http.ResponseWriter, r *http.Request, accountID string) {
+	if r.Method != http.MethodPut {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req setDatabaseIdentityRequest
+	dec := json.NewDecoder(io.LimitReader(r.Body, 16<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil || req.DatabaseIdentity != domain.DatabasePerSession {
+		http.Error(w, "the body requires databaseIdentity, per_session, and databaseProfile; an account is not made shared again", http.StatusBadRequest)
+		return
+	}
+	if err := s.svc.SetDatabasePerSession(r.Context(), req.ActorID, req.ActorRoles, accountID, req.DatabaseProfile); err != nil {
+		writeAdminError(w, "setting the database identity of account "+accountID, err)
+		return
+	}
+	writeJSON(w, map[string]string{"databaseIdentity": domain.DatabasePerSession, "databaseProfile": req.DatabaseProfile})
+}
+
+// -- GET /vault/v1/accounts/{id}/session-accounts (ADR-0240) ------------------------
+
+type sessionAccountResponse struct {
+	Role       string `json:"role"`
+	SessionID  string `json:"sessionId"`
+	OperatorID string `json:"operatorId"`
+	Profile    string `json:"profile"`
+	State      string `json:"state"`
+	// SessionEndsAt is when the session ends at the latest.
+	SessionEndsAt time.Time  `json:"sessionEndsAt"`
+	RemovingSince *time.Time `json:"removingSince,omitempty"`
+	Attempts      int        `json:"attempts,omitempty"`
+	// Reason of the last removal that failed: a closed code, never the text of the database.
+	Reason string `json:"reason,omitempty"`
+}
+
+func (s *HTTPServer) handleSessionAccounts(w http.ResponseWriter, r *http.Request, accountID string) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	made, total, err := s.svc.SessionAccountsOf(r.Context(), splitCommaList(r.URL.Query().Get("actorRoles")), accountID)
+	if err != nil {
+		writeAdminError(w, "listing the session accounts of account "+accountID, err)
+		return
+	}
+	items := make([]sessionAccountResponse, 0, len(made))
+	for _, a := range made {
+		items = append(items, sessionAccountResponse{Role: a.Role, SessionID: a.SessionID, OperatorID: a.OperatorID, Profile: a.Profile, State: string(a.State),
+			SessionEndsAt: a.EndsAt, RemovingSince: a.RemovingSince, Attempts: a.Attempts, Reason: a.LastError})
+	}
+	writeJSON(w, map[string]any{"items": items, "totalItems": total, "maxPendingRemovals": domain.MaxPendingRemovals})
+}
+
 // -- PUT /vault/v1/accounts/{id}/kubernetes-authority and /kubernetes-node-access (ADR-0238) --
 
 type setKubernetesAuthorityRequest struct {
@@ -1129,10 +1256,30 @@ func (s *HTTPServer) handleSetKerberos(w http.ResponseWriter, r *http.Request, a
 const (
 	RefusalNoPinnedHostKey = "no_pinned_host_key"
 	RefusalNoPinnedTLSPin  = "no_pinned_tls_pin"
+	RefusalCreator         = "creator_never_given" // ADR-0240
 	RefusalRefused         = "refused"
 	// Of fetch-credential (ADR-0226): the account has no stored secret, only certificates.
 	RefusalSSHPublicKeyRequired = "ssh_public_key_required"
+	// Of fetch-credential, for an account that makes one for each session (ADR-0240).
+	RefusalSessionAccountFailed  = "session_account_failed"
+	RefusalSessionAccountPending = "session_accounts_pending" // too many could not be removed
+	RefusalSessionAccountLimit   = "session_accounts_limit"   // one session opened too many connections
+	RefusalSessionEnded          = "session_ended"
 )
+
+func sessionAccountRefusal(err error) string {
+	switch {
+	case errors.Is(err, domain.ErrTooManyRemovals):
+		return RefusalSessionAccountPending
+	case errors.Is(err, domain.ErrTooManySessionAccounts):
+		return RefusalSessionAccountLimit
+	case errors.Is(err, domain.ErrSessionEnded):
+		return RefusalSessionEnded
+	case errors.Is(err, application.ErrSessionAccount):
+		return RefusalSessionAccountFailed
+	}
+	return ""
+}
 
 // writeRefusal answers status with {"code": code, "error": message}.
 func writeRefusal(w http.ResponseWriter, status int, code, message string) {

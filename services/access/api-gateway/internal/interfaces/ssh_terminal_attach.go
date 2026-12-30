@@ -250,7 +250,14 @@ func (g *GatewayServer) handleSSHTerminalAttach(w http.ResponseWriter, r *http.R
 		return
 	}
 	ack, _ := json.Marshal(terminalAttachAck{Type: "attached", Protocol: protocol, Channel: channel, AttachID: attach.AttachID})
-	if err := client.Write(sessionCtx, websocket.MessageText, ack); err != nil {
+	relayCtx := sessionCtx
+	if kubernetes {
+		// From the acknowledgement on: a write whose context ends cuts the browser before it is told why.
+		var stop func()
+		relayCtx, stop = untilTheProxySaysWhy(sessionCtx, client)
+		defer stop()
+	}
+	if err := client.Write(relayCtx, websocket.MessageText, ack); err != nil {
 		return
 	}
 	if channel == "sftp" {
@@ -261,7 +268,7 @@ func (g *GatewayServer) handleSSHTerminalAttach(w http.ResponseWriter, r *http.R
 		upstream.SetReadLimit(terminalstream.MaxFrameBytes)
 	}
 	if kubernetes {
-		relayKubernetesTerminal(sessionCtx, client, upstream)
+		relayKubernetesTerminal(relayCtx, sessionCtx, client, upstream)
 	} else if channel == "sftp" {
 		_ = relaySSHSFTPWebSockets(sessionCtx, client, upstream) // SFTP payloads are opaque binary protocol data.
 	} else {
@@ -381,10 +388,9 @@ const kubernetesEndWait = time.Second
 
 // relayKubernetesTerminal carries the terminal of a pod until either side or the session ends. A session
 // ended through this Gateway is cut here while the proxy still writes its reason: nothing typed nor shown
-// crosses any more, and the browser is told that reason, not only that its connection is lost.
-func relayKubernetesTerminal(session context.Context, client, upstream *websocket.Conn) {
-	ctx, stop := untilTheProxySaysWhy(session, client)
-	defer stop()
+// crosses any more, and the browser is told that reason, not only that its connection is lost. ctx is
+// session's untilTheProxySaysWhy.
+func relayKubernetesTerminal(ctx, session context.Context, client, upstream *websocket.Conn) {
 	_ = relayTerminalWebSockets(ctx, session, client, upstream, func(err error) { closeWithKubernetesEnd(client, err) })
 }
 

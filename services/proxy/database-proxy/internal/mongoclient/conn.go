@@ -22,8 +22,8 @@ import (
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 
-	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/celltext"
-	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/pgwire/scram"
+	"github.com/openbastion/openbastion/pkg/pgclient/celltext"
+	"github.com/openbastion/openbastion/pkg/pgclient/pgwire/scram"
 )
 
 var (
