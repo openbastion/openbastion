@@ -43,6 +43,7 @@ var capabilityCatalogue = []struct {
 	{"accounts.kerberos", []capabilityCheck{{"vault:account-admin:", "vault:account:kerberos", true}}},                           // ADR-0100
 	{"accounts.sshAuthentication", []capabilityCheck{{"vault:account-admin:", "vault:account:ssh-authentication", true}}},        // ADR-0226
 	{"accounts.databaseMode", []capabilityCheck{{"vault:account-admin:", "vault:account:database-mode", true}}},                  // ADR-0237
+	{"accounts.databaseIdentity", []capabilityCheck{{"vault:account-admin:", "vault:account:database-identity", true}}},          // ADR-0240
 	{"accounts.kubernetesNodeAccess", []capabilityCheck{{"vault:account-admin:", "vault:account:kubernetes-node-access", true}}}, // ADR-0238
 	// Authorization (requirePolicyAdmin).
 	{"policies.create", []capabilityCheck{{"authz:policy-admin", "authz:policy:create", false}}},

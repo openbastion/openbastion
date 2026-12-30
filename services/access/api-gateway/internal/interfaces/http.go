@@ -2674,6 +2674,22 @@ func (g *GatewayServer) handleVaultAccountItem(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	// GET /vault/accounts/{id}/session-accounts lists the accounts a creator made on its database that are
+	// still there, or may be (ADR-0240). The Vault decides who may read it, by the roles of the token.
+	if accountID, ok := strings.CutSuffix(rest, "/session-accounts"); ok {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if accountID == "" || strings.Contains(accountID, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		q := neturl.Values{"actorRoles": {strings.Join(id.Roles, ",")}}
+		g.forwardPassthrough(w, r, http.MethodGet, g.vaultURL+"/vault/v1/accounts/"+neturl.PathEscape(accountID)+"/session-accounts?"+q.Encode())
+		return
+	}
+
 	// PUT /vault/accounts/{id}/kubernetes-authority pins the authority and the name of the cluster of a
 	// kubernetes account, and .../kubernetes-node-access says whether its container may reach the node
 	// (ADR-0238). The Vault checks both, and audits before persisting.

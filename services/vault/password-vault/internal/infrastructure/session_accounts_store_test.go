@@ -128,7 +128,43 @@ func sessionAccountStore(t *testing.T, store sessionStore, db *sql.DB) {
 	if taken.Load() != 1 {
 		t.Errorf("taken %d times", taken.Load())
 	}
+	// What is listed: those that could not be removed first, then by the end of their session, and no
+	// account of another creator; the total beside, whatever the limit.
+	if stuck, err := store.StuckSessionAccounts(ctx, []string{account}); err != nil || len(stuck) != 0 {
+		t.Errorf("stuck before any failure: %v, %v", stuck, err)
+	}
 	check(store.RemovalFailed(ctx, role, "unreachable", 0, true))
+	stranger := uniqueID("acc")
+	check(store.Create(ctx, &domain.PrivilegedAccount{ID: stranger, Name: stranger, Username: "other", TargetHost: "db:5432", Protocol: "postgresql", DatabaseName: "sales", RotationPolicy: domain.RotationManual}))
+	listed := uniqueID("s")
+	soon, err := reserve(scope(listed), listed, later.Add(-time.Minute))
+	check(err)
+	last, err := reserve(scope(listed), listed, later.Add(time.Minute))
+	check(err)
+	apart := newRole()
+	check(store.ReserveSessionAccount(ctx, scope(listed), &domain.SessionAccount{Role: apart, AccountID: stranger, SessionID: listed, OperatorID: "bob", Profile: "app", EndsAt: later}))
+	made, total, err := store.ListSessionAccounts(ctx, account, 100)
+	if err != nil || total != 3 || len(made) != 3 || made[0].Role != role || made[1].Role != soon || made[2].Role != last {
+		t.Fatalf("listed %v of %d, %v", made, total, err)
+	}
+	if a := made[0]; a.LastError != "unreachable" || a.Attempts != 1 || a.RemovingSince == nil || a.OperatorID != "alice" || a.SessionID != one || a.State != domain.SessionAccountRemoving {
+		t.Errorf("the first says %+v", a)
+	}
+	if a := made[1]; a.State != domain.SessionAccountCreating || a.RemovingSince != nil || !a.EndsAt.Equal(later.Add(-time.Minute).Truncate(time.Microsecond)) && !a.EndsAt.Equal(later.Add(-time.Minute)) {
+		t.Errorf("the second says %+v", a)
+	}
+	if made, total, err := store.ListSessionAccounts(ctx, account, 1); err != nil || total != 3 || len(made) != 1 || made[0].Role != role {
+		t.Errorf("one asked for: %v of %d, %v", made, total, err)
+	}
+	if stuck, err := store.StuckSessionAccounts(ctx, []string{account, stranger}); err != nil || len(stuck) != 1 || stuck[account] != 1 {
+		t.Errorf("stuck %v, %v", stuck, err)
+	}
+	if stuck, err := store.StuckSessionAccounts(ctx, []string{stranger}); err != nil || len(stuck) != 0 {
+		t.Errorf("stuck of another: %v, %v", stuck, err)
+	}
+	for _, r := range []string{soon, last, apart} {
+		check(store.ForgetSessionAccount(ctx, r))
+	}
 	a, err := store.ClaimSessionAccount(ctx, role)
 	if err != nil || a == nil || a.Attempts != 2 || a.LastError != "unreachable" || a.AlertedAt == nil {
 		t.Fatalf("the second time: %+v, %v", a, err)

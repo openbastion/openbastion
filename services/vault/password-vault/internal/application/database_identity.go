@@ -146,8 +146,6 @@ func (s *VaultService) checkCreator(ctx context.Context, actorID string, a *doma
 	return fmt.Errorf("%w: %w", ErrCreatorUnreached, err)
 }
 
-// refuseCreator is asked before the secret of a goes anywhere: a creator is given to nobody, neither
-// under its own record nor under another one of the same user on the same server (ADR-0240 §6).
 // OpensNoSession says whether no session can open with a, whoever asks: so that a request is refused
 // before anybody approves it. The scope is refused all the same.
 func (s *VaultService) OpensNoSession(ctx context.Context, a *domain.PrivilegedAccount) (bool, error) {
@@ -161,6 +159,42 @@ func (s *VaultService) OpensNoSession(ctx context.Context, a *domain.PrivilegedA
 	return false, err
 }
 
+// maxListedSessionAccounts bounds what one answer names; the total is said beside.
+const maxListedSessionAccounts = 200
+
+// SessionAccountsOf says what accountID made on its database and is still written down, and how many in
+// all (ADR-0240 §13). Whoever may make a creator of the account may read it, once it is disabled too:
+// what it made may still be there.
+func (s *VaultService) SessionAccountsOf(ctx context.Context, actorRoles []string, accountID string) ([]*domain.SessionAccount, int, error) {
+	if s.made == nil {
+		return nil, 0, ErrPerSessionOff
+	}
+	if err := s.requireAdminAccess(ctx, actorRoles, accountID, DatabaseIdentityAction); err != nil {
+		return nil, 0, err
+	}
+	if _, err := s.accounts.Get(ctx, accountID); err != nil {
+		return nil, 0, err
+	}
+	return s.made.ListSessionAccounts(ctx, accountID, maxListedSessionAccounts)
+}
+
+// StuckRemovals is how many accounts of past sessions could not be removed, for each of accounts that
+// has some. The caller was allowed to list them.
+func (s *VaultService) StuckRemovals(ctx context.Context, accounts []*domain.PrivilegedAccount) (map[string]int, error) {
+	var creators []string
+	for _, a := range accounts {
+		if a.DatabaseIdentity == domain.DatabasePerSession {
+			creators = append(creators, a.ID)
+		}
+	}
+	if s.made == nil || len(creators) == 0 {
+		return nil, nil
+	}
+	return s.made.StuckSessionAccounts(ctx, creators)
+}
+
+// refuseCreator is asked before the secret of a goes anywhere: a creator is given to nobody, neither
+// under its own record nor under another one of the same user on the same server (ADR-0240 §6).
 func (s *VaultService) refuseCreator(ctx context.Context, a *domain.PrivilegedAccount) error {
 	if a.Protocol != domain.ProtocolPostgreSQL {
 		return nil

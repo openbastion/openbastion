@@ -103,19 +103,23 @@ func (s *PostgresStore) DueSessionAccounts(ctx context.Context, limit int) ([]st
 
 // ClaimSessionAccount is domain.SessionAccountRepository.ClaimSessionAccount.
 func (s *PostgresStore) ClaimSessionAccount(ctx context.Context, role string) (*domain.SessionAccount, error) {
-	var a domain.SessionAccount
-	var since, alerted sql.NullTime
-	err := s.db.QueryRowContext(ctx, `UPDATE vault_session_accounts
+	a, err := scanSessionAccount(s.db.QueryRowContext(ctx, `UPDATE vault_session_accounts
 		SET state = CASE state WHEN 'removed' THEN state ELSE 'removing' END, removing_since = COALESCE(removing_since, now()),
 		    attempts = attempts + 1, next_attempt_at = now() + $2 * interval '1 second'
 		WHERE role = $1 AND next_attempt_at <= now()
-		RETURNING role, account_id, session_id, operator_id, profile, state, ends_at, removing_since, attempts, last_error, alerted_at`,
-		role, seconds(domain.SessionAccountLease)).
-		Scan(&a.Role, &a.AccountID, &a.SessionID, &a.OperatorID, &a.Profile, &a.State, &a.EndsAt, &since, &a.Attempts, &a.LastError, &alerted)
+		RETURNING `+sessionAccountColumns, role, seconds(domain.SessionAccountLease)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
-	if err != nil {
+	return a, err
+}
+
+const sessionAccountColumns = `role, account_id, session_id, operator_id, profile, state, ends_at, removing_since, attempts, last_error, alerted_at`
+
+func scanSessionAccount(row interface{ Scan(...any) error }, more ...any) (*domain.SessionAccount, error) {
+	var a domain.SessionAccount
+	var since, alerted sql.NullTime
+	if err := row.Scan(append([]any{&a.Role, &a.AccountID, &a.SessionID, &a.OperatorID, &a.Profile, &a.State, &a.EndsAt, &since, &a.Attempts, &a.LastError, &alerted}, more...)...); err != nil {
 		return nil, err
 	}
 	if since.Valid {
@@ -125,6 +129,44 @@ func (s *PostgresStore) ClaimSessionAccount(ctx context.Context, role string) (*
 		a.AlertedAt = &alerted.Time
 	}
 	return &a, nil
+}
+
+// ListSessionAccounts is domain.SessionAccountRepository.ListSessionAccounts.
+func (s *PostgresStore) ListSessionAccounts(ctx context.Context, accountID string, limit int) (made []*domain.SessionAccount, total int, err error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+sessionAccountColumns+`, count(*) OVER () FROM vault_session_accounts WHERE account_id = $1
+		ORDER BY (state = 'removing' AND last_error <> '') DESC, ends_at, role LIMIT $2`, accountID, limit)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		a, err := scanSessionAccount(rows, &total)
+		if err != nil {
+			return nil, 0, err
+		}
+		made = append(made, a)
+	}
+	return made, total, rows.Err()
+}
+
+// StuckSessionAccounts is domain.SessionAccountRepository.StuckSessionAccounts.
+func (s *PostgresStore) StuckSessionAccounts(ctx context.Context, accountIDs []string) (map[string]int, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT account_id, count(*) FROM vault_session_accounts
+		WHERE account_id = ANY($1) AND state = 'removing' AND last_error <> '' GROUP BY account_id`, pq.Array(accountIDs))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	stuck := map[string]int{}
+	for rows.Next() {
+		var id string
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		stuck[id] = n
+	}
+	return stuck, rows.Err()
 }
 
 // RemovalFailed is domain.SessionAccountRepository.RemovalFailed.
