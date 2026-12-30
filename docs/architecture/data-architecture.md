@@ -760,6 +760,28 @@ CREATE TABLE IF NOT EXISTS saml_logins (
 
 Ni la réponse du fournisseur ni ses groupes ne sont gardés. Une ligne jamais reprise est effacée une heure après sa fin, à la connexion SAML suivante.
 
+La migration `027` ajoute SCIM (ADR-0244) : les personnes qu'un fournisseur annonce, qui ne sont pas des comptes, et l'empreinte de ses secrets.
+
+```sql
+CREATE TABLE IF NOT EXISTS scim_persons (
+    id TEXT PRIMARY KEY, provider TEXT NOT NULL,
+    external_id TEXT NOT NULL,        -- ce que le fournisseur signe de la personne ; unique par fournisseur
+    user_name TEXT NOT NULL,          -- unique par fournisseur, sans casse, hors personnes supprimées
+    display_name TEXT NOT NULL, active BOOLEAN NOT NULL,
+    created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ,
+    deleted_at TIMESTAMPTZ            -- la marque d'une personne supprimée : elle reste refusée
+);
+CREATE TABLE IF NOT EXISTS scim_tokens (
+    id TEXT PRIMARY KEY, provider TEXT NOT NULL,
+    token_hash BYTEA NOT NULL UNIQUE, -- SHA-256 du secret, jamais le secret
+    created_at TIMESTAMPTZ, expires_at TIMESTAMPTZ, revoked_at TIMESTAMPTZ,
+    expiry_told BOOLEAN NOT NULL      -- l'alerte des 30 jours est partie
+);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS announced_id TEXT NOT NULL DEFAULT ''; -- l'external_id signé à la dernière connexion
+```
+
+Un compte est relié à une personne par `announced_id`, posé à la connexion ; tant qu'il est vide, par `external_subject`. Un changement de personne et une connexion du même fournisseur s'excluent (verrou consultatif `scim:<fournisseur>`).
+
 Un compte OIDC a `password_hash` vide (la connexion locale le refuse) et s'appelle `oidc:<sub>`.
 
 ### Second facteur (ADR-0062)
@@ -1021,6 +1043,7 @@ Les tables déjà livrées sont conservées ici comme référence du schéma ré
 | `policies_conditional` | Authorization | Politiques `allow` avec des conditions d'horaire, de réseau ou de second facteur (ADR-0236 §17) |
 | `policies_withdrawn` | Authorization | Politiques retirées, avec l'auteur, la date et le motif ; aucune décision ne la lit (ADR-0231 §8) |
 | `directory_resyncs` | Authentication | Échéance de la relecture de chaque annuaire, et échec déjà signalé (ADR-0229 §12) |
+| `scim_persons`, `scim_tokens` | Authentication | Personnes annoncées par un fournisseur, et empreinte de ses secrets SCIM (ADR-0244) |
 | `user_activation_codes` | Authentication | Empreinte du code d'activation d'un compte local, 24 h, une fois (ADR-0229 §8) |
 | `approval_hierarchy_state`, `approver_hierarchy`, `workflow_requests`, `workflow_approvals`, `workflow_audit_outbox` | Workflow Service | Hiérarchie N+1, snapshot immuable, décisions optimistes, expiration et outbox d'audit (ADR-0138) |
 | `notification_log` | Notification Service | Traçabilité des envois Slack/Teams/email |

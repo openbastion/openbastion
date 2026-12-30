@@ -372,6 +372,8 @@ var notMirrored = map[string]string{
 	"authentication/idClaims":                              "the claims of an OIDC identity token: the provider's format (ADR-0035)",
 	"audit-service/anchorLine":                             "a line of the anchor file (ADR-0028), not a message",
 	"audit-service/archiveLine":                            "a line of an archive file (ADR-0032), not a message",
+	"authentication/SCIMConfig":                            "the scim member of an entry of IDENTITY_PROVIDERS_FILE (ADR-0244): a configuration file, not a message",
+	"authentication/scimTokenResponse":                     "corps HTTP/JSON interne des secrets SCIM (ADR-0244), rendu à openbastion-cli seul et décrit dans docs/api/grpc/README.md, « SCIM » ; pas de RPC Protobuf ajouté ; porte le secret une fois, à sa création",
 	"authentication/SAMLEntryConfig":                       "an entry of IDENTITY_PROVIDERS_FILE (ADR-0243): a configuration file, not a message",
 	"authentication/OIDCEntryConfig":                       "an entry of IDENTITY_PROVIDERS_FILE (ADR-0076): a configuration file, not a message",
 	"authentication/DirectoryEntryConfig":                  "idem",

@@ -89,6 +89,28 @@ func TestEntra_AValidTokenOfTheDeclaredTenant_NamesItsSubjectAndGroups(t *testin
 	}
 }
 
+// ADR-0244: Entra ID announces a person by their oid, which their sub, one per application, is not.
+func TestEntra_ThePersonAnnouncedIsTheOid(t *testing.T) {
+	f := newFakeIdP(t)
+	p, _, err := entraProvider(t, f, tenantA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		oid  any
+		want string
+	}{"an oid": {"6e2f", "6e2f"}, "none": {nil, ""}} {
+		claims := entraClaims(tenantA)
+		if c.oid != nil {
+			claims["oid"] = c.oid
+		}
+		id, err := p.VerifyIDToken(context.Background(), f.sign(t, jwt.SigningMethodRS256, "rsa-1", f.rsaKey, claims), "n1")
+		if err != nil || id.AnnouncedID != c.want || id.Subject != "subject-1" {
+			t.Errorf("%s: %+v %v", name, id, err)
+		}
+	}
+}
+
 func TestEntra_ATokenWithoutTheDeclaredTenant_IsRefused(t *testing.T) {
 	f := newFakeIdP(t)
 	p, _, err := entraProvider(t, f, tenantA)

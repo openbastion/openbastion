@@ -28,7 +28,7 @@ Le backlog est organisé en trois axes. Les risques de sécurité sont distingu�
 
 | Sujet | État | Prochaine action |
 |---|---|---|
-| **ADR-0244 — SCIM** | Accepté le 30 décembre 2026. | (a) personnes, (b) groupes, (c) l'écran. |
+| **ADR-0244 — SCIM** | Accepté le 30 décembre 2026 ; **(a) livré** le même jour : personnes, secret, coupure, connexion refusée. | (b) groupes, rôles réduits et garde de masse ; (c) l'écran et le guide Entra ID et Okta. |
 | **SAML avec Entra ID et AD FS** | ADR-0243 est livré et essayé avec Keycloak seulement ; le guide d'Entra ID et d'AD FS est écrit d'après leur documentation, sans essai. L'orientation par domaine (ADR-0180) ne couvre pas SAML. | Un essai avec un vrai tenant et un vrai AD FS, qui demandent l'infrastructure de l'utilisateur. |
 | **Fournisseurs d'identité par fichier, avec Helm** | Lu dans le chart le 30 décembre 2026, non reproduit : il monte `IDENTITY_PROVIDERS_FILE`, mais pas les fichiers que celui-ci nomme (tables de rôles, secrets, certificats SAML). Une seule source, par les variables `OIDC_*` ou `LDAP_*`, n'est pas concernée. | Monter ces fichiers depuis un ConfigMap et un Secret, et le prouver sur k3s. |
 | **Secrets Manager (ADR-0005)** | Mis de côté par le propriétaire le 30 décembre 2026, au profit de SAML et SCIM. Aucun ADR ni code. | À décider avant de reprendre : par où une application lit son secret, et comment elle prouve qui elle est. |

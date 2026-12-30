@@ -103,6 +103,21 @@ func TestAlerts_AStaleDirectoryIsPushed_OnAuthenticationsWordOnly(t *testing.T) 
 	}
 }
 
+// ADR-0244: a SCIM secret about to end pages the on-call, on Authentication's word only.
+func TestAlerts_ASCIMSecretAboutToEndIsPushed_OnAuthenticationsWordOnly(t *testing.T) {
+	ctx := context.Background()
+	rec := &alertRecorder{}
+	svc := application.NewAuditService(infrastructure.NewInMemoryStore()).WithAlertNotifier(rec, false)
+	for _, emitter := range []string{mtls.APIGateway, "", mtls.Authentication} {
+		if _, err := svc.EmitEventAs(ctx, emitter, "", "auth.scim_token_expiring", "identity_provider", "corp", true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := rec.got(); len(got) != 1 || got[0].Emitter != mtls.Authentication {
+		t.Fatalf("pushed: %+v, want Authentication's alone", got)
+	}
+}
+
 func TestAlerts_WithoutInternalTLSNoEmitterIsNamed_AndTheAlertIsPushedOnlyIfAllowed(t *testing.T) {
 	ctx := context.Background()
 	rec := &alertRecorder{}

@@ -36,6 +36,20 @@ func CallerRules() []mtls.Rule {
 		{Method: http.MethodPost, Path: "/auth/v1/saml/start", Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPost, Path: "/auth/v1/saml/response", Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPost, Path: "/auth/v1/saml/finish", Callers: []string{mtls.APIGateway}},
+		// SCIM (ADR-0244): the Gateway forwards it, and the provider's secret opens it; the secrets are
+		// the operator's.
+		{Method: http.MethodGet, Path: "/auth/v1/scim/v2/ServiceProviderConfig", Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodGet, Path: "/auth/v1/scim/v2/ResourceTypes", Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodGet, Path: "/auth/v1/scim/v2/Schemas", Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodGet, Path: "/auth/v1/scim/v2/Users", Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodPost, Path: "/auth/v1/scim/v2/Users", Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodGet, Path: "/auth/v1/scim/v2/Users/{id}", Template: true, Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodPut, Path: "/auth/v1/scim/v2/Users/{id}", Template: true, Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodPatch, Path: "/auth/v1/scim/v2/Users/{id}", Template: true, Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodDelete, Path: "/auth/v1/scim/v2/Users/{id}", Template: true, Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodGet, Path: "/auth/v1/scim-tokens", Callers: []string{mtls.AdminCLI}},
+		{Method: http.MethodPost, Path: "/auth/v1/scim-tokens", Callers: []string{mtls.AdminCLI}},
+		{Method: http.MethodPost, Path: "/auth/v1/scim-tokens/revoke", Callers: []string{mtls.AdminCLI}},
 		// Directory login (ADR-0061): the Gateway forwards it, and asks whether it is on.
 		{Method: http.MethodGet, Path: "/auth/v1/ldap", Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPost, Path: "/auth/v1/ldap/login", Callers: []string{mtls.APIGateway}},

@@ -44,6 +44,7 @@ Le Gateway applique cinq limites, de natures différentes. **Aucune n'a de valeu
 | `PUT /vault/accounts/{id}/approval` (ADR-0067) | l'**utilisateur** vérifié — seau distinct des actions de session | `VAULT_ACCOUNT_ACTION_BURST` : rafale, de 1 à 1000 (défaut **10**) ; `VAULT_ACCOUNT_ACTION_RATE_PER_MINUTE` : débit soutenu, de 1 à 600 (défaut **6**) | Chaque tentative de modification coûte un jeton avant la lecture du corps et l'appel du Vault. Une tentative refusée ici n'atteint pas le Vault et n'écrit aucun événement. |
 | Requêtes authentifiées | l'**adresse du client** (voir plus bas) | `CLIENT_REQUEST_BURST` : rafale, de 1 à 10000 (défaut **60**) ; `CLIENT_REQUEST_RATE_PER_MINUTE` : de 1 à 6000 (défaut **60**) | Comptée avant même que le jeton soit regardé. Les défauts sont ce que le Gateway faisait déjà. |
 | `/auth/login` | l'**adresse du client** (voir plus bas) | `CLIENT_LOGIN_BURST` : rafale, de 1 à 100 (défaut **5**) ; `CLIENT_LOGIN_RATE_PER_MINUTE` : de 1 à 60 (défaut **1**) | Protection contre la force brute ; volontairement stricte. Les défauts sont ce que le Gateway faisait déjà : rien n'est relâché tant que vous ne le demandez pas **par son nom**. |
+| `/scim/v2/` (ADR-0244) | l'**adresse du client** | `SCIM_REQUEST_BURST` : rafale, de 1 à 10000 (défaut **100**) ; `SCIM_REQUEST_RATE_PER_MINUTE` : de 1 à 60000 (défaut **1500**) | Comptée avant que le secret soit regardé, et à part : un fournisseur qui annonce toute une entreprise n'entame pas le budget des autres. Au-delà, `429` avec `Retry-After`. |
 
 Une valeur invalide de l'une de ces dix variables (texte, `0`, négatif, hors bornes) est une erreur fatale au démarrage qui **nomme la variable**. Au démarrage, le Gateway écrit ce qu'il applique réellement, une ligne par budget ; ce sont les lignes à relire après un changement de configuration. Les budgets par utilisateur se règlent **séparément**.
 
@@ -326,6 +327,10 @@ L'Authentication Service peut laisser un annuaire vérifier le mot de passe de s
 ## Fournisseur SAML 2.0 (ADR-0243)
 
 La liste `saml` de `IDENTITY_PROVIDERS_FILE`. Aucune nouvelle variable. Chaque entrée nomme un fichier de certificat (`certificate_file`). **Le chart Helm ne monte pas encore les fichiers que nomme `IDENTITY_PROVIDERS_FILE`** : ni ce certificat, ni la table des rôles d'une entrée, ni un `client_secret_file`. L'Authentication Service n'appelle jamais le fournisseur ; seul le navigateur doit le joindre. Voir [`identity-providers.md`](../administration/identity-providers.md#un-fournisseur-saml-20-adr-0243).
+
+## SCIM (ADR-0244)
+
+`"scim": {}` dans une entrée `oidc` ou `saml` de `IDENTITY_PROVIDERS_FILE` ouvre `/scim/v2/` à ce fournisseur. Les variables `OIDC_*` ne le permettent pas. La Gateway a un budget à part (`SCIM_REQUEST_BURST`, `SCIM_REQUEST_RATE_PER_MINUTE`, plus haut). Le secret se crée par la CLI, jamais par un fichier. Le fournisseur appelle la Gateway : elle doit lui être joignable en HTTPS, au moins sur `/scim/v2/`. Voir [`identity-providers.md`](../administration/identity-providers.md#recevoir-les-départs-par-scim-adr-0244).
 
 ## Microsoft Entra ID (ADR-0079)
 

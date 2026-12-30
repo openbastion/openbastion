@@ -177,6 +177,11 @@ const (
 	MaxClientRequestBurst             = 10000
 	DefaultClientRequestRatePerMinute = 60
 	MaxClientRequestRatePerMinute     = 6000
+	// A provider announces a whole company at its first synchronization (ADR-0244).
+	DefaultSCIMBurst         = 100
+	MaxSCIMBurst             = 10000
+	DefaultSCIMRatePerMinute = 1500
+	MaxSCIMRatePerMinute     = 60000
 )
 
 // perMinuteLimiter is a bucket of `burst` tokens that gets `perMinute` back every
@@ -223,6 +228,12 @@ func NewLoginLimiter(burst, perMinute int) *RateLimiter {
 // minute (ADR-0015).
 func NewClientRequestLimiter(burst, perMinute int) *RateLimiter {
 	return perMinuteLimiter(burst, perMinute, DefaultClientRequestBurst, DefaultClientRequestRatePerMinute)
+}
+
+// NewSCIMLimiter is the per-address limit of the SCIM routes, applied before the secret is looked at
+// (ADR-0244).
+func NewSCIMLimiter(burst, perMinute int) *RateLimiter {
+	return perMinuteLimiter(burst, perMinute, DefaultSCIMBurst, DefaultSCIMRatePerMinute)
 }
 
 // RetryAfterSeconds is what a refused request is told to wait: the time that is

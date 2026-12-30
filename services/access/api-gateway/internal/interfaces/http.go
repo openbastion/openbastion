@@ -63,6 +63,8 @@ type GatewayServer struct {
 	// session actions that write on every call (ADR-0016, ADR-0017). Never nil either.
 	actionLimiter             *application.RateLimiter
 	vaultAccountActionLimiter *application.RateLimiter
+	// scimLimiter is the per-address budget of the SCIM routes (ADR-0244), never nil either.
+	scimLimiter *application.RateLimiter
 	// proxyTrust says whose X-Forwarded-For is believed when the per-address limiters
 	// look for the client (ADR-0015). It is never nil: a Gateway built by hand trusts
 	// nobody, and keys on the address of the peer.
@@ -120,6 +122,7 @@ func NewGatewayServer(authClient application.TokenVerifier, requestLimiter, logi
 		sessionLimiter:            application.NewSessionRequestLimiter(0, 0),
 		actionLimiter:             application.NewSessionActionLimiter(0, 0),
 		vaultAccountActionLimiter: application.NewVaultAccountActionLimiter(0, 0),
+		scimLimiter:               application.NewSCIMLimiter(0, 0),
 		proxyTrust:                &application.ProxyTrust{},
 		authenticationURL:         authenticationURL, sessionBrokerURL: sessionBrokerURL,
 		vaultURL: vaultURL, authorizationURL: authorizationURL, commandRecorderURL: commandRecorderURL,
@@ -149,6 +152,14 @@ func (g *GatewayServer) WithSessionActionLimiter(l *application.RateLimiter) *Ga
 func (g *GatewayServer) WithVaultAccountActionLimiter(l *application.RateLimiter) *GatewayServer {
 	if l != nil {
 		g.vaultAccountActionLimiter = l
+	}
+	return g
+}
+
+// WithSCIMLimiter sets the per-address budget of the SCIM routes (ADR-0244). A nil limiter keeps the default.
+func (g *GatewayServer) WithSCIMLimiter(l *application.RateLimiter) *GatewayServer {
+	if l != nil {
+		g.scimLimiter = l
 	}
 	return g
 }
@@ -346,6 +357,7 @@ func (g *GatewayServer) Routes() *http.ServeMux {
 	mux.HandleFunc("POST /auth/saml/start", g.handleSAMLStart)
 	mux.HandleFunc("POST /auth/saml/{provider}/acs", g.handleSAMLResponse)
 	mux.HandleFunc("POST /auth/saml/finish", g.handleSAMLFinish)
+	g.scimRoutes(mux) // ADR-0244, public, in a budget of its own
 	// Directory login (ADR-0061): the login is public and in the login budget; whether it is on,
 	// public, answered from a short cache.
 	mux.HandleFunc("/auth/ldap/login", g.handleLDAPLogin)

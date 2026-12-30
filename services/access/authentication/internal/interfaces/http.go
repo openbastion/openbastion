@@ -67,6 +67,7 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("POST /auth/v1/saml/start", s.handleSAMLStart)
 	mux.HandleFunc("POST /auth/v1/saml/response", s.handleSAMLResponse)
 	mux.HandleFunc("POST /auth/v1/saml/finish", s.handleSAMLFinish)
+	s.scimRoutes(mux) // ADR-0244, in scim_http.go
 	mux.HandleFunc("/auth/v1/ldap", s.handleLDAPInfo)
 	mux.HandleFunc("/auth/v1/ldap/login", s.handleLDAPLogin)
 	mux.HandleFunc("/auth/v1/mfa/verify", s.handleMFAVerify)

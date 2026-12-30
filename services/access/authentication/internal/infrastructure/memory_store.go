@@ -31,11 +31,12 @@ type InMemoryStore struct {
 	resyncs map[string]memoryResync
 	// ADR-0229, in account_store.go: by user id.
 	activations map[string]domain.ActivationCode
+	scim        memorySCIM // ADR-0244, in scim_store.go
 }
 
 func NewInMemoryStore() *InMemoryStore {
 	return &InMemoryStore{byID: map[string]*domain.User{}, byUsername: map[string]*domain.User{}, attempts: map[string]domain.LoginAttempt{}, samlLogins: map[string]domain.SAMLLogin{},
-		mfa: memoryMFA{challenges: map[string]domain.MFAChallenge{}, totp: map[string]totpState{}, codes: map[string]enrollmentCode{}, keys: map[string][]domain.WebAuthnCredential{}, actionGrants: map[string]memoryActionGrant{}, actionChallenges: map[string]memoryActionChallenge{}, passkeyChallenges: map[string]domain.PasskeyChallenge{}, loginApprovals: map[string]domain.LoginApproval{}}, trustedDevices: map[string][]domain.TrustedDevice{}, resyncs: map[string]memoryResync{}, activations: map[string]domain.ActivationCode{}}
+		mfa: memoryMFA{challenges: map[string]domain.MFAChallenge{}, totp: map[string]totpState{}, codes: map[string]enrollmentCode{}, keys: map[string][]domain.WebAuthnCredential{}, actionGrants: map[string]memoryActionGrant{}, actionChallenges: map[string]memoryActionChallenge{}, passkeyChallenges: map[string]domain.PasskeyChallenge{}, loginApprovals: map[string]domain.LoginApproval{}}, trustedDevices: map[string][]domain.TrustedDevice{}, resyncs: map[string]memoryResync{}, activations: map[string]domain.ActivationCode{}, scim: memorySCIM{announced: map[string]string{}}}
 }
 
 func (s *InMemoryStore) Create(ctx context.Context, u *domain.User) error {

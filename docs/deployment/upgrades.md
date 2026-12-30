@@ -254,3 +254,7 @@ La migration `025` de l'Authentication Service ajoute une colonne, sans rien ré
 ## ADR-0243 (b) — connexion SAML
 
 La migration `026` ajoute une table. Rien ne change tant que `IDENTITY_PROVIDERS_FILE` n'a pas de liste `saml`. Mettez à jour l'Authentication Service, la Gateway **et** les deux applications avant d'en déclarer une : une ancienne Gateway n'a pas les routes, et refuse la liste des comptes (`503`) dès qu'un compte SAML existe. **Avant de revenir à une version plus ancienne**, retirez la liste `saml` : le fichier serait refusé, et le service ne démarrerait pas.
+
+## ADR-0244 (a) — les départs par SCIM
+
+La migration `027` ajoute deux tables et une colonne vide à `users`. Rien ne change tant qu'aucune entrée de `IDENTITY_PROVIDERS_FILE` ne porte `scim`. Mettez à jour l'**Audit Service d'abord** : l'ancien enregistre `auth.scim_token_expiring` mais ne le pousse pas. Ensuite l'Authentication Service, **toutes ses répliques**, puis la Gateway, et seulement alors déclarez `scim` : une ancienne réplique laisserait entrer une personne annoncée partie. **Avant de revenir à une version plus ancienne**, retirez `scim` du fichier : il serait refusé, et le service ne démarrerait pas.

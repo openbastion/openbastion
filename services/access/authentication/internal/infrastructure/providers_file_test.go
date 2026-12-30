@@ -85,6 +85,34 @@ func TestProvidersFile_EachMistakeStopsTheWholeFile(t *testing.T) {
 	}
 }
 
+// ADR-0244: SCIM is off unless the entry says so, and is not for a directory, which is read again.
+func TestProvidersFile_SCIMIsDeclaredByItsEntry(t *testing.T) {
+	entry := func(id, scim string) string {
+		return `{"id": "` + id + `", "label": "D", "issuer": "https://` + id + `.example", "client_id": "ob", "client_secret_file": "/s", "redirect_url": "https://ob.example/ui/", "role_map_file": "/r"` + scim + `}`
+	}
+	f, err := infrastructure.LoadProvidersFile(writeProviders(t, `{"oidc": [`+entry("a", "")+`,`+entry("b", `, "scim": {}`)+`,`+entry("c", `, "scim": {"require_provisioned": true}`)+`]}`, 0o644))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o := f.OIDC[0].SCIM.Options(); o != nil {
+		t.Errorf("not declared: %+v", o)
+	}
+	if o := f.OIDC[1].SCIM.Options(); o == nil || o.RequireProvisioned {
+		t.Errorf("declared: %+v", o)
+	}
+	if o := f.OIDC[2].SCIM.Options(); o == nil || !o.RequireProvisioned {
+		t.Errorf("required: %+v", o)
+	}
+	for name, content := range map[string]string{
+		"a word of no meaning": `{"oidc": [` + entry("a", `, "scim": {"required": true}`) + `]}`,
+		"a directory":          strings.Replace(validProviders, `"schema": "ad"`, `"schema": "ad", "scim": {}`, 1),
+	} {
+		if _, err := infrastructure.LoadProvidersFile(writeProviders(t, content, 0o644)); err == nil || !strings.Contains(err.Error(), "unknown field") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestProvidersFile_AFileOthersCanWriteIsRefused(t *testing.T) {
 	for _, mode := range []os.FileMode{0o664, 0o646, 0o666} {
 		if _, err := infrastructure.LoadProvidersFile(writeProviders(t, validProviders, mode)); err == nil || !strings.Contains(err.Error(), "writable") {

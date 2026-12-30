@@ -8904,3 +8904,12 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Contre-épreuves** : 25, toutes détectées. Une condition, la même dans les deux applications, avait d'abord survécu : un retour portant à la fois une erreur et un code.
 - **Choix renversables** : voir la fin d'ADR-0243.
 - **Non joué** : Entra ID et AD FS ; un autre navigateur que Chromium ; SAML avec Compose ou Helm (le chart ne monte pas encore les fichiers nécessaires, `backlog.md`).
+
+## 30 décembre 2026 — Un départ annoncé par SCIM coupe tout (ADR-0244 a)
+
+- **Livré** : `/scim/v2/Users` et les trois routes de description, les secrets par la CLI (`scim create-token`, `tokens`, `revoke-token`), la coupure, la connexion refusée, l'alerte 30 jours avant la fin d'un secret, la migration `027`. Éteint par défaut.
+- **Prouvé** sur de vrais processus sous mTLS et PostgreSQL 16 : un `PATCH` retire les rôles, annule le jeton et coupe la session en 1 s, **l'Audit Service arrêté** ; l'événement arrive ensuite, une fois. Un secret volé ne donne aucun rôle, ne rouvre pas un compte désactivé, ne voit pas l'autre fournisseur et n'ouvre aucune autre route. L'autre bout de la session est un proxy simulé, pas une vraie connexion SSH.
+- **Contre-épreuves** : 39 ; deux ont survécu. Un contrôle en double, retiré. L'autre est voulu : le compte désactivé est refusé à deux endroits.
+- **Trouvé en chemin** : la PR SAML (b) laissait rouge le test des contrats ; corrigé sur sa branche.
+- **Choix renversables** : voir la fin d'ADR-0244.
+- **Non joué** : un vrai Entra ID, un vrai Okta ; SCIM avec Compose ou Helm. **Pas encore** : la garde de masse, les groupes, l'écran.
