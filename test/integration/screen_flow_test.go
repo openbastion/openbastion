@@ -42,6 +42,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -340,9 +341,10 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 	proxySettings := func(publicEndpoint, callbackBrokerURL string) []string {
 		return []string{"VAULT_URL=" + vaultURL, "AUDIT_URL=" + audit.URL, "VIDEO_RECORDER_GRPC_URL=" + videoGRPCURL,
 			"TARGET_TLS_ROOTS_FILE=" + rootsFile, "SESSION_BROKER_URL=" + callbackBrokerURL,
-			"RDP_VNC_PROXY_PUBLIC_ENDPOINT=" + publicEndpoint}
+			"RDP_VNC_PROXY_PUBLIC_ENDPOINT=" + publicEndpoint, "PROXY_DRAIN_SECONDS=600"}
 	}
 	proxy := start("./services/proxy/rdp-vnc-proxy/cmd/rdp-vnc-proxy", "screen-proxy", "18845", mtls.RDPVNCProxy, proxySettings("127.0.0.1:18845", brokerURL)...)
+	proxies := []*mtlsProc{proxy}
 	screenProxyURLs := screenProxyURL
 	haBrokerURL, haGatewayURL := "", ""
 	if real != nil {
@@ -352,7 +354,7 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 		haBrokerURL = "https://127.0.0.1:18854"
 		haGatewayURL = "http://127.0.0.1:18855"
 		secondProxyURL := "https://127.0.0.1:18853"
-		start("./services/proxy/rdp-vnc-proxy/cmd/rdp-vnc-proxy", "screen-proxy-ha", "18853", mtls.RDPVNCProxy, proxySettings("127.0.0.1:18853", haBrokerURL)...)
+		proxies = append(proxies, start("./services/proxy/rdp-vnc-proxy/cmd/rdp-vnc-proxy", "screen-proxy-ha", "18853", mtls.RDPVNCProxy, proxySettings("127.0.0.1:18853", haBrokerURL)...))
 		screenProxyURLs += "," + secondProxyURL
 	}
 	start("./services/proxy/ssh-proxy/cmd/ssh-proxy", "ssh-proxy", "18846", mtls.SSHProxy, "SSH_PORT=18852", "VAULT_URL="+vaultURL, "AUDIT_URL="+auditURL, "RECORDER_URL="+commandURL, "RECORDING_POLICY=required")
@@ -1530,6 +1532,39 @@ func TestScreenFlow_VNCFromThePublicAPIToTheTargetAndBack_AcrossRealProcesses(t 
 		if err != nil || !bytes.Equal(replayed, first.png) {
 			t.Fatalf("restarted recorder replay differs from the acknowledged first frame: decode=%v replay=%d original=%d", err, len(replayed), len(first.png))
 		}
+	})
+
+	// Last of all: the proxies are told to stop (ADR-0241 §17). With the real target there are two of
+	// them, and the Broker chooses which one a session goes to.
+	t.Run("a stopping proxy keeps the open screen, takes no new one, then says why it cuts", func(t *testing.T) {
+		api := api.in(t)
+		id, late := newSession(t, "screen_good"), newSession(t, "screen_good")
+		owner := dialScreen(t, gatewayURL, api.connect(operatorToken, id))
+		defer owner.Close(websocket.StatusNormalClosure, "drain test complete")
+		readFrame(t, owner)
+		tell := func() {
+			for _, proxy := range proxies {
+				_ = proxy.cmd.Process.Signal(syscall.SIGTERM)
+			}
+		}
+		tell()
+		if real == nil {
+			waitUntil(t, 5*time.Second, "the proxy to say it stops", func() bool { return strings.Contains(proxy.out.String(), "stopping: no new session") })
+		} else {
+			time.Sleep(time.Second)
+		}
+		if status, raw := api.call(operatorToken, http.MethodPost, "/sessions/"+late+"/connect", nil); status != http.StatusServiceUnavailable {
+			t.Fatalf("a new screen: %d %s", status, raw)
+		}
+		good.change()
+		if frame := readFrame(t, owner); len(frame.png) == 0 {
+			t.Fatal("the open screen stopped while the proxy waits for it")
+		}
+		tell() // again: it does not wait any more
+		if end := readUntilEnd(t, owner); end.endText != "proxy_stopping" {
+			t.Fatalf("END=%q, want proxy_stopping", end.endText)
+		}
+		waitUntil(t, 5*time.Second, "the end on the record", func() bool { return audit.saw("session.terminate", id) })
 	})
 }
 

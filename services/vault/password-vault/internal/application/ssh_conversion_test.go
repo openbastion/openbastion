@@ -151,7 +151,7 @@ func TestConversion_WhoAndWhat(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := v.DisableAccount(ctx, nil, "acc_off"); err != nil {
+	if err := v.DisableAccount(ctx, "ann", nil, "acc_off"); err != nil {
 		t.Fatal(err)
 	}
 	for id, want := range map[string]error{"acc_v": application.ErrBadSSHAuthentication, "acc_1,root": sshcert.ErrAccountID, "acc_off": domain.ErrNotFound, "acc_none": domain.ErrNotFound} {

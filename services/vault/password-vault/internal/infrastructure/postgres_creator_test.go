@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/openbastion/openbastion/pkg/pgclient"
 	"github.com/openbastion/openbastion/pkg/targetdial"
@@ -128,5 +129,41 @@ func TestCreatorQuery_AnOldServerIsRefusedFirst(t *testing.T) {
 	old := strings.Replace(strings.Replace(creatorQuery, "160000", "990000", 1), "$PROFILE", "61", 1)
 	if out := s.Psql(t, old); !strings.Contains(out, "version") {
 		t.Fatalf("answered %q", out)
+	}
+}
+
+// ADR-0240 §1, on a server that is really older: before PostgreSQL 16 a CREATEROLE account may give itself almost
+// any role. The refusal must be that one, and not an error on a column the version does not have.
+func TestCheckCreator_ARealPostgreSQL15IsRefusedAndNothingIsMade(t *testing.T) {
+	s, stop, err := pgtest.StartVersion("15")
+	if err != nil {
+		if os.Getenv("REQUIRE_POSTGRES_VERSIONS") != "" {
+			t.Fatal(err)
+		}
+		t.Skip("no PostgreSQL 15: ", err)
+	}
+	t.Cleanup(stop)
+	policy, err := targetdial.ParsePolicy("127.0.0.0/8", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := PostgresCreators{Roots: s.Roots, Policy: policy, Unknown: func(context.Context, []string) ([]string, error) { return nil, nil }}
+	target := application.CreatorTarget{Host: s.Addr, TLSCertificateSHA256: s.Fingerprint, ServerName: pgtest.ServerName, Database: "postgres", Creator: "maker", Profile: "app_ro"}
+	s.Psql(t, `CREATE ROLE maker LOGIN CREATEROLE PASSWORD 'pw'; CREATE ROLE app_ro NOLOGIN; GRANT app_ro TO maker WITH ADMIN OPTION;`)
+	if version := s.Psql(t, "SHOW server_version_num"); !strings.HasPrefix(version, "15") {
+		t.Fatalf("the server is %s", version)
+	}
+	role := "ob_" + strings.Repeat("0", 32)
+	for name, err := range map[string]error{
+		"the check":    c.CheckCreator(context.Background(), target, []byte("pw")),
+		"the creation": c.CreateAccount(context.Background(), target, []byte("pw"), application.NewSessionAccount{Role: role, Password: []byte("x"), ValidFor: time.Hour}),
+	} {
+		var refused *application.CreatorRefused
+		if !errors.As(err, &refused) || refused.Reason != "version" {
+			t.Errorf("%s: %v, want the version refused", name, err)
+		}
+	}
+	if n := s.Psql(t, `SELECT count(*) FROM pg_roles WHERE rolname LIKE 'ob\_%'`); n != "0" {
+		t.Errorf("%s session accounts were made", n)
 	}
 }

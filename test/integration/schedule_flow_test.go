@@ -92,7 +92,7 @@ func TestPostgresFlow_AScheduledAccountRotatesOnItsOwn_OnceAcrossTwoVaults(t *te
 	requested, rotated := 0, 0
 	spy.mu.Lock()
 	for _, e := range spy.events {
-		if e.ResourceID != acc && e.ResourceID != man {
+		if e.ResourceID != acc && e.ResourceID != man || e.Action == "vault.account_created" { // the creation of both, ADR-0242
 			continue
 		}
 		if e.ResourceID == man {

@@ -85,6 +85,10 @@ export function AccountTable({ accounts, actions }: { accounts: Account[]; actio
                 <strong className={referenceIdentifierClass}>{a.name || a.id}</strong>
                 <span className={referenceCellNoteClass}><code>{a.id}</code></span>
                 {a.owner ? <span className={referenceCellNoteClass}>{t("accounts.table.owner", { owner: a.owner })}</span> : null}
+                {a.declaration ? <span className={referenceCellNoteClass}>{t("accounts.declarations.by", { namespace: a.declaration.namespace })}</span> : null}
+                {a.declaration && a.declaration.state !== "current" ? (
+                  <Badge className={cn(referencePillClass, referenceNotePillClass)} tone="warning" title={t("accounts.declarations.notFollowed")}>{t(`accounts.declarations.accountStates.${a.declaration.state}`)}</Badge>
+                ) : null}
               </td>
               <td>
                 <code className={referenceAddressClass}>{a.targetHost}</code>

@@ -44,12 +44,16 @@ func (g *GatewayServer) attachWorkbench(w http.ResponseWriter, r *http.Request, 
 	if ticket.ExpiresAt.Before(expires) {
 		expires = ticket.ExpiresAt
 	}
-	attachID, err := g.workbenchAttaches.Register(gatewayinfra.ScreenAttach{SessionID: sessionID, UserID: callerID, Protocol: ticket.Protocol, Endpoint: ticket.ProxyEndpoint, Ticket: ticket.Ticket, ExpiresAt: expires})
+	attachID, err := g.workbenchAttaches.Register(r.Context(), gatewayinfra.ScreenAttach{SessionID: sessionID, UserID: callerID, Protocol: ticket.Protocol, Endpoint: ticket.ProxyEndpoint, Ticket: ticket.Ticket, ExpiresAt: expires})
+	if errors.Is(err, gatewayinfra.ErrAttachStoreUnavailable) {
+		http.Error(w, "database workbench unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	if err != nil {
 		http.Error(w, "this session has as many connections as it may have", http.StatusConflict)
 		return
 	}
-	cookie, cookieExpires, err := g.workbenchAttaches.EnsureSessionCookie(sessionID, callerID, ticket.ExpiresAt)
+	cookie, cookieExpires, err := g.workbenchAttaches.EnsureSessionCookie(r.Context(), sessionID, callerID, ticket.ExpiresAt)
 	if err != nil {
 		http.Error(w, "database workbench unavailable", http.StatusServiceUnavailable)
 		return
@@ -75,8 +79,11 @@ func (g *GatewayServer) handleWorkbenchAttach(w http.ResponseWriter, r *http.Req
 		return
 	}
 	cookie, err := r.Cookie("ob_session_attach")
-	if err != nil || !g.workbenchAttaches.HoldsCookie(cookie.Value, sessionID, time.Now()) {
+	if err != nil {
 		http.Error(w, "workbench attach expired or unavailable", http.StatusUnauthorized)
+		return
+	}
+	if !g.admitAttachCookie(w, r, g.workbenchAttaches, cookie.Value, sessionID, "workbench attach expired or unavailable") {
 		return
 	}
 	client, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{workbench.BrowserSubprotocol}, OriginPatterns: g.screenOrigins})
@@ -98,18 +105,23 @@ func (g *GatewayServer) handleWorkbenchAttach(w http.ResponseWriter, r *http.Req
 	var attach gatewayinfra.ScreenAttach
 	ticket, err := readAttachTicket(r.Context(), client)
 	if err == nil {
-		attach, err = g.workbenchAttaches.Consume(cookie.Value, ticket, sessionID, time.Now())
+		attach, err = g.workbenchAttaches.Consume(r.Context(), cookie.Value, ticket, sessionID, time.Now())
+	}
+	if errors.Is(err, gatewayinfra.ErrAttachStoreUnavailable) {
+		refuse("proxy_unavailable")
+		return
 	}
 	if err != nil {
 		refuse("ticket_invalid")
 		return
 	}
-	defer g.workbenchAttaches.ReleaseSession(sessionID)
-	if !g.workbenchAttaches.AllowUpgrade(attach.UserID, time.Now()) {
+	ctx, giveBack := holdPlace(r.Context(), g.workbenchAttaches, sessionID, attach.AttachID)
+	defer giveBack()
+	if allowed, err := g.workbenchAttaches.AllowUpgrade(ctx, attach.UserID, time.Now()); err != nil || !allowed {
 		refuse("rate_limited")
 		return
 	}
-	upstream, err := g.workbenchDialer.Dial(r.Context(), attach.Endpoint, attach.Ticket)
+	upstream, err := g.workbenchDialer.Dial(ctx, attach.Endpoint, attach.Ticket)
 	if err != nil {
 		refuse("proxy_unavailable")
 		return
@@ -117,7 +129,7 @@ func (g *GatewayServer) handleWorkbenchAttach(w http.ResponseWriter, r *http.Req
 	defer upstream.Close(websocket.StatusNormalClosure, "gateway relay ended")
 	client.SetReadLimit(workbench.MaxRequestBytes)
 	upstream.SetReadLimit(workbench.MaxResponseBytes)
-	if err := relayWorkbench(r.Context(), client, upstream); errors.Is(err, workbench.ErrMalformed) {
+	if err := relayWorkbench(ctx, client, upstream); errors.Is(err, workbench.ErrMalformed) {
 		log.Printf("api-gateway: workbench of session %s closed on a malformed message", sessionID)
 	}
 }

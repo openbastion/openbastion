@@ -313,7 +313,9 @@ services:
     command:
       - server
       - -dir=/data
-      - -volume.max=0
+      # A fixed count: 0 counts 30 GB of free space per volume, and under some 90 GB SeaweedFS's own
+      # journal takes them all, so that no recording can be written. 1000 volumes hold 30,000 GiB.
+      - -volume.max=1000
       - -ip=127.0.0.1
       - -ip.bind=127.0.0.1
       - -s3

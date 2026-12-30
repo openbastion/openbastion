@@ -96,6 +96,14 @@ jobs:
     secrets: inherit
     permissions:
       contents: read
+  helm:
+    name: Kubernetes chart
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    uses: ./.github/workflows/helm.yml
+    secrets: inherit
+    permissions:
+      contents: read
   postgres:
     name: PostgreSQL
     needs: changes
@@ -128,7 +136,7 @@ jobs:
       contents: read
   required-checks:
     name: Required checks
-    needs: [changes, docs, go, integration, compose, postgres, frontend, security, containers]
+    needs: [changes, docs, go, integration, compose, helm, postgres, frontend, security, containers]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -146,6 +154,7 @@ jobs:
           GO_RESULT: ${{ needs.go.result }}
           INTEGRATION_RESULT: ${{ needs.integration.result }}
           COMPOSE_RESULT: ${{ needs.compose.result }}
+          HELM_RESULT: ${{ needs.helm.result }}
           POSTGRES_RESULT: ${{ needs.postgres.result }}
           FRONTEND_RESULT: ${{ needs.frontend.result }}
           SECURITY_RESULT: ${{ needs.security.result }}

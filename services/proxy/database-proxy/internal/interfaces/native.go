@@ -122,8 +122,11 @@ func (s *NativeServer) handle(ctx context.Context, conn net.Conn, serve nativeDo
 	}
 	defer leave()
 	_ = conn.SetDeadline(time.Now().Add(s.EntryTime))
+	release := func() {}
+	defer func() { release() }()
 	serve(ctx, conn, address, func() {
 		leave()
+		release = s.Databases.Listener.Live.Hold() // until the client is told why it ended
 		_ = conn.SetDeadline(time.Time{})
 	})
 }

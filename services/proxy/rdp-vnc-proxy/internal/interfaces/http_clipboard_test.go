@@ -1,6 +1,7 @@
 package interfaces
 
 import (
+	"context"
 	"crypto/x509"
 	"encoding/json"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/pkg/screenstream"
 	"github.com/openbastion/openbastion/services/proxy/rdp-vnc-proxy/internal/engine"
 	"github.com/openbastion/openbastion/services/proxy/rdp-vnc-proxy/internal/infrastructure"
@@ -83,6 +85,22 @@ func TestScreenReadLimitFollowsTheRightToPaste(t *testing.T) {
 		meta := screenMetadata(infrastructure.PendingScreenSession{ClipboardToTarget: c.to, ClipboardFromTarget: c.from})
 		if got := screenReadLimit(meta, c.paste); got != c.want {
 			t.Fatalf("to %v from %v paste %v: limit %d, want %d", c.to, c.from, c.paste, got, c.want)
+		}
+	}
+}
+
+// A stopping proxy gives no ticket for a new screen, and one for a session already open (ADR-0241 §17).
+func TestEstablishSession_AStoppingProxyRefusesNewSessionsOnly(t *testing.T) {
+	s := testHTTPServer(readyGate{})
+	if _, err := s.listener.Live.Begin("open", func(error) {}); err != nil {
+		t.Fatal(err)
+	}
+	s.listener.Live.Drain(context.Background(), 0)
+	for session, want := range map[string]int{"open": http.StatusOK, "new": http.StatusServiceUnavailable} {
+		w := httptest.NewRecorder()
+		s.establish(w, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(`{"actor_id":"requester","account_id":"account-1","session_id":"`+session+`","vault_scope_token":"scope","protocol":"vnc","ttl_seconds":60}`)))
+		if w.Code != want || want != http.StatusOK && !strings.HasPrefix(w.Body.String(), proxycore.ProxyStoppingBody) {
+			t.Errorf("%s: %d %s", session, w.Code, w.Body.String())
 		}
 	}
 }

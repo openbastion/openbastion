@@ -47,7 +47,10 @@ const (
 const SessionAlertOutboxCapacity = 4096
 
 var (
-	ErrInvalidEvent                   = errors.New("invalid event")
+	ErrInvalidEvent = errors.New("invalid event")
+	// ErrChainHeadMoved: the event was signed on a head that is no longer the last event — another
+	// process appended one meanwhile. Nothing was written; it may be signed again on the new head.
+	ErrChainHeadMoved                 = errors.New("the head of the audit chain moved: nothing written")
 	ErrSessionAlertOutboxFull         = errors.New("session alert detection outbox full")
 	ErrRecordingCheckpointConflict    = errors.New("recording checkpoint idempotency conflict")
 	ErrRecordingCheckpointUnavailable = errors.New("recording checkpoint persistence unavailable")

@@ -1,5 +1,6 @@
 import { FormEvent, useState } from "react";
 import { Checkbox, FormField, Input, Label, Select, Textarea, hintClass } from "@openbastion/ui";
+import { TargetDeclaration, declarationPath } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { FormCard } from "../../shared/ui/FormCard";
 import { useAppTranslation } from "../../shared/i18n";
@@ -22,15 +23,20 @@ export const commandWords = (text: string): string[] => text.split("\n").map((wo
 // it). A VNC or RDP account has no host key and no rotation; its TLS pin comes next, by its own
 // route (ADR-0071). An SSH account may open with a certificate signed for each session instead
 // (ADR-0226): it has no secret, so nothing to rotate either.
-export function OnboardAccount({ onDone }: { onDone: (id: string, certificate: boolean) => void }) {
+//
+// With a declaration (ADR-0242), the target is what the declaration says: this form neither asks it nor
+// sends it, and asks for the rest.
+export function OnboardAccount({ onDone, declaration }: { onDone: (id: string, certificate: boolean) => void; declaration?: TargetDeclaration }) {
   const { t } = useAppTranslation();
   const { api } = useSignedIn();
+  // An account adopted from an earlier version of the declaration keeps the plain identifier and name.
+  const version = declaration?.accountId ? declaration.digest.slice(0, 8) : "";
   const [f, setF] = useState({
-    id: "",
-    name: "",
+    id: declaration ? ["acc", declaration.namespace, declaration.name, version].filter(Boolean).join("_") : "",
+    name: declaration ? [`${declaration.namespace}/${declaration.name}`, version].filter(Boolean).join(" ") : "",
     username: "",
     targetHost: "",
-    protocol: "ssh",
+    protocol: declaration?.protocol ?? "ssh",
     rotationPolicy: "manual",
     initialSecret: "",
     reconciliationAccountId: "",
@@ -65,6 +71,16 @@ export function OnboardAccount({ onDone }: { onDone: (id: string, certificate: b
       let bin = "";
       bytes.forEach((b) => (bin += String.fromCharCode(b)));
       const named = f.owner.trim() ? { owner: f.owner.trim() } : {};
+      if (declaration) {
+        const { id, name, hostKey, rotationPolicy, reconciliationAccountId } = f;
+        const rotation = certificate || !ssh ? { rotationPolicy: "manual" } : { rotationPolicy, reconciliationAccountId, ...(rotationPolicy === "scheduled" ? { rotationIntervalDays: Number(f.rotationIntervalDays) } : {}) };
+        await api.request("POST", `${declarationPath(declaration)}/adoption`, {
+          digest: declaration.digest, id, name, ...named, ...rotation, approvalRequired,
+          ...(ssh ? { hostKey } : {}), ...(certificate ? { sshAuthentication: "certificate" } : { initialSecret: btoa(bin) }),
+        });
+        onDone(id, certificate);
+        return;
+      }
       if (certificate) {
         const { id, name, username, targetHost, protocol, hostKey } = f;
         await api.request("POST", "/vault/accounts", { id, name, username, targetHost, protocol, hostKey, ...named, rotationPolicy: "manual", sshAuthentication: "certificate", approvalRequired });
@@ -87,9 +103,9 @@ export function OnboardAccount({ onDone }: { onDone: (id: string, certificate: b
 
   return (
     <FormCard
-      label={t("accounts.onboard.label")}
-      title={t("accounts.onboard.label")}
-      submitLabel={t("accounts.onboard.submit")}
+      label={t(declaration ? "accounts.declarations.adopt" : "accounts.onboard.label")}
+      title={declaration ? undefined : t("accounts.onboard.label")}
+      submitLabel={t(declaration ? "accounts.declarations.adopt" : "accounts.onboard.submit")}
       onSubmit={submit}
       error={error}
     >
@@ -102,6 +118,7 @@ export function OnboardAccount({ onDone }: { onDone: (id: string, certificate: b
       <FormField id="onboard-owner" label={t("accounts.onboard.owner")} description={t("accounts.onboard.ownerHint")}>
         <Input value={f.owner} onChange={set("owner")} maxLength={128} autoComplete="off" />
       </FormField>
+      {declaration ? null : <>
       <FormField id="onboard-target" label={t("accounts.onboard.target")} required>
         <Input value={f.targetHost} onChange={set("targetHost")} />
       </FormField>
@@ -113,7 +130,8 @@ export function OnboardAccount({ onDone }: { onDone: (id: string, certificate: b
           {protocols.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
         </Select>
       </FormField>
-      {database ? (
+      </>}
+      {database && !declaration ? (
         <>
           <FormField id="onboard-database" label={t("accounts.onboard.database")} required>
             <Input value={f.databaseName} onChange={set("databaseName")} maxLength={database.maxLength} pattern={database.pattern} autoComplete="off" spellCheck={false} />
@@ -121,7 +139,7 @@ export function OnboardAccount({ onDone }: { onDone: (id: string, certificate: b
           <p data-slot="hint" className={`${hintClass} wide`}>{t(database.hint)}</p>
         </>
       ) : null}
-      {kubernetes ? (
+      {kubernetes && !declaration ? (
         <>
           <FormField id="onboard-namespace" label={t("accounts.onboard.namespace")} required>
             <Input value={f.namespace} onChange={set("namespace")} maxLength={63} autoComplete="off" spellCheck={false} />

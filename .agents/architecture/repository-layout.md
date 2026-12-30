@@ -30,6 +30,7 @@ services/
   proxy/database-proxy/          atelier de base de données (ADR-0237) ; PostgreSQL, MySQL, MariaDB, Redis, Valkey, MongoDB, SQL Server ; internal/engine/, internal/mysqlclient/, internal/redisclient/, internal/mongoclient/, internal/tdsclient/
   proxy/kubernetes-proxy/        shell enregistré dans un pod (ADR-0238), éteint par défaut ; internal/cluster/ : les quatre requêtes vers le cluster
   vault/password-vault/          comptes, secrets (chiffrés), scopes à usage unique
+  vault/target-discovery/        lit les OpenBastionTarget des espaces nommés et les remet au Vault (ADR-0242) ; Kubernetes seulement, sans port ni base
   recording-audit/
     audit-service/               journal chaîné par hash, signé
     command-recorder/            replay texte, chiffrement enveloppe AES-256-GCM
@@ -42,6 +43,7 @@ web/packages/screen/             client du protocole d'écran (@openbastion/scre
 web/packages/workbench/          atelier de base de données (@openbastion/workbench) partagé par les deux applications et chargé à la demande ; sans route, jeton ni stockage ; ses tests vivent dans l'Admin UI — ADR-0237
 web/packages/terminal/           un volet de terminal (@openbastion/terminal), SSH et Kubernetes, partagé par les deux applications ; sans route, jeton ni stockage — ADR-0238
 web/packages/auth-ui/            connexion partagée (@openbastion/auth-ui) : AuthShell (la page commune, accent par data-portal, ADR-0168), AuthFlow, SecondFactor, EnrollWizard et les cérémonies WebAuthn ; sans client HTTP, jeton, stockage ni texte propre ; ses tests vivent dans les applications — ADR-0165
+deploy/helm/                     openbastion/ (le chart : services.yaml est la table des services, ADR-0241), admin-cli.sh, examples/ (Traefik devant la Gateway)
 deploy/docker-compose/           Dockerfile (une image, tous les binaires, distroless non root), docker-compose.yml (mTLS, bases isolées, 2 ports sur 127.0.0.1 ; Video Recorder/SeaweedFS sous profil `recording`), init.sh, pki.sh, postgres-init.sh, seaweedfs-config.sh (identité S3 limitée au bucket), seaweedfs-start.sh (seul S3 sur le réseau, bucket créé sur la boucle locale), postgres-start.sh (rôle du Video Recorder créé par la socket locale ; certificat rechargé à son renouvellement), postgres/pg_hba.conf (réseau en TLS seul) — ADR-0033/0070/0187/0188/0189
 test/integration/                scénarios sur processus réels (binaires compilés, ports 18xxx) ; compose_test.go sous COMPOSE_TEST=1 ; cmd/demo-ssh-target (cible SSH de démonstration)
 docs/                            plan et table « ancien nom → nouveau fichier » : docs/README.md
@@ -50,7 +52,7 @@ docs/                            plan et table « ancien nom → nouveau fichier
   api/                           conventions.md, rest/openapi.yaml (API publique), grpc/README.md (contrats internes)
   security/                      modèle de menace, une page par domaine, known-limitations.md (les limites du MVP)
   development/ deployment/ administration/ user-guide/   un sujet par fichier ; operations/ et compliance/ : index seulement
-deploy/                          base44 (prévisualisation), docker-compose (ADR-0033), siem (Vector et règles SIEM, ADR-0227)
+deploy/                          base44 (prévisualisation), docker-compose (ADR-0033), helm (ADR-0241), siem (Vector et règles SIEM, ADR-0227)
 kits/                            kits sbx des agents : openbastion-backend/, openbastion-frontend/ (mixins v3, descripteur et recette) — ADR-0182
 tools/sbx/                       worktree et microVM sbx par agent (sbx-env.sh, sbx.mk inclus par le Makefile), contrôle des versions des kits — ADR-0182
 .claude/                         settings.json et hooks/check-scope.sh : le hook de périmètre des agents (CLAUDE_ALLOWED_PATHS) ; le reste est ignoré — ADR-0182

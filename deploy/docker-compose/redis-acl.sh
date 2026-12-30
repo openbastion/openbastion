@@ -55,6 +55,24 @@ if [ -n "${TAKEOVER_ATTACH_REDIS_PASSWORD:-}" ] || [ -n "${TAKEOVER_ATTACH_REDIS
   printf 'user %s on >%s ~%s:* +ping +get +set +hget +hset +hdel +hexists +exists +pexpire +pexpireat +incr +time +eval +evalsha +hello +client|setinfo\n' \
     "$takeover_username" "$takeover_password" "$takeover_namespace" >> "$tmp"
 fi
+# Screens and database workbenches, when several Gateways share them (ADR-0241): a fourth identity.
+if [ -n "${SCREEN_ATTACH_REDIS_PASSWORD:-}" ] || [ -n "${SCREEN_ATTACH_REDIS_CLIENT_FILE:-}" ]; then
+  screen_username="${SCREEN_ATTACH_REDIS_USERNAME:-openbastion-screen}"
+  screen_password="${SCREEN_ATTACH_REDIS_PASSWORD:-}"
+  if [ -z "$screen_password" ]; then screen_password="$(cat "$SCREEN_ATTACH_REDIS_CLIENT_FILE")"; fi
+  screen_namespace="${SCREEN_ATTACH_REDIS_NAMESPACE:?SCREEN_ATTACH_REDIS_NAMESPACE is required}"
+  case "$screen_username" in *[!a-zA-Z0-9_-]*|'') echo "redis-acl: invalid screen username" >&2; exit 1 ;; esac
+  case "$screen_namespace" in *[!a-zA-Z0-9:_-]*|'') echo "redis-acl: invalid screen namespace" >&2; exit 1 ;; esac
+  case "$screen_password" in *[!a-fA-F0-9]*|'') echo "redis-acl: screen password must be a non-empty hex secret" >&2; exit 1 ;; esac
+  if [ "${#screen_password}" -ne 64 ]; then echo "redis-acl: screen password must contain exactly 32 random bytes encoded as hex" >&2; exit 1; fi
+  for taken in "$username" "$namespace" "$password" "${shadow_username:-}" "${shadow_namespace:-}" "${shadow_password:-}" "${takeover_username:-}" "${takeover_namespace:-}" "${takeover_password:-}"; do
+    if [ "$screen_username" = "$taken" ] || [ "$screen_namespace" = "$taken" ] || [ "$screen_password" = "$taken" ]; then
+      echo "redis-acl: screen ACL identity, password and namespace must be isolated from the other registries" >&2; exit 1
+    fi
+  done
+  printf 'user %s on >%s ~%s:* +ping +get +set +hset +hdel +hgetall +pexpire +pexpireat +incr +time +eval +evalsha +hello +client|setinfo\n' \
+    "$screen_username" "$screen_password" "$screen_namespace" >> "$tmp"
+fi
 chmod 0440 "$tmp"
 if [ "$(id -u)" -eq 0 ]; then chown 0:1000 "$tmp"; fi
 mv -f "$tmp" "$acl_dir/users.acl"

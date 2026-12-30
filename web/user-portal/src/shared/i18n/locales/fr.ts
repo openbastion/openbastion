@@ -22,6 +22,7 @@ const screenEnds: Record<string, string> = {
   ticket_invalid: "Ce rattachement n'est plus valable : rouvrez l'écran.",
   target_auth_failed: "La cible a refusé les identifiants du compte. Signalez-le à l'administrateur du compte.",
   kerberos_failed: "L'authentification Kerberos n'a pas abouti. Signalez-le à l'administrateur du compte.",
+  proxy_stopping: "Le bastion redémarre. Rouvrez l'écran dans quelques instants.",
 };
 
 // French reference catalogue (ADR-0075 § 8): the application owns its labels and translations.
@@ -800,6 +801,13 @@ const fr = {
       "vault.rotate": "Rotation d'un secret",
       "vault.rotate_requested": "Rotation d'un secret demandée",
       "vault.host_key_set": "Clé d'hôte épinglée",
+      "vault.account_created": "Création d'un compte privilégié",
+      "vault.account_withdrawn": "Retrait d'un compte privilégié",
+      "vault.target_proposed": "Cible déclarée dans Kubernetes",
+      "vault.target_changed": "Déclaration d'une cible modifiée",
+      "vault.target_withdrawn": "Déclaration d'une cible disparue",
+      "vault.target_adopted": "Cible déclarée adoptée",
+      "vault.target_dismissed": "Cible déclarée écartée",
       "vault.ssh_authentication_set": "Passage d'un compte SSH en certificat",
       "authz.policy_created": "Création d'une politique d'accès",
       "authz.policy_withdrawn": "Retrait d'une politique d'accès",

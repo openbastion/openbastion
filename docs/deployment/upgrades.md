@@ -1,7 +1,8 @@
 # Mise à jour de la plateforme
 
 - Les contrats REST (`/api/v1`) et gRPC (`proto/`) évoluent de façon additive uniquement (`docs/api/grpc/README.md` §1) — une mise à jour mineure n'exige jamais de migration cliente.
-- Procéder par `helm upgrade`, service par service si un déploiement fin est souhaité (les charts sont indépendants, `docs/development/repository-structure.md` §6).
+- Avec Docker Compose : reconstruire l'image puis `up -d --build --wait`.
+- Avec Kubernetes : `helm upgrade`, voir [`kubernetes.md`](kubernetes.md#6-mettre-à-jour).
 - ~~Toujours mettre à jour PostgreSQL (migrations de schéma) avant les services applicatifs qui en dépendent, jamais l'inverse.~~ Depuis ADR-0030, **chaque service applique lui-même ses migrations au démarrage** : une fois chacune, en transaction, sous un verrou propre au service (des réplicas qui démarrent ensemble s'attendent, aucun ne tombe). Mettre à jour PostgreSQL lui-même (la version du serveur) reste un geste séparé, avant les services.
 - **Lire la version du schéma d'une base** : `SELECT component, version, name, applied_at FROM schema_migrations ORDER BY component, version;`. Le journal de démarrage dit aussi « schema migrations [N…] applied, schema now at version N » quand il en applique.
 - **Revenir à un binaire précédent** est possible : les migrations sont additives par défaut, le service démarre sur une base plus récente et le journal le dit (« WARNING the database has schema migrations […] that this binary does not know »). Il n'y a pas de migration descendante : revenir sur un schéma, c'est restaurer une sauvegarde.
@@ -233,3 +234,15 @@ Avant de revenir en arrière, désactivez les comptes par étiquettes : l'ancien
 Rien ne change tant que l'option est éteinte ; les migrations 025 et 026 du Vault se font seules. Pour l'allumer, mettez d'abord à jour `password-vault`, `session-broker` et `database-proxy`, puis donnez `DATABASE_PER_SESSION_ACCOUNTS` et `TARGET_TLS_ROOTS_FILE` au Vault ([configuration](configuration.md)) et ouvrez-lui le réseau des bases. Avec un Broker plus ancien, un compte réglé ainsi n'ouvre aucune session ; avec un Database Proxy plus ancien, le workbench s'ouvre mais un client natif est refusé.
 
 **Avant de revenir à une version plus ancienne**, terminez les sessions et attendez que `vault_session_accounts` soit vide : une version sans ADR-0240 ne supprime pas ces comptes.
+
+## Nombre de volumes de SeaweedFS (30 décembre 2026)
+
+Ne concerne que Docker Compose avec `--profile recording`. `-volume.max` passe de `0` à `1000`. Relancez votre commande `up` habituelle, avec ce profil : `seaweedfs` est recréé, et les écrans sont indisponibles pendant ce temps.
+
+- Les enregistrements présents sont gardés. Une installation bloquée par l'ancien réglage écrit de nouveau dès ce redémarrage.
+- La capacité est au plus de 30 000 Gio (1000 volumes de 30 Gio). Si votre stockage dépasse déjà cette taille, augmentez le nombre avant de mettre à jour : les volumes présents resteraient lisibles, mais aucun nouveau ne serait créé.
+- L'ancien réglage pouvait laisser jusqu'à 30 Go libres sur un grand disque. SeaweedFS peut maintenant le remplir (il vise 1 % d'espace libre, sans le garantir) : surveillez le disque, surtout s'il porte aussi PostgreSQL.
+
+## ADR-0242 (b) et (c) — cibles déclarées dans Kubernetes
+
+Rien ne change tant que `targetDiscovery.enabled` est faux et `network.clusterServices` vide. Aucune migration. Pour les allumer, suivez le [guide](kubernetes.md#9-déclarer-les-cibles-depuis-kubernetes) : le type et le certificat d'abord, puis `helm upgrade`. **Avant de revenir à une version plus ancienne**, retirez les comptes qui visent un service du cluster : ils n'ouvriraient plus de session.

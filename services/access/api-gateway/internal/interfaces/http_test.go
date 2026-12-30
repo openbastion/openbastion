@@ -387,7 +387,7 @@ func TestHandleVaultAccountsCollection_ForwardsOnboardingToVault(t *testing.T) {
 	body, _ := json.Marshal(map[string]any{
 		"id": "acc1", "name": "prod-db-01-root", "username": "root",
 		"targetHost": "10.0.4.12:22", "protocol": "ssh", "rotationPolicy": "manual",
-		"initialSecret": []byte("s3cret"), "actorRoles": []string{"attacker-claimed-role"},
+		"initialSecret": []byte("s3cret"), "actorRoles": []string{"attacker-claimed-role"}, "actor_id": "somebody-else",
 	})
 	req := httptest.NewRequest(http.MethodPost, "/vault/accounts", bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+validToken)
@@ -403,6 +403,9 @@ func TestHandleVaultAccountsCollection_ForwardsOnboardingToVault(t *testing.T) {
 	roles, _ := vault.lastOnboard["actorRoles"].([]any)
 	if len(roles) != 1 || roles[0] != "vault-admin" {
 		t.Fatalf("expected actorRoles overridden to the verified ['vault-admin'], got %v", roles)
+	}
+	if vault.lastOnboard["actorId"] != "user_admin" || vault.lastOnboard["actor_id"] != nil {
+		t.Fatalf("the audit would name %v %v", vault.lastOnboard["actorId"], vault.lastOnboard["actor_id"])
 	}
 }
 
@@ -731,7 +734,7 @@ func TestHandleVaultAccountItem_DeleteForwardsToVaultWithActorRolesInQuery(t *te
 	defer vault.srv.Close()
 	gw := newTestGateway(t, authSrv.URL, broker.srv.URL, vault.srv.URL, "")
 
-	req := httptest.NewRequest(http.MethodDelete, "/vault/accounts/acc1", nil)
+	req := httptest.NewRequest(http.MethodDelete, "/vault/accounts/acc1?actorId=somebody-else", nil)
 	req.Header.Set("Authorization", "Bearer "+validToken)
 	rec := httptest.NewRecorder()
 	gw.Routes().ServeHTTP(rec, req)
@@ -744,6 +747,9 @@ func TestHandleVaultAccountItem_DeleteForwardsToVaultWithActorRolesInQuery(t *te
 	}
 	if vault.lastDeleteQuery.Get("actorRoles") != "vault-admin" {
 		t.Fatalf("expected the verified caller roles injected as actorRoles, got %q", vault.lastDeleteQuery.Get("actorRoles"))
+	}
+	if vault.lastDeleteQuery.Get("actorId") != "user_admin" {
+		t.Fatalf("the audit would name %q", vault.lastDeleteQuery.Get("actorId"))
 	}
 }
 

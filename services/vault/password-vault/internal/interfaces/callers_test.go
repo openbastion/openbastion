@@ -51,6 +51,27 @@ func TestCallerRules(t *testing.T) {
 		mtlstest.Deny("session-broker", "POST", "/vault/v1/onboard-account"),
 		mtlstest.Deny("session-broker", "POST", "/vault/v1/rotate"),
 		mtlstest.Deny("ssh-proxy", "POST", "/vault/v1/onboard-account"),
+
+		// ADR-0242: target-discovery says what is declared, and can do nothing else here; nobody else can say it.
+		mtlstest.Allow("target-discovery", "PUT", "/vault/v1/declared-targets"),
+		mtlstest.Deny("target-discovery", "GET", "/vault/v1/declared-targets"),
+		mtlstest.Deny("api-gateway", "PUT", "/vault/v1/declared-targets"),
+		mtlstest.Deny("session-broker", "PUT", "/vault/v1/declared-targets"),
+		mtlstest.Deny("kubernetes-proxy", "PUT", "/vault/v1/declared-targets"),
+		mtlstest.Deny("admin-cli", "PUT", "/vault/v1/declared-targets"),
+		mtlstest.Allow("api-gateway", "GET", "/vault/v1/target-declarations"),
+		mtlstest.Allow("api-gateway", "POST", "/vault/v1/target-declarations/billing/web/adoption"),
+		mtlstest.Allow("api-gateway", "POST", "/vault/v1/target-declarations/billing/web/dismissal"),
+		mtlstest.Deny("target-discovery", "GET", "/vault/v1/target-declarations"),
+		mtlstest.Deny("target-discovery", "POST", "/vault/v1/target-declarations/billing/web/adoption"),
+		mtlstest.Deny("target-discovery", "POST", "/vault/v1/target-declarations/billing/web/dismissal"),
+		mtlstest.Deny("target-discovery", "POST", "/vault/v1/onboard-account"),
+		mtlstest.Deny("target-discovery", "GET", "/vault/v1/accounts"),
+		mtlstest.Deny("target-discovery", "GET", "/vault/v1/accounts/acc_1"),
+		mtlstest.Deny("target-discovery", "PUT", "/vault/v1/accounts/acc_1/host-key"),
+		mtlstest.Deny("target-discovery", "DELETE", "/vault/v1/accounts/acc_1"),
+		mtlstest.Deny("target-discovery", "POST", "/vault/v1/fetch-credential"),
+		mtlstest.Deny("target-discovery", "POST", "/vault/v1/authorize-scope"),
 		mtlstest.Deny("ssh-proxy", "GET", "/vault/v1/accounts"),
 
 		// the Broker may read an account's metadata, never change or list them

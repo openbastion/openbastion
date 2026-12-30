@@ -1,0 +1,1488 @@
+{
+ "$schema": "http://json-schema.org/draft-07/schema#",
+ "type": "object",
+ "additionalProperties": false,
+ "properties": {
+  "global": {
+   "type": "object"
+  },
+  "installationName": {
+   "type": "string"
+  },
+  "trustDomain": {
+   "type": "string"
+  },
+  "image": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "repository": {
+     "type": "string"
+    },
+    "digest": {
+     "type": "string"
+    },
+    "pullSecrets": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "name": {
+        "type": "string",
+        "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+       }
+      }
+     }
+    }
+   }
+  },
+  "network": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "clusterCIDRs": {
+     "type": "array",
+     "uniqueItems": true,
+     "items": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F:.]+/[0-9]{1,3}$"
+     }
+    },
+    "deniedTargetCIDRs": {
+     "type": "array",
+     "uniqueItems": true,
+     "items": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F:.]+/[0-9]{1,3}$"
+     }
+    },
+    "allowedTargetCIDRs": {
+     "type": "array",
+     "uniqueItems": true,
+     "items": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F:.]+/[0-9]{1,3}$"
+     }
+    },
+    "targetCIDRs": {
+     "type": "array",
+     "uniqueItems": true,
+     "items": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F:.]+/[0-9]{1,3}$"
+     }
+    },
+    "trustedProxyCIDRs": {
+     "type": "array",
+     "uniqueItems": true,
+     "items": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F:.]+/[0-9]{1,3}$"
+     }
+    },
+    "clusterServices": {
+     "type": "array",
+     "maxItems": 64,
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "namespace",
+       "name",
+       "port",
+       "clusterIP",
+       "podLabels"
+      ],
+      "properties": {
+       "namespace": {
+        "type": "string",
+        "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+       },
+       "name": {
+        "type": "string",
+        "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+       },
+       "port": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 65535
+       },
+       "podPort": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 65535
+       },
+       "clusterIP": {
+        "type": "string",
+        "pattern": "^[0-9a-fA-F:.]+$"
+       },
+       "podLabels": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    },
+    "clusterDomain": {
+     "type": "string",
+     "pattern": "^[a-z0-9]([-a-z0-9.]{0,120}[a-z0-9])?$"
+    }
+   }
+  },
+  "networkPolicies": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "enabled": {
+     "type": "boolean"
+    },
+    "dns": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "minProperties": 1
+     }
+    },
+    "postgres": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "to": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "minProperties": 1
+       }
+      },
+      "port": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 65535
+      }
+     }
+    },
+    "redis": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "to": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "minProperties": 1
+       }
+      },
+      "port": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 65535
+      }
+     }
+    },
+    "objectStorage": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "to": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "minProperties": 1
+       }
+      },
+      "port": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 65535
+      }
+     }
+    },
+    "transit": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "to": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "minProperties": 1
+       }
+      },
+      "port": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 65535
+      }
+     }
+    },
+    "gatewayClients": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "minProperties": 1
+     }
+    },
+    "sshClients": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "minProperties": 1
+     }
+    },
+    "databaseClients": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "minProperties": 1
+     }
+    },
+    "extraEgress": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "api-gateway": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "authentication": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "authorization": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "session-broker": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "workflow-service": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "password-vault": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "command-recorder": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "video-recorder": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "audit-service": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "ssh-proxy": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "rdp-vnc-proxy": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "database-proxy": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "kubernetes-proxy": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "target-discovery": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      }
+     }
+    },
+    "kubernetesApi": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "to": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "minProperties": 1
+       }
+      },
+      "port": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 65535
+      }
+     }
+    }
+   }
+  },
+  "certificates": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "source": {
+     "enum": [
+      "secrets",
+      "cert-manager"
+     ]
+    },
+    "secrets": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "api-gateway": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "authentication": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "authorization": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "session-broker": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "workflow-service": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "password-vault": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "command-recorder": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "video-recorder": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "audit-service": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "ssh-proxy": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "rdp-vnc-proxy": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "database-proxy": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "kubernetes-proxy": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "target-discovery": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      }
+     }
+    },
+    "certManager": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "issuerRef": {
+       "type": "object",
+       "additionalProperties": false,
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "kind": {
+         "type": "string"
+        },
+        "group": {
+         "type": "string"
+        }
+       }
+      },
+      "duration": {
+       "type": "string"
+      },
+      "renewBefore": {
+       "type": "string"
+      }
+     }
+    }
+   }
+  },
+  "postgres": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "caConfigMap": {
+     "type": "string",
+     "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+    },
+    "maxConnections": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "reservedConnections": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
+  "redis": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "address": {
+     "type": "string"
+    },
+    "serverName": {
+     "type": "string"
+    },
+    "caConfigMap": {
+     "type": "string",
+     "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+    }
+   }
+  },
+  "gateway": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "tlsSecret": {
+     "type": "string",
+     "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+    },
+    "service": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "type": {
+       "enum": [
+        "ClusterIP",
+        "NodePort",
+        "LoadBalancer"
+       ]
+      },
+      "annotations": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "string"
+       }
+      },
+      "port": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 65535
+      }
+     }
+    }
+   }
+  },
+  "features": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "webTerminal": {
+     "type": "boolean"
+    },
+    "webSFTP": {
+     "type": "boolean"
+    },
+    "shadow": {
+     "type": "boolean"
+    },
+    "takeover": {
+     "type": "boolean"
+    },
+    "rdp": {
+     "type": "boolean"
+    }
+   }
+  },
+  "proxies": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "drainSeconds": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 3600
+    },
+    "ssh": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "enabled": {
+       "type": "boolean"
+      },
+      "publicEndpoint": {
+       "type": "string",
+       "pattern": "^([A-Za-z0-9.{}-]+:[0-9{}a-z]{1,12})?$"
+      },
+      "service": {
+       "type": "object",
+       "additionalProperties": false,
+       "properties": {
+        "type": {
+         "enum": [
+          "ClusterIP",
+          "NodePort",
+          "LoadBalancer"
+         ]
+        },
+        "annotations": {
+         "type": "object",
+         "additionalProperties": {
+          "type": "string"
+         }
+        },
+        "port": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 65535
+        },
+        "nodePorts": {
+         "type": "array",
+         "uniqueItems": true,
+         "items": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+         }
+        }
+       }
+      }
+     }
+    },
+    "screen": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "enabled": {
+       "type": "boolean"
+      }
+     }
+    },
+    "kubernetes": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "enabled": {
+       "type": "boolean"
+      }
+     }
+    },
+    "database": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "enabled": {
+       "type": "boolean"
+      },
+      "native": {
+       "type": "object",
+       "additionalProperties": false,
+       "properties": {
+        "tlsSecret": {
+         "type": "string",
+         "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+        },
+        "service": {
+         "type": "object",
+         "additionalProperties": false,
+         "properties": {
+          "type": {
+           "enum": [
+            "ClusterIP",
+            "NodePort",
+            "LoadBalancer"
+           ]
+          },
+          "annotations": {
+           "type": "object",
+           "additionalProperties": {
+            "type": "string"
+           }
+          }
+         }
+        },
+        "engines": {
+         "type": "object",
+         "additionalProperties": false,
+         "properties": {
+          "postgresql": {
+           "type": "object",
+           "additionalProperties": false,
+           "properties": {
+            "port": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 65535
+            },
+            "publicEndpoint": {
+             "type": "string",
+             "pattern": "^([A-Za-z0-9.{}-]+:[0-9{}a-z]{1,12})?$"
+            }
+           },
+           "required": [
+            "port",
+            "publicEndpoint"
+           ]
+          },
+          "mysql": {
+           "type": "object",
+           "additionalProperties": false,
+           "properties": {
+            "port": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 65535
+            },
+            "publicEndpoint": {
+             "type": "string",
+             "pattern": "^([A-Za-z0-9.{}-]+:[0-9{}a-z]{1,12})?$"
+            }
+           },
+           "required": [
+            "port",
+            "publicEndpoint"
+           ]
+          },
+          "redis": {
+           "type": "object",
+           "additionalProperties": false,
+           "properties": {
+            "port": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 65535
+            },
+            "publicEndpoint": {
+             "type": "string",
+             "pattern": "^([A-Za-z0-9.{}-]+:[0-9{}a-z]{1,12})?$"
+            }
+           },
+           "required": [
+            "port",
+            "publicEndpoint"
+           ]
+          },
+          "mongodb": {
+           "type": "object",
+           "additionalProperties": false,
+           "properties": {
+            "port": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 65535
+            },
+            "publicEndpoint": {
+             "type": "string",
+             "pattern": "^([A-Za-z0-9.{}-]+:[0-9{}a-z]{1,12})?$"
+            }
+           },
+           "required": [
+            "port",
+            "publicEndpoint"
+           ]
+          },
+          "sqlserver": {
+           "type": "object",
+           "additionalProperties": false,
+           "properties": {
+            "port": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 65535
+            },
+            "publicEndpoint": {
+             "type": "string",
+             "pattern": "^([A-Za-z0-9.{}-]+:[0-9{}a-z]{1,12})?$"
+            }
+           },
+           "required": [
+            "port",
+            "publicEndpoint"
+           ]
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "audit": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "storage": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "size": {
+       "type": "string"
+      },
+      "storageClass": {
+       "type": "string"
+      }
+     }
+    }
+   }
+  },
+  "nodeSelector": {
+   "type": "object",
+   "additionalProperties": {
+    "type": "string"
+   }
+  },
+  "tolerations": {
+   "type": "array",
+   "items": {
+    "type": "object"
+   }
+  },
+  "services": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "api-gateway": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "secret": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "optionalSecretKeys": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "configMap": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "files": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "settings": {
+       "type": "object",
+       "additionalProperties": {
+        "type": [
+         "string",
+         "number",
+         "boolean"
+        ]
+       }
+      },
+      "resources": {
+       "type": "object"
+      },
+      "poolConnections": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100
+      },
+      "replicas": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 20
+      }
+     }
+    },
+    "authentication": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "secret": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "optionalSecretKeys": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "configMap": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "files": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "settings": {
+       "type": "object",
+       "additionalProperties": {
+        "type": [
+         "string",
+         "number",
+         "boolean"
+        ]
+       }
+      },
+      "resources": {
+       "type": "object"
+      },
+      "poolConnections": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100
+      },
+      "replicas": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 20
+      }
+     }
+    },
+    "authorization": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "secret": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "optionalSecretKeys": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "configMap": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "files": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "settings": {
+       "type": "object",
+       "additionalProperties": {
+        "type": [
+         "string",
+         "number",
+         "boolean"
+        ]
+       }
+      },
+      "resources": {
+       "type": "object"
+      },
+      "poolConnections": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100
+      },
+      "replicas": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 20
+      }
+     }
+    },
+    "session-broker": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "secret": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "optionalSecretKeys": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "configMap": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "files": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "settings": {
+       "type": "object",
+       "additionalProperties": {
+        "type": [
+         "string",
+         "number",
+         "boolean"
+        ]
+       }
+      },
+      "resources": {
+       "type": "object"
+      },
+      "poolConnections": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100
+      },
+      "replicas": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 20
+      }
+     }
+    },
+    "workflow-service": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "secret": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "optionalSecretKeys": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "configMap": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "files": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "settings": {
+       "type": "object",
+       "additionalProperties": {
+        "type": [
+         "string",
+         "number",
+         "boolean"
+        ]
+       }
+      },
+      "resources": {
+       "type": "object"
+      },
+      "poolConnections": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100
+      },
+      "replicas": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 20
+      }
+     }
+    },
+    "password-vault": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "secret": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "optionalSecretKeys": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "configMap": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "files": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "settings": {
+       "type": "object",
+       "additionalProperties": {
+        "type": [
+         "string",
+         "number",
+         "boolean"
+        ]
+       }
+      },
+      "resources": {
+       "type": "object"
+      },
+      "poolConnections": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100
+      },
+      "replicas": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 20
+      }
+     }
+    },
+    "command-recorder": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "secret": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "optionalSecretKeys": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "configMap": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "files": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "settings": {
+       "type": "object",
+       "additionalProperties": {
+        "type": [
+         "string",
+         "number",
+         "boolean"
+        ]
+       }
+      },
+      "resources": {
+       "type": "object"
+      },
+      "poolConnections": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100
+      },
+      "replicas": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 20
+      }
+     }
+    },
+    "video-recorder": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "secret": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "optionalSecretKeys": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "configMap": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "files": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "settings": {
+       "type": "object",
+       "additionalProperties": {
+        "type": [
+         "string",
+         "number",
+         "boolean"
+        ]
+       }
+      },
+      "resources": {
+       "type": "object"
+      },
+      "poolConnections": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100
+      },
+      "replicas": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 20
+      }
+     }
+    },
+    "audit-service": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "secret": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "optionalSecretKeys": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "configMap": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "files": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "settings": {
+       "type": "object",
+       "additionalProperties": {
+        "type": [
+         "string",
+         "number",
+         "boolean"
+        ]
+       }
+      },
+      "resources": {
+       "type": "object"
+      },
+      "poolConnections": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100
+      }
+     }
+    },
+    "ssh-proxy": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "secret": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "optionalSecretKeys": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "configMap": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "files": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "settings": {
+       "type": "object",
+       "additionalProperties": {
+        "type": [
+         "string",
+         "number",
+         "boolean"
+        ]
+       }
+      },
+      "resources": {
+       "type": "object"
+      },
+      "replicas": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 16
+      }
+     }
+    },
+    "rdp-vnc-proxy": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "secret": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "optionalSecretKeys": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "configMap": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "files": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "settings": {
+       "type": "object",
+       "additionalProperties": {
+        "type": [
+         "string",
+         "number",
+         "boolean"
+        ]
+       }
+      },
+      "resources": {
+       "type": "object"
+      },
+      "replicas": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 16
+      }
+     }
+    },
+    "database-proxy": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "secret": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "optionalSecretKeys": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "configMap": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "files": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "settings": {
+       "type": "object",
+       "additionalProperties": {
+        "type": [
+         "string",
+         "number",
+         "boolean"
+        ]
+       }
+      },
+      "resources": {
+       "type": "object"
+      },
+      "replicas": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 16
+      }
+     }
+    },
+    "kubernetes-proxy": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "secret": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "optionalSecretKeys": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "configMap": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "files": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "settings": {
+       "type": "object",
+       "additionalProperties": {
+        "type": [
+         "string",
+         "number",
+         "boolean"
+        ]
+       }
+      },
+      "resources": {
+       "type": "object"
+      },
+      "replicas": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 16
+      }
+     }
+    },
+    "target-discovery": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "secret": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "optionalSecretKeys": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "configMap": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "files": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "settings": {
+       "type": "object",
+       "additionalProperties": {
+        "type": [
+         "string",
+         "number",
+         "boolean"
+        ]
+       }
+      },
+      "resources": {
+       "type": "object"
+      },
+      "poolConnections": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100
+      }
+     }
+    }
+   }
+  },
+  "targetDiscovery": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "enabled": {
+     "type": "boolean"
+    },
+    "createRoles": {
+     "type": "boolean"
+    },
+    "namespaces": {
+     "type": "array",
+     "maxItems": 64,
+     "uniqueItems": true,
+     "items": {
+      "type": "string",
+      "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+     }
+    },
+    "cluster": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "address": {
+       "type": "string",
+       "pattern": "^([^/ ]+:[0-9]+)?$"
+      },
+      "serverName": {
+       "type": "string"
+      },
+      "caConfigMap": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      }
+     }
+    }
+   }
+  }
+ }
+}

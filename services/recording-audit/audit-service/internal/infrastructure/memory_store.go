@@ -25,10 +25,31 @@ type InMemoryStore struct {
 
 func NewInMemoryStore() *InMemoryStore { return &InMemoryStore{} }
 
+// NewInMemoryStoreHolding is a store found with these events in it, linked or not: Append refuses
+// what does not follow the head, a database altered behind the service's back does not.
+func NewInMemoryStoreHolding(events []*domain.Event) *InMemoryStore {
+	return &InMemoryStore{events: append([]*domain.Event(nil), events...)}
+}
+
 func (s *InMemoryStore) Append(ctx context.Context, e *domain.Event) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.checkHead(e); err != nil {
+		return err
+	}
 	s.events = append(s.events, e)
+	return nil
+}
+
+// checkHead is checkAuditChainHead for this store; the caller holds s.mu.
+func (s *InMemoryStore) checkHead(e *domain.Event) error {
+	var lastHash []byte
+	if len(s.events) > 0 {
+		lastHash = s.events[len(s.events)-1].Hash
+	}
+	if !bytes.Equal(lastHash, e.PrevHash) {
+		return domain.ErrChainHeadMoved
+	}
 	return nil
 }
 
@@ -45,12 +66,8 @@ func (s *InMemoryStore) AppendWithDetection(ctx context.Context, e *domain.Event
 	if len(s.detectionOutbox) >= maxPending {
 		return domain.ErrSessionAlertOutboxFull
 	}
-	var lastHash []byte
-	if len(s.events) > 0 {
-		lastHash = s.events[len(s.events)-1].Hash
-	}
-	if !bytes.Equal(lastHash, e.PrevHash) {
-		return fmt.Errorf("audit chain head moved; event was not appended")
+	if err := s.checkHead(e); err != nil {
+		return err
 	}
 	s.events = append(s.events, e)
 	s.detectionOutbox[e.ID] = domain.AlertDetectionItem{SourceEventID: e.ID, CatalogVersion: catalogVersion}
@@ -114,6 +131,9 @@ func (s *InMemoryStore) AppendAttestation(ctx context.Context, e *domain.Event, 
 	current, ok := s.heads[head.SessionID]
 	if ok != (previous != nil) || ok && current.Revision != previous.Revision {
 		return fmt.Errorf("the head of session %s moved: nothing written", head.SessionID)
+	}
+	if err := s.checkHead(e); err != nil {
+		return err
 	}
 	if s.heads == nil {
 		s.heads = map[string]domain.MetadataHead{}
@@ -194,12 +214,8 @@ func (s *InMemoryStore) CompleteDetection(ctx context.Context, item domain.Alert
 			return domain.ErrAlertDetectionAlreadyProcessed
 		}
 	}
-	var lastHash []byte
-	if len(s.events) > 0 {
-		lastHash = s.events[len(s.events)-1].Hash
-	}
-	if !bytes.Equal(lastHash, event.PrevHash) {
-		return fmt.Errorf("audit chain head moved during detection")
+	if err := s.checkHead(event); err != nil {
+		return err
 	}
 	s.events = append(s.events, event)
 	s.sessionAlerts[alert.ID] = alert
@@ -255,12 +271,8 @@ func (s *InMemoryStore) AppendRecordingCheckpoint(ctx context.Context, e *domain
 		}
 		return old.eventID, false, nil
 	}
-	var lastHash []byte
-	if len(s.events) > 0 {
-		lastHash = s.events[len(s.events)-1].Hash
-	}
-	if !bytes.Equal(lastHash, e.PrevHash) {
-		return "", false, fmt.Errorf("audit chain head moved; checkpoint was not appended")
+	if err := s.checkHead(e); err != nil {
+		return "", false, err
 	}
 	s.events = append(s.events, e)
 	s.recordingCheckpoints[operationID] = recordingCheckpointReceipt{digest: append([]byte(nil), digest...), eventID: e.ID}

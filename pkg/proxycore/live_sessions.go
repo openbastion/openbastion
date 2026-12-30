@@ -40,6 +40,9 @@ type LiveSessions struct {
 	next    uint64
 	live    map[string]map[uint64]*LiveConn
 	revoked map[string]time.Time // session id -> the time after which it is forgotten
+	holds   int                  // see Hold
+	idle    chan struct{}        // set once the proxy drains; closed when nothing is open nor held any more
+	settled bool                 // idle is closed
 }
 
 // NewLiveSessions returns an empty registry.
@@ -73,6 +76,9 @@ func (l *LiveSessions) Begin(sessionID string, cancel context.CancelCauseFunc) (
 	if l.revokedLocked(sessionID) {
 		return nil, ErrSessionRevoked
 	}
+	if !l.acceptsLocked(sessionID) {
+		return nil, ErrProxyStopping
+	}
 	l.next++
 	c := &LiveConn{sessions: l, session: sessionID, id: l.next, cancel: cancel, ended: make(chan struct{})}
 	if l.live[sessionID] == nil {
@@ -97,6 +103,7 @@ func (c *LiveConn) End() {
 		delete(conns, c.id)
 		if len(conns) == 0 {
 			delete(l.live, c.session)
+			l.settleLocked()
 		}
 	}
 }

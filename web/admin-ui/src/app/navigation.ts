@@ -51,6 +51,7 @@ export const destinations: readonly Destination[] = [
     views: [
       { id: "resources", needs: ["accounts.list"] },
       { id: "accounts", needs: ["accounts.list"] },
+      { id: "declarations", needs: ["accounts.list"] },
       { id: "policies", needs: ["policies.create", "policies.read"] },
       { id: "requests", needs: ["sessions.approve"] },
       { id: "hierarchy", needs: ["approvalHierarchy.read", "approvalHierarchy.manage", "approvalHierarchy.reports"] },

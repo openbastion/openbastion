@@ -167,17 +167,21 @@ func (rt *Runtime) Server(addr string, h http.Handler, rules []Rule) *http.Serve
 	return srv
 }
 
-// ServePublic serves h on addr as plain HTTP, whatever the mode. It is for the one
-// service that faces users — the API Gateway — whose callers are people with
-// bearer tokens, not services with certificates; TLS for them ends at the edge
-// (the reverse proxy). Such a service still has an identity for its own outbound
+// ServePublic serves h on addr, whatever the mode: over TLS with cert, in plain HTTP if it is nil. It is
+// for the one service that faces users — the API Gateway — whose callers are people with
+// bearer tokens, not services with certificates: none is asked of them. In plain HTTP, TLS for them ends
+// at the edge (the reverse proxy). Such a service still has an identity for its own outbound
 // calls, through Client. Never use it for an internal listener.
-func (rt *Runtime) ServePublic(addr string, h http.Handler) error {
+func (rt *Runtime) ServePublic(addr string, h http.Handler, cert *PublicCertificate) error {
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           h,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
+	}
+	if cert != nil {
+		srv.TLSConfig = cert.ServerTLS()
+		return srv.ListenAndServeTLS("", "")
 	}
 	return srv.ListenAndServe()
 }

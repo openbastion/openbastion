@@ -97,11 +97,11 @@ func runService() {
 	audit := &infrastructure.AuditClient{BaseURL: auditService.BaseURL, Client: auditService.Client}
 	recorder := &infrastructure.RecorderClient{BaseURL: recorderService.BaseURL, Client: recorderService.Client}
 
-	targetPolicy, err := targetdial.ParsePolicy(os.Getenv("TARGET_ALLOWED_CIDRS"), os.Getenv("TARGET_DENIED_CIDRS"))
+	targetPolicy, err := targetdial.PolicyFromEnv(os.Getenv)
 	if err != nil {
 		log.Fatalf("kubernetes-proxy: %v", err)
 	}
-	log.Printf("kubernetes-proxy: target addresses: exceptions %s (TARGET_ALLOWED_CIDRS), also refused %s (TARGET_DENIED_CIDRS)", targetPolicy.Allowed(), targetPolicy.Denied())
+	log.Printf("kubernetes-proxy: target addresses: exceptions %s (TARGET_ALLOWED_CIDRS), also refused %s (TARGET_DENIED_CIDRS), services of the cluster %s (TARGET_CLUSTER_SERVICES)", targetPolicy.Allowed(), targetPolicy.Denied(), targetPolicy.Services())
 	pending, err := domain.NewTicketStore(1024, nil)
 	if err != nil {
 		log.Fatalf("kubernetes-proxy: %v", err)
@@ -117,6 +117,10 @@ func runService() {
 		server.WithShells(shells)
 	}
 
+	drain, err := proxycore.ParseDrain(os.Getenv(proxycore.DrainVariable))
+	if err != nil {
+		log.Fatalf("kubernetes-proxy: %v", err)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	go targetPolicy.Announce(ctx, audit.AuditTargetPolicy, func(format string, args ...any) { log.Printf("kubernetes-proxy: "+format, args...) })
@@ -125,6 +129,8 @@ func runService() {
 	go func() { serveErr <- rt.ListenAndServe(listen, server.Routes(), interfaces.CallerRules()) }()
 	select {
 	case <-ctx.Done():
+		// The control API goes on: the Broker's terminations do not wait for the drain (ADR-0241 §17).
+		listener.Live.DrainUntilSignalled(drain, func(format string, args ...any) { log.Printf("kubernetes-proxy: "+format, args...) })
 		// Each shell is told to end, and the audit says which ones may not have, before the process leaves.
 		stopCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()

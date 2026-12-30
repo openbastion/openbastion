@@ -862,3 +862,25 @@ func TestTerminal_ASlowChoiceStillOpens(t *testing.T) {
 		t.Fatalf("%q %v; %s", data, err, b.audit.all())
 	}
 }
+
+// A stopping proxy opens no new shell, whether its ticket is asked for or already given; the open one
+// goes on, and can open another tab (ADR-0241 §17).
+func TestDrain_NewShellsAreRefused_TheOpenOneGoesOn(t *testing.T) {
+	b := newBench(t)
+	term := b.open("open")
+	waiting := b.ticket("waiting", 600)
+	b.listener.Live.Drain(context.Background(), 0)
+	if status, body := b.post("/internal/v1/establish-session", `{"session_id":"new","actor_id":"ann","protocol":"kubernetes","vault_scope_token":"scope","ttl_seconds":600}`); status != http.StatusServiceUnavailable || !strings.HasPrefix(body, proxycore.ProxyStoppingBody) {
+		t.Fatalf("%d %s", status, body)
+	}
+	late, err := b.attach(waiting)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := late.end(); got != codeStopping {
+		t.Fatalf("the browser is told %q", got)
+	}
+	b.open("open")
+	term.typeIn("echo still-here\r")
+	term.see("still-here")
+}

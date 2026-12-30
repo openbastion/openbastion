@@ -1,7 +1,6 @@
 package infrastructure
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"sort"
@@ -90,12 +89,8 @@ func (s *InMemoryStore) AcknowledgeSessionAlert(_ context.Context, id string, ex
 	if event == nil || event.ActorID != actorID || event.ResourceID != id || event.Action != "session.alert.acknowledged" {
 		return domain.SessionAlert{}, false, fmt.Errorf("invalid session alert acknowledgement event")
 	}
-	var lastHash []byte
-	if len(s.events) > 0 {
-		lastHash = s.events[len(s.events)-1].Hash
-	}
-	if !bytes.Equal(lastHash, event.PrevHash) {
-		return domain.SessionAlert{}, false, fmt.Errorf("audit chain head moved during session alert acknowledgement")
+	if err := s.checkHead(event); err != nil {
+		return domain.SessionAlert{}, false, err
 	}
 	at := event.Timestamp.UTC()
 	alert.Status = domain.AlertStatusAcknowledged

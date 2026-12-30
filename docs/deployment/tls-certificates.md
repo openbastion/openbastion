@@ -33,6 +33,31 @@ Chaque service reçoit `<dir>/<service>/cert.pem` et `key.pem` (clé en 0600) et
 2. Réémettre l'identité de chaque service depuis la nouvelle autorité.
 3. Retirer l'ancienne autorité du bundle. **Un service refuse de retirer l'autorité qui a signé son propre certificat** (`does not chain to the CA bundle`) : l'étape 2 doit être faite avant. À cet instant, tout certificat de l'ancienne autorité — y compris un certificat volé — cesse d'être accepté. C'est le remplacement de l'autorité, pas une liste de révocation, qui répond à une compromission.
 
-**La Gateway** garde son listener public en HTTP (le TLS se termine chez Traefik) : elle a une identité pour ses appels vers les autres services, pas pour ceux qu'elle reçoit.
+## L'écouteur public de la Gateway (ADR-0241)
 
-**Sondes Kubernetes.** Les sondes HTTP du kubelet ne présentent pas de certificat client. Utiliser une sonde `exec` du binaire du service, qui interroge son port sous sa propre identité (ADR-0190) : `["/usr/local/bin/session-broker", "probe", "--port", "8084", "--path", "/healthz"]` (`/readyz` pour le Command Recorder et le Video Recorder). Sans `--port`, la sonde interroge chaque adresse où le service écoute (ADR-0235). N'ouvrir aucun port de santé sans mTLS. Voir `docs/deployment/high-availability.md`.
+Par défaut, la Gateway écoute en HTTP clair : le TLS des personnes se termine au proxy inverse. **Si la Gateway et ce proxy ne sont pas sur la même machine, chiffrez aussi ce trajet** : les jetons des utilisateurs y passent.
+
+| Variable | Rôle |
+|---|---|
+| `PUBLIC_TLS_CERT_FILE` | Certificat (chaîne, feuille en premier) que la Gateway présente aux navigateurs ou au proxy inverse. Il doit porter un nom DNS ou une adresse IP. |
+| `PUBLIC_TLS_KEY_FILE` | Sa clé privée. |
+
+- **Les deux ou aucune.** Une seule des deux, un fichier illisible, un certificat expiré, sans nom d'hôte ou qui n'est pas pour un serveur arrêtent la Gateway au démarrage. Elle ne retombe jamais en clair.
+- **Le port ne change pas** (`PORT`), et n'accepte plus que du TLS 1.2 ou 1.3. Aucun certificat n'est demandé au client. Adaptez le proxy inverse et la sonde de santé : `https`.
+- **Le certificat est relu sans redémarrage**, comme les autres (`TLS_RELOAD_INTERVAL`). Un remplaçant inutilisable est refusé et journalisé ; la Gateway garde le précédent.
+- **Ce n'est pas l'identité interne** de la Gateway (`TLS_CERT_FILE`), qui sert à ses appels vers les autres services. N'utilisez pas le même certificat.
+- `TRUSTED_PROXY_CIDRS` reste nécessaire : le TLS ne dit pas qui est le client derrière le proxy.
+
+## Copier les clés d'un Secret Kubernetes (ADR-0241)
+
+Certaines clés doivent n'être lisibles que par leur propriétaire (`0600` ou `0400`), sinon le service refuse de démarrer. Un `Secret` monté pour un utilisateur non privilégié est lisible par un groupe. Chaque service sait donc copier ses clés, dans un conteneur d'initialisation de la même image :
+
+```sh
+/usr/local/bin/session-broker copy-keys --from /secrets --to /keys   # /keys : un emptyDir « medium: Memory »
+```
+
+Chaque fichier est copié en `0400`, en entier ou pas du tout, et les noms copiés sont journalisés, jamais les contenus. Un dossier vide, un fichier vide ou de plus de 1 Mio sont des échecs. **Changer une clé demande de redémarrer le pod.** Les certificats mTLS n'ont pas besoin de copie : montez-les directement, pour qu'ils soient relus à chaud.
+
+## Sondes
+
+Les sondes HTTP du kubelet ne présentent pas de certificat client. Utiliser une sonde `exec` du binaire du service, qui interroge son port sous sa propre identité (ADR-0190) : `["/usr/local/bin/session-broker", "probe", "--port", "8084", "--path", "/healthz"]` (`/readyz` pour le Command Recorder et le Video Recorder). Sans `--port`, la sonde interroge chaque adresse où le service écoute (ADR-0235). N'ouvrir aucun port de santé sans mTLS. Voir `docs/deployment/high-availability.md`.

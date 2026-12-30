@@ -42,6 +42,7 @@ type Server struct {
 	log         string
 	dir         string
 	bin         string
+	libs        string // of the programs, when they are not this machine's
 	account     *syscall.SysProcAttr
 }
 
@@ -105,29 +106,44 @@ func Main(m *testing.M, server **Server) int {
 	return m.Run()
 }
 
-func programs() (string, error) {
+// programs are those of a version fetched by scripts/ci/fetch-postgres-test-servers.sh under
+// POSTGRES_TEST_SERVERS, or else those installed here.
+func programs(version string) (bin, libs string, err error) {
+	if version != "" {
+		dir := filepath.Join(os.Getenv("POSTGRES_TEST_SERVERS"), version)
+		bin = filepath.Join(dir, "usr/lib/postgresql", version, "bin")
+		if _, err := os.Stat(filepath.Join(bin, "initdb")); err != nil {
+			return "", "", fmt.Errorf("PostgreSQL %s is not under POSTGRES_TEST_SERVERS: %w", version, err)
+		}
+		return bin, filepath.Join(dir, "libs"), nil
+	}
 	found, _ := filepath.Glob("/usr/lib/postgresql/*/bin/initdb")
 	if len(found) == 0 {
 		path, err := exec.LookPath("initdb")
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		found = []string{path}
 	}
 	sort.Strings(found)
-	return filepath.Dir(found[len(found)-1]), nil
+	return filepath.Dir(found[len(found)-1]), "", nil
 }
 
-// Start runs a server until stop.
+// Start runs a server until stop: of the version POSTGRES_TEST_VERSION names, or the one installed here.
 func Start() (s *Server, stop func(), err error) {
-	if s, err = start(); err != nil {
+	return StartVersion(os.Getenv("POSTGRES_TEST_VERSION"))
+}
+
+// StartVersion runs a server of this major version until stop.
+func StartVersion(version string) (s *Server, stop func(), err error) {
+	if s, err = start(version); err != nil {
 		return nil, nil, err
 	}
 	return s, s.stop, nil
 }
 
-func start() (*Server, error) {
-	bin, err := programs()
+func start(version string) (*Server, error) {
+	bin, libs, err := programs(version)
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +151,7 @@ func start() (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{dir: dir, bin: bin, log: filepath.Join(dir, "log")}
+	s := &Server{dir: dir, bin: bin, libs: libs, log: filepath.Join(dir, "log")}
 	ok := false
 	defer func() {
 		if !ok {
@@ -206,7 +222,7 @@ func (s *Server) run(program string, args ...string) error {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, filepath.Join(s.bin, program), args...)
 	cmd.Dir, cmd.SysProcAttr = s.dir, s.account
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "LC_ALL=C"}
+	cmd.Env = append(s.environment(), "PATH="+os.Getenv("PATH"), "LC_ALL=C")
 	if program == "pg_ctl" { // the server keeps its outputs open
 		return cmd.Run()
 	}
@@ -214,6 +230,13 @@ func (s *Server) run(program string, args ...string) error {
 		return fmt.Errorf("%s: %w: %s", program, err, out)
 	}
 	return nil
+}
+
+func (s *Server) environment() []string {
+	if s.libs == "" {
+		return nil
+	}
+	return []string{"LD_LIBRARY_PATH=" + s.libs}
 }
 
 func (s *Server) stop() {
@@ -246,15 +269,22 @@ func (s *Server) Received(t testing.TB, text string) bool {
 	return strings.Contains(s.Log(t), text)
 }
 
-// Client is the path of psql, the client a person runs.
-func (s *Server) Client() string { return filepath.Join(s.bin, "psql") }
+// Client is the path of psql, the client a person runs: this machine's, whatever the version of the server.
+func (s *Server) Client() string {
+	if s.libs != "" {
+		if bin, _, err := programs(""); err == nil {
+			return filepath.Join(bin, "psql")
+		}
+	}
+	return filepath.Join(s.bin, "psql")
+}
 
 // Psql runs a script as the superuser, by PostgreSQL's own client.
 func (s *Server) Psql(t testing.TB, script string) string {
 	t.Helper()
 	_, port, _ := net.SplitHostPort(s.Addr)
-	cmd := exec.Command(s.Client(), "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "host=127.0.0.1 port="+port+" user=postgres dbname=postgres sslmode=require")
-	cmd.Env = []string{"PGPASSWORD=" + AdminPassword, "HOME=/nonexistent"}
+	cmd := exec.Command(filepath.Join(s.bin, "psql"), "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "host=127.0.0.1 port="+port+" user=postgres dbname=postgres sslmode=require")
+	cmd.Env = append(s.environment(), "PGPASSWORD="+AdminPassword, "HOME=/nonexistent")
 	cmd.Stdin = strings.NewReader(script)
 	out, err := cmd.CombinedOutput()
 	if err != nil {

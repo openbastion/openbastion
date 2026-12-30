@@ -48,7 +48,7 @@ func switched(t *testing.T, accounts int) (*application.VaultService, *infrastru
 	t.Helper()
 	local, _ := infrastructure.NewLocalKMSFromHexKey(strings.Repeat("ab", 32))
 	store := infrastructure.NewInMemoryStore()
-	before := application.NewVaultService(store, store, store, local, &fakeAuthz{allowed: true})
+	before := application.NewVaultService(store, store, store, local, &fakeAuthz{allowed: true}).WithRotation(newFakeTarget(), &fakeAudit{})
 	ctx := context.Background()
 	for i := 0; i < accounts; i++ {
 		id := fmt.Sprintf("acc%02d", i)

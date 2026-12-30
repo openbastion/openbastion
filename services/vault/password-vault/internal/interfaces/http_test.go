@@ -52,7 +52,7 @@ func vaultWithScope(t *testing.T, fromCert bool) (*interfaces.HTTPServer, string
 		t.Fatal(err)
 	}
 	store := infrastructure.NewInMemoryStore()
-	svc := application.NewVaultService(store, store, store, kms, allowAll{})
+	svc := application.NewVaultService(store, store, store, kms, allowAll{}).WithRotation(noTarget{}, &okAudit{})
 	ctx := context.Background()
 	if err := svc.OnboardPinned(ctx, []string{"vault-admin"}, application.OnboardInput{ID: "acc1", Name: "target", Username: "root", TargetHost: "10.0.0.1:22",
 		Protocol: "ssh", Policy: domain.RotationManual, InitialSecret: []byte("s3cret"), HostKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC4DoGHWLAW6lDc2nUPEk0OinOIhont/UMnJzJUQCiKK"}); err != nil {
@@ -230,7 +230,7 @@ func TestSchedule_OverHTTP(t *testing.T) {
 	const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC4DoGHWLAW6lDc2nUPEk0OinOIhont/UMnJzJUQCiKK"
 	kms, _ := infrastructure.NewLocalKMS()
 	store := infrastructure.NewInMemoryStore()
-	srv := interfaces.NewHTTPServer(application.NewVaultService(store, store, store, kms, allowAll{}))
+	srv := interfaces.NewHTTPServer(application.NewVaultService(store, store, store, kms, allowAll{}).WithRotation(noTarget{}, &okAudit{}))
 	call := func(method, path string, body any) *httptest.ResponseRecorder {
 		b, _ := json.Marshal(body)
 		rec := httptest.NewRecorder()
@@ -334,9 +334,12 @@ func TestAdminRoutes_ADependencyDownIsA503_ThatNamesNothing_AndARefusalSaysWhy(t
 
 	store := infrastructure.NewInMemoryStore()
 	srv := interfaces.NewHTTPServer(application.NewVaultService(store, store, store, kms, allowAll{}).WithRotation(noTarget{}, leakyAudit{}))
-	if rec := call(srv, http.MethodPost, "/vault/v1/onboard-account", onboard("acc")); rec.Code != http.StatusCreated {
+	noLeak(t, "onboarding, audit down", call(srv, http.MethodPost, "/vault/v1/onboard-account", onboard("acc")), http.StatusServiceUnavailable)
+	audited := interfaces.NewHTTPServer(application.NewVaultService(store, store, store, kms, allowAll{}).WithRotation(noTarget{}, okAudit{}))
+	if rec := call(audited, http.MethodPost, "/vault/v1/onboard-account", onboard("acc")); rec.Code != http.StatusCreated {
 		t.Fatalf("onboard: %d %s", rec.Code, rec.Body)
 	}
+	noLeak(t, "withdrawing, audit down", call(srv, http.MethodDelete, "/vault/v1/accounts/acc?actorRoles=vault-admin", nil), http.StatusServiceUnavailable)
 	if rec := call(srv, http.MethodPost, "/vault/v1/onboard-account", onboard("acc")); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "already exists") {
 		t.Fatalf("the same id twice: %d %q", rec.Code, rec.Body.String())
 	}

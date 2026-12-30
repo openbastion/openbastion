@@ -59,6 +59,11 @@ func runService() {
 		log.Fatalf("%v", err)
 	}
 
+	public, err := mtls.PublicFromEnv(os.Getenv)
+	if err != nil {
+		log.Fatalf("api-gateway: %v", err)
+	}
+
 	port := mustEnv("PORT", "8080")
 	authenticationURL := mustEnv("AUTHENTICATION_URL", rt.DefaultAddress(mtls.Authentication, "127.0.0.1:8086"))
 	sessionBrokerURL := mustEnv("SESSION_BROKER_URL", rt.DefaultAddress(mtls.SessionBroker, "127.0.0.1:8084"))
@@ -182,6 +187,39 @@ func runService() {
 		WithAuditServiceURL(origin(auditURL, mtls.AuditService)).
 		WithWorkflowServiceURL(origin(workflowServiceURL, mtls.WorkflowService)).
 		WithSnippetStore(snippetStore)
+
+	// The screens and the workbenches: in memory for one Gateway, in Redis for several (ADR-0241 §16).
+	// Redis chosen and not usable stops the start; there is no way back to memory.
+	switch os.Getenv("WEB_SCREEN_ATTACH_STORE") {
+	case "", "memory":
+		log.Printf("api-gateway: screens and database workbenches keep their attachments in this process's memory: run ONE Gateway, or set WEB_SCREEN_ATTACH_STORE=redis")
+	case "redis":
+		redisConfig, err := infrastructure.LoadScreenAttachRedisConfig(os.Getenv)
+		if err != nil {
+			log.Fatalf("api-gateway: screen attach Redis configuration: %v", err)
+		}
+		redisClient, err := infrastructure.NewSSHTerminalRedisClient(context.Background(), redisConfig)
+		if err != nil {
+			log.Fatalf("api-gateway: screen attach Redis connection unavailable (TLS/mTLS or ACL verification failed)")
+		}
+		defer redisClient.Close()
+		screens, workbenches, err := infrastructure.NewScreenAttachRedisStores(redisClient, redisConfig)
+		if err != nil {
+			log.Fatalf("api-gateway: screen attach Redis store: %v", err)
+		}
+		for _, store := range []*infrastructure.ScreenAttachRedisStore{screens, workbenches} {
+			verifyCtx, verifyCancel := context.WithTimeout(context.Background(), 3*time.Second)
+			err := store.Verify(verifyCtx)
+			verifyCancel()
+			if err != nil {
+				log.Fatalf("api-gateway: screen attach Redis script/ACL preflight failed: %v", err)
+			}
+		}
+		srv.WithAttachStores(screens, workbenches)
+		log.Printf("api-gateway: screens and database workbenches share their attachments through Redis")
+	default:
+		log.Fatalf("api-gateway: invalid WEB_SCREEN_ATTACH_STORE %q (expected memory or redis)", os.Getenv("WEB_SCREEN_ATTACH_STORE"))
+	}
 
 	// Shadow app-ticket state is isolated from SSH terminal state and shared across
 	// Gateway replicas when Redis is selected. Production never falls back to memory.
@@ -346,7 +384,12 @@ func runService() {
 		log.Printf("api-gateway: no User Portal (USER_PORTAL_DIR unset)")
 	}
 
-	log.Printf("api-gateway listening on :%s (HTTP/JSON — see /NOTES_SANDBOX.md)", port)
+	if public != nil {
+		log.Printf("api-gateway listening on :%s over TLS (certificate valid until %s, read again from %s and %s)", port,
+			public.NotAfter().UTC().Format(time.RFC3339), mtls.PublicCertVariable, mtls.PublicKeyVariable)
+	} else {
+		log.Printf("api-gateway listening on :%s in plain HTTP: whatever is between the reverse proxy and here can read the sessions of people; set %s and %s to encrypt it (ADR-0241)", port, mtls.PublicCertVariable, mtls.PublicKeyVariable)
+	}
 	log.Printf("  -> authentication:  %s", authenticationURL)
 	log.Printf("  -> session-broker:  %s", sessionBrokerURL)
 	log.Printf("  -> vault:           %s", vaultURL)
@@ -367,9 +410,8 @@ func runService() {
 		log.Printf("  client address: the address of the peer (TRUSTED_PROXY_CIDRS is not set): behind a reverse proxy, every user then shares one bucket of the limits below")
 	}
 	log.Printf("  per client address: login %d at once, then %d per minute; authenticated requests %d at once, then %d per minute (this process only)", loginBurst, loginRate, requestBurst, requestRate)
-	// Plain HTTP: this is the public listener, whose clients are users with bearer
-	// tokens. TLS for them ends at the reverse proxy in front of it.
-	serveErr := rt.ServePublic(":"+port, srv.Routes())
+	// The public listener: its clients are users with bearer tokens, and no certificate is asked of them.
+	serveErr := rt.ServePublic(":"+port, srv.Routes(), public)
 	if closeErr := videoRecorderClient.Close(); closeErr != nil {
 		log.Printf("api-gateway: closing Video Recorder connection: %v", closeErr)
 	}

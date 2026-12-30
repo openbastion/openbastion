@@ -172,6 +172,10 @@ func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "session revoked: it was ended and cannot be established", http.StatusConflict)
 		return
 	}
+	if !s.Live.Accepts(req.SessionID) {
+		http.Error(w, proxycore.ProxyStoppingBody, http.StatusServiceUnavailable)
+		return
+	}
 	if s.Admit != nil {
 		if err := s.Admit(r.Context(), req.SessionID, req.BreakGlass); err != nil {
 			if errors.Is(err, proxycore.ErrRecordingUnavailable) {

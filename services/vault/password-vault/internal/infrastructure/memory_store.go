@@ -25,6 +25,9 @@ type InMemoryStore struct {
 	secrets  map[string][]*domain.SecretVersion // accountID -> versions, append-only order
 	scopes   map[string]*domain.ScopeGrant
 	made     map[string]*sessionAccount // by role
+
+	declared   map[declarationKey]*domain.TargetDeclaration
+	namespaces map[string]domain.TargetNamespace
 }
 
 func NewInMemoryStore() *InMemoryStore {
@@ -33,6 +36,9 @@ func NewInMemoryStore() *InMemoryStore {
 		secrets:  map[string][]*domain.SecretVersion{},
 		scopes:   map[string]*domain.ScopeGrant{},
 		made:     map[string]*sessionAccount{},
+
+		declared:   map[declarationKey]*domain.TargetDeclaration{},
+		namespaces: map[string]domain.TargetNamespace{},
 	}
 }
 
@@ -80,6 +86,11 @@ func copyAccount(a *domain.PrivilegedAccount) *domain.PrivilegedAccount {
 func (s *InMemoryStore) Create(ctx context.Context, a *domain.PrivilegedAccount) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.create(a)
+}
+
+// create is Create for a caller that holds the lock.
+func (s *InMemoryStore) create(a *domain.PrivilegedAccount) error {
 	// The same uniqueness as the database (ADR-0043): this store used to overwrite.
 	for _, other := range s.accounts {
 		if other.ID == a.ID || (other.TargetHost == a.TargetHost && other.Name == a.Name) {

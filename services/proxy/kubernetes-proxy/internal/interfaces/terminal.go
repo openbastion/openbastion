@@ -142,6 +142,8 @@ func EndCode(err error) string {
 		return codeRevoked
 	case errors.Is(err, proxycore.ErrSessionExpired):
 		return codeExpired
+	case errors.Is(err, proxycore.ErrProxyStopping):
+		return codeStopping
 	}
 	return codeSession
 }

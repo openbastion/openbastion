@@ -1,0 +1,152 @@
+# OpenBastion on Kubernetes (ADR-0241). docs/deployment/kubernetes.md explains each step.
+#
+# No secret is ever written here: a secret is a key of a Secret you create, and this file names it.
+# An empty value marked "required" stops the chart, which says which one it is.
+
+# The client this installation is for (ADR-0239), and its own trust domain. Required, and never the same
+# for two installations. One installation has one namespace.
+installationName: ""
+trustDomain: ""
+
+# The image you built and pushed, by its digest: sha256:… Required. A tag alone is refused (ADR-0051).
+image:
+  repository: ""
+  digest: ""
+  pullSecrets: []
+
+network:
+  # The ranges of the cluster's pods and services. Required: no account may target them, so that nobody
+  # reaches OpenBastion's own database through OpenBastion.
+  clusterCIDRs: []
+  # Other ranges no account may target: your PostgreSQL, Redis, object store, if targetCIDRs holds them.
+  deniedTargetCIDRs: []
+  # Ranges refused by default that your targets do use, such as 100.64.0.0/10 (ADR-0222).
+  allowedTargetCIDRs: []
+  # Where your targets are. Required with networkPolicies: only the proxies and the Vault may go there.
+  targetCIDRs: []
+  # Services of the cluster that are targets all the same, one by one (ADR-0242): the only way through
+  # clusterCIDRs. An account names it <name>.<namespace>.svc.<clusterDomain>:<port>. clusterIP is what
+  # "kubectl get service" shows: if the name answers another address, nothing is joined. podLabels and podPort
+  # (port, by default) are its pods', for the network policies.
+  # - {namespace: billing, name: db, port: 5432, clusterIP: 10.43.7.9, podLabels: {app: db}}
+  clusterServices: []
+  clusterDomain: cluster.local
+  # What stands before the Gateway: the addresses its connections come from. Required (ADR-0015).
+  trustedProxyCIDRs: []
+
+networkPolicies:
+  # Closed by default, both ways, for the whole namespace. They hold only if your cluster's network
+  # applies them: docs/deployment/kubernetes.md has a test.
+  enabled: true
+  dns:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+  # Each "to" and "from" is a list of NetworkPolicy peers (ipBlock, namespaceSelector, podSelector).
+  postgres: {to: [], port: 5432}      # required
+  redis: {to: [], port: 6379}         # required when a feature uses Redis
+  objectStorage: {to: [], port: 443}  # required when a service has S3_ENDPOINT
+  transit: {to: [], port: 8200}       # required when a service has TRANSIT_ADDR
+  kubernetesApi: {to: [], port: 6443} # required with targetDiscovery: "kubectl -n default get endpointslices"
+  gatewayClients: []                  # required: your ingress controller
+  sshClients: []                      # required with proxies.ssh: where people's SSH clients are
+  databaseClients: []                 # required with proxies.database.native
+  # What else a service reaches: a directory, an identity provider, a webhook, a SIEM.
+  # authentication: [{to: [{ipBlock: {cidr: 10.0.0.5/32}}], ports: [{port: 636}]}]
+  extraEgress: {}
+
+certificates:
+  # secrets: you provide openbastion-<service>-tls (tls.crt, tls.key, ca.crt) for each service.
+  # cert-manager: the chart asks your issuer for them. It never holds an authority's key.
+  source: secrets
+  # Another name than the default, by service.
+  secrets: {}
+  certManager:
+    issuerRef: {name: "", kind: Issuer, group: cert-manager.io}
+    duration: 168h
+    renewBefore: 56h
+
+postgres:
+  # A ConfigMap with ca.crt, the authority of your PostgreSQL. Required. A DATABASE_URL names it so:
+  # ?sslmode=verify-full&sslrootcert=/postgres/ca.crt
+  caConfigMap: ""
+  # max_connections of your server, and what others than OpenBastion take of it. Required: the chart
+  # refuses more instances than it can carry, those of an update included (ADR-0135).
+  maxConnections: 0
+  reservedConnections: 0
+
+# Required by the browser terminal, the screens, the database workbenches, watching and taking over.
+redis:
+  address: ""      # host:port, TLS 1.3 with a client certificate: the Gateway's own
+  serverName: ""   # the name its certificate bears; the host by default
+  caConfigMap: ""  # a ConfigMap with ca.crt
+
+gateway:
+  # A Secret of type kubernetes.io/tls: what the Gateway presents to your ingress controller. Required.
+  tlsSecret: ""
+  service: {type: ClusterIP, port: 443, annotations: {}}
+
+features:
+  webTerminal: false  # SSH and Kubernetes terminals in the browser
+  webSFTP: false
+  shadow: false       # watching a session
+  takeover: false     # taking a session over (ADR-0206)
+  rdp: true
+
+proxies:
+  # What an update leaves the open sessions to finish, 0 to 3600 seconds, before they are cut.
+  drainSeconds: 300
+  ssh:
+    enabled: true
+    # Where people reach each instance, host:port. {index} is the instance's number, from 0; needed with
+    # several: ssh-{index}.bastion.example.com:2222. Required.
+    publicEndpoint: ""
+    # One Service per instance, which keeps the client's address. Never one before them all: a ticket is
+    # for one instance (ADR-0046).
+    service: {type: LoadBalancer, port: 2222, nodePorts: [], annotations: {}}
+  screen: {enabled: false}      # RDP and VNC, with the Video Recorder
+  database:
+    enabled: false
+    native:                     # psql, mysql… beside the workbench
+      tlsSecret: ""             # kubernetes.io/tls, for the hosts of publicEndpoint
+      engines: {}               # postgresql: {port: 15432, publicEndpoint: "db-{index}.bastion.example.com:15432"}
+      service: {type: LoadBalancer, annotations: {}}
+  kubernetes: {enabled: false}  # needs features.webTerminal
+
+# Teams declare targets in their own namespace, and an administrator adopts them one by one (ADR-0242).
+# First apply deploy/helm/openbastiontarget.yaml, which this chart does not install.
+targetDiscovery:
+  enabled: false
+  namespaces: []     # each by its name, 64 at most, never this one
+  createRoles: true  # false: whoever runs these namespaces grants the right (docs/deployment/kubernetes.md)
+  # For shells in declared pods: the API of this cluster as the Kubernetes Proxy reaches it, host:port.
+  cluster: {address: "", serverName: "", caConfigMap: kube-root-ca.crt}
+
+# Its anchors and archives. One instance, always: it is not a setting.
+audit:
+  storage: {size: 10Gi, storageClass: ""}
+
+nodeSelector: {}
+tolerations: []
+
+# Each service takes:
+#   replicas             instances (the Audit Service and target-discovery have one)
+#   secret               the Secret of its keys; openbastion-<service> by default
+#   optionalSecretKeys   the keys of that Secret it has beside the required ones, such as KMS_KEY_HEX
+#   configMap, files     a ConfigMap of public files, and the keys it holds, such as LDAP_CA_FILE
+#   settings             its variables, by name: docs/deployment/configuration.md
+#   poolConnections      what each instance may open on PostgreSQL
+#   resources            requests and limits
+services:
+  api-gateway: {replicas: 2}
+  authentication: {replicas: 2}
+  authorization: {replicas: 2}
+  session-broker: {replicas: 2}
+  workflow-service: {replicas: 2}
+  password-vault: {replicas: 2}
+  command-recorder: {replicas: 2}
+  video-recorder: {replicas: 2}
+  audit-service: {}
+  target-discovery: {}
+  ssh-proxy: {replicas: 2}
+  rdp-vnc-proxy: {replicas: 2}
+  database-proxy: {replicas: 2}
+  kubernetes-proxy: {replicas: 2}

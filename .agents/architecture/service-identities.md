@@ -2,7 +2,7 @@
 
 Le graphe d'appels entre services. La source de vérité des appelants autorisés est le `internal/interfaces/callers.go` de chaque service ; ce schéma la résume.
 
-Les noms de service sont ceux des SAN URI `spiffe://<domaine>/<service>` : `api-gateway`, `authentication`, `authorization`, `session-broker`, `workflow-service`, `ssh-proxy`, `password-vault`, `audit-service`, `command-recorder`, `video-recorder`, `seaweedfs`, `postgres`, `rdp-vnc-proxy`, `database-proxy`, `kubernetes-proxy` et `admin-cli`. `postgres` est un certificat serveur seulement : PostgreSQL n'appelle personne, et chaque service le vérifie par ce nom (`sslmode=verify-full`, ADR-0189).
+Les noms de service sont ceux des SAN URI `spiffe://<domaine>/<service>` : `api-gateway`, `authentication`, `authorization`, `session-broker`, `workflow-service`, `ssh-proxy`, `password-vault`, `audit-service`, `command-recorder`, `video-recorder`, `seaweedfs`, `postgres`, `rdp-vnc-proxy`, `database-proxy`, `kubernetes-proxy`, `target-discovery` (ADR-0242, sur Kubernetes seulement ; il n'écoute sur aucun port) et `admin-cli`. `postgres` est un certificat serveur seulement : PostgreSQL n'appelle personne, et chaque service le vérifie par ce nom (`sslmode=verify-full`, ADR-0189).
 
 ```
 utilisateur ──HTTP──► api-gateway ──► authentication (login, verify, profil de l'appelant ; ADR-0163)
@@ -35,6 +35,7 @@ session-broker, api-gateway ──► database-proxy (establish-session et revok
 database-proxy ──► password-vault (fetch-credential) · audit-service · command-recorder
 session-broker, api-gateway ──► kubernetes-proxy (establish-session et revoke-session ; terminal, ADR-0238)
 kubernetes-proxy ──► password-vault (fetch-credential) · audit-service · command-recorder
+target-discovery ──► password-vault (declared-targets, ADR-0242) · API du cluster (liste des OpenBastionTarget)
 admin-cli ──► authentication (création utilisateur) · audit-service (vérification chaîne)
 ```
 
@@ -49,6 +50,7 @@ Ports habituels, pris par défaut avec `INTERNAL_TLS=disabled` : Gateway 8080, V
 - Audit : `workflow-service` émet les événements préalables et vide son outbox post-commit via `POST /audit/v1/emit-event`.
 - Gateway : seul `api-gateway` appelle les routes internes de gestion de hiérarchie.
 - Session Broker : seul `session-broker` appelle les routes internes de création idempotente, de lecture de file et de décision d'approbation ; le dispatch est alimenté par son outbox durable.
+- Password Vault, `PUT /vault/v1/declared-targets` (ADR-0242) : `target-discovery` seul, et rien d'autre du Vault ne lui répond ; `/vault/v1/target-declarations` : `api-gateway` seul.
 - Session Broker, `POST /internal/v1/reevaluate-sessions` (ADR-0223) : `authorization` pour `policy`, `authentication` pour `user`, `password-vault` pour `account`, et rien d'autre ; l'appel ne porte aucune décision et n'est jamais nécessaire à l'émetteur.
 - Session Broker, `/internal/v1/command-reviews` (ADR-0228 (c)) : `ssh-proxy` et `kubernetes-proxy` seuls demandent, réclament et abandonnent la revue d'une ligne, chacun pour ses propres sessions ; `/command-reviews` : `api-gateway` seul. Le proxy n'appelle jamais le Workflow Service, et la consommation d'une approbation est réservée à `session-broker`.
 - Command Recorder, `GET /recorder/v1/sessions/{id}/reviewed-lines` : `api-gateway` seul, sous le droit `command-review:account:{id}`.

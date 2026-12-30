@@ -144,11 +144,11 @@ func runService() {
 		log.Fatalf("rdp-vnc-proxy: %v", err)
 	}
 	// The addresses a target, or a KDC, may have (ADR-0222): a value it cannot read stops the proxy.
-	targetPolicy, err := targetdial.ParsePolicy(os.Getenv("TARGET_ALLOWED_CIDRS"), os.Getenv("TARGET_DENIED_CIDRS"))
+	targetPolicy, err := targetdial.PolicyFromEnv(os.Getenv)
 	if err != nil {
 		log.Fatalf("rdp-vnc-proxy: %v", err)
 	}
-	log.Printf("rdp-vnc-proxy: target addresses: exceptions %s (TARGET_ALLOWED_CIDRS), also refused %s (TARGET_DENIED_CIDRS)", targetPolicy.Allowed(), targetPolicy.Denied())
+	log.Printf("rdp-vnc-proxy: target addresses: exceptions %s (TARGET_ALLOWED_CIDRS), also refused %s (TARGET_DENIED_CIDRS), services of the cluster %s (TARGET_CLUSTER_SERVICES)", targetPolicy.Allowed(), targetPolicy.Denied(), targetPolicy.Services())
 	// The timeouts are the codecs': two minutes is the most either may be set to.
 	targets := &targetdial.Dialer{Policy: targetPolicy, Timeout: 2 * time.Minute}
 	vncCodec := &engine.VNCCodec{
@@ -210,6 +210,10 @@ func runService() {
 		})
 		rdpState = "RDP enabled"
 	}
+	drain, err := proxycore.ParseDrain(os.Getenv(proxycore.DrainVariable))
+	if err != nil {
+		log.Fatalf("rdp-vnc-proxy: %v", err)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	go targetPolicy.Announce(ctx, audit.AuditTargetPolicy, func(format string, args ...any) { log.Printf("rdp-vnc-proxy: "+format, args...) })
@@ -219,6 +223,11 @@ func runService() {
 	log.Printf("rdp-vnc-proxy: Video Recorder %s; target roots loaded from configured PEM file", recorderURL)
 	select {
 	case <-ctx.Done():
+		// The control API goes on: the Broker's terminations do not wait for the drain (ADR-0241 §17).
+		listener.Live.DrainUntilSignalled(drain, func(format string, args ...any) { log.Printf("rdp-vnc-proxy: "+format, args...) })
+		if left := listener.Live.CutRemaining(); left > 0 {
+			log.Printf("rdp-vnc-proxy: %d session(s) had not ended when the proxy left", left)
+		}
 	case err := <-serveErr:
 		if err != nil {
 			log.Printf("rdp-vnc-proxy: server stopped: %v", err)

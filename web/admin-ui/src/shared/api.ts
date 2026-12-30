@@ -101,6 +101,7 @@ export class Api {
 // The path of one account or one session: the identifier is escaped once, as one path segment
 // (it comes from the API or from an operator's input, never from this page's markup).
 export const accountPath = (id: string): string => `/vault/accounts/${encodeURIComponent(id)}`;
+export const declarationPath = (d: { namespace: string; name: string }): string => `/vault/target-declarations/${encodeURIComponent(d.namespace)}/${encodeURIComponent(d.name)}`;
 export const sessionPath = (id: string): string => `/sessions/${encodeURIComponent(id)}`;
 
 // Retry-After in seconds only (the Gateway's form); a date or anything else is not a wait.
@@ -176,6 +177,8 @@ export interface Account {
   rotationUnconfirmedSince?: string;
   // Who answers for the account (ADR-0127); absent: nobody is named.
   owner?: string;
+  // The Kubernetes declaration it was adopted from (ADR-0242); absent: none. The account never follows it.
+  declaration?: { namespace: string; name: string; state: "current" | "changed" | "withdrawn" };
   // Sessions on the account wait for another person's approval, with a ticket (ADR-0067).
   approvalRequired?: boolean;
   // A graphical target's pinned TLS certificate and the name it is valid for (ADR-0071).
@@ -220,6 +223,27 @@ export interface SessionAccount {
   removingSince?: string;
   attempts?: number;
   reason?: string; // why its last removal failed
+}
+
+// What a team declares in Kubernetes (ADR-0242): a proposal, which opens nothing until it is adopted.
+export interface TargetDeclaration {
+  namespace: string;
+  name: string;
+  status: "proposed" | "dismissed" | "adopted" | "refused" | "withdrawn";
+  digest: string; // names what is shown: a decision gives it back
+  changedAt: string;
+  problem?: string; // why it is refused
+  accountId?: string; // the account adopted from it; with "proposed", from what it was before
+  protocol?: string;
+  targetHost?: string;
+  username?: string;
+  databaseName?: string;
+  description?: string;
+  kubernetes?: KubernetesTarget;
+}
+
+export interface TargetDeclarations extends Page<TargetDeclaration> {
+  namespaces: { namespace: string; readAt?: string; problem?: string }[];
 }
 
 export interface SessionAccounts { items: SessionAccount[]; totalItems: number; maxPendingRemovals: number }

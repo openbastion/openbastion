@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/openbastion/openbastion/pkg/mtls"
@@ -45,7 +46,43 @@ func client(address, service string) (*http.Client, string, error) {
 		return nil, "", errors.New("INTERNAL_TLS must be required: the internal routes are reached only under the admin-cli identity")
 	}
 	u, err := rt.Upstream(service, address)
-	return u.Client, u.BaseURL, err
+	if err != nil {
+		return nil, "", err
+	}
+	u.Client.Transport = &retryRefused{next: u.Client.Transport, limit: 20 * time.Second}
+	return u.Client, u.BaseURL, nil
+}
+
+// retryRefused sends a request again while its connection is refused, which is before anything of it is
+// sent. On Kubernetes this command is a pod of its own (deploy/helm/admin-cli.sh), and a cluster may apply
+// its network policies to a new pod a moment after it starts, not at the same moment in front of each
+// instance of the peer: that one connection was taken says nothing of the next.
+type retryRefused struct {
+	next  http.RoundTripper
+	limit time.Duration
+}
+
+func (r *retryRefused) RoundTrip(req *http.Request) (*http.Response, error) {
+	for deadline := time.Now().Add(r.limit); ; {
+		resp, err := r.next.RoundTrip(req)
+		if !errors.Is(err, syscall.ECONNREFUSED) || req.URL.Port() == "" || // a Unix socket has no port
+			time.Now().After(deadline) || (req.Body != nil && req.GetBody == nil) {
+			return resp, err
+		}
+		select {
+		case <-req.Context().Done():
+			return nil, err
+		case <-time.After(200 * time.Millisecond):
+		}
+		if req.Body != nil {
+			body, bodyErr := req.GetBody()
+			if bodyErr != nil {
+				return nil, err
+			}
+			req = req.Clone(req.Context())
+			req.Body = body
+		}
+	}
 }
 
 func userCreate(authn, username, display, roles string, stdin io.Reader, stdout io.Writer) error {

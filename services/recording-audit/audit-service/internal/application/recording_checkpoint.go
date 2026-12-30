@@ -73,11 +73,12 @@ func (s *AuditService) EmitRecordingCheckpoint(ctx context.Context, emitter stri
 	if !ok {
 		return "", domain.ErrRecordingCheckpointUnavailable
 	}
-	event, err := s.nextEvent(ctx, emitter, "", "recording.checkpoint", "session", checkpoint.SessionID, details, true)
-	if err != nil {
-		return "", err
-	}
-	eventID, inserted, err := store.AppendRecordingCheckpoint(ctx, event, checkpoint.OperationID, digest)
+	var eventID string
+	var inserted bool
+	event, err := s.extendChain(ctx, emitter, "", "recording.checkpoint", "session", checkpoint.SessionID, details, true, func(e *domain.Event) (err error) {
+		eventID, inserted, err = store.AppendRecordingCheckpoint(ctx, e, checkpoint.OperationID, digest)
+		return err
+	})
 	if err != nil {
 		return "", err
 	}

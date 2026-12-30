@@ -49,6 +49,8 @@ func HostKeyFingerprint(key string) string {
 
 // OnboardInput is an account to onboard. SSH requires HostKey; VNC/RDP use a later audited TLS pin (ADR-0071).
 type OnboardInput struct {
+	// ActorID is who creates it, for the audit.
+	ActorID                                  string
 	ID, Name, Username, TargetHost, Protocol string
 	Policy                                   domain.RotationPolicy
 	InitialSecret                            []byte
@@ -71,18 +73,31 @@ type OnboardInput struct {
 // OnboardPinned validates the protocol-specific onboarding identity. SSH requires a valid host key;
 // VNC/RDP and databases are created without a pin and cannot receive a scope until SetTLSPin succeeds;
 // a Kubernetes account names its cluster's authority from the start.
+// The audit has the creation before it is written (ADR-0242).
 func (s *VaultService) OnboardPinned(ctx context.Context, actorRoles []string, in OnboardInput) error {
-	if err := domain.CheckOwner(in.Owner); err != nil {
+	account, err := s.accountToOnboard(ctx, in)
+	if err != nil {
 		return err
+	}
+	if err := s.requireAdminAccess(ctx, actorRoles, in.ID, "vault:account:onboard"); err != nil {
+		return err
+	}
+	return s.createAccount(ctx, in.ActorID, account, in.InitialSecret, nil)
+}
+
+// accountToOnboard is the account in describes, or why there can be none.
+func (s *VaultService) accountToOnboard(ctx context.Context, in OnboardInput) (*domain.PrivilegedAccount, error) {
+	if err := domain.CheckOwner(in.Owner); err != nil {
+		return nil, err
 	}
 	if err := s.checkSSHAuthentication(&in); err != nil {
-		return err
+		return nil, err
 	}
 	if !domain.IsDatabase(in.Protocol) && in.DatabaseName != "" {
-		return ErrNotDatabase
+		return nil, ErrNotDatabase
 	}
 	if in.Protocol != domain.ProtocolKubernetes && in.Kubernetes != nil {
-		return ErrNotKubernetes
+		return nil, ErrNotKubernetes
 	}
 	var key string
 	switch in.Protocol {
@@ -90,45 +105,45 @@ func (s *VaultService) OnboardPinned(ctx context.Context, actorRoles []string, i
 		var err error
 		key, _, err = NormalizeHostKey(in.HostKey)
 		if err != nil {
-			return err
+			return nil, err
 		}
 	case "vnc", "rdp", domain.ProtocolKubernetes, domain.ProtocolPostgreSQL, domain.ProtocolMySQL, domain.ProtocolRedis, domain.ProtocolMongoDB, domain.ProtocolSQLServer:
 		if in.Protocol == domain.ProtocolKubernetes {
 			if err := checkKubernetes(&in); err != nil {
-				return err
+				return nil, err
 			}
 		}
 		if domain.IsDatabase(in.Protocol) {
 			if err := domain.CheckDatabaseName(in.Protocol, in.DatabaseName); err != nil {
-				return err
+				return nil, err
 			}
 		}
 		if in.HostKey != "" {
-			return ErrBadHostKey
+			return nil, ErrBadHostKey
 		}
 		if in.Policy != domain.RotationManual || in.ReconciliationAccountID != "" || in.RotationIntervalDays != 0 {
-			return ErrUnsupportedProtocol
+			return nil, ErrUnsupportedProtocol
 		}
 	default:
-		return ErrUnsupportedProtocol
+		return nil, ErrUnsupportedProtocol
 	}
 	if err := checkSchedule(in.Policy, in.RotationIntervalDays); err != nil {
-		return err
+		return nil, err
 	}
 	if in.Policy == domain.RotationScheduled && in.ReconciliationAccountID == "" {
-		return fmt.Errorf("%w: a scheduled account needs one, or it would never rotate", ErrNoReconciliation)
+		return nil, fmt.Errorf("%w: a scheduled account needs one, or it would never rotate", ErrNoReconciliation)
 	}
 	if in.ReconciliationAccountID != "" {
 		if err := s.checkReconciliation(ctx, in.ID, in.TargetHost, in.ReconciliationAccountID); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return s.onboard(ctx, actorRoles, &domain.PrivilegedAccount{
+	return &domain.PrivilegedAccount{
 		ID: in.ID, Name: in.Name, Username: in.Username, TargetHost: in.TargetHost, Protocol: in.Protocol, RotationPolicy: in.Policy,
 		ReconciliationAccountID: in.ReconciliationAccountID, HostKey: key, RotationIntervalDays: in.RotationIntervalDays,
 		ApprovalRequired: in.ApprovalRequired, SSHAuthentication: in.SSHAuthentication,
 		DatabaseName: in.DatabaseName, DatabaseMode: domain.DatabaseReadOnly, Kubernetes: in.Kubernetes, Owner: in.Owner,
-	}, in.InitialSecret)
+	}, nil
 }
 
 // SetHostKey pins (or re-pins) the host key of accountID's target, for an administrator of the

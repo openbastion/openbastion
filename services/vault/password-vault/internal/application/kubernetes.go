@@ -39,7 +39,14 @@ func checkKubernetes(in *OnboardInput) error {
 		return err
 	}
 	in.Kubernetes = &target
-	host, port, err := net.SplitHostPort(in.TargetHost)
+	if err := checkClusterAddress(in.TargetHost); err != nil {
+		return err
+	}
+	return kubetarget.CheckToken(in.InitialSecret)
+}
+
+func checkClusterAddress(address string) error {
+	host, port, err := net.SplitHostPort(address)
 	if err != nil {
 		return ErrBadClusterAddress
 	}
@@ -49,7 +56,7 @@ func checkKubernetes(in *OnboardInput) error {
 	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
 		return ErrBadClusterAddress
 	}
-	return kubetarget.CheckToken(in.InitialSecret)
+	return nil
 }
 
 // SetKubernetesAuthority pins, or pins again, the authority and the name of an account's cluster:

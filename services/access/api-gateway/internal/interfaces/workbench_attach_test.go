@@ -329,7 +329,7 @@ func TestWorkbench_AnotherOriginOpensNothing(t *testing.T) {
 func TestWorkbench_TheConnectionsOfAPersonAreRateLimited(t *testing.T) {
 	proxy := newTestDatabaseProxy(t)
 	c := newWorkbenchClient(t, proxy)
-	for c.g.workbenchAttaches.AllowUpgrade("alice", time.Now()) {
+	for ok := true; ok; ok, _ = c.g.workbenchAttaches.AllowUpgrade(context.Background(), "alice", time.Now()) {
 	}
 	if got := c.read(c.open(c.ticket(c.connect().AttachID))); got != `{"type":"end","code":"rate_limited"}` || len(proxy.dialed) != 0 {
 		t.Fatalf("%s, %d dial(s)", got, len(proxy.dialed))

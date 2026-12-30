@@ -89,7 +89,7 @@ func TestSetDatabasePerSession_AsksTheTarget_ThenTheAudit_ThenChanges(t *testing
 	refused("a shell", application.ErrNotDatabase, "shell", "app_ro", 0)
 	refused("nobody pinned it", application.ErrNoTLSPin, "unpinned", "app_ro", 0)
 	gone := onboardDatabase(t, svc, func(in *application.OnboardInput) { in.ID, in.Name = "gone", "gone" })
-	if err := svc.DisableAccount(ctx, adminRoles, gone); err != nil {
+	if err := svc.DisableAccount(ctx, "ann", adminRoles, gone); err != nil {
 		t.Fatal(err)
 	}
 	refused("disabled", domain.ErrNotFound, gone, "app_ro", 0)
@@ -196,7 +196,7 @@ func TestCreator_IsNeverGiven(t *testing.T) {
 		}
 	}
 	// Its record is disabled; its account on the server is what it was.
-	if err := svc.DisableAccount(ctx, adminRoles, id); err != nil {
+	if err := svc.DisableAccount(ctx, "ann", adminRoles, id); err != nil {
 		t.Fatal(err)
 	}
 	check("once disabled")

@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/x509"
 	"database/sql"
+	"errors"
 	"log"
 	"os"
 	"strconv"
@@ -18,6 +19,7 @@ import (
 	"github.com/openbastion/openbastion/pkg/command"
 	"github.com/openbastion/openbastion/pkg/dbpool"
 	"github.com/openbastion/openbastion/pkg/hostkey/sshcert"
+	"github.com/openbastion/openbastion/pkg/kubetarget"
 	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/pkg/processsecurity"
 	"github.com/openbastion/openbastion/pkg/targetdial"
@@ -65,6 +67,7 @@ func runService() {
 	var secrets domain.SecretRepository
 	var scopes domain.ScopeRepository
 	var made domain.SessionAccountRepository
+	var declared domain.TargetDeclarationRepository
 
 	if dsn != "" {
 		ctx := context.Background()
@@ -78,11 +81,11 @@ func runService() {
 		}
 		poolDB, poolConfig = db, config
 		store := infrastructure.NewPostgresStore(db)
-		accounts, secrets, scopes, made = store, store, store, store
+		accounts, secrets, scopes, made, declared = store, store, store, store, store
 		log.Printf("password-vault: using PostgreSQL at %s", redactDSN(dsn))
 	} else {
 		store := infrastructure.NewInMemoryStore()
-		accounts, secrets, scopes, made = store, store, store, store
+		accounts, secrets, scopes, made, declared = store, store, store, store, store
 		log.Printf("password-vault: DATABASE_URL not set, using in-memory storage (dev/test only)")
 	}
 
@@ -102,13 +105,14 @@ func runService() {
 		log.Fatalf("password-vault: %v", err)
 	}
 	// The addresses a target may have (ADR-0222): a value it cannot read stops the Vault.
-	targetPolicy, err := targetdial.ParsePolicy(os.Getenv("TARGET_ALLOWED_CIDRS"), os.Getenv("TARGET_DENIED_CIDRS"))
+	targetPolicy, err := targetdial.PolicyFromEnv(os.Getenv)
 	if err != nil {
 		log.Fatalf("password-vault: %v", err)
 	}
-	log.Printf("password-vault: target addresses: exceptions %s (TARGET_ALLOWED_CIDRS), also refused %s (TARGET_DENIED_CIDRS)", targetPolicy.Allowed(), targetPolicy.Denied())
+	log.Printf("password-vault: target addresses: exceptions %s (TARGET_ALLOWED_CIDRS), also refused %s (TARGET_DENIED_CIDRS), services of the cluster %s (TARGET_CLUSTER_SERVICES)", targetPolicy.Allowed(), targetPolicy.Denied(), targetPolicy.Services())
 	audit := &infrastructure.AuditHTTPClient{BaseURL: auditService.BaseURL, Client: auditService.Client}
 	svc.WithRotation(infrastructure.SSHTargetChanger{Policy: targetPolicy}, audit)
+	targetDiscovery(svc, declared, targetPolicy)
 	if roots := databaseRoots(); roots != nil {
 		svc.WithPerSessionAccounts(infrastructure.PostgresCreators{Roots: roots, Policy: targetPolicy, Unknown: made.UnknownSessionRoles}, made)
 		go removeSessionAccounts(svc)
@@ -147,15 +151,7 @@ func runService() {
 	sshAuthority(svc, openBao)
 
 	if os.Getenv("SKIP_DEMO_SEED") == "" {
-		ctx := context.Background()
-		// The demonstration target is fictitious: its pinned host key (ADR-0039) is one whose
-		// private half was thrown away, so no machine can ever be sent this secret.
-		if err := svc.OnboardPinned(ctx, []string{"vault-admin"}, application.OnboardInput{
-			ID: "acc_demo", Name: "prod-db-01-root", Username: "root", TargetHost: "10.0.4.12:22", Protocol: "ssh",
-			Policy: domain.RotationPostUse, InitialSecret: []byte("demo-only-do-not-use-in-prod"), HostKey: demoHostKey,
-		}); err != nil {
-			log.Printf("demo seed skipped (non-fatal): %v", err)
-		}
+		seedDemo(svc)
 	}
 
 	srv := interfaces.NewHTTPServer(svc)
@@ -180,6 +176,35 @@ func runService() {
 	}
 	routes := srv.Routes()
 	log.Fatal(rt.ListenAndServe(listen, routes, interfaces.CallerRules()))
+}
+
+// seedDemo creates the demonstration account. It is fictitious: its pinned host key (ADR-0039) is one
+// whose private half was thrown away, so no machine can ever be sent this secret. No account is created
+// without the audit (ADR-0242), which a hand-started stack may start after the Vault: it is asked again
+// for a minute, without holding the service.
+func seedDemo(svc *application.VaultService) {
+	seed := func() error {
+		return svc.OnboardPinned(context.Background(), []string{"vault-admin"}, application.OnboardInput{
+			ID: "acc_demo", Name: "prod-db-01-root", Username: "root", TargetHost: "10.0.4.12:22", Protocol: "ssh",
+			Policy: domain.RotationPostUse, InitialSecret: []byte("demo-only-do-not-use-in-prod"), HostKey: demoHostKey,
+		})
+	}
+	err := seed()
+	if err == nil {
+		return
+	}
+	go func() {
+		for range 20 {
+			if !errors.Is(err, application.ErrAuditUnavailable) && !errors.Is(err, application.ErrAuthorizationUnavailable) {
+				break
+			}
+			time.Sleep(3 * time.Second)
+			if err = seed(); err == nil {
+				return
+			}
+		}
+		log.Printf("demo seed skipped (non-fatal): %v", err)
+	}()
 }
 
 func redactDSN(dsn string) string {
@@ -261,6 +286,31 @@ func rotateEvery(svc *application.VaultService, every time.Duration) {
 			log.Printf("password-vault: the scheduled rotation sweep stopped: %v", err)
 		}
 	}
+}
+
+// targetDiscovery reads which namespaces may declare targets (ADR-0242): none by default. A value it
+// cannot read stops the Vault.
+func targetDiscovery(svc *application.VaultService, declared domain.TargetDeclarationRepository, policy targetdial.Policy) {
+	namespaces, err := kubetarget.ParseNamespaces(os.Getenv("TARGET_DISCOVERY_NAMESPACES"))
+	if err != nil {
+		log.Fatalf("password-vault: TARGET_DISCOVERY_NAMESPACES: %v", err)
+	}
+	address, authorityFile, serverName := os.Getenv("TARGET_DISCOVERY_CLUSTER_ADDRESS"), os.Getenv("TARGET_DISCOVERY_CLUSTER_CA_FILE"), os.Getenv("TARGET_DISCOVERY_CLUSTER_SERVER_NAME")
+	var cluster *application.DeclaredCluster
+	if address != "" || authorityFile != "" || serverName != "" {
+		authority, err := os.ReadFile(authorityFile)
+		if err != nil {
+			log.Fatalf("password-vault: TARGET_DISCOVERY_CLUSTER_CA_FILE: %v", err)
+		}
+		if cluster, err = application.NormalizeDeclaredCluster(application.DeclaredCluster{Address: address, Authority: string(authority), ServerName: serverName}); err != nil {
+			log.Fatalf("password-vault: TARGET_DISCOVERY_CLUSTER_ADDRESS, _CA_FILE and _SERVER_NAME: %v", err)
+		}
+	}
+	if len(namespaces) == 0 {
+		return
+	}
+	svc.WithTargetDiscovery(application.TargetDiscovery{Declarations: declared, Namespaces: namespaces, Refused: policy.Check, Service: policy.ClusterService, OpensHost: policy.OpensHost, Cluster: cluster})
+	log.Printf("password-vault: targets may be declared by the namespaces %s, pods included: %t (TARGET_DISCOVERY_NAMESPACES); an administrator adopts each one", strings.Join(namespaces, ", "), cluster != nil)
 }
 
 // keyring builds what seals the secrets (ADR-0049). With Transit configured (TRANSIT_ADDR,

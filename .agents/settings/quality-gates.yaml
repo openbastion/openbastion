@@ -12,6 +12,7 @@ before_a_milestone:
   - make test-postgres            # se purge lui-même
   - tests d'intégration sans base, puis avec (base purgée avant)
   - go test -race -count=1 sur les modules touchés (et leurs tests d'intégration PostgreSQL concernés)
+  - make test-helm si deploy/helm, un appel entre services, une variable ou un secret change (ADR-0241)
   - make test-compose si deploy/, un main.go ou la démonstration change (settings/environments/local.yaml)
 security_features:
   attack_test: obligatoire

@@ -1,0 +1,196 @@
+# Installer et exploiter OpenBastion sur Kubernetes
+
+**Public** équipes exploitation. Le chart est `deploy/helm/openbastion` ; les décisions sont dans [ADR-0241](../adr/0241-openbastion-s-installe-sur-kubernetes-par-un-chart-et-l-effet-de-chaque-panne-est-eprouve.md). Éprouvé à chaque changement sur **k3s** seulement, à un puis trois nœuds. OpenShift n'est pas revendiqué.
+
+Une installation sert **un seul client** ([ADR-0239](several-clients.md)) et occupe seule son espace de noms.
+
+## 1. Ce que vous apportez
+
+Le chart n'installe que les services d'OpenBastion. Il vous revient de fournir, et de rendre hautement disponibles si vous en avez besoin :
+
+| Élément | Exigence |
+|---|---|
+| Cluster | Kubernetes 1.30 ou plus, au moins **deux nœuds** pour les services et un réseau qui applique les `NetworkPolicy` (§5) |
+| **DNS du cluster** | **Au moins deux instances, sur des nœuds différents.** Avec une seule, la perte de son nœud arrête toute l'installation, même les services en deux exemplaires. k3s n'en a qu'une par défaut : `kubectl -n kube-system scale deployment/coredns --replicas=2` |
+| PostgreSQL 16 | Une base et un rôle par service, en TLS vérifié. `deploy/docker-compose/postgres-init.sh` montre lesquels |
+| Stockage pour l'Audit | Un volume **attachable à un autre nœud**. Avec un disque local, l'Audit Service ne repart pas ailleurs si son nœud est perdu |
+| Redis | Pour le terminal, les écrans, les ateliers, l'observation et la prise en main dans le navigateur. TLS 1.3 avec certificat client ; droits dans `deploy/docker-compose/redis-acl.sh` |
+| Stockage objet S3 | Pour les écrans : verrou d'objet et rétention posés avant (`recording-provisioner`) |
+| Transit | Recommandé pour les clés maîtresses ([rotation des clés](../security/key-management.md)) |
+| Entrée | Votre contrôleur d'entrée, qui joint la Gateway **en HTTPS** et accepte les WebSocket |
+| Helm | 4.3.3 est la version éprouvée |
+
+## 2. L'image
+
+Rien n'est publié : construisez l'image et poussez-la dans votre registre.
+
+```sh
+docker build -f deploy/docker-compose/Dockerfile --target runtime -t registry.example.com/openbastion:0.0.1 .
+docker push registry.example.com/openbastion:0.0.1    # affiche l'empreinte sha256:… à mettre dans image.digest
+```
+
+Le terminal, l'explorateur de fichiers et la prise en main dans le navigateur se choisissent **aussi** à la construction : `--build-arg VITE_OPENBASTION_WEB_TERMINAL=true`, `VITE_OPENBASTION_WEB_SFTP=true`, `VITE_SESSION_TAKEOVER_ENABLED=true`. Le chart n'accepte qu'une empreinte, jamais une étiquette seule.
+
+## 3. L'espace de noms, les certificats et les secrets
+
+```sh
+kubectl create namespace acme
+kubectl label namespace acme pod-security.kubernetes.io/enforce=restricted
+```
+
+**Les certificats internes.** Chaque service a son identité. Deux façons :
+
+- `certificates.source: secrets` (défaut) : vous créez `openbastion-<service>-tls` avec `tls.crt`, `tls.key` et `ca.crt`. L'identité est `spiffe://<trustDomain>/<service>` ; les noms DNS sont `<service>` et `localhost`, plus `*.<service>` pour un proxy ; l'adresse est `127.0.0.1`. Il en faut un aussi pour `admin-cli`, et pour `target-discovery` si vous l'activez (§9).
+- `cert-manager` : le chart demande ces mêmes certificats à l'autorité que vous nommez. Elle ne doit signer que pour cette installation.
+
+Un certificat renouvelé est repris sans redémarrage.
+
+**Les secrets.** Le chart n'en crée aucun et refuse un secret écrit dans les valeurs. Vous créez un `Secret` `openbastion-<service>` par service, dont les clés portent le nom des variables :
+
+| `Secret` | Clés obligatoires |
+|---|---|
+| `openbastion-authentication` | `DATABASE_URL`, `TOKEN_SIGNING_KEY_HEX` |
+| `openbastion-authorization`, `-workflow-service`, `-api-gateway` | `DATABASE_URL` |
+| `openbastion-session-broker` | `DATABASE_URL`, `SESSION_METADATA_HMAC_KEY_FILE` |
+| `openbastion-password-vault`, `-command-recorder` | `DATABASE_URL`, puis Transit ou `KMS_KEY_HEX` |
+| `openbastion-audit-service` | `DATABASE_URL`, `AUDIT_CHAIN_KEY_HEX` |
+| `openbastion-video-recorder` (écrans) | `DATABASE_URL`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, puis Transit ou `VIDEO_RECORDER_KMS_KEY_HEX` |
+| `openbastion-api-gateway`, avec Redis | par fonction activée : `SSH_TERMINAL_`, `SCREEN_ATTACH_`, `SHADOW_ATTACH_` ou `TAKEOVER_ATTACH_`, suivi de `REDIS_PASSWORD` et `REDIS_ENCRYPTION_KEY` |
+
+`DATABASE_URL` se termine par `?sslmode=verify-full&sslrootcert=/postgres/ca.crt`. Les autres clés possibles sont dans `deploy/helm/openbastion/services.yaml` ; nommez celles que vous ajoutez dans `services.<service>.optionalSecretKeys`. **Conservez ces secrets hors du cluster** : sans la clé du Vault ou celle de l'Audit, une base restaurée ne se relit pas.
+
+Restent un `Secret` `kubernetes.io/tls` pour la Gateway, et une `ConfigMap` avec `ca.crt`, l'autorité de votre PostgreSQL.
+
+## 4. Installer
+
+Partez de `values.yaml`, où chaque valeur est expliquée. Une valeur obligatoire absente arrête l'installation, et le message dit laquelle.
+
+```sh
+helm install openbastion deploy/helm/openbastion -n acme -f acme.yaml --wait
+printf '%s\n' "$MOT_DE_PASSE" | deploy/helm/admin-cli.sh acme user create -username alice -roles platform-admin,vault-admin
+deploy/helm/admin-cli.sh acme audit verify-chain </dev/null
+```
+
+**Un pod peut redémarrer une ou deux fois au tout début**, quand le cluster n'a pas encore appliqué ses règles réseau : sa première connexion est refusée et il recommence.
+
+**Clients SSH et clients de base de données.** Chaque instance de proxy a sa propre adresse : un ticket est lié à une instance. Avec deux instances, `proxies.ssh.publicEndpoint: "ssh-{index}.bastion.example.com:2222"` demande deux noms, `ssh-0…` et `ssh-1…`, chacun vers le service `ssh-proxy-public-<index>`. N'ajoutez jamais un répartiteur commun devant.
+
+### Avec Traefik, sur k3s
+
+La Gateway est l'API d'OpenBastion, pas un contrôleur d'entrée : elle se place derrière le vôtre. Avec le Traefik livré par k3s, partez de deux fichiers, éprouvés tels quels en CI :
+
+- `deploy/helm/examples/traefik-values.yaml`, à fusionner dans vos valeurs : la Gateway n'accepte que Traefik, et croit de lui l'adresse du client ;
+- `deploy/helm/examples/traefik.yaml` : la route, la vérification du certificat de la Gateway, et l'adresse réelle des clients. Changez-y l'espace de noms et le nom `bastion.example.com`.
+
+```sh
+kubectl -n acme create secret tls bastion-tls --cert=bastion.crt --key=bastion.key
+kubectl -n acme create configmap gateway-ca --from-file=ca.crt    # si votre propre autorité a signé ce certificat
+kubectl apply -f traefik.yaml
+helm install openbastion deploy/helm/openbastion -n acme -f acme.yaml -f traefik-values.yaml --wait
+```
+
+Ne retirez pas `externalTrafficPolicy: Local` : sans lui, tous vos utilisateurs ont la même adresse et partagent un seul budget de connexions. Avec plusieurs nœuds, faites alors pointer le nom vers ceux qui portent Traefik. Les sessions SSH et les clients natifs ne passent pas par Traefik.
+
+## 5. Vérifier les règles réseau
+
+Le chart ferme l'espace de noms et n'ouvre que les flux nécessaires. **Il ne peut pas vérifier que votre cluster applique ces règles** ; certains réseaux les ignorent en silence. Faites l'essai, depuis un autre espace de noms :
+
+```sh
+kubectl run essai --rm -i --restart=Never --image=busybox:1.36 -- nc -zv -w 5 password-vault.acme.svc 8081
+```
+
+La commande doit **échouer** par dépassement de délai. Si elle réussit, vos règles ne sont pas appliquées : changez de réseau avant de mettre l'installation en service.
+
+## 6. Mettre à jour
+
+```sh
+helm upgrade openbastion deploy/helm/openbastion -n acme -f acme.yaml --wait --timeout 30m
+```
+
+Sauvegardez d'abord ([mises à jour](upgrades.md)). Un proxy qui part refuse les nouvelles sessions et laisse finir les ouvertes pendant `proxies.drainSeconds`, 300 par défaut. Prévoyez ce temps **par instance** dans `--timeout`. Pendant ce délai, une nouvelle session attribuée à ce proxy est refusée ; redemandez-en une. Un shell ou un écran resté ouvert au-delà est coupé, et le motif est dit à la personne.
+
+## 7. Ce que fait chaque panne
+
+Mesuré le 30 décembre 2026 sur un k3s à trois nœuds, tous sur une même machine à 4 cœurs, deux exemplaires de chaque service. Un passage : ce sont des ordres de grandeur, pas des engagements. Une session était demandée toutes les 100 ms environ. Chaque panne est rejouée en CI, qui affiche ses propres durées.
+
+| Panne | Sessions ouvertes | Nouvelles sessions |
+|---|---|---|
+| Un exemplaire de `api-gateway` s'arrête net | Celles du navigateur qu'il relayait se ferment ; les autres continuent | Refusées 0,3 s au plus |
+| … de `authentication`, `authorization`, `session-broker`, `password-vault`, `command-recorder` | Continuent | Refusées 0,2 à 0,5 s au plus |
+| … d'un proxy SSH | **Les siennes sont coupées**, celles de l'autre continuent | Refusées 0,6 s ; les terminaisons de la famille reviennent en 0,8 s. Une session confiée à l'instance qui redémarre n'ouvre son port qu'après 3 à 7 s : le client `ssh` réessaie |
+| `audit-service` s'arrête net | Continuent **au repos** ; une commande tapée n'est pas exécutée et coupe sa session | Refusées 6,8 s |
+| PostgreSQL absent | Non rejoué : une commande que personne n'enregistre n'est pas exécutée (ADR-0008) | Refusées jusqu'à son retour, plus 0,7 s |
+| Redis absent | Non rejoué : les terminaux du navigateur se ferment (ADR-0215) | SSH natif s'ouvre ; écrans et ateliers refusés jusqu'à son retour, plus 0,8 s |
+| Stockage objet absent | Non rejoué : un écran qui ne s'enregistre plus est coupé | SSH s'ouvre ; écrans refusés jusqu'à son retour, plus 29,6 s, dues surtout au redémarrage du SeaweedFS de l'essai |
+| Mise à jour de tous les services | **Continuent** pendant `drainSeconds` | Trou le plus long : 7,8 s, avec 20 s d'attente |
+| Un nœud vidé (`kubectl drain`) qui portait l'Audit Service | Même arrêt progressif, non rejoué avec des sessions ouvertes | Trou le plus long : 5,9 s |
+| Un nœud perdu, avec l'Audit Service | Celles du nœud sont perdues ; ailleurs, elles continuent au repos | **Aucune, jusqu'à ce qu'une personne agisse** (§8) |
+
+Pour le nœud perdu : ce qui est en deux exemplaires répond de nouveau après 51 s, le temps que le cluster constate la perte. Une fois le nœud marqué, les sessions s'ouvrent après 12,7 s.
+
+## 8. Un nœud est perdu
+
+**Kubernetes ne remplace pas seul un proxy ni l'Audit Service d'un nœud muet, et c'est voulu.** Le nœud tourne peut-être encore, coupé du réseau, avec des sessions ouvertes et le disque de l'Audit. Tant que personne n'a tranché, aucune nouvelle session ne s'ouvre et une terminaison de la famille concernée répond `503`.
+
+1. **Repérez** le nœud : `kubectl get nodes` le dit `NotReady`, et `kubectl -n acme get pods -o wide` montre ce qu'il portait.
+2. **Vérifiez qu'il est arrêté.** Éteignez-le depuis l'hyperviseur, la console du fournisseur ou l'alimentation, et constatez-le là. Un `ping` sans réponse ne prouve rien.
+3. **Dites-le au cluster**, seulement après :
+   ```sh
+   kubectl taint node NOEUD node.kubernetes.io/out-of-service=nodeshutdown:NoExecute
+   ```
+   Les pods repartent sur un autre nœud et le volume de l'Audit s'y attache.
+4. **Contrôlez** : `deploy/helm/admin-cli.sh acme audit verify-chain </dev/null`, puis ouvrez une session.
+5. **Au retour du nœud**, retirez la marque : `kubectl taint node NOEUD node.kubernetes.io/out-of-service-`.
+
+**Ne marquez jamais un nœud qui tourne encore.** Un proxy isolé pourrait relayer une session que le bastion croit terminée, et deux Audit Services se partageraient les mêmes fichiers.
+
+Pour une maintenance prévue, utilisez `kubectl drain NOEUD --ignore-daemonsets --delete-emptydir-data` : les proxys laissent finir leurs sessions, et l'Audit Service s'arrête le temps de changer de nœud.
+
+## 9. Déclarer les cibles depuis Kubernetes
+
+Une équipe écrit un objet `OpenBastionTarget` dans son espace de noms ; un administrateur d'OpenBastion [l'adopte](../administration/privileged-accounts.md#adopter-une-cible-déclarée-dans-kubernetes-adr-0242). **La déclaration seule n'ouvre rien.** Éteint par défaut ([ADR-0242](../adr/0242-une-cible-se-declare-dans-kubernetes-et-un-administrateur-l-adopte.md)).
+
+1. **Créez le type**, une fois par cluster, avec les droits d'administrateur du cluster : `kubectl apply -f deploy/helm/openbastiontarget.yaml`. Helm ne l'installe pas et ne le met pas à jour : réappliquez-le quand il change. Le supprimer supprime toutes les déclarations du cluster.
+2. **Créez le certificat** `openbastion-target-discovery-tls`, comme les autres (§3). Avec cert-manager, rien à faire.
+3. **Nommez les espaces**, dans vos valeurs :
+   ```yaml
+   targetDiscovery:
+     enabled: true
+     namespaces: [shop, billing]
+     # Pour les shells dans des pods déclarés seulement ; demande proxies.kubernetes :
+     cluster: {address: "k8s.example.com:6443", serverName: k8s.example.com, caConfigMap: kube-root-ca.crt}
+   networkPolicies:
+     kubernetesApi: {to: [{ipBlock: {cidr: 192.0.2.10/32}}], port: 6443}
+   ```
+   `cluster.address` est l'adresse par laquelle le Kubernetes Proxy joint l'API : elle doit être dans `network.targetCIDRs`, hors de `clusterCIDRs`. Pour `kubernetesApi`, l'adresse à mettre est celle que montre `kubectl -n default get endpointslices`, pas celle du service `kubernetes`.
+4. **Donnez aux équipes le droit de déclarer.** Aucun rôle du cluster ne l'a, `edit` compris. `deploy/helm/examples/openbastiontargets.yaml` contient ce droit et un exemple de chaque forme de déclaration.
+
+`target-discovery` est le seul pod qui reçoit un jeton du cluster. Il peut **lister les `OpenBastionTarget` des espaces nommés**, et rien d'autre : ni pod, ni secret, ni autre espace. Le chart crée ce droit dans chaque espace. Si vous ne pouvez pas y écrire, mettez `createRoles: false` et remettez au responsable de l'espace le `Role` et le `RoleBinding` que `helm template` affiche avec `true`.
+
+**Si le cluster ne répond plus**, rien ne disparaît : l'onglet garde le dernier état connu et le dit. Une déclaration retirée ne ferme pas le compte adopté ; elle est signalée.
+
+### Ouvrir un service du cluster
+
+Les adresses du cluster (`network.clusterCIDRs`) ne sont jamais des cibles, sauf les services que vous nommez un par un :
+
+```yaml
+network:
+  clusterServices:
+    - {namespace: shop, name: db, port: 5432, clusterIP: 10.43.7.9, podLabels: {app: db}}
+```
+
+- `clusterIP` est l'adresse que montre `kubectl -n shop get service db`. **Si le service est recréé avec une autre adresse, plus aucune session ne s'y ouvre** jusqu'à ce que vous la corrigiez : l'équipe choisit ce que répond le nom, pas vous. Fixez `spec.clusterIP` dans le service pour l'éviter. Un service sans adresse propre (`clusterIP: None`) ne peut pas être ouvert.
+- `podLabels`, et `podPort` s'il diffère de `port`, désignent ses pods dans les règles réseau.
+- L'équipe le déclare par `service: {name: db, port: 5432}`, dans son propre espace. Un compte créé à la main utilise `db.shop.svc.cluster.local:5432`.
+- L'espace de noms d'OpenBastion et l'API du cluster ne peuvent pas être ouverts.
+
+## 10. Limites
+
+- **L'Audit Service est un point unique** : pendant son absence, aucune session ne s'ouvre, et une commande tapée n'est pas exécutée et coupe sa session.
+- **Un nœud perdu peut couper une session d'un autre nœud.** Si une commande y est validée avant que le cluster ait retiré le nœud perdu, et que le Command Recorder joint était dessus, la commande n'est pas exécutée et la session est coupée. Une session laissée au repos continue.
+- **Un proxy absent bloque les terminaisons de sa famille.**
+- **La clé d'hôte du proxy SSH est tirée à chaque démarrage** : après un redémarrage, un client `ssh` signale une clé changée.
+- **Les limites de débit de la Gateway sont par instance** : deux Gateways, deux fois le budget.
+- **Une adresse de service libérée puis reprise par un autre espace n'est pas vue** si le nom ouvert répond toujours cette adresse. L'identité épinglée du compte l'est.
+- Qui administre le cluster lit ses `Secret` : il est dans le périmètre de confiance.
+- Non éprouvés ici : la perte de Transit, un contrôleur d'entrée autre que le Traefik de k3s, un vrai cert-manager, un réseau autre que celui de k3s, la haute disponibilité de vos dépendances, l'arrêt progressif d'une session RDP.

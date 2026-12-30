@@ -45,6 +45,7 @@ use (
 	./services/recording-audit/command-recorder
 	./services/recording-audit/video-recorder
 	./services/vault/password-vault
+	./services/vault/target-discovery
 	./test/integration
 	./tools/db-pool-budget
 )

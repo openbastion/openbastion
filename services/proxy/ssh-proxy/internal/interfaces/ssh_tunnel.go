@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/pkg/sshtunnel"
 	"github.com/openbastion/openbastion/pkg/targetdial"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/infrastructure"
@@ -238,7 +239,11 @@ func (s *SSHServer) serveDirectTCPIP(parent context.Context, pending *infrastruc
 	live, err := s.Listener.Live.Begin(pending.SessionID, cancel)
 	if err != nil {
 		cancel(err)
-		s.auditTunnelRefusal(parent, pending, "session_revoked", host, request.DestinationPort)
+		reason := "session_revoked"
+		if errors.Is(err, proxycore.ErrProxyStopping) {
+			reason = "proxy_stopping"
+		}
+		s.auditTunnelRefusal(parent, pending, reason, host, request.DestinationPort)
 		_ = newChannel.Reject(ssh.Prohibited, "session is no longer active")
 		return
 	}

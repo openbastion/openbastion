@@ -23,6 +23,7 @@ import { AccountActions, AccountTable } from "./AccountTable";
 import { ResourceTable } from "./ResourceTable";
 import { ApprovalCards } from "./ApprovalCards";
 import { ApprovalHierarchy } from "./ApprovalHierarchy";
+import { TargetDeclarationsPanel } from "./TargetDeclarationsPanel";
 import { UserDirectory } from "./UserDirectory";
 import { PendingRequests } from "../sessions/PendingRequests";
 import { OnboardAccount } from "./OnboardAccount";
@@ -58,7 +59,7 @@ import { protocols } from "../../shared/protocols";
 const pageSize = 20;
 const approvalPreview = 3;
 
-export type View = "resources" | "accounts" | "policies" | "requests" | "hierarchy" | "users";
+export type View = "resources" | "accounts" | "declarations" | "policies" | "requests" | "hierarchy" | "users";
 
 // Privileged accounts of the Vault: list, onboard, rotate, disable. A secret is typed once at
 // onboarding and never shown again: the API never returns one. A rotation changes the secret on
@@ -91,12 +92,13 @@ export function Accounts({
   const viewShown: Record<View, boolean> = {
     resources: visible("accounts.list"),
     accounts: visible("accounts.list"),
+    declarations: visible("accounts.list"),
     policies: visible("policies.create", "policies.read"),
     requests: visible("sessions.approve"),
     hierarchy: visible("approvalHierarchy.read", "approvalHierarchy.manage", "approvalHierarchy.reports"),
     users: visible("users.read"),
   };
-  const firstShown = (["resources", "accounts", "policies", "requests", "hierarchy", "users"] as const).find((v) => viewShown[v]) ?? "resources";
+  const firstShown = (["resources", "accounts", "declarations", "policies", "requests", "hierarchy", "users"] as const).find((v) => viewShown[v]) ?? "resources";
   const [chosenView, setView] = useRoutedView<View>(initialView, routedView, onViewChange);
   const view: View = viewShown[chosenView] ? chosenView : firstShown;
   const mayList = visible("accounts.list");
@@ -533,6 +535,7 @@ export function Accounts({
             {t("accounts.tabs.accounts")}
             <span className={referenceTabCountClass}>{loading || !data ? "…" : data.totalItems}</span>
           </TabsTrigger> : null}
+          {viewShown.declarations ? <TabsTrigger value="declarations">{t("accounts.tabs.declarations")}</TabsTrigger> : null}
           {viewShown.policies ? <TabsTrigger value="policies">
             {t("accounts.tabs.policies")}
           </TabsTrigger> : null}
@@ -691,6 +694,10 @@ export function Accounts({
               <ReferencePager page={data.page} pageSize={pageSize} totalItems={data.totalItems} noun={t("accounts.noun")} onPage={setPage} />
             ) : null}
           </section>
+        </TabsContent>
+
+        <TabsContent value="declarations">
+          <TargetDeclarationsPanel onAdopted={load} />
         </TabsContent>
 
         <TabsContent value="policies">

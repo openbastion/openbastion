@@ -163,11 +163,15 @@ func runService() {
 		log.Printf("ssh-proxy: browser SFTP is disabled (SSH_WEB_SFTP_ENABLED=false)")
 	}
 	// The addresses a target may have (ADR-0222): a value it cannot read stops the proxy.
-	targetPolicy, err := targetdial.ParsePolicy(os.Getenv("TARGET_ALLOWED_CIDRS"), os.Getenv("TARGET_DENIED_CIDRS"))
+	targetPolicy, err := targetdial.PolicyFromEnv(os.Getenv)
 	if err != nil {
 		log.Fatalf("ssh-proxy: %v — refusing to start", err)
 	}
-	log.Printf("ssh-proxy: target addresses: exceptions %s (TARGET_ALLOWED_CIDRS), also refused %s (TARGET_DENIED_CIDRS)", targetPolicy.Allowed(), targetPolicy.Denied())
+	log.Printf("ssh-proxy: target addresses: exceptions %s (TARGET_ALLOWED_CIDRS), also refused %s (TARGET_DENIED_CIDRS), services of the cluster %s (TARGET_CLUSTER_SERVICES)", targetPolicy.Allowed(), targetPolicy.Denied(), targetPolicy.Services())
+	drain, err := proxycore.ParseDrain(os.Getenv(proxycore.DrainVariable))
+	if err != nil {
+		log.Fatalf("ssh-proxy: %v", err)
+	}
 	ln, err := net.Listen("tcp", ":"+sshPort)
 	if err != nil {
 		log.Fatalf("ssh listen: %v", err)
@@ -268,7 +272,11 @@ func runService() {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	<-stop
-	log.Printf("ssh-proxy: shutting down")
+	// The internal API goes on: the Broker's terminations do not wait for the drain (ADR-0241 §17).
+	listener.Live.DrainUntilSignalled(drain, func(format string, args ...any) { log.Printf("ssh-proxy: "+format, args...) })
+	if left := listener.Live.CutRemaining(); left > 0 {
+		log.Printf("ssh-proxy: %d session(s) had not ended when the proxy left", left)
+	}
 	cancel()
 	if asyncRecorder != nil {
 		flushCtx, flushCancel := context.WithTimeout(context.Background(), 5*time.Second)

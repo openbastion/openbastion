@@ -8762,3 +8762,109 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Contre-épreuve** : l'ancien gris fait échouer les deux (89 textes signalés dans le navigateur) ; l'ancien chevron seul en fait signaler un.
 - **Choix renversable** : la teinte, un cran sous le texte secondaire (`#52627A`), donc moins distincte de lui qu'avant.
 - **Non lu** : les fenêtres et menus ouverts, et les écrans du Broker sur des données réelles (il tourne ici sans base, ses listes répondent 503).
+
+## 30 décembre 2026 — Les comptes de session sont éprouvés sur PostgreSQL 15, 17 et 18 (ADR-0240)
+
+- **Sur de vrais serveurs** 15.20, 17.12 et 18.7 : la 15 est refusée pour sa version et rien n'y est créé ; la 17 et la 18 font tout ce que fait la 16, Vault tué en pleine création ou suppression compris. Aucune ligne du Vault n'a dû changer.
+- **Trouvé et corrigé** : sur PostgreSQL 18, l'explorateur du workbench listait chaque `NOT NULL` une seconde fois, comme contrainte.
+- **Contre-épreuve** : sans la borne de version, le contrôle accepte un compte de la 15 et la création échoue ensuite.
+- **Mesuré** : une ouverture attend son compte 24 ms en médiane sur la 17 comme sur la 18, 26 ms au plus sur 20, tout sur la même machine.
+- **CI** : job « PostgreSQL 15, 17 and 18 as targets », exigé par le contrôle PostgreSQL existant. `scripts/ci/fetch-postgres-test-servers.sh` copie les programmes des images officielles, fixées par empreinte : une nouvelle version mineure demande de changer l'empreinte.
+- **Non éprouvé** : la base d'OpenBastion elle-même reste sur la 16 ; seules les cibles changent de version ici.
+- **Connexion à Docker Hub** : les sept étapes de la CI utilisent `docker/login-action` v4.8.0, épinglée par empreinte, au lieu d'un script recopié (ADR-0047, précision du 30 décembre 2026).
+
+## 30 décembre 2026 — ADR-0241 accepté : l'installation sur Kubernetes (GAP-011)
+
+- **Accepté le même jour, rien de mis en œuvre** : un chart Helm pour les services d'OpenBastion, les dépendances à l'exploitant, deux exemplaires partout sauf l'Audit Service, et un banc qui joue chaque panne.
+- **Mesuré par des sondes non livrées** : deux Audit Services qui écrivent en même temps sur la même base brisent la chaîne sans qu'aucun écrit soit refusé (440 événements, 193 têtes prolongées deux fois, `verify-chain` en `409`). La règle « instance unique » d'ADR-0028 n'est gardée par rien. Sur un vrai k3s, un Secret monté est en `0440` avec `fsGroup`, illisible sans : nos services, qui exigent `0400` ou `0600`, le refusent.
+- **Corrigé** : `docs/deployment/docker-compose.md` donnait une commande `helm install` vers un chart qui n'existe pas, et `upgrades.md` un `helm upgrade`.
+- **Reste** : les quatre incréments, en commençant par le verrou de la chaîne d'audit.
+
+## 30 décembre 2026 — Deux Audit Services simultanés ne brisent plus la chaîne (ADR-0241 a, première partie)
+
+- **Corrigé** : tout ajout à la chaîne prend un verrou de la base, relit la tête et signe à nouveau si elle a bougé. Avant, 200 écritures simultanées de chaque côté donnaient 193 têtes prolongées deux fois, sans un refus.
+- **Prouvé** sur deux vrais processus et un vrai PostgreSQL 16 : 400 événements écrits, aucune bifurcation, `verify-chain` en `200` des deux côtés. 10 mutations, toutes tuées.
+- **Coût mesuré** : 0,32 ms puis 0,65 ms par ajout, en médiane, base locale.
+- **Limite** : un Audit Service d'une version antérieure ne prend pas le verrou ; l'arrêter avant de démarrer le nouveau. L'instance unique reste la règle, pour les ancres et les archives.
+- **Reste de l'incrément (a)** : registre partagé des écrans et ateliers, arrêt progressif des proxys, écouteur TLS de la Gateway, copie des clés.
+
+## 30 décembre 2026 — Écrans et ateliers s'ouvrent à travers plusieurs Gateways (ADR-0241 a, deuxième partie)
+
+- **Livré** : `WEB_SCREEN_ATTACH_STORE=redis` et `SCREEN_ATTACH_REDIS_*`. Sans eux, rien ne change : le registre reste en mémoire, pour une seule Gateway.
+- **Prouvé** sur de vrais Redis : deux Gateways qui se relaient, ticket dépensé une fois sur 30 essais simultanés, bail rendu par une Gateway morte, rien d'utilisable dans Redis. 27 mutations, toutes tuées ; deux avaient d'abord survécu.
+- **Non joué** : un écran RDP ou VNC réel à travers deux Gateways. Le parcours à deux Gateways ouvre un atelier, avec un proxy de test.
+- **Compose** : `init-redis.sh` ajoute les secrets manquants à une installation existante ; ils ne servent qu'avec `redis`.
+- **Reste de l'incrément (a)** : arrêt progressif des proxys, écouteur TLS de la Gateway, copie des clés.
+
+## 30 décembre 2026 — Un proxy s'arrête sans couper les sessions ouvertes (ADR-0241 a, troisième partie)
+
+- **Livré** : `PROXY_DRAIN_SECONDS` (0 à 3600, défaut 0) sur les quatre proxys. Pas de nouvelle session, les ouvertes finissent, les terminaisons restent immédiates, puis ce qui reste est coupé et l'opérateur lit que le bastion redémarre.
+- **Prouvé** sur de vrais processus (SSH, PostgreSQL, VNC) et sur un vrai k3s. 25 mutations, toutes tuées ; une avait d'abord survécu.
+- **Trouvé et corrigé** : le Database Proxy partait avant d'avoir dit pourquoi au navigateur, et un écran coupé par l'arrêt annonçait « cible injoignable ».
+- **Documentation corrigée** : le Broker ne répartit pas les sessions « à tour de rôle ». Il choisit le proxy d'après l'identifiant de la session, sans repli.
+- **Compose** : `PROXY_DRAIN_SECONDS` et `PROXY_STOP_GRACE_PERIOD` (défaut 30 s, au lieu des 10 s de Docker, plus courtes que les 15 s laissées aux bases et aux shells pour finir leurs enregistrements).
+- **Non joué** : RDP par son propre essai ; la pile Compose avec un délai.
+- **Reste de l'incrément (a)** : écouteur TLS de la Gateway, copie des clés.
+
+## 30 décembre 2026 — La Gateway sert en TLS, et les clés d'un Secret se copient (ADR-0241 a, dernière partie)
+
+- **Livré** : `PUBLIC_TLS_CERT_FILE` et `PUBLIC_TLS_KEY_FILE` (Gateway, facultatifs, les deux ou aucune), relus sans redémarrage ; `<service> copy-keys --from … --to …`, présent dans chaque service.
+- **Prouvé** sur de vrais processus : connexion en TLS, refus en clair, certificat renouvelé, réglage incomplet fatal ; une clé en `0440` refusée par le Broker, acceptée une fois copiée. 26 mutations : 25 tuées, une sans effet.
+- **Non joué** : un vrai `Secret`, une vraie entrée devant la Gateway en TLS. Compose garde la Gateway en HTTP : elle n'est publiée que sur `127.0.0.1`.
+- **Incrément (a) d'ADR-0241 complet.** Suite : le chart (b).
+
+## 30 décembre 2026 — OpenBastion s'installe sur Kubernetes, et chaque panne est jouée (ADR-0241 b, c, d)
+
+- **Livré** : le chart `deploy/helm/openbastion`, `deploy/helm/admin-cli.sh`, le guide `docs/deployment/kubernetes.md`, et `helm.yml` en CI, dans la porte requise.
+- **Prouvé sur un vrai k3s** : un exemplaire de chaque service sur un nœud ; puis deux exemplaires sur trois nœuds, avec chaque ligne du tableau des pannes sauf la perte de Transit, une mise à jour avec des sessions ouvertes, un nœud perdu et un nœud vidé.
+- **Contre-épreuves** : 32, toutes détectées : 29 règles retirées une à une d'une copie du chart, vues par les tests de rendu, et trois rejouées sur un vrai cluster — sans règles réseau, le Vault se joint de partout (règle 9) ; avec les écrans en mémoire, le ticket est refusé (règle 16) ; sans attente, les sessions ouvertes sont coupées par la mise à jour (règle 17). Trois avaient d'abord survécu ; les tests les couvrent. La règle 15 avait la sienne en (a).
+- **Trouvé** : un seul DNS de cluster suffit à tout arrêter si son nœud tombe ; une commande tapée pendant l'absence de l'Audit Service coupe sa session (`high-availability.md` disait le contraire, corrigé) ; une sonde sur `/readyz` retirerait toutes les instances en même temps.
+- **Corrigé** : la CLI d'administration réessaie 20 s une connexion refusée, le temps que le cluster applique ses règles réseau. Chaque connexion est réessayée, pas seulement la première : l'exemplaire suivant peut encore refuser.
+- ~~**Trouvé en CI, pas corrigé dans Compose** : avec `-volume.max=0`, SeaweedFS compte un volume par 30 Go libres. Sur un petit disque il n'en a qu'un, que son journal interne prend après une minute environ : plus aucun écran ne s'enregistre, donc plus aucun ne s'ouvre. Le banc fixe 50 volumes ; `deploy/docker-compose` et `deploy/base44` gardent `0`.~~ Corrigé le même jour : section suivante.
+- **Non joué** : cert-manager lui-même (images inaccessibles d'ici ; les certificats demandés sont comparés à ceux attendus), un vrai contrôleur d'entrée, un autre réseau que celui de k3s, l'arrêt progressif d'une session RDP.
+- **À décider un jour** : une commande tapée juste après la perte d'un nœud peut couper la session d'un autre nœud, le temps d'une connexion au Command Recorder mort.
+- **ADR-0241 complet.** GAP-011 est refermé pour k3s.
+
+## 30 décembre 2026 — Les écrans s'enregistrent sur un petit disque (Compose, Base44)
+
+- **Corrigé** : SeaweedFS démarre avec `-volume.max=1000` au lieu de `0` dans les deux fichiers Compose, le script WORM et le laboratoire de restauration. Avec `0`, il compte un volume par 30 Go libres ; son journal interne en prend deux après une minute, et plus aucun enregistrement ne s'écrivait.
+- **Plus large que le constat initial** : l'écriture échoue avec 5, 58 et 80 Go libres, et passe avec 100 et 130 Go.
+- **Contre-épreuve** : `TestCompose_RecordingsAreStoredOnASmallDisk` lit les réglages dans les deux fichiers Compose et écrit sur 5 Go. Avec l'ancien réglage, il échoue sur les deux (`500`).
+- **Installation existante** : un stockage bloqué sous `0` écrit de nouveau dès le redémarrage avec `1000`, bucket conservé. Un maximum inférieur aux volumes présents ne casse ni leur lecture ni leur écriture, mais aucun volume nouveau n'est créé.
+- **Capacité** : 30 000 Gio au plus ; 50 volumes, le nombre du banc Helm, auraient borné une installation à 1 500 Gio. Disque de 1 Go rempli : même nombre d'écritures acceptées avec `0` et `1000`, puis refus.
+- **Choix renversable** : le nombre, 1000.
+- **Limite** : rien ne borne la place prise par les enregistrements (`docs/security/known-limitations.md`).
+
+## 30 décembre 2026 — La Gateway derrière le Traefik de k3s (ADR-0241)
+
+- **Livré** : `deploy/helm/examples/traefik.yaml` et `traefik-values.yaml`, expliqués dans `docs/deployment/kubernetes.md` §4, et `TestHelmIngress_…` en CI. Le chart ne change pas.
+- **Prouvé** avec le Traefik que k3s installe, les deux fichiers appliqués tels quels : session, écran par WebSocket, Gateway fermée à tout autre pod, un budget de connexions par client même avec un `X-Forwarded-For` inventé.
+- **Contre-épreuves** : 4, toutes détectées (`externalTrafficPolicy`, `trustedProxyCIDRs`, la règle réseau réservée à Traefik, l'autorité du certificat de la Gateway).
+- **Vu en rejouant le banc à trois nœuds** : après la panne d'un proxy SSH, le Broker lui confie de nouvelles sessions avant que le cluster ait rouvert son adresse (3,1 s et 7 s mesurées) ; le client reçoit « connection refused » et peut réessayer. Le banc attend désormais cette adresse et la mesure ; le guide le dit. Le comportement n'est pas changé.
+- **Non joué** : plusieurs nœuds devant Traefik, un autre contrôleur d'entrée.
+
+## 30 décembre 2026 — Le Database Proxy dit toujours pourquoi une session est coupée (ADR-0237)
+
+- **Trouvé** en CI : `TestWorkbench_ALostRecorderCutsTheWholeSession` a échoué une fois (`EOF` au lieu de `recording_lost`). La bibliothèque WebSocket ferme la connexion quand le contexte d'un envoi en cours est annulé ; une coupure pendant un envoi privait donc le navigateur de sa raison.
+- **Corrigé** : un message en cours d'envoi au moment de la coupure a 2 s pour partir, puis vient la raison ; aucun message n'est envoyé après la coupure. Sans coupure, un résultat garde ses 15 s.
+- **Effet** : face à un navigateur qui ne lit plus, une coupure prend jusqu'à 2 s de plus.
+- **Contre-épreuves** : 3, toutes détectées (délai de 2 s sur tous les envois, envoi permis après la coupure, attente sans borne).
+- **Lu, non reproduit** : les écrans RDP et VNC envoient leurs images avec le contexte de la session (`pkg/proxycore/screen.go`) ; le même défaut y est probable (`backlog.md`).
+
+## 30 décembre 2026 — Une cible déclarée est une proposition qu'on adopte (ADR-0242 a)
+
+- **Livré** : propositions et adoption au Vault, routes de la Gateway, onglet « Cibles déclarées » de l'Admin UI, et `vault.account_created` / `vault.account_withdrawn` écrits avant toute création ou tout retrait de compte.
+- **Rien ne lit encore le cluster** : `target-discovery` et le chart sont l'incrément (b). Aucun espace n'est autorisé par défaut.
+- **Prouvé** sur de vrais processus sous mTLS et PostgreSQL 16. 25 contre-épreuves, toutes détectées ; deux avaient d'abord survécu.
+- **Change pour l'existant** : sans Audit Service, créer ou retirer un compte répond `503`. Les tests d'intégration qui démarraient un Vault sans audit reçoivent un puits (`withAuditSink`).
+- **Choix renversables** : voir la fin d'ADR-0242.
+- **Non joué** : l'écran relié à un vrai cluster ; les parcours Docker Compose et Helm n'ont pas été rejoués ici.
+
+## 30 décembre 2026 — Déclarer une cible depuis Kubernetes, jusqu'à la session (ADR-0242 b et c)
+
+- **Livré** : `services/vault/target-discovery`, le type `OpenBastionTarget` (`deploy/helm/openbastiontarget.yaml`), le chart (`targetDiscovery`, `network.clusterServices`), le guide, et les services du cluster ouverts un par un dans `pkg/targetdial`. **ADR-0242 est complet.** Tout est éteint par défaut.
+- **Prouvé sur un vrai k3s** à un nœud : déclarer, adopter, ouvrir une session ; droits du jeton ; coupure de l'API ; services et ports non ouverts. Un job de plus dans `helm.yml`.
+- **Contre-épreuves** : 44, toutes détectées. Une avait d'abord survécu : un contrôle redondant de l'adresse du cluster, retiré.
+- **Vu en l'écrivant** : un client SSH qui raccroche pendant la résolution DNS annule la connexion, et aucun `session.target_refused` n'est écrit. C'est normal : rien n'a été refusé. Le premier jet du test s'y était trompé.
+- **Choix renversables** : voir la fin d'ADR-0242. Le principal : l'exploitant donne aussi le `clusterIP`.
+- **Non joué** : le terminal d'un pod déclaré puis adopté ; les autres protocoles vers un service du cluster ; un autre cluster que k3s.

@@ -97,6 +97,7 @@ var (
 // Policy is what a target's address may be. The zero value is the strict default: no exception.
 type Policy struct {
 	allowed, denied []netip.Prefix
+	services        []service
 }
 
 // ParsePolicy reads TARGET_ALLOWED_CIDRS and TARGET_DENIED_CIDRS: comma-separated prefixes, empty
@@ -161,7 +162,7 @@ func exceptable(p netip.Prefix) error {
 	return nil
 }
 
-// WithoutExceptions is the policy with its exceptions removed, its denials kept: what an SSH tunnel
+// WithoutExceptions is the policy with its exceptions removed, services of the cluster included, its denials kept: what an SSH tunnel
 // is held to (ADR-0204), whose destination is not the target's.
 func (p Policy) WithoutExceptions() Policy { return Policy{denied: p.denied} }
 

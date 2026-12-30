@@ -25,7 +25,7 @@ Les 9 proxies partagent `pkg/proxycore` (`docs/architecture/components.md`, ADR-
 2. Implémenter l'interface `Codec` (`pkg/proxycore/codec.go`) — c'est la seule pièce spécifique au protocole.
 3. Câbler `ProxyControl` (`proto/proxy/v1/proxy_control.proto`, `docs/api/grpc/README.md` §4) dans `cmd/<nom>-proxy/main.go`.
 4. Écrire les tests de `test/security/` vérifiant la purge mémoire du credential (voir `docs/security/session-security.md`) — **obligatoire**, pas optionnel, avant toute revue de code sur un nouveau proxy.
-5. Ajouter le chart Helm sous `deploy/helm/charts/<nom>-proxy/`.
+5. Ajouter le service à la table `deploy/helm/openbastion/services.yaml` (ADR-0241) : ses appels, ses variables, ses secrets. `make test-helm` compare cette table au code.
 
 ## Travailler avec les contrats Protobuf
 

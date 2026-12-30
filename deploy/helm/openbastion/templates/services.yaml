@@ -1,0 +1,290 @@
+{{- $root := . -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: openbastion
+  labels: {{- include "ob.labels" (dict "root" . "name" "openbastion") | nindent 4 }}
+automountServiceAccountToken: false
+{{- range $name, $s := include "ob.services" . | fromYaml }}
+{{- $ctx := dict "root" $root "name" $name "s" $s }}
+{{- $stateful := or (hasKey $s "proxy") (eq $name "audit-service") }}
+{{- $replicas := int (include "ob.replicas" $ctx) }}
+{{- $secretKeys := include "ob.secretKeys" $ctx | fromYamlArray }}
+{{- $keyFiles := list }}{{ range $secretKeys }}{{ if hasSuffix "_FILE" . }}{{ $keyFiles = append $keyFiles . }}{{ end }}{{ end }}
+{{- $listens := or $s.port $s.public }}
+{{- $declaredCluster := and (eq $name "password-vault") $root.Values.targetDiscovery.enabled $root.Values.targetDiscovery.cluster.address }}
+{{- if $listens }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "ob.labels" $ctx | nindent 4 }}
+  {{- if and $s.public $root.Values.gateway.service.annotations }}
+  annotations: {{- toYaml $root.Values.gateway.service.annotations | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if $s.proxy }}
+  # Each instance by its own name. One that is leaving keeps it: it still has to answer a termination.
+  clusterIP: None
+  publishNotReadyAddresses: true
+  {{- end }}
+  {{- if $s.public }}
+  type: {{ $root.Values.gateway.service.type }}
+  {{- end }}
+  selector: {{- include "ob.selector" $ctx | nindent 4 }}
+  ports:
+    {{- if $s.public }}
+    - {name: https, port: {{ $root.Values.gateway.service.port }}, targetPort: 8443}
+    {{- else }}
+    - {name: internal, port: {{ $s.port }}}
+    {{- end }}
+    {{- with $s.grpcPort }}
+    - {name: grpc, port: {{ . }}}
+    {{- end }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: {{ $stateful | ternary "StatefulSet" "Deployment" }}
+metadata:
+  name: {{ $name }}
+  labels: {{- include "ob.labels" $ctx | nindent 4 }}
+spec:
+  replicas: {{ $replicas }}
+  selector:
+    matchLabels: {{- include "ob.selector" $ctx | nindent 6 }}
+  {{- if $stateful }}
+  serviceName: {{ $name }}
+  podManagementPolicy: Parallel
+  updateStrategy: {type: RollingUpdate}
+  {{- else }}
+  revisionHistoryLimit: 3
+  strategy: {type: RollingUpdate, rollingUpdate: {maxSurge: 1, maxUnavailable: 0}}
+  {{- end }}
+  template:
+    metadata:
+      labels: {{- include "ob.labels" $ctx | nindent 8 }}
+    spec:
+      serviceAccountName: {{ if $s.clusterToken }}openbastion-target-discovery{{ else }}openbastion{{ end }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # A proxy lets its sessions finish, then writes their end: 30 s more than the drain.
+      terminationGracePeriodSeconds: {{ if $s.proxy }}{{ add 30 $root.Values.proxies.drainSeconds }}{{ else }}30{{ end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      {{- with $root.Values.image.pullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $root.Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $root.Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if gt $replicas 1 }}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels: {{- include "ob.selector" $ctx | nindent 20 }}
+      {{- end }}
+      {{- if $keyFiles }}
+      initContainers:
+        # A mounted Secret can be read by a group, and the service refuses such a key (ADR-0241 §7).
+        - name: copy-keys
+          {{- include "ob.container" $root | nindent 10 }}
+          command: [/usr/local/bin/{{ $name }}, copy-keys, --from, /secret, --to, /keys]
+          volumeMounts:
+            - {name: secret, mountPath: /secret, readOnly: true}
+            - {name: keys, mountPath: /keys}
+          resources: {requests: {cpu: 10m, memory: 16Mi}}
+      {{- end }}
+      containers:
+        - name: {{ $name }}
+          {{- include "ob.container" $root | nindent 10 }}
+          command: [/usr/local/bin/{{ $name }}]
+          env: {{- include "ob.env" $ctx | nindent 12 }}
+          {{- if $listens }}
+          ports:
+            - {name: main, containerPort: {{ $s.port | default 8443 }}}
+            {{- with $s.grpcPort }}
+            - {name: grpc, containerPort: {{ . }}}
+            {{- end }}
+            {{- if eq $name "ssh-proxy" }}
+            - {name: ssh, containerPort: 2222}
+            {{- end }}
+            {{- if eq $name "database-proxy" }}
+            {{- range $engine, $e := $root.Values.proxies.database.native.engines }}
+            - {name: {{ $engine }}, containerPort: {{ int $e.port }}}
+            {{- end }}
+            {{- end }}
+          # No liveness probe: a service that cannot go on stops by itself, and killing a proxy cuts its sessions.
+          # And /healthz, not /readyz: that one speaks of what every instance shares, and would take them all out
+          # of their Service at once. The proxies ask it themselves, before each session.
+          {{- range $probe, $threshold := dict "startupProbe" 60 "readinessProbe" 3 }}
+          {{ $probe }}:
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: {{ $threshold }}
+            {{- if $s.public }}
+            httpGet: {path: /healthz, port: main, scheme: HTTPS}
+            {{- else }}
+            exec: {command: [/usr/local/bin/{{ $name }}, probe, --path, /healthz]}
+            {{- end }}
+          {{- end }}
+          {{- end }}
+          {{- if and $listens (not $stateful) }}
+          # The time for every node to stop sending it new calls.
+          lifecycle: {preStop: {sleep: {seconds: 5}}}
+          {{- end }}
+          resources: {{- toYaml ($s.values.resources | default (dict "requests" (dict "cpu" "50m" "memory" "64Mi"))) | nindent 12 }}
+          volumeMounts:
+            - {name: pki, mountPath: /pki, readOnly: true}
+            {{- if or $s.clusterToken $declaredCluster }}
+            - {name: cluster, mountPath: /cluster, readOnly: true}
+            {{- end }}
+            {{- if $s.database }}
+            - {name: postgres, mountPath: /postgres, readOnly: true}
+            {{- end }}
+            {{- if $keyFiles }}
+            - {name: keys, mountPath: /keys, readOnly: true}
+            {{- end }}
+            {{- if $s.values.files }}
+            - {name: files, mountPath: /files, readOnly: true}
+            {{- end }}
+            {{- if $s.public }}
+            - {name: public, mountPath: /public, readOnly: true}
+            {{- if include "ob.registries" $root | fromYamlArray }}
+            - {name: redis, mountPath: /redis, readOnly: true}
+            {{- end }}
+            {{- end }}
+            {{- if and (eq $name "database-proxy") $root.Values.proxies.database.native.engines }}
+            - {name: native, mountPath: /native, readOnly: true}
+            {{- end }}
+            {{- if eq $name "audit-service" }}
+            - {name: data, mountPath: /var/lib/openbastion/anchors, subPath: anchors}
+            - {name: data, mountPath: /var/lib/openbastion/archives, subPath: archives}
+            {{- end }}
+      volumes:
+        - name: pki
+          secret: {secretName: {{ include "ob.certificate" $ctx }}, defaultMode: 0440}
+        {{- if $s.clusterToken }}
+        # The only token of the cluster in this installation (ADR-0242 §5): an hour long, and this pod's alone.
+        - name: cluster
+          projected:
+            defaultMode: 0440
+            sources:
+              - serviceAccountToken: {path: token, expirationSeconds: 3600}
+              - configMap: {name: kube-root-ca.crt, items: [{key: ca.crt, path: ca.crt}]}
+        {{- else if $declaredCluster }}
+        - name: cluster
+          configMap: {name: {{ $root.Values.targetDiscovery.cluster.caConfigMap }}, items: [{key: ca.crt, path: ca.crt}]}
+        {{- end }}
+        {{- if $s.database }}
+        - name: postgres
+          configMap: {name: {{ $root.Values.postgres.caConfigMap }}, items: [{key: ca.crt, path: ca.crt}]}
+        {{- end }}
+        {{- if $keyFiles }}
+        - name: secret
+          secret:
+            secretName: {{ include "ob.secret" $ctx }}
+            defaultMode: 0440
+            items:
+              {{- range $keyFiles }}
+              - {key: {{ . }}, path: {{ . }}}
+              {{- end }}
+        - name: keys
+          emptyDir: {medium: Memory, sizeLimit: 4Mi}
+        {{- end }}
+        {{- if $s.values.files }}
+        - name: files
+          configMap:
+            name: {{ $s.values.configMap }}
+            items:
+              {{- range $s.values.files }}
+              - {key: {{ . }}, path: {{ . }}}
+              {{- end }}
+        {{- end }}
+        {{- if $s.public }}
+        - name: public
+          secret: {secretName: {{ $root.Values.gateway.tlsSecret }}, defaultMode: 0440}
+        {{- if include "ob.registries" $root | fromYamlArray }}
+        - name: redis
+          configMap: {name: {{ $root.Values.redis.caConfigMap }}, items: [{key: ca.crt, path: ca.crt}]}
+        {{- end }}
+        {{- end }}
+        {{- if and (eq $name "database-proxy") $root.Values.proxies.database.native.engines }}
+        - name: native
+          secret: {secretName: {{ $root.Values.proxies.database.native.tlsSecret }}, defaultMode: 0440}
+        {{- end }}
+  {{- if eq $name "audit-service" }}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with $root.Values.audit.storage.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources: {requests: {storage: {{ $root.Values.audit.storage.size }}}}
+  {{- end }}
+{{- if gt $replicas 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels: {{- include "ob.labels" $ctx | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: {{- include "ob.selector" $ctx | nindent 6 }}
+{{- end }}
+{{- /* The address of each instance people reach with a native client (ADR-0241 §12). */}}
+{{- $public := dict }}
+{{- if eq $name "ssh-proxy" }}
+{{- $public = dict "service" $root.Values.proxies.ssh.service "ports" (list (dict "name" "ssh" "port" $root.Values.proxies.ssh.service.port "targetPort" "ssh")) }}
+{{- else if and (eq $name "database-proxy") $root.Values.proxies.database.native.engines }}
+{{- $ports := list }}{{ range $engine, $e := $root.Values.proxies.database.native.engines }}{{ $ports = append $ports (dict "name" $engine "port" $e.port "targetPort" $engine) }}{{ end }}
+{{- $public = dict "service" $root.Values.proxies.database.native.service "ports" $ports }}
+{{- end }}
+{{- if $public }}
+{{- range $i := until $replicas }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-public-{{ $i }}
+  labels: {{- include "ob.labels" $ctx | nindent 4 }}
+  {{- with $public.service.annotations }}
+  annotations:
+    {{- range $key, $value := . }}
+    {{ $key }}: {{ $value | replace "{index}" (toString $i) | quote }}
+    {{- end }}
+  {{- end }}
+spec:
+  type: {{ $public.service.type }}
+  {{- if ne $public.service.type "ClusterIP" }}
+  externalTrafficPolicy: Local
+  {{- end }}
+  selector:
+    {{- include "ob.selector" $ctx | nindent 4 }}
+    apps.kubernetes.io/pod-index: "{{ $i }}"
+  ports:
+    {{- range $public.ports }}
+    - name: {{ .name }}
+      port: {{ int .port }}
+      targetPort: {{ .targetPort }}
+      {{- with $public.service.nodePorts }}
+      nodePort: {{ int (index . $i) }}
+      {{- end }}
+    {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
