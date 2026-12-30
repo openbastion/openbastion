@@ -54,7 +54,7 @@ La création (`vault.account_created`) et le retrait (`vault.account_withdrawn`)
 
 ## Adopter une cible déclarée dans Kubernetes (ADR-0242)
 
-> Le service qui lit le cluster n'est pas encore livré. L'onglet est là, et dit qu'aucun espace n'est autorisé tant que `TARGET_DISCOVERY_NAMESPACES` est vide ([configuration](../deployment/configuration.md#cibles-déclarées-dans-kubernetes-adr-0242)).
+Pour une installation sur Kubernetes, une fois la lecture [activée](../deployment/kubernetes.md#9-déclarer-les-cibles-depuis-kubernetes). Sinon, l'onglet dit qu'aucun espace n'est autorisé.
 
 Une équipe déclare une cible dans son espace de noms. OpenBastion la propose ; elle **n'ouvre aucun accès** tant que vous ne l'avez pas adoptée.
 

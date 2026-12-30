@@ -163,11 +163,11 @@ func runService() {
 		log.Printf("ssh-proxy: browser SFTP is disabled (SSH_WEB_SFTP_ENABLED=false)")
 	}
 	// The addresses a target may have (ADR-0222): a value it cannot read stops the proxy.
-	targetPolicy, err := targetdial.ParsePolicy(os.Getenv("TARGET_ALLOWED_CIDRS"), os.Getenv("TARGET_DENIED_CIDRS"))
+	targetPolicy, err := targetdial.PolicyFromEnv(os.Getenv)
 	if err != nil {
 		log.Fatalf("ssh-proxy: %v — refusing to start", err)
 	}
-	log.Printf("ssh-proxy: target addresses: exceptions %s (TARGET_ALLOWED_CIDRS), also refused %s (TARGET_DENIED_CIDRS)", targetPolicy.Allowed(), targetPolicy.Denied())
+	log.Printf("ssh-proxy: target addresses: exceptions %s (TARGET_ALLOWED_CIDRS), also refused %s (TARGET_DENIED_CIDRS), services of the cluster %s (TARGET_CLUSTER_SERVICES)", targetPolicy.Allowed(), targetPolicy.Denied(), targetPolicy.Services())
 	drain, err := proxycore.ParseDrain(os.Getenv(proxycore.DrainVariable))
 	if err != nil {
 		log.Fatalf("ssh-proxy: %v", err)

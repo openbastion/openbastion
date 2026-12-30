@@ -344,7 +344,7 @@ func (l *helmLab) startSSHTarget(t *testing.T, run func(string, int, ...string))
 // node that has just started was seen to keep the first version of a Secret changed a moment later.
 func (l *helmLab) makeSecrets(t *testing.T) {
 	t.Helper()
-	services := append([]string{"admin-cli", "ssh-proxy", "rdp-vnc-proxy", "database-proxy", "kubernetes-proxy"}, databaseServices...)
+	services := append([]string{"admin-cli", "target-discovery", "ssh-proxy", "rdp-vnc-proxy", "database-proxy", "kubernetes-proxy"}, databaseServices...)
 	for _, service := range services {
 		names := []string{service, "localhost"}
 		if strings.HasSuffix(service, "-proxy") {
@@ -607,6 +607,40 @@ func (l *helmLab) podIP(t *testing.T, component string) string {
 	return l.kube(t, "get", "pods", "-l", "app.kubernetes.io/component="+component, "--field-selector=status.phase=Running", "-o", "jsonpath={.items[0].status.podIP}")
 }
 
+// refusesTarget opens a session on an account whose target is refused, and wants the refusal in the audit.
+func (l *helmLab) refusesTarget(t *testing.T, j *helmJourney, account, target string) (details string) {
+	t.Helper()
+	id, _, address, ticket := l.connect(t, j, account)
+	defer l.tryShell(t, address, ticket).Close()
+	waitUntil(t, 10*time.Second, "the refusal of "+target+" in the audit", func() bool {
+		details = l.refusal(t, id)
+		return details != ""
+	})
+	return details
+}
+
+// refusal is what the audit holds of a target refused to a session, if it was.
+func (l *helmLab) refusal(t *testing.T, id string) string {
+	t.Helper()
+	return l.sql(t, "audit_service", "SELECT details::text FROM audit_events WHERE action = 'session.target_refused' AND resource_id = '"+id+"'")
+}
+
+// tryShell asks the proxy for a shell, and does not look at the answer. The client stays: the proxy stops
+// connecting to the target of one that is gone.
+func (l *helmLab) tryShell(t *testing.T, address, ticket string) *ssh.Client {
+	t.Helper()
+	client, err := ssh.Dial("tcp", address, &ssh.ClientConfig{User: "operator", Auth: []ssh.AuthMethod{ssh.Password(ticket)},
+		HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: 5 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if session, err := client.NewSession(); err == nil {
+		_ = session.RequestPty("xterm", 80, 40, ssh.TerminalModes{})
+		_ = session.Shell()
+	}
+	return client
+}
+
 func TestHelm_OneInstanceOfEachServiceOnARealCluster(t *testing.T) {
 	l := startHelmLab(t, 1)
 	l.install(t, "install", l.values(1))
@@ -624,20 +658,7 @@ func TestHelm_OneInstanceOfEachServiceOnARealCluster(t *testing.T) {
 			if status := l.onboard(t, j, account, target); status != http.StatusCreated {
 				t.Fatalf("onboarding %s: %d", target, status)
 			}
-			id, _, address, ticket := l.connect(t, j, account)
-			client, err := ssh.Dial("tcp", address, &ssh.ClientConfig{User: "operator", Auth: []ssh.AuthMethod{ssh.Password(ticket)},
-				HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: 5 * time.Second})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if session, err := client.NewSession(); err == nil {
-				_ = session.RequestPty("xterm", 80, 40, ssh.TerminalModes{})
-				_ = session.Shell()
-			}
-			waitUntil(t, 10*time.Second, "the refusal of "+target+" in the audit", func() bool {
-				return l.sql(t, "audit_service", "SELECT count(*) FROM audit_events WHERE action = 'session.target_refused' AND resource_id = '"+id+"'") == "1"
-			})
-			_ = client.Close()
+			l.refusesTarget(t, j, account, target)
 		}
 	})
 

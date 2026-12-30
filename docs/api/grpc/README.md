@@ -1048,10 +1048,10 @@ Les décisions passent par `/command-reviews` (`api-gateway` seul). Règles et p
 
 ## 29. Target Discovery → Password Vault — cibles déclarées (ADR-0242)
 
-Transport HTTP/JSON sous mTLS, sans message Protobuf. Route : `PUT /vault/v1/declared-targets`, pour le seul certificat `target-discovery`, qui n'a droit à aucune autre route du Vault. Le service lui-même arrive avec l'incrément (b) ; d'ici là, personne n'appelle cette route.
+Transport HTTP/JSON sous mTLS, sans message Protobuf. Route : `PUT /vault/v1/declared-targets`, pour le seul certificat `target-discovery`, qui n'a droit à aucune autre route du Vault. Il remet chaque espace toutes les 30 s.
 
 - **Corps** : `{"namespace", "declarations": [{"name", "spec"}]}`, l'état **complet** d'un espace, ou `{"namespace", "problem"}` s'il n'a pas pu être lu (`unreadable`, `too_many`, `bad_names`). L'un des deux, jamais les deux ; une liste absente n'est pas une liste vide. Un champ inconnu est refusé.
-- **`spec`** : `protocol`, `username`, `database`, `description`, et `address` ou `pods` (`labels`, `container`, `command`). Le Vault relit chaque champ ; un champ de plus (secret, clé, certificat, autre espace) refuse la déclaration.
+- **`spec`** : `protocol`, `username`, `database`, `description`, et l'un de `address`, `service` (`name`, `port` : un service de cet espace, ouvert par l'exploitant) ou `pods` (`labels`, `container`, `command`). Le Vault relit chaque champ ; un champ de plus (secret, clé, certificat, autre espace) refuse la déclaration.
 - **Réponses** : `204` ; `400` corps illisible ; `403` espace non autorisé ; `422` instantané refusé en entier (plus de 200 déclarations, noms invalides ou en double), gardé et montré à l'administrateur ; `503` audit ou base indisponible, rien de plus n'est pris.
 - **Audit d'abord** : `vault.target_proposed`, `vault.target_changed`, `vault.target_withdrawn`, sans acteur. Une déclaration inchangée n'écrit rien : la même remise peut être refaite sans effet.
 

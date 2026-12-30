@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/openbastion/openbastion/pkg/kubetarget"
 	"github.com/openbastion/openbastion/pkg/kubetarget/kubetest"
 	"github.com/openbastion/openbastion/pkg/targetdial"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/application"
@@ -32,7 +33,9 @@ func newDeclarationRig(t *testing.T) *declarationRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy, err := targetdial.ParsePolicy("", "10.96.0.0/12")
+	policy, err := targetdial.PolicyFromEnv(func(name string) string {
+		return map[string]string{"TARGET_DENIED_CIDRS": "10.96.0.0/12", "TARGET_CLUSTER_SERVICES": "db.billing.svc.cluster.local:5432=10.96.7.9"}[name]
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +44,7 @@ func newDeclarationRig(t *testing.T) *declarationRig {
 		t.Fatal(err)
 	}
 	r := &declarationRig{store: infrastructure.NewInMemoryStore(), audit: &fakeAudit{}, authz: &fakeAuthz{allowed: true}}
-	r.disc = application.TargetDiscovery{Declarations: r.store, Namespaces: []string{"billing", "shop"}, Refused: policy.Check, Cluster: cluster}
+	r.disc = application.TargetDiscovery{Declarations: r.store, Namespaces: []string{"billing", "shop"}, Refused: policy.Check, Service: policy.ClusterService, OpensHost: policy.OpensHost, Cluster: cluster}
 	r.VaultService = application.NewVaultService(r.store, r.store, r.store, kms, r.authz).WithRotation(newFakeTarget(), r.audit).WithTargetDiscovery(r.disc)
 	return r
 }
@@ -95,27 +98,6 @@ func (r *declarationRig) eventsAre(t *testing.T, want ...string) {
 		t.Fatalf("audit:\n%s\nwant:\n%s", got, strings.Join(want, "\n"))
 	}
 	r.audit.events = nil
-}
-
-func TestParseWatchedNamespaces_IsAClosedListOfExactNames(t *testing.T) {
-	if got, err := application.ParseWatchedNamespaces(" billing, shop "); err != nil || fmt.Sprint(got) != "[billing shop]" {
-		t.Fatalf("%v, %v", got, err)
-	}
-	if got, err := application.ParseWatchedNamespaces("  "); err != nil || got != nil {
-		t.Fatalf("empty: %v, %v", got, err)
-	}
-	many := make([]string, 65)
-	for i := range many {
-		many[i] = fmt.Sprintf("n%d", i)
-	}
-	if _, err := application.ParseWatchedNamespaces(strings.Join(many[:64], ",")); err != nil {
-		t.Fatalf("64: %v", err)
-	}
-	for _, bad := range []string{"*", "team-*", "a,,b", "a,a", "A", "a/b", strings.Repeat("a", 64), strings.Join(many, ",")} {
-		if got, err := application.ParseWatchedNamespaces(bad); err == nil {
-			t.Errorf("%.20q accepted: %v", bad, got)
-		}
-	}
 }
 
 func TestDeclaration_OpensNothing_UntilItIsAdopted(t *testing.T) {
@@ -241,7 +223,13 @@ func TestDeclaration_IsReadAsAnythingAStrangerWrote(t *testing.T) {
 		"host-key":       {`{"protocol":"ssh","address":"a:22","username":"root","hostKey":"ssh-ed25519 AAAA"}`, application.ProblemSpec},
 		"certificate":    {`{"protocol":"rdp","address":"a:3389","username":"root","tlsCertificateSha256":"00"}`, application.ProblemSpec},
 		"namespace":      {`{"username":"s","pods":{"namespace":"kube-system","labels":{"a":"b"},"container":"c"}}`, application.ProblemSpec},
-		"service":        {`{"protocol":"ssh","service":{"name":"a"},"username":"root"}`, application.ProblemSpec},
+		"service-port":   {`{"protocol":"ssh","service":{"name":"db"},"username":"root"}`, application.ProblemService},
+		"service-name":   {`{"protocol":"ssh","service":{"name":"db.shop","port":5432},"username":"root"}`, application.ProblemService},
+		"service-closed": {`{"protocol":"ssh","service":{"name":"db","port":22},"username":"root"}`, application.ProblemServiceClosed},
+		"service-space":  {`{"protocol":"ssh","service":{"name":"db","namespace":"shop","port":5432},"username":"root"}`, application.ProblemSpec},
+		"service-host":   {`{"protocol":"ssh","service":{"name":"db","port":5432},"address":"a:22","username":"root"}`, application.ProblemSpec},
+		"service-pods":   {`{"service":{"name":"db","port":5432},"username":"s","pods":{"labels":{"a":"b"},"container":"c"}}`, application.ProblemSpec},
+		"service-by-dns": {`{"protocol":"ssh","address":"DB.billing.svc.cluster.local:5432","username":"root"}`, application.ProblemAddressRefused},
 		"two-forms":      {`{"address":"a:22","username":"s","pods":{"labels":{"a":"b"},"container":"c"}}`, application.ProblemSpec},
 		"not-an-object":  {`[]`, application.ProblemSpec},
 		"nothing":        {``, application.ProblemSpec},
@@ -285,6 +273,18 @@ func TestDeclaration_IsReadAsAnythingAStrangerWrote(t *testing.T) {
 	if d := r.only(t); d.Status() != domain.DeclarationProposed || d.Target.DatabaseName != "sales" {
 		t.Fatalf("a good one after bad ones: %+v", d.TargetDeclaration)
 	}
+	// A service the exploitant opened, declared where it is: and by its own namespace only.
+	const service = `{"protocol":"postgresql","service":{"name":"db","port":5432},"username":"app","database":"sales"}`
+	r.report(t, "billing", map[string]string{"it": service})
+	if d := r.only(t); d.Status() != domain.DeclarationProposed || d.Target.Address != "db.billing.svc.cluster.local:5432" {
+		t.Fatalf("an opened service: %+v", d.TargetDeclaration)
+	}
+	r.report(t, "billing", map[string]string{})
+	r.report(t, "shop", map[string]string{"it": service})
+	if d := r.only(t); d.Problem != application.ProblemServiceClosed {
+		t.Fatalf("the service of another namespace: %+v", d.TargetDeclaration)
+	}
+	r.report(t, "shop", map[string]string{})
 	disc := r.disc
 	disc.Cluster = nil
 	r.WithTargetDiscovery(disc)
@@ -318,7 +318,7 @@ func TestReport_IsWholeOrChangesNothing(t *testing.T) {
 	if err := r.ReportDeclarations(ctx, "billing", declaredSpecs(many)); !errors.Is(err, application.ErrSnapshotRefused) {
 		t.Fatalf("201: %v", err)
 	}
-	unchanged("201 declarations", application.NamespaceTooMany)
+	unchanged("201 declarations", kubetarget.NamespaceTooMany)
 	for _, names := range [][]string{{"a", "a"}, {"A"}, {""}, {strings.Repeat("a", 64)}, {"a/b"}} {
 		var specs []application.DeclaredSpec
 		for _, name := range names {
@@ -329,10 +329,10 @@ func TestReport_IsWholeOrChangesNothing(t *testing.T) {
 		}
 		unchanged(fmt.Sprintf("%q", names), application.NamespaceBadNames)
 	}
-	if err := r.ReportUnread(ctx, "billing", application.NamespaceUnreadable); err != nil {
+	if err := r.ReportUnread(ctx, "billing", kubetarget.NamespaceUnreadable); err != nil {
 		t.Fatal(err)
 	}
-	unchanged("an unreadable namespace", application.NamespaceUnreadable)
+	unchanged("an unreadable namespace", kubetarget.NamespaceUnreadable)
 	r.report(t, "billing", map[string]string{"web": webSpec})
 	unchanged("read again", "")
 
@@ -340,7 +340,7 @@ func TestReport_IsWholeOrChangesNothing(t *testing.T) {
 		if err := r.ReportDeclarations(ctx, namespace, nil); !errors.Is(err, application.ErrNamespaceNotWatched) {
 			t.Fatalf("%q reported: %v", namespace, err)
 		}
-		if err := r.ReportUnread(ctx, namespace, application.NamespaceUnreadable); !errors.Is(err, application.ErrNamespaceNotWatched) {
+		if err := r.ReportUnread(ctx, namespace, kubetarget.NamespaceUnreadable); !errors.Is(err, application.ErrNamespaceNotWatched) {
 			t.Fatalf("%q unread: %v", namespace, err)
 		}
 	}

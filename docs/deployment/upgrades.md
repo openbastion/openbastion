@@ -242,3 +242,7 @@ Ne concerne que Docker Compose avec `--profile recording`. `-volume.max` passe d
 - Les enregistrements présents sont gardés. Une installation bloquée par l'ancien réglage écrit de nouveau dès ce redémarrage.
 - La capacité est au plus de 30 000 Gio (1000 volumes de 30 Gio). Si votre stockage dépasse déjà cette taille, augmentez le nombre avant de mettre à jour : les volumes présents resteraient lisibles, mais aucun nouveau ne serait créé.
 - L'ancien réglage pouvait laisser jusqu'à 30 Go libres sur un grand disque. SeaweedFS peut maintenant le remplir (il vise 1 % d'espace libre, sans le garantir) : surveillez le disque, surtout s'il porte aussi PostgreSQL.
+
+## ADR-0242 (b) et (c) — cibles déclarées dans Kubernetes
+
+Rien ne change tant que `targetDiscovery.enabled` est faux et `network.clusterServices` vide. Aucune migration. Pour les allumer, suivez le [guide](kubernetes.md#9-déclarer-les-cibles-depuis-kubernetes) : le type et le certificat d'abord, puis `helm upgrade`. **Avant de revenir à une version plus ancienne**, retirez les comptes qui visent un service du cluster : ils n'ouvriraient plus de session.

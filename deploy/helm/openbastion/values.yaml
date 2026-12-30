@@ -24,6 +24,13 @@ network:
   allowedTargetCIDRs: []
   # Where your targets are. Required with networkPolicies: only the proxies and the Vault may go there.
   targetCIDRs: []
+  # Services of the cluster that are targets all the same, one by one (ADR-0242): the only way through
+  # clusterCIDRs. An account names it <name>.<namespace>.svc.<clusterDomain>:<port>. clusterIP is what
+  # "kubectl get service" shows: if the name answers another address, nothing is joined. podLabels and podPort
+  # (port, by default) are its pods', for the network policies.
+  # - {namespace: billing, name: db, port: 5432, clusterIP: 10.43.7.9, podLabels: {app: db}}
+  clusterServices: []
+  clusterDomain: cluster.local
   # What stands before the Gateway: the addresses its connections come from. Required (ADR-0015).
   trustedProxyCIDRs: []
 
@@ -38,6 +45,7 @@ networkPolicies:
   redis: {to: [], port: 6379}         # required when a feature uses Redis
   objectStorage: {to: [], port: 443}  # required when a service has S3_ENDPOINT
   transit: {to: [], port: 8200}       # required when a service has TRANSIT_ADDR
+  kubernetesApi: {to: [], port: 6443} # required with targetDiscovery: "kubectl -n default get endpointslices"
   gatewayClients: []                  # required: your ingress controller
   sshClients: []                      # required with proxies.ssh: where people's SSH clients are
   databaseClients: []                 # required with proxies.database.native
@@ -103,6 +111,15 @@ proxies:
       service: {type: LoadBalancer, annotations: {}}
   kubernetes: {enabled: false}  # needs features.webTerminal
 
+# Teams declare targets in their own namespace, and an administrator adopts them one by one (ADR-0242).
+# First apply deploy/helm/openbastiontarget.yaml, which this chart does not install.
+targetDiscovery:
+  enabled: false
+  namespaces: []     # each by its name, 64 at most, never this one
+  createRoles: true  # false: whoever runs these namespaces grants the right (docs/deployment/kubernetes.md)
+  # For shells in declared pods: the API of this cluster as the Kubernetes Proxy reaches it, host:port.
+  cluster: {address: "", serverName: "", caConfigMap: kube-root-ca.crt}
+
 # Its anchors and archives. One instance, always: it is not a setting.
 audit:
   storage: {size: 10Gi, storageClass: ""}
@@ -111,7 +128,7 @@ nodeSelector: {}
 tolerations: []
 
 # Each service takes:
-#   replicas             instances (the Audit Service has one)
+#   replicas             instances (the Audit Service and target-discovery have one)
 #   secret               the Secret of its keys; openbastion-<service> by default
 #   optionalSecretKeys   the keys of that Secret it has beside the required ones, such as KMS_KEY_HEX
 #   configMap, files     a ConfigMap of public files, and the keys it holds, such as LDAP_CA_FILE
@@ -128,6 +145,7 @@ services:
   command-recorder: {replicas: 2}
   video-recorder: {replicas: 2}
   audit-service: {}
+  target-discovery: {}
   ssh-proxy: {replicas: 2}
   rdp-vnc-proxy: {replicas: 2}
   database-proxy: {replicas: 2}

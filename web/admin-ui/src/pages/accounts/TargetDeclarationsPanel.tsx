@@ -15,7 +15,7 @@ const filters = { waiting: "proposed,refused", adopted: "adopted", dismissed: "d
 type FilterName = keyof typeof filters;
 const pageSize = 20;
 
-const problems = ["spec", "protocol", "address", "address_refused", "username", "database", "pods", "no_cluster", "description", "unreadable", "too_many", "bad_names"] as const;
+const problems = ["spec", "protocol", "address", "address_refused", "username", "database", "pods", "no_cluster", "service", "service_closed", "description", "unreadable", "too_many", "bad_names"] as const;
 type Problem = (typeof problems)[number] | "unknown";
 const problemOf = (code: string): Problem => problems.find((p) => p === code) ?? "unknown";
 

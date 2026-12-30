@@ -89,3 +89,14 @@ L'événement `*.target_policy_loaded` est renvoyé jusqu'à ce que l'Audit Serv
 - Un résolveur DNS qui change de réponse est essayé sur le `Dialer` commun, et non sur chaque chemin : le test de structure garantit que tous passent par lui.
 - Sur huit processus réels, avec le client OpenSSH : session et rotation refusées, zéro connexion à la cible, politique et refus présents à l'audit. Une valeur illisible arrête chacun des trois services.
 - 14 mutations du code, toutes détectées, dont : retirer `Control`, retirer le dépliage IPv6, inverser la priorité des variables, essayer l'adresse suivante, remettre un `net.Dial` dans un proxy.
+
+**Additif du 30 décembre 2026 — les services d'un cluster ouverts un par un (ADR-0242, règle 16)**
+
+Jusqu'ici, une plage de `TARGET_DENIED_CIDRS` l'emportait sur tout. **`TARGET_CLUSTER_SERVICES` ouvre, malgré elle, des services nommés par l'exploitant** : nom complet, port et adresse, par exemple `db.shop.svc.cluster.local:5432=10.43.7.9`.
+
+- **Rien d'autre ne s'ouvre** : ni l'adresse seule, ni un autre port, ni un nom court. Le nom doit répondre l'adresse donnée, et c'est à elle qu'on se connecte ; sinon, refus `cluster_service_moved`.
+- **Ce qui est toujours refusé le reste** : métadonnées, boucle locale, lien local. Une valeur qui les vise, l'espace d'OpenBastion ou l'API du cluster arrête le service au démarrage.
+- **Les tunnels SSH n'en bénéficient pas**, comme pour les autres exceptions.
+- La liste est dans le journal de démarrage et à l'audit, en entier ou par son empreinte si elle dépasse la place d'un détail.
+
+Vide par défaut : rien ne change pour les installations existantes.

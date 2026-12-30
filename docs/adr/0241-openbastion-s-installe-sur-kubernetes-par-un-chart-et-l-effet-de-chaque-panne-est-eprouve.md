@@ -193,3 +193,7 @@ La règle 15 corrige un défaut qui existe déjà hors de Kubernetes : elle pass
 - **Contre-épreuves (règle 20)** : 32, toutes détectées : 29 règles retirées une à une d'une copie du chart, vues par les tests de rendu, et trois rejouées sur un vrai cluster — sans règles réseau, le Vault se joint de partout (règle 9) ; avec les écrans en mémoire, le ticket est refusé (règle 16) ; sans attente, les sessions ouvertes sont coupées par la mise à jour (règle 17). Trois avaient d'abord survécu ; les tests les couvrent. La règle 15 avait la sienne en (a).
 - **Limites** : la haute disponibilité des dépendances, la perte de Transit, l'arrêt progressif d'une session RDP et un autre réseau que celui de k3s ne sont pas éprouvés.
 - **Choix renversables** : 300 s d'attente par défaut, le banc à chaque changement plutôt qu'une fois par semaine.
+
+**Additif du 30 décembre 2026 — un pod reçoit un jeton du cluster (ADR-0242)**
+
+La règle 6 disait qu'aucun pod n'en reçoit. **`target-discovery`, éteint par défaut, est la seule exception.** Son jeton dure une heure, est lié à son pod et ne permet que de lister les `OpenBastionTarget` des espaces nommés : un `Role` par espace, aucun `ClusterRole`. Il a son propre compte de service ; les autres pods gardent le leur, sans droit et sans jeton. Le profil `restricted` s'applique à lui comme aux autres.

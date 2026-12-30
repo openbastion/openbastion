@@ -30,6 +30,7 @@ services/
   proxy/database-proxy/          atelier de base de données (ADR-0237) ; PostgreSQL, MySQL, MariaDB, Redis, Valkey, MongoDB, SQL Server ; internal/engine/, internal/mysqlclient/, internal/redisclient/, internal/mongoclient/, internal/tdsclient/
   proxy/kubernetes-proxy/        shell enregistré dans un pod (ADR-0238), éteint par défaut ; internal/cluster/ : les quatre requêtes vers le cluster
   vault/password-vault/          comptes, secrets (chiffrés), scopes à usage unique
+  vault/target-discovery/        lit les OpenBastionTarget des espaces nommés et les remet au Vault (ADR-0242) ; Kubernetes seulement, sans port ni base
   recording-audit/
     audit-service/               journal chaîné par hash, signé
     command-recorder/            replay texte, chiffrement enveloppe AES-256-GCM

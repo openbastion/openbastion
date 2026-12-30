@@ -1,0 +1,67 @@
+# The type a team declares a target with (ADR-0242). Apart from the chart: only an administrator of the
+# cluster can create a type, and withdrawing the installation must not delete what teams declared.
+#   kubectl apply -f deploy/helm/openbastiontarget.yaml
+# A declaration opens nothing: an administrator of OpenBastion adopts it, and gives its secret and its proof
+# there. No role of the cluster ("edit", "admin") is given the right to write one: docs/deployment/kubernetes.md.
+# The checks below only answer sooner: the Vault reads every field again.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: openbastiontargets.openbastion.com
+spec:
+  group: openbastion.com
+  scope: Namespaced
+  names: {kind: OpenBastionTarget, listKind: OpenBastionTargetList, plural: openbastiontargets, singular: openbastiontarget}
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - {name: Protocol, type: string, jsonPath: .spec.protocol}
+        - {name: Address, type: string, jsonPath: .spec.address}
+        - {name: Service, type: string, jsonPath: .spec.service.name}
+        - {name: Username, type: string, jsonPath: .spec.username}
+        - {name: Age, type: date, jsonPath: .metadata.creationTimestamp}
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            metadata:
+              type: object
+              properties:
+                name: {type: string, maxLength: 63, pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"}
+            spec:
+              type: object
+              required: [username]
+              x-kubernetes-validations:
+                - rule: "[has(self.address), has(self.service), has(self.pods)].exists_one(x, x)"
+                  message: exactly one of address, service and pods
+                - rule: "has(self.pods) ? (!has(self.protocol) || self.protocol == 'kubernetes') : (has(self.protocol) && self.protocol != 'kubernetes')"
+                  message: protocol is required, and is kubernetes with pods only
+              properties:
+                protocol:
+                  type: string
+                  enum: [ssh, rdp, vnc, postgresql, mysql, redis, mongodb, sqlserver, kubernetes]
+                address:
+                  description: host:port of a machine outside the cluster.
+                  type: string
+                  maxLength: 260
+                service:
+                  description: A service of this namespace, that the operator of OpenBastion opened (network.clusterServices).
+                  type: object
+                  required: [name, port]
+                  properties:
+                    name: {type: string, maxLength: 63}
+                    port: {type: integer, minimum: 1, maximum: 65535}
+                pods:
+                  description: The pods of this namespace that carry all these labels, for a recorded shell.
+                  type: object
+                  required: [labels, container]
+                  properties:
+                    labels: {type: object, minProperties: 1, maxProperties: 8, additionalProperties: {type: string, maxLength: 63}}
+                    container: {type: string, maxLength: 63}
+                    command: {type: array, maxItems: 16, items: {type: string, maxLength: 256}}
+                username: {type: string, minLength: 1, maxLength: 128}
+                database: {type: string, maxLength: 63}
+                description: {type: string, maxLength: 256}

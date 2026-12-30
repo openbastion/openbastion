@@ -72,7 +72,7 @@ spec:
         {{- end }}
     {{- end }}
     {{- $settings := ($s.values | default dict).settings | default dict }}
-    {{- $uses := dict "postgres" $s.database "redis" (and $s.public (include "ob.registries" $root | fromYamlArray)) "objectStorage" (hasKey $settings "S3_ENDPOINT") "transit" (hasKey $settings "TRANSIT_ADDR") }}
+    {{- $uses := dict "postgres" $s.database "redis" (and $s.public (include "ob.registries" $root | fromYamlArray)) "objectStorage" (hasKey $settings "S3_ENDPOINT") "transit" (hasKey $settings "TRANSIT_ADDR") "kubernetesApi" $s.clusterToken }}
     {{- range $dependency, $used := $uses }}
     {{- if $used }}
     - to: {{- toYaml (index $np $dependency).to | nindent 8 }}
@@ -84,6 +84,13 @@ spec:
         {{- range $root.Values.network.targetCIDRs }}
         - ipBlock: {cidr: {{ . | quote }}}
         {{- end }}
+    {{- /* The services of the cluster opened by name (ADR-0242 §16): their pods, on their port. */}}
+    {{- range $root.Values.network.clusterServices }}
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ .namespace }}}}
+          podSelector: {matchLabels: {{ toJson .podLabels }}}
+      ports: [{port: {{ int (.podPort | default .port) }}}]
+    {{- end }}
     {{- end }}
     {{- with index $np.extraEgress $name }}
     {{- toYaml . | nindent 4 }}
