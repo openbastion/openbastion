@@ -325,7 +325,7 @@ L'Authentication Service peut laisser un annuaire vérifier le mot de passe de s
 
 ## Fournisseur SAML 2.0 (ADR-0243)
 
-La liste `saml` de `IDENTITY_PROVIDERS_FILE`. Aucune nouvelle variable. Chaque entrée nomme un fichier de certificat (`certificate_file`) : dans Kubernetes, il est monté comme la table des rôles. L'Authentication Service n'appelle jamais le fournisseur ; seul le navigateur doit le joindre. Voir [`identity-providers.md`](../administration/identity-providers.md#un-fournisseur-saml-20-adr-0243).
+La liste `saml` de `IDENTITY_PROVIDERS_FILE`. Aucune nouvelle variable. Chaque entrée nomme un fichier de certificat (`certificate_file`). **Le chart Helm ne monte pas encore les fichiers que nomme `IDENTITY_PROVIDERS_FILE`** : ni ce certificat, ni la table des rôles d'une entrée, ni un `client_secret_file`. L'Authentication Service n'appelle jamais le fournisseur ; seul le navigateur doit le joindre. Voir [`identity-providers.md`](../administration/identity-providers.md#un-fournisseur-saml-20-adr-0243).
 
 ## Microsoft Entra ID (ADR-0079)
 
