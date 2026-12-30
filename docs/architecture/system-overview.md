@@ -152,7 +152,7 @@ Tous ces proxies partagent un **pipeline commun** (ADR-0006 ; l'invariant qu'il 
 | **Entra ID Connector** | Fédération Microsoft Entra ID : un profil OIDC lié à un tenant déclaré (ADR-0079), dans l'Authentication Service. Ni SAML, ni Graph API, ni provisioning à ce jour. |
 | **OpenID Connect Connector** | Fédération OIDC/OAuth2 générique (tout IdP conforme). |
 | **SAML Connector** | Fédération SAML 2.0 générique. |
-| **SCIM** | Départs annoncés par un fournisseur OIDC ou SAML, dans l'Authentication Service : retire des accès, n'en donne jamais (ADR-0244). Groupes à venir. |
+| **SCIM** | Départs et groupes quittés, annoncés par un fournisseur OIDC ou SAML, dans l'Authentication Service : retire des accès, n'en donne jamais (ADR-0244). |
 
 Kerberos et RADIUS sont supportés comme protocoles secondaires d'authentification au sein de l'Authentication Service et de l'AD Connector, plutôt que comme microservices dédiés.
 

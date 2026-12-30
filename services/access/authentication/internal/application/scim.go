@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -20,9 +21,19 @@ import (
 
 const (
 	ActionSCIMUserRevoked   = "auth.scim_user_revoked"
+	ActionSCIMRolesReduced  = "auth.scim_roles_reduced"
 	ActionSCIMTokenCreated  = "auth.scim_token_created"
 	ActionSCIMTokenRevoked  = "auth.scim_token_revoked"
 	ActionSCIMTokenExpiring = "auth.scim_token_expiring" // pushed as an alert (ADR-0045)
+
+	// Departures so many that they wait for an administrator (ADR-0244 §7), and the administrator's word.
+	ActionSCIMDeparturesHeld      = "auth.scim_departures_held" // pushed as an alert
+	ActionSCIMDeparturesConfirmed = "auth.scim_departures_confirmed"
+
+	// MaxSCIMConfirmHours is how long an administrator lifts the guard for at most.
+	MaxSCIMConfirmHours = 24
+
+	scimHeldRepeat = 24 * time.Hour
 
 	// MaxSCIMTokens is how many secrets of a provider are in force at once: one, and the next.
 	MaxSCIMTokens = 2
@@ -49,6 +60,9 @@ var (
 	ErrInvalidSCIMToken  = errors.New("invalid SCIM secret request")
 	ErrPersonNotFound    = domain.ErrPersonNotFound
 	ErrPersonExists      = domain.ErrPersonExists
+	ErrGroupNotFound     = domain.ErrGroupNotFound
+	ErrGroupExists       = domain.ErrGroupExists
+	ErrGroupTooBig       = domain.ErrGroupTooBig
 	ErrTooManySCIMTokens = domain.ErrTooManySCIMTokens
 	ErrSCIMTokenNotFound = domain.ErrSCIMTokenNotFound
 
@@ -65,19 +79,24 @@ type SCIMOptions struct {
 type scimProvider struct {
 	domain.SCIMRealm
 	SCIMOptions
+	roles RoleMap
 }
+
+// worth is a domain.SCIMWorth. A group is known by its name or its externalId, as a login names it by
+// either: Entra ID by its identifier, others by its name.
+func (p *scimProvider) worth(names ...string) []string { return p.roles.Roles(names) }
 
 // WithSCIM turns SCIM on for the providers that declare it, after WithOIDCProviders and WithSAML.
 func (s *AuthenticationService) WithSCIM(repo domain.SCIMRepository) *AuthenticationService {
 	s.scim, s.scimProviders = repo, nil
 	for _, e := range s.oidcProviders {
 		if e.scim != nil {
-			s.scimProviders = append(s.scimProviders, scimProvider{domain.SCIMRealm{Provider: e.info.ID, Source: domain.SourceOIDC, Accounts: e.accounts}, *e.scim})
+			s.scimProviders = append(s.scimProviders, scimProvider{domain.SCIMRealm{Provider: e.info.ID, Source: domain.SourceOIDC, Accounts: e.accounts}, *e.scim, e.roles})
 		}
 	}
 	for _, e := range s.samlProviders {
 		if e.scim != nil {
-			s.scimProviders = append(s.scimProviders, scimProvider{domain.SCIMRealm{Provider: e.info.ID, Source: domain.SourceSAML, Accounts: e.info.ID}, *e.scim})
+			s.scimProviders = append(s.scimProviders, scimProvider{domain.SCIMRealm{Provider: e.info.ID, Source: domain.SourceSAML, Accounts: e.info.ID}, *e.scim, e.roles})
 		}
 	}
 	return s
@@ -146,6 +165,7 @@ func loginRefusal(err error) string {
 		{domain.ErrPersonInactive, "scim_inactive"},
 		{domain.ErrPersonDeleted, "scim_deleted"},
 		{domain.ErrPersonNotAnnounced, "scim_not_announced"},
+		{domain.ErrRolesWithheld, "scim_roles_withheld"},
 		{errNoAnnouncedID, "scim_no_identifier"},
 	} {
 		if errors.Is(err, r.err) {
@@ -201,7 +221,8 @@ func (s *AuthenticationService) CreatePerson(ctx context.Context, provider strin
 		return domain.SCIMPerson{}, fmt.Errorf("%w: externalId is required, and is what the provider signs of this person at a login", ErrInvalidSCIMValue)
 	}
 	person := c.Of(domain.SCIMPerson{ID: randomID("person"), Active: true})
-	return s.scim.CreateSCIMPerson(ctx, p.SCIMRealm, person, s.revokedBySCIM(p, "inactive"))
+	person, err := s.scim.CreateSCIMPerson(ctx, p.SCIMRealm, person, s.takenBySCIM(p, "inactive"))
+	return person, s.sayHeld(ctx, p, err)
 }
 
 // Person is a person the provider announced.
@@ -223,7 +244,8 @@ func (s *AuthenticationService) ChangePerson(ctx context.Context, provider, id s
 	if err := cleanPerson(&c); err != nil {
 		return domain.SCIMPerson{}, err
 	}
-	return s.scim.ChangeSCIMPerson(ctx, p.SCIMRealm, id, c, s.revokedBySCIM(p, "inactive"))
+	person, err := s.scim.ChangeSCIMPerson(ctx, p.SCIMRealm, id, c, s.takenBySCIM(p, "inactive"))
+	return person, s.sayHeld(ctx, p, err)
 }
 
 // DeletePerson takes every access from a person, who may not sign in until announced again.
@@ -232,25 +254,143 @@ func (s *AuthenticationService) DeletePerson(ctx context.Context, provider, id s
 	if p == nil {
 		return ErrSCIMOff
 	}
-	return s.scim.DeleteSCIMPerson(ctx, p.SCIMRealm, id, s.revokedBySCIM(p, "deleted"))
+	return s.sayHeld(ctx, p, s.scim.DeleteSCIMPerson(ctx, p.SCIMRealm, id, s.takenBySCIM(p, "deleted")))
 }
 
-// revokedBySCIM is the event owed for each account that loses its roles.
-func (s *AuthenticationService) revokedBySCIM(p *scimProvider, reason string) func(domain.User) domain.AuditEvent {
+// takenBySCIM is the event owed for each account that loses roles; reason is why, when it loses all.
+func (s *AuthenticationService) takenBySCIM(p *scimProvider, reason string) domain.SCIMOwed {
 	at := s.clock().UTC().Format(time.RFC3339)
-	return func(u domain.User) domain.AuditEvent {
-		details := map[string]string{"reason": reason, "changed_at": at}
-		directoryRoleDetails(details, "roles_removed", u.Roles)
-		return s.userEvent("scim:"+p.Provider, ActionSCIMUserRevoked, &u, details)
+	return func(u domain.User, left []string) domain.AuditEvent {
+		details := map[string]string{"changed_at": at}
+		action := ActionSCIMRolesReduced
+		if len(left) == 0 {
+			action, details["reason"] = ActionSCIMUserRevoked, reason
+		} else {
+			directoryRoleDetails(details, "roles_left", left)
+		}
+		directoryRoleDetails(details, "roles_removed", without(u.Roles, left))
+		return s.userEvent("scim:"+p.Provider, action, &u, details)
 	}
+}
+
+// sayHeld says that departures wait for an administrator, when that is what err is, and gives err.
+func (s *AuthenticationService) sayHeld(ctx context.Context, p *scimProvider, err error) error {
+	var held *domain.SCIMHeldError
+	if !errors.As(err, &held) {
+		return err
+	}
+	log.Printf("authentication: WARNING: departures announced by %q wait for an administrator: %v (openbastion-cli scim confirm-departures)", p.Provider, held)
+	if e := s.scim.TellSCIMHeld(ctx, p.Provider, scimHeldRepeat, domain.AuditEvent{ActorID: "scim:" + p.Provider, Action: ActionSCIMDeparturesHeld,
+		ResourceType: "identity_provider", ResourceID: p.Provider, Details: map[string]string{
+			"accounts": strconv.Itoa(held.Accounts), "cut": strconv.Itoa(held.Cut), "would_cut": strconv.Itoa(held.Would)}}); e != nil {
+		log.Printf("authentication: the departures held of %q could not be told: %v", p.Provider, e)
+	}
+	return err
+}
+
+// ConfirmSCIMDepartures lets the departures of provider through for that many hours, however many;
+// 0 keeps the guard, which counts again from none. It is written to the audit first.
+func (s *AuthenticationService) ConfirmSCIMDepartures(ctx context.Context, actor, provider string, hours int) (until time.Time, err error) {
+	if s.scimProvider(provider) == nil {
+		return until, ErrSCIMOff
+	}
+	if hours < 0 || hours > MaxSCIMConfirmHours {
+		return until, fmt.Errorf("%w: 0 to %d hours", ErrInvalidSCIMValue, MaxSCIMConfirmHours)
+	}
+	until = s.clock().UTC().Add(time.Duration(hours) * time.Hour)
+	if err := s.recordWith(ctx, actor, ActionSCIMDeparturesConfirmed, "identity_provider", provider, map[string]string{"until": until.Format(time.RFC3339)}); err != nil {
+		return until, err
+	}
+	return until, s.scim.ConfirmSCIMDepartures(ctx, provider, until)
+}
+
+// CreateGroup keeps a group the provider announces. It gives no role.
+func (s *AuthenticationService) CreateGroup(ctx context.Context, provider string, c domain.SCIMGroupChange) (domain.SCIMGroup, error) {
+	p := s.scimProvider(provider)
+	if p == nil {
+		return domain.SCIMGroup{}, ErrSCIMOff
+	}
+	if err := cleanGroup(c); err != nil {
+		return domain.SCIMGroup{}, err
+	}
+	if c.DisplayName == nil {
+		return domain.SCIMGroup{}, fmt.Errorf("%w: displayName is required", ErrInvalidSCIMValue)
+	}
+	g := c.Of(domain.SCIMGroup{ID: randomID("group")})
+	if c.Members != nil {
+		for id, in := range c.Members.Member {
+			if in {
+				g.Members = append(g.Members, id)
+			}
+		}
+	}
+	g, err := s.scim.CreateSCIMGroup(ctx, provider, g, p.worth)
+	if err == nil && len(p.worth(g.ExternalID, g.DisplayName)) == 0 {
+		log.Printf("authentication: the group %s announced by %q is worth no role: neither its externalId nor its displayName is in role_map, and leaving it takes nothing away", g.ID, provider)
+	}
+	return g, err
+}
+
+// Group is a group the provider announced, with its members if asked.
+func (s *AuthenticationService) Group(ctx context.Context, provider, id string, members bool) (domain.SCIMGroup, error) {
+	return s.scim.SCIMGroup(ctx, provider, id, members)
+}
+
+// Groups are those the provider announced that filter keeps, without their members.
+func (s *AuthenticationService) Groups(ctx context.Context, provider string, filter domain.SCIMFilter, offset, limit int) ([]domain.SCIMGroup, int, error) {
+	return s.scim.SCIMGroups(ctx, provider, filter, offset, limit)
+}
+
+// ChangeGroup changes a group. Whoever loses a role by it loses it at once; nobody gains one.
+func (s *AuthenticationService) ChangeGroup(ctx context.Context, provider, id string, c domain.SCIMGroupChange) (domain.SCIMGroup, error) {
+	p := s.scimProvider(provider)
+	if p == nil {
+		return domain.SCIMGroup{}, ErrSCIMOff
+	}
+	if err := cleanGroup(c); err != nil {
+		return domain.SCIMGroup{}, err
+	}
+	g, err := s.scim.ChangeSCIMGroup(ctx, p.SCIMRealm, id, c, p.worth, s.takenBySCIM(p, "no_mapped_group"))
+	return g, s.sayHeld(ctx, p, err)
+}
+
+// DeleteGroup removes a group: all its members have left it.
+func (s *AuthenticationService) DeleteGroup(ctx context.Context, provider, id string) error {
+	p := s.scimProvider(provider)
+	if p == nil {
+		return ErrSCIMOff
+	}
+	return s.sayHeld(ctx, p, s.scim.DeleteSCIMGroup(ctx, p.SCIMRealm, id, p.worth, s.takenBySCIM(p, "no_mapped_group")))
+}
+
+func scimIdentifier(name, v string) error {
+	if strings.TrimSpace(v) == "" || len(v) > MaxSCIMValue || !utf8.ValidString(v) || strings.IndexFunc(v, unicode.IsControl) >= 0 {
+		return fmt.Errorf("%w: %s is 1 to %d bytes, without control characters", ErrInvalidSCIMValue, name, MaxSCIMValue)
+	}
+	return nil
+}
+
+// cleanGroup refuses names that cannot be: either says what the group is worth. No externalId is "".
+func cleanGroup(c domain.SCIMGroupChange) error {
+	if c.DisplayName != nil {
+		if err := scimIdentifier("displayName", *c.DisplayName); err != nil {
+			return err
+		}
+	}
+	if c.ExternalID != nil && *c.ExternalID != "" {
+		return scimIdentifier("externalId", *c.ExternalID)
+	}
+	return nil
 }
 
 // cleanPerson refuses an identifier that cannot be one. A display name is only shown: it is made to
 // fit, so that it never holds back a departure sent with it.
 func cleanPerson(c *domain.SCIMPersonChange) error {
 	for name, v := range map[string]*string{"userName": c.UserName, "externalId": c.ExternalID} {
-		if v != nil && (strings.TrimSpace(*v) == "" || len(*v) > MaxSCIMValue || !utf8.ValidString(*v) || strings.IndexFunc(*v, unicode.IsControl) >= 0) {
-			return fmt.Errorf("%w: %s is 1 to %d bytes, without control characters", ErrInvalidSCIMValue, name, MaxSCIMValue)
+		if v != nil {
+			if err := scimIdentifier(name, *v); err != nil {
+				return err
+			}
 		}
 	}
 	if c.DisplayName != nil {

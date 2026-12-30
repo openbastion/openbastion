@@ -116,7 +116,8 @@ Un compte OIDC n'est pas relu : son départ agit à sa connexion suivante, ou au
 | `auth.user_roles_changed` | avant, si un rôle est donné ; après, si des rôles sont seulement retirés | donner : rien n'est fait ; retirer : fait, l'événement suit |
 | `auth.user_disabled` | après | fait, l'événement suit |
 | `auth.user_directory_revoked` | après : l'annuaire ne donne plus aucun rôle (`reason` : `absent_or_disabled` ou `no_mapped_group`) | fait, l'événement suit |
-| `auth.scim_user_revoked` | après : le fournisseur annonce la personne inactive ou supprimée (`reason` : `inactive` ou `deleted` ; ADR-0244) | fait, l'événement suit |
+| `auth.scim_user_revoked` | après : le fournisseur annonce la personne inactive ou supprimée, ou plus aucun groupe qui vaille un rôle (`reason` : `inactive`, `deleted` ou `no_mapped_group` ; ADR-0244) | fait, l'événement suit |
+| `auth.scim_roles_reduced` | après : le fournisseur a retiré la personne d'un groupe, et il lui reste des rôles (`roles_removed`, `roles_left` ; ADR-0244) | fait, l'événement suit |
 | `auth.directory_resync_failed` | un annuaire n'est plus relu (`reason` : `directory_unavailable` ou `mass_revocation`) ; poussé comme [alerte](notifications.md) | réessayé à la passe suivante |
 
 Par l'API, l'acteur est la personne du jeton. Par la CLI, c'est le certificat (`admin-cli`) : dites dans le motif qui l'a utilisé si cela compte. Un changement venu de l'annuaire n'a pas d'acteur ; venu de SCIM, c'est `scim:<fournisseur>`. Le motif fait 10 caractères à 256 octets, sans saut de ligne, et reste **pour toujours** dans la chaîne : ni secret, ni donnée personnelle inutile. Un événement envoyé après coup porte l'heure du geste dans `changed_at`.

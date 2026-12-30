@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/openbastion/openbastion/services/access/authentication/internal/domain"
 )
@@ -36,7 +37,7 @@ type InMemoryStore struct {
 
 func NewInMemoryStore() *InMemoryStore {
 	return &InMemoryStore{byID: map[string]*domain.User{}, byUsername: map[string]*domain.User{}, attempts: map[string]domain.LoginAttempt{}, samlLogins: map[string]domain.SAMLLogin{},
-		mfa: memoryMFA{challenges: map[string]domain.MFAChallenge{}, totp: map[string]totpState{}, codes: map[string]enrollmentCode{}, keys: map[string][]domain.WebAuthnCredential{}, actionGrants: map[string]memoryActionGrant{}, actionChallenges: map[string]memoryActionChallenge{}, passkeyChallenges: map[string]domain.PasskeyChallenge{}, loginApprovals: map[string]domain.LoginApproval{}}, trustedDevices: map[string][]domain.TrustedDevice{}, resyncs: map[string]memoryResync{}, activations: map[string]domain.ActivationCode{}, scim: memorySCIM{announced: map[string]string{}}}
+		mfa: memoryMFA{challenges: map[string]domain.MFAChallenge{}, totp: map[string]totpState{}, codes: map[string]enrollmentCode{}, keys: map[string][]domain.WebAuthnCredential{}, actionGrants: map[string]memoryActionGrant{}, actionChallenges: map[string]memoryActionChallenge{}, passkeyChallenges: map[string]domain.PasskeyChallenge{}, loginApprovals: map[string]domain.LoginApproval{}}, trustedDevices: map[string][]domain.TrustedDevice{}, resyncs: map[string]memoryResync{}, activations: map[string]domain.ActivationCode{}, scim: memorySCIM{announced: map[string]string{}, cutAt: map[string]time.Time{}, withheld: map[memoryWithheld]time.Time{}, guards: map[string]memoryGuard{}}}
 }
 
 func (s *InMemoryStore) Create(ctx context.Context, u *domain.User) error {

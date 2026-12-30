@@ -171,4 +171,4 @@ Ces deux conteneurs sont volontairement présentés sous forme de table plutôt 
 | Fédération d'identité | Entra ID Connector | Profil OIDC lié à un tenant (ADR-0079) ; ni SAML ni Graph API à ce jour |
 | Fédération d'identité | OpenID Connect Connector | OIDC/OAuth2 générique |
 | Fédération d'identité | SAML Connector | SAML 2.0 générique |
-| Fédération d'identité | SCIM (dans l'Authentication Service) | Départs annoncés par un fournisseur OIDC ou SAML ; ne donne jamais un accès (ADR-0244 ; groupes à venir) |
+| Fédération d'identité | SCIM (dans l'Authentication Service) | Départs annoncés par un fournisseur OIDC ou SAML ; ses groupes, et la garde contre une coupure de masse ; ne donne jamais un accès (ADR-0244) |

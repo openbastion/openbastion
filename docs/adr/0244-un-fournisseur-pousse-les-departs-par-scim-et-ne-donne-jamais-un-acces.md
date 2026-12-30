@@ -82,3 +82,14 @@ SCIM 2.0 (RFC 7643 et 7644) renverse le sens : le fournisseur (Entra ID, Okta) a
 - Une action de plus que la règle 11 : `auth.scim_token_expiring`, poussée comme alerte.
 - Le budget par adresse est de 1 500 requêtes par minute, 100 d'un coup (`SCIM_REQUEST_*`).
 - Les formes de requête d'Entra ID et d'Okta sont éprouvées d'après leur documentation lue par un moteur de recherche ; les pages elles-mêmes n'étaient pas joignables. Les échanges ne sont donc **pas** rejoués « tels quels », comme l'ADR l'exige : c'est à faire avec le guide, en (c).
+
+**Livré (b), le 30 décembre 2026.** Groupes, rôles réduits et garde de masse. Choix pris en l'écrivant, tous renversables :
+
+- **Un groupe est reconnu dans la table des rôles** par son `externalId` ou par son `displayName`. S'il n'y est sous aucun des deux, le journal le dit à sa création : le quitter ne retire rien.
+- **Seul un départ du groupe agit.** Les rôles perdus sont ceux que la personne avait par ce groupe et par aucun autre groupe annoncé. Un rôle signé sans que son groupe soit annoncé n'est pas touché.
+- **Un rôle perdu ne revient pas pendant 15 minutes** par une connexion : elle a pu commencer avant. Remettre la personne dans le groupe lève ce délai. Une connexion à qui il ne reste rien est refusée (`scim_roles_withheld`).
+- **La garde ne se rouvre pas avec le temps.** Une fenêtre glissante d'une heure laisserait passer une erreur de masse morceau par morceau, puisque le fournisseur réessaie. Après un refus, seul un administrateur la libère : `openbastion-cli scim confirm-departures`, de 1 à 24 heures, ou `-hours 0` pour garder la garde et repartir de zéro.
+- **Elle compte les comptes qui perdent tous leurs rôles**, par un départ ou par un groupe, hors comptes désactivés. Une perte partielle n'est pas comptée.
+- Une demande qui passerait la limite est annulée entière, jamais faite à moitié.
+- Un `PUT` qui ne dit rien des membres n'en retire aucun. Un `PATCH` répond `204`, sans la liste des membres.
+- Deux actions de plus que la règle 11 : `auth.scim_departures_held`, poussée comme alerte, et `auth.scim_departures_confirmed`.

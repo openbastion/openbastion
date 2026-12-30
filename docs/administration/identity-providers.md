@@ -238,7 +238,7 @@ Sans SCIM, quelqu'un qui quitte l'entreprise garde sa session et son jeton, une 
 
 **SCIM retire, il ne donne jamais.** Ni une personne annoncée ni un groupe annoncé ne crée un compte ou ne donne un rôle : le compte naît à la première connexion, et les rôles viennent de ce que le fournisseur y signe.
 
-**Pas encore livré** : les groupes (`/Groups` répond `404`), la garde contre une coupure de masse et l'écran. **D'ici là, qui vole le secret peut couper tous les accès de ce fournisseur**, sans pouvoir en ouvrir un. Gardez un compte local d'administration.
+**Qui vole le secret peut couper des accès**, jusqu'à la moitié des comptes du fournisseur, sans pouvoir en ouvrir un. Gardez un compte local d'administration. L'écran n'est pas encore livré.
 
 1. Déclarez-le dans l'entrée `oidc` ou `saml` du fichier, puis redémarrez l'Authentication Service :
 
@@ -263,10 +263,38 @@ Sans SCIM, quelqu'un qui quitte l'entreprise garde sa session et son jeton, une 
 
 Pour vérifier : connectez une personne d'essai, désactivez-la chez le fournisseur, et cherchez `auth.scim_user_revoked` dans l'audit.
 
+5. **Annoncez aussi les groupes** qui valent un rôle. Le groupe est reconnu dans la table des rôles (`role_map_file`) par son `externalId` **ou** par son `displayName` : l'un des deux doit y être écrit, exactement comme à la connexion. Sinon, le journal de l'Authentication Service dit à sa création qu'il ne vaut aucun rôle, et le quitter ne retire rien.
+
+| Le fournisseur annonce | Effet ici |
+|---|---|
+| une personne retirée d'un groupe, un groupe supprimé ou renommé | les rôles que **seul ce groupe** valait sont retirés, et ses sessions réévaluées ; s'il n'en reste aucun, tout est coupé |
+| une personne ajoutée à un groupe | rien avant sa prochaine connexion |
+
+Un rôle qui vient d'un groupe que le fournisseur signe sans l'annoncer reste, sauf si un groupe annoncé et quitté valait le même. Il revient alors à une connexion faite 15 minutes plus tard. Pendant ces 15 minutes, une connexion ne rend pas un rôle qui vient d'être retiré : elle peut avoir commencé avant.
+
+### Des départs trop nombreux attendent un administrateur
+
+Quand un fournisseur a coupé **la moitié de ses comptes en une heure, et 10 au moins**, la coupure suivante n'est pas faite. Une seule demande qui dépasserait cette limite est annulée en entier. Le fournisseur reçoit `503` et réessaie ; une [alerte](notifications.md) part. **Attendre ne suffit pas** : tant que personne n'a décidé, les coupures de trop restent retenues. Un compte qui perd seulement une partie de ses rôles n'est pas compté.
+
+Regardez chez le fournisseur, puis :
+
+- **c'est une erreur** : corrigez-la chez lui, puis `-hours 0` ; la garde reste et recommence à compter de zéro ;
+- **ce sont de vrais départs** : laissez-les passer, 2 heures par défaut, 24 au plus :
+
+  ```sh
+  openbastion-cli scim confirm-departures -authn unix:///run/openbastion/authentication/internal.sock -provider corp -hours 2
+  ```
+
+- **le secret est volé** : `scim revoke-token`, puis rendez leur accès aux personnes en leur demandant de se reconnecter.
+
+Pour couper quelqu'un tout de suite pendant ce temps : `openbastion-cli user disable`.
+
+### Bon à savoir
+
 - **`require_provisioned: true`** refuse toute personne que le fournisseur n'a pas annoncée. Allumez-le **après** la première synchronisation complète, sinon personne n'entre.
 - **Une désactivation faite ici l'emporte.** Une personne de nouveau active chez le fournisseur ne rouvre pas un compte désactivé par un administrateur.
 - **Une personne supprimée** reste refusée jusqu'à ce qu'elle soit annoncée de nouveau.
 - **Le délai est celui du fournisseur**, qui synchronise par cycles. Pour une urgence : `openbastion-cli user disable`.
 - **Remplacer un secret** : créez le second, donnez-le au fournisseur, puis révoquez le premier (`scim tokens` les liste, `scim revoke-token -id …`). Deux au plus sont en vigueur. Une [alerte](notifications.md) part 30 jours avant la fin de chacun.
-- **Ce qui est gardé** : `externalId`, `userName`, `displayName`, `active`. Le reste (adresses, groupes, mot de passe) est accepté et oublié.
-- **Entra ID et Okta** : les formes de requête qu'ils documentent sont éprouvées (`Replace` avec `"False"` en texte, `replace` sans `path`, `PUT`), **mais rien n'a été essayé contre un vrai tenant**. Dans Entra ID, l'`externalId` n'est pas forcément l'`objectId` par défaut : contrôlez la table de correspondance.
+- **Ce qui est gardé** : d'une personne `externalId`, `userName`, `displayName`, `active` ; d'un groupe `externalId`, `displayName`, `members` (20 000 au plus). Un groupe dans un groupe et une personne inconnue sont passés. Le reste (adresses, mot de passe) est accepté et oublié.
+- **Entra ID et Okta** : les formes de requête qu'ils documentent sont éprouvées (`Replace` avec `"False"` en texte, `replace` sans `path`, `PUT`, `members[value eq "…"]`), **mais rien n'a été essayé contre un vrai tenant**. Dans Entra ID, l'`externalId` n'est pas forcément l'`objectId` par défaut : contrôlez la table de correspondance.

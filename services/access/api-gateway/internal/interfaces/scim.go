@@ -24,7 +24,7 @@ const (
 	scimErrorTemplate = "urn:ietf:params:scim:api:messages:2.0:Error"
 )
 
-var scimPersonID = regexp.MustCompile(`^person_[0-9a-f]{16}$`)
+var scimID = regexp.MustCompile(`^(?:person|group)_[0-9a-f]{16}$`)
 
 // scimRoutes are the only paths passed on; {id} is checked.
 func (g *GatewayServer) scimRoutes(mux *http.ServeMux) {
@@ -34,7 +34,8 @@ func (g *GatewayServer) scimRoutes(mux *http.ServeMux) {
 		}
 	})
 	for _, route := range []string{"GET ServiceProviderConfig", "GET ResourceTypes", "GET Schemas", "GET Users", "POST Users",
-		"GET Users/{id}", "PUT Users/{id}", "PATCH Users/{id}", "DELETE Users/{id}"} {
+		"GET Users/{id}", "PUT Users/{id}", "PATCH Users/{id}", "DELETE Users/{id}",
+		"GET Groups", "POST Groups", "GET Groups/{id}", "PUT Groups/{id}", "PATCH Groups/{id}", "DELETE Groups/{id}"} {
 		method, path, _ := strings.Cut(route, " ")
 		mux.HandleFunc(method+" /scim/v2/"+path, g.handleSCIM)
 	}
@@ -62,8 +63,8 @@ func (g *GatewayServer) handleSCIM(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := "/auth/v1" + r.URL.Path
-	if id := r.PathValue("id"); id != "" && !scimPersonID.MatchString(id) {
-		scimFailure(w, http.StatusNotFound, "no such user")
+	if id := r.PathValue("id"); id != "" && !scimID.MatchString(id) {
+		scimFailure(w, http.StatusNotFound, "not found")
 		return
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxSCIMBody))
@@ -77,7 +78,7 @@ func (g *GatewayServer) handleSCIM(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := url.Values{}
-	for _, name := range []string{"filter", "startIndex", "count"} {
+	for _, name := range []string{"filter", "startIndex", "count", "excludedAttributes"} {
 		if v := r.URL.Query().Get(name); v != "" {
 			q.Set(name, v)
 		}
@@ -105,7 +106,7 @@ func (g *GatewayServer) handleSCIM(w http.ResponseWriter, r *http.Request) {
 		scimFailure(w, http.StatusServiceUnavailable, "try again later")
 		return
 	}
-	for _, h := range []string{"Content-Type", "Location", "WWW-Authenticate"} {
+	for _, h := range []string{"Content-Type", "Location", "Retry-After", "WWW-Authenticate"} {
 		if v := resp.Header.Get(h); v != "" {
 			w.Header().Set(h, v)
 		}

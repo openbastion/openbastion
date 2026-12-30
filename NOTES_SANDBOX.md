@@ -8913,3 +8913,12 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Trouvé en chemin** : la PR SAML (b) laissait rouge le test des contrats ; corrigé sur sa branche.
 - **Choix renversables** : voir la fin d'ADR-0244.
 - **Non joué** : un vrai Entra ID, un vrai Okta ; SCIM avec Compose ou Helm. **Pas encore** : la garde de masse, les groupes, l'écran.
+
+## 30 décembre 2026 — Quitter un groupe retire son rôle, et une coupure de masse attend (ADR-0244 b)
+
+- **Livré** : `/scim/v2/Groups`, les rôles retirés à qui quitte un groupe, la garde de masse, `openbastion-cli scim confirm-departures`, l'alerte `auth.scim_departures_held`, la migration `028`. Il reste (c) : l'écran et le guide.
+- **Prouvé** sur de vrais processus sous mTLS et PostgreSQL 16 : une personne quitte le groupe qui lui ouvrait une session ; la session est coupée, son jeton reste valable pour son autre rôle, et une nouvelle connexion ne rend pas le rôle perdu. Supprimer un groupe de 11 personnes sur 12 répond `503`, ne retire rien, prévient une fois, et passe après la confirmation.
+- **Contre-épreuves** : 45, toutes détectées. Cinq avaient d'abord survécu : quatre cas sans test (compte coupé deux fois, membre d'un autre fournisseur, groupe rejoint et renommé à la fois, membres remplacés après un ajout) et un décalage de dates dans le test lui-même. Ils sont corrigés.
+- **Corrigé en l'écrivant** : la première garde comptait sur une heure glissante. Un fournisseur qui réessaie aurait fini par tout couper sans administrateur.
+- **Choix renversables** : voir la fin d'ADR-0244.
+- **Non joué** : un vrai Entra ID, un vrai Okta ; un groupe de milliers de membres ; SCIM avec Compose ou Helm.

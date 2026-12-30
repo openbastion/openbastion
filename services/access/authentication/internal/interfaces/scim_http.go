@@ -1,7 +1,7 @@
 package interfaces
 
 // SCIM 2.0 (ADR-0244), for the API Gateway alone: what an identity provider needs to announce its
-// persons, and no more. The secret of the request names the provider, and nothing else does.
+// persons and their groups, and no more. The secret of the request names the provider, and nothing else does.
 
 import (
 	"encoding/json"
@@ -20,10 +20,13 @@ import (
 const (
 	scimContentType = "application/scim+json"
 	scimUserSchema  = "urn:ietf:params:scim:schemas:core:2.0:User"
+	scimGroupSchema = "urn:ietf:params:scim:schemas:core:2.0:Group"
 
 	maxSCIMBody      = 64 << 10
 	defaultSCIMCount = 100
 	maxSCIMCount     = 200
+
+	scimHeldRetrySeconds = "600" // an administrator does not answer at once
 )
 
 // scimRoutes adds the SCIM routes to mux.
@@ -35,12 +38,19 @@ func (s *HTTPServer) scimRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT "+base+"Users/{id}", s.scim(s.handleSCIMReplace))
 	mux.HandleFunc("PATCH "+base+"Users/{id}", s.scim(s.handleSCIMPatch))
 	mux.HandleFunc("DELETE "+base+"Users/{id}", s.scim(s.handleSCIMDelete))
-	for name, body := range map[string]any{"ServiceProviderConfig": scimServiceProviderConfig, "ResourceTypes": scimList(1, 1, []any{scimUserResourceType}), "Schemas": scimList(1, 1, []any{scimUserSchemaBody})} {
+	mux.HandleFunc("GET "+base+"Groups", s.scim(s.handleSCIMGroups))
+	mux.HandleFunc("POST "+base+"Groups", s.scim(s.handleSCIMCreateGroup))
+	mux.HandleFunc("GET "+base+"Groups/{id}", s.scim(s.handleSCIMGroup))
+	mux.HandleFunc("PUT "+base+"Groups/{id}", s.scim(s.handleSCIMReplaceGroup))
+	mux.HandleFunc("PATCH "+base+"Groups/{id}", s.scim(s.handleSCIMPatchGroup))
+	mux.HandleFunc("DELETE "+base+"Groups/{id}", s.scim(s.handleSCIMDeleteGroup))
+	for name, body := range map[string]any{"ServiceProviderConfig": scimServiceProviderConfig, "ResourceTypes": scimList(2, 1, []any{scimUserResourceType, scimGroupResourceType}), "Schemas": scimList(2, 1, []any{scimUserSchemaBody, scimGroupSchemaBody})} {
 		mux.HandleFunc("GET "+base+name, s.scim(func(w http.ResponseWriter, _ *http.Request, _ string) { writeSCIM(w, http.StatusOK, body) }))
 	}
 	mux.HandleFunc("POST /auth/v1/scim-tokens", s.handleCreateSCIMToken)
 	mux.HandleFunc("GET /auth/v1/scim-tokens", s.handleListSCIMTokens)
 	mux.HandleFunc("POST /auth/v1/scim-tokens/revoke", s.handleRevokeSCIMToken)
+	mux.HandleFunc("POST /auth/v1/scim-departures/confirm", s.handleConfirmSCIMDepartures)
 }
 
 // scim gives to do the provider whose secret the request carries.
@@ -88,8 +98,15 @@ func scimList(total, from int, page []any) map[string]any {
 }
 
 func (s *HTTPServer) handleSCIMList(w http.ResponseWriter, r *http.Request, provider string) {
+	writeSCIMPage(w, r, scimUserSchema, func(f domain.SCIMFilter, offset, limit int) ([]domain.SCIMPerson, int, error) {
+		return s.svc.Persons(r.Context(), provider, f, offset, limit)
+	}, scimUserBody)
+}
+
+// writeSCIMPage answers the page of a list the request asks for.
+func writeSCIMPage[T, B any](w http.ResponseWriter, r *http.Request, schema string, read func(domain.SCIMFilter, int, int) ([]T, int, error), body func(T) B) {
 	q := r.URL.Query()
-	filter, err := parseSCIMFilter(q.Get("filter"))
+	filter, err := parseSCIMFilter(q.Get("filter"), schema)
 	if err != nil {
 		writeSCIMError(w, err)
 		return
@@ -106,14 +123,14 @@ func (s *HTTPServer) handleSCIMList(w http.ResponseWriter, r *http.Request, prov
 		}
 	}
 	from, count = max(from, 1), min(max(count, 0), maxSCIMCount)
-	persons, total, err := s.svc.Persons(r.Context(), provider, filter, from-1, count)
+	all, total, err := read(filter, from-1, count)
 	if err != nil {
 		writeSCIMError(w, err)
 		return
 	}
-	page := make([]any, 0, len(persons))
-	for _, p := range persons {
-		page = append(page, scimUserBody(p))
+	page := make([]any, 0, len(all))
+	for _, v := range all {
+		page = append(page, body(v))
 	}
 	writeSCIM(w, http.StatusOK, scimList(total, from, page))
 }
@@ -164,16 +181,15 @@ func (s *HTTPServer) handleSCIMDelete(w http.ResponseWriter, r *http.Request, pr
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func readSCIM(w http.ResponseWriter, r *http.Request, parse func([]byte) (domain.SCIMPersonChange, error)) (domain.SCIMPersonChange, bool) {
+func readSCIM[C any](w http.ResponseWriter, r *http.Request, parse func([]byte) (C, error)) (c C, ok bool) {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxSCIMBody))
 	if err != nil {
 		writeSCIMError(w, &scimError{status: http.StatusRequestEntityTooLarge, detail: "the body is 64 KiB at most"})
-		return domain.SCIMPersonChange{}, false
+		return c, false
 	}
-	c, err := parse(raw)
-	if err != nil {
+	if c, err = parse(raw); err != nil {
 		writeSCIMError(w, err)
-		return domain.SCIMPersonChange{}, false
+		return c, false
 	}
 	return c, true
 }
@@ -203,8 +219,12 @@ func (e *scimError) Error() string { return e.detail }
 
 func writeSCIMError(w http.ResponseWriter, err error) {
 	var e *scimError
+	var held *domain.SCIMHeldError
 	switch {
 	case errors.As(err, &e):
+	case errors.As(err, &held): // to be tried again (ADR-0244 §7)
+		w.Header().Set("Retry-After", scimHeldRetrySeconds)
+		e = &scimError{status: http.StatusServiceUnavailable, detail: "too many departures at once: an administrator of OpenBastion has to confirm them"}
 	case errors.Is(err, application.ErrSCIMOff):
 		e = &scimError{status: http.StatusNotFound, detail: "not found"}
 	case errors.Is(err, application.ErrSCIMUnauthorized):
@@ -212,7 +232,11 @@ func writeSCIMError(w http.ResponseWriter, err error) {
 		e = &scimError{status: http.StatusUnauthorized, detail: "the secret is refused"}
 	case errors.Is(err, application.ErrPersonNotFound):
 		e = &scimError{status: http.StatusNotFound, detail: "no such user"}
-	case errors.Is(err, application.ErrPersonExists):
+	case errors.Is(err, application.ErrGroupNotFound):
+		e = &scimError{status: http.StatusNotFound, detail: "no such group"}
+	case errors.Is(err, application.ErrGroupTooBig):
+		e = &scimError{type_: "tooMany", detail: err.Error()}
+	case errors.Is(err, application.ErrPersonExists), errors.Is(err, application.ErrGroupExists):
 		e = &scimError{status: http.StatusConflict, type_: "uniqueness", detail: err.Error()}
 	case errors.Is(err, application.ErrInvalidSCIMValue):
 		e = &scimError{type_: "invalidValue", detail: err.Error()}
@@ -259,6 +283,26 @@ var (
 			scimAttribute("active", "boolean", false, false, "none"),
 		},
 		"meta": scimMeta{ResourceType: "Schema", Location: "/scim/v2/Schemas/" + scimUserSchema},
+	}
+)
+
+var (
+	scimGroupResourceType = map[string]any{
+		"schemas": []string{"urn:ietf:params:scim:schemas:core:2.0:ResourceType"},
+		"id":      "Group", "name": "Group", "endpoint": "/Groups", "schema": scimGroupSchema,
+		"meta": scimMeta{ResourceType: "ResourceType", Location: "/scim/v2/ResourceTypes/Group"},
+	}
+	scimGroupSchemaBody = map[string]any{
+		"schemas": []string{"urn:ietf:params:scim:schemas:core:2.0:Schema"},
+		"id":      scimGroupSchema, "name": "Group", "description": "A group: whoever leaves it loses the roles it alone was worth",
+		"attributes": []any{
+			scimAttribute("displayName", "string", true, false, "server"),
+			scimAttribute("externalId", "string", false, true, "server"),
+			map[string]any{"name": "members", "type": "complex", "multiValued": true, "required": false, "caseExact": true,
+				"mutability": "readWrite", "returned": "default", "uniqueness": "none",
+				"subAttributes": []any{scimAttribute("value", "string", true, true, "none")}},
+		},
+		"meta": scimMeta{ResourceType: "Schema", Location: "/scim/v2/Schemas/" + scimGroupSchema},
 	}
 )
 
@@ -340,7 +384,32 @@ func scimTokenError(w http.ResponseWriter, err error) {
 	case errors.Is(err, application.ErrTooManySCIMTokens):
 		http.Error(w, "this provider has "+strconv.Itoa(application.MaxSCIMTokens)+" secrets in force: revoke one first", http.StatusConflict)
 	default:
-		log.Printf("authentication: a SCIM secret could not be changed: %v", err)
-		http.Error(w, "the secret cannot be changed now: nothing was done", http.StatusServiceUnavailable)
+		log.Printf("authentication: SCIM: an administrator's change failed: %v", err)
+		http.Error(w, "this cannot be changed now: nothing was done", http.StatusServiceUnavailable)
+	}
+}
+
+// handleConfirmSCIMDepartures lifts the guard of ADR-0244 §7.
+func (s *HTTPServer) handleConfirmSCIMDepartures(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Provider string `json:"provider"`
+		Hours    *int   `json:"hours"`
+	}
+	if !decodePost(w, r, &req) {
+		return
+	}
+	if req.Hours == nil {
+		http.Error(w, "hours is required", http.StatusBadRequest)
+		return
+	}
+	until, err := s.svc.ConfirmSCIMDepartures(r.Context(), caller(r), req.Provider, *req.Hours)
+	switch {
+	case err == nil:
+		log.Printf("authentication: the departures of %q are confirmed by an administrator, until %s", req.Provider, until.Format(time.RFC3339))
+		writeUserAdmin(w, map[string]any{"provider": req.Provider, "until": until})
+	case errors.Is(err, application.ErrInvalidSCIMValue):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	default:
+		scimTokenError(w, err)
 	}
 }
