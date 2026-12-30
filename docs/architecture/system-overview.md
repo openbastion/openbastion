@@ -115,7 +115,7 @@ Tous ces proxies partagent un **pipeline commun** (ADR-0006 ; l'invariant qu'il 
 | Service | Responsabilité |
 |---|---|
 | **Password Vault** | Stocke/gère les comptes privilégiés (mots de passe, clés SSH, certificats de compte) ; rotation automatique, planifiée ou post-usage ; découverte automatique de comptes. |
-| **Secrets Manager** | Secrets applicatifs génériques (API keys, tokens, secrets dynamiques à durée de vie courte) ; émission à la volée pour bases de données et cloud providers. |
+| **Secrets Manager** | Secrets des applications (API keys, tokens), émis à la volée. **Non implémenté.** Les secrets dynamiques d'une session privilégiée sont au Password Vault (ADR-0127). |
 
 ### Enregistrement, recherche et audit
 

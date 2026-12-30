@@ -6,6 +6,8 @@ import { AdminPage } from "../../shared/ui/AdminPage";
 import { ScreenProfileDialog } from "./ScreenProfileDialog";
 import { BrowserSFTPPolicyDialog } from "./BrowserSFTPPolicyDialog";
 import { DatabaseModeDialog } from "./DatabaseModeDialog";
+import { DatabaseIdentityDialog } from "./DatabaseIdentityDialog";
+import { SessionAccountsDialog } from "./SessionAccountsDialog";
 import { KubernetesAuthorityDialog, KubernetesNodeAccessDialog } from "./KubernetesDialogs";
 import { SSHTunnelPolicyDialog } from "./SSHTunnelPolicyDialog";
 import { CommandPolicyDialog } from "./CommandPolicyDialog";
@@ -27,7 +29,7 @@ import { OnboardAccount } from "./OnboardAccount";
 import { SessionRequest } from "../sessions/SessionRequest";
 import { requestOutcome, requesterText } from "../sessions/OnBehalf";
 import { requestAccessDialogClass } from "../sessions/sessions-classes";
-import { askHostKey, askTlsPin } from "./pinPrompts";
+import { askHostKey, askOwner, askTlsPin } from "./pinPrompts";
 import { useRoutedView } from "../../shared/useRoutedView";
 import {
   accountFilterActionsClass, accountFilterBarClass, accountFilterBuilderClass, accountFilterChevronClass, accountFilterCountClass,
@@ -119,6 +121,8 @@ export function Accounts({
   const [browserSFTPPolicyFor, setBrowserSFTPPolicyFor] = useState<Account>();
   const [sshTunnelPolicyFor, setSSHTunnelPolicyFor] = useState<Account>();
   const [databaseModeFor, setDatabaseModeFor] = useState<Account>();
+  const [databaseIdentityFor, setDatabaseIdentityFor] = useState<Account>();
+  const [sessionAccountsFor, setSessionAccountsFor] = useState<Account>();
   const [kubernetesFor, setKubernetesFor] = useState<{ setting: "authority" | "node"; account: Account }>();
   const [commandPolicyFor, setCommandPolicyFor] = useState<Account>();
   const [kerberosFor, setKerberosFor] = useState<Account>();
@@ -310,6 +314,13 @@ export function Accounts({
         api.request("PUT", `${accountPath(a.id)}/approval`, { approvalRequired: !a.approvalRequired }),
       );
     },
+    owner(a) {
+      const owner = askOwner(a);
+      if (owner === null || owner === (a.owner ?? "")) return;
+      act(owner ? t("accounts.notices.ownerSet", { id: a.id, owner }) : t("accounts.notices.ownerRemoved", { id: a.id }), () =>
+        api.request("PUT", `${accountPath(a.id)}/owner`, { owner }),
+      );
+    },
     screenProfile(a) {
       setError(undefined);
       setOk(undefined);
@@ -329,6 +340,14 @@ export function Accounts({
       setError(undefined);
       setOk(undefined);
       setDatabaseModeFor(a);
+    },
+    databaseIdentity(a) {
+      setError(undefined);
+      setOk(undefined);
+      setDatabaseIdentityFor(a);
+    },
+    sessionAccounts(a) {
+      setSessionAccountsFor(a);
     },
     kubernetesAuthority(account) {
       setError(undefined);
@@ -812,6 +831,18 @@ export function Accounts({
           }}
         />
       ) : null}
+      {databaseIdentityFor ? (
+        <DatabaseIdentityDialog
+          account={databaseIdentityFor}
+          onCancel={() => setDatabaseIdentityFor(undefined)}
+          onSave={async (databaseProfile) => {
+            await api.request("PUT", `${accountPath(databaseIdentityFor.id)}/database-identity`, { databaseIdentity: "per_session", databaseProfile });
+            setOk(t("accounts.notices.databaseIdentity", { id: databaseIdentityFor.id, profile: databaseProfile }));
+            load();
+          }}
+        />
+      ) : null}
+      {sessionAccountsFor ? <SessionAccountsDialog account={sessionAccountsFor} onClose={() => { setSessionAccountsFor(undefined); load(); }} /> : null}
       {kubernetesFor?.setting === "authority" ? (
         <KubernetesAuthorityDialog
           account={kubernetesFor.account}

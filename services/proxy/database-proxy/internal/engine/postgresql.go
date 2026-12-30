@@ -9,10 +9,10 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/pgclient"
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/pkg/targetdial"
 	"github.com/openbastion/openbastion/pkg/tlspin"
-	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/pgclient"
 )
 
 // PostgreSQL opens PostgreSQL targets.

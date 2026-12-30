@@ -60,7 +60,11 @@ type VaultService struct {
 
 	// targets and audit make rotation reach the target (ADR-0037); nil: no rotation.
 	targets TargetChanger
-	audit   AuditEmitter
+	// creators makes the accounts of sessions on their target, and made keeps them (ADR-0240); nil:
+	// none is made.
+	creators SessionAccounts
+	made     domain.SessionAccountRepository
+	audit    AuditEmitter
 
 	// window and alertAfter shape the scheduled rotations (ADR-0041); zero values: any time,
 	// an alert every DefaultRotationAlertAfter failures.
@@ -207,13 +211,29 @@ func (s *VaultService) storeVersion(ctx context.Context, accountID string, secre
 	})
 }
 
+// AuthorizeScope is AuthorizeSessionScope for a session of which nothing more is said: enough for every
+// account but one that makes an account for each session.
 func (s *VaultService) AuthorizeScope(ctx context.Context, sessionID, accountID, proxyServiceID string, ttl time.Duration) (token string, expiresAt time.Time, err error) {
+	return s.AuthorizeSessionScope(ctx, ScopeRequest{SessionID: sessionID, AccountID: accountID, ProxyServiceID: proxyServiceID, TTL: ttl})
+}
+
+// ScopeRequest is what the Broker asks a scope for.
+type ScopeRequest struct {
+	SessionID, AccountID, ProxyServiceID string
+	TTL                                  time.Duration
+	// OperatorID and SessionEndsAt are needed by an account that makes one for each session (ADR-0240).
+	OperatorID    string
+	SessionEndsAt time.Time
+}
+
+// AuthorizeSessionScope gives the proxy of the account's protocol a one-use scope on its credential.
+func (s *VaultService) AuthorizeSessionScope(ctx context.Context, req ScopeRequest) (token string, expiresAt time.Time, err error) {
 	// Checks DisabledAt itself (rather than calling GetAccount) so this
 	// stays correct even if GetAccount's own disabled-check were ever
 	// changed or removed — a disabled account must never be able to
 	// issue a usable credential scope, independent of the account-detail
 	// read path.
-	account, err := s.accounts.Get(ctx, accountID)
+	account, err := s.accounts.Get(ctx, req.AccountID)
 	if err != nil {
 		return "", time.Time{}, err
 	}
@@ -236,7 +256,7 @@ func (s *VaultService) AuthorizeScope(ctx context.Context, sessionID, accountID,
 	if expectedProxy == "" {
 		return "", time.Time{}, ErrUnsupportedProtocol
 	}
-	if proxyServiceID != expectedProxy {
+	if req.ProxyServiceID != expectedProxy {
 		return "", time.Time{}, ErrProxyProtocolMismatch
 	}
 	// The target identity must also be pinned: SSH host key, or the TLS leaf and name.
@@ -256,9 +276,18 @@ func (s *VaultService) AuthorizeScope(ctx context.Context, sessionID, accountID,
 	default:
 		return "", time.Time{}, ErrUnsupportedProtocol
 	}
+	grant := &domain.ScopeGrant{SessionID: req.SessionID, PrivilegedAccountID: req.AccountID, ProxyServiceID: req.ProxyServiceID}
+	if account.DatabaseIdentity == domain.DatabasePerSession && s.creators != nil && req.OperatorID != "" && !req.SessionEndsAt.IsZero() {
+		if !req.SessionEndsAt.After(s.now()) {
+			return "", time.Time{}, domain.ErrSessionEnded
+		}
+		grant.OperatorID, grant.SessionEndsAt = req.OperatorID, req.SessionEndsAt // the creator stays here
+	} else if err := s.refuseCreator(ctx, account); err != nil {
+		return "", time.Time{}, err
+	}
 	token = randomID("scope")
-	expiresAt = time.Now().UTC().Add(ttl)
-	grant := &domain.ScopeGrant{Token: token, SessionID: sessionID, PrivilegedAccountID: accountID, ProxyServiceID: proxyServiceID, ExpiresAt: expiresAt}
+	expiresAt = time.Now().UTC().Add(req.TTL)
+	grant.Token, grant.ExpiresAt = token, expiresAt
 	if err := s.scopes.Save(ctx, grant); err != nil {
 		return "", time.Time{}, err
 	}
@@ -307,6 +336,13 @@ func (s *VaultService) FetchCredential(ctx context.Context, scopeToken, callingP
 			return Delivered{}, err
 		}
 		return Delivered{Type: sshcert.CredentialType, Material: []byte(certificate), TargetHost: account.TargetHost, HostKey: account.HostKey, TargetUser: account.Username}, nil
+	}
+	if account.DatabaseIdentity == domain.DatabasePerSession {
+		return s.deliverSessionAccount(ctx, account, grant)
+	}
+	// Again: the account may have become a creator since the scope was given.
+	if err := s.refuseCreator(ctx, account); err != nil {
+		return Delivered{}, err
 	}
 	version, err := s.secrets.CurrentVersion(ctx, grant.PrivilegedAccountID)
 	if err != nil {

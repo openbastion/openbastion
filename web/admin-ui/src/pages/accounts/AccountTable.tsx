@@ -12,6 +12,8 @@ export interface AccountActions {
   pinKey: (account: Account) => void;
   pinTls: (account: Account) => void;
   toggleApproval: (account: Account) => void;
+  // Who answers for the account (ADR-0127).
+  owner: (account: Account) => void;
   // The screen profile of an RDP account (ADR-0132).
   screenProfile: (account: Account) => void;
   // Per-direction browser SFTP grants for an SSH account (ADR-0202).
@@ -19,6 +21,9 @@ export interface AccountActions {
   // Exact local-forwarding destinations for an SSH account (ADR-0204).
   sshTunnelPolicy: (account: Account) => void;
   databaseMode: (account: Account) => void;
+  // One account of the database for each connection, and those it made (ADR-0240).
+  databaseIdentity: (account: Account) => void;
+  sessionAccounts: (account: Account) => void;
   // The cluster a Kubernetes account recognises, and whether it may enter a container that reaches its node (ADR-0238).
   kubernetesAuthority: (account: Account) => void;
   kubernetesNodeAccess: (account: Account) => void;
@@ -79,6 +84,7 @@ export function AccountTable({ accounts, actions }: { accounts: Account[]; actio
               <td>
                 <strong className={referenceIdentifierClass}>{a.name || a.id}</strong>
                 <span className={referenceCellNoteClass}><code>{a.id}</code></span>
+                {a.owner ? <span className={referenceCellNoteClass}>{t("accounts.table.owner", { owner: a.owner })}</span> : null}
               </td>
               <td>
                 <code className={referenceAddressClass}>{a.targetHost}</code>
@@ -92,11 +98,13 @@ export function AccountTable({ accounts, actions }: { accounts: Account[]; actio
                   : <span className={referenceCellMutedClass}>{t("accounts.reference.directAccess")}</span>}
                 <span className={referenceCellNoteClass}>{a.username}</span>
                 {a.databaseMode ? <span className={referenceCellNoteClass}>{a.databaseName} · {t(`accounts.databaseMode.name.${a.databaseMode}`)}</span> : null}
+                {a.databaseIdentity === "per_session" ? <span className={referenceCellNoteClass}>{t("accounts.databaseIdentity.perSession", { profile: a.databaseProfile })}</span> : null}
                 {a.kubernetes ? <PodShell target={a.kubernetes} /> : null}
               </td>
               <td>
                 <AccountStatePill account={a} />
                 <span className={referenceCellNoteClass}><Rotation account={a} /></span>
+                {a.stuckSessionAccounts ? <Badge className={cn(referencePillClass, referenceNotePillClass)} tone="danger">{t("accounts.sessionAccounts.stuck", { count: a.stuckSessionAccounts })}</Badge> : null}
               </td>
               <td data-slot="table-actions">
                 <div className={referenceRowActionsClass}>
@@ -114,6 +122,9 @@ export function AccountTable({ accounts, actions }: { accounts: Account[]; actio
                   )}
                   <GatedButton capability="accounts.approval" onClick={() => actions.toggleApproval(a)}>
                     {a.approvalRequired ? t("accounts.table.noApproval") : t("accounts.table.requireApproval")}
+                  </GatedButton>
+                  <GatedButton capability="accounts.owner" onClick={() => actions.owner(a)}>
+                    {a.owner ? t("accounts.table.changeOwner") : t("accounts.table.nameOwner")}
                   </GatedButton>
                   {a.protocol === "rdp" ? (
                     <GatedButton capability="accounts.screenProfile" onClick={() => actions.screenProfile(a)}>
@@ -144,6 +155,14 @@ export function AccountTable({ accounts, actions }: { accounts: Account[]; actio
                     <GatedButton capability="accounts.databaseMode" onClick={() => actions.databaseMode(a)}>
                       {t(a.databaseMode === "read_write" ? "accounts.table.databaseReadOnly" : "accounts.table.databaseReadWrite")}
                     </GatedButton>
+                  ) : null}
+                  {a.protocol === "postgresql" ? (
+                    <GatedButton capability="accounts.databaseIdentity" onClick={() => actions.databaseIdentity(a)}>
+                      {t(a.databaseIdentity === "per_session" ? "accounts.table.databaseProfile" : "accounts.table.databaseIdentity")}
+                    </GatedButton>
+                  ) : null}
+                  {a.databaseIdentity === "per_session" ? (
+                    <GatedButton capability="accounts.databaseIdentity" onClick={() => actions.sessionAccounts(a)}>{t("accounts.table.sessionAccounts")}</GatedButton>
                   ) : null}
                   {a.kubernetes ? (
                     <GatedButton capability="accounts.kubernetesNodeAccess" onClick={() => actions.kubernetesNodeAccess(a)}>
@@ -215,7 +234,8 @@ function TargetIdentity({ account: a }: { account: Account }) {
 }
 
 // The rotation a secret is under, and what the Vault reports about it: a cadence (ADR-0040), a
-// rotation owed after a session (ADR-0044), and scheduled rotations that keep failing (ADR-0041).
+// rotation owed after a session (ADR-0044), one whose outcome is unknown (ADR-0127), and scheduled
+// rotations that keep failing (ADR-0041).
 function Rotation({ account: a }: { account: Account }) {
   const { t } = useAppTranslation();
   // No stored secret, so no rotation to report (ADR-0226).
@@ -233,6 +253,15 @@ function Rotation({ account: a }: { account: Account }) {
           title={t("accounts.table.rotationOwedTitle", { since: a.rotationOwedSince })}
         >
           {t("accounts.table.rotationOwed")}
+        </Badge>
+      ) : null}
+      {a.rotationUnconfirmedSince ? (
+        <Badge
+          className={cn(referencePillClass, referenceNotePillClass)}
+          tone="warning"
+          title={t("accounts.table.rotationUnconfirmedTitle", { since: a.rotationUnconfirmedSince })}
+        >
+          {t("accounts.table.rotationUnconfirmed")}
         </Badge>
       ) : null}
       {a.rotationFailures ? (

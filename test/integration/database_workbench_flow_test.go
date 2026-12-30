@@ -193,7 +193,8 @@ func startWorkbenchRig(t *testing.T, base int, adminUI, portal string, others ..
 	startMTLSService(t, root, bin("./services/access/authentication/cmd/authentication", "authentication"), port(3), p, mtls.Authentication,
 		"DATABASE_URL="+dsn, "AUDIT_URL="+at(1), "TOKEN_SIGNING_KEY_HEX="+testKMSKeyHex(t), "SKIP_DEMO_SEED=1")
 	vault := startMTLSService(t, root, bin("./services/vault/password-vault/cmd/password-vault", "password-vault"), port(4), p, mtls.PasswordVault,
-		"SKIP_DEMO_SEED=1", "AUTHORIZATION_URL="+at(2), "AUDIT_URL="+at(1))
+		"SKIP_DEMO_SEED=1", "AUTHORIZATION_URL="+at(2), "AUDIT_URL="+at(1),
+		"DATABASE_PER_SESSION_ACCOUNTS=true", "TARGET_TLS_ROOTS_FILE="+authority, "TARGET_ALLOWED_CIDRS=127.0.0.0/8")
 	recorderBin := bin("./services/recording-audit/command-recorder/cmd/command-recorder", "command-recorder")
 	recorderKey := testKMSKeyHex(t)
 	startRecorder := func() *mtlsProc {

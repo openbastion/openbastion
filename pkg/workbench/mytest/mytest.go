@@ -141,7 +141,8 @@ func (s *Server) start() error {
 		}
 	}
 	share := filepath.Join(s.root, "usr/share/mysql")
-	common := []string{"--no-defaults", "--datadir=" + filepath.Join(s.dir, "data"), "--lc-messages-dir=" + share, "--character-sets-dir=" + filepath.Join(share, "charsets")}
+	// Its own tmpdir: a MariaDB that starts removes the temporary tables it finds there, another's included.
+	common := []string{"--no-defaults", "--tmpdir=" + s.dir, "--datadir=" + filepath.Join(s.dir, "data"), "--lc-messages-dir=" + share, "--character-sets-dir=" + filepath.Join(share, "charsets")}
 	if err := s.initialise(common, share); err != nil {
 		return err
 	}

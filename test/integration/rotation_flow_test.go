@@ -28,6 +28,8 @@ type rotatableTarget struct {
 	addr string
 	mu   sync.Mutex
 	pw   map[string]string
+	// cut drops the connection once a password changed, before the target says so.
+	cut bool
 }
 
 func startRotatableTarget(t *testing.T, passwords map[string]string) *rotatableTarget {
@@ -101,7 +103,12 @@ func (tgt *rotatableTarget) serve(c net.Conn, cfg *ssh.ServerConfig) {
 						if u, p, ok := strings.Cut(strings.TrimRight(line, "\n"), ":"); ok {
 							tgt.mu.Lock()
 							tgt.pw[u] = p
+							cut := tgt.cut
 							tgt.mu.Unlock()
+							if cut {
+								_ = conn.Close()
+								return
+							}
 							status = 0
 						}
 					}

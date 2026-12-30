@@ -122,6 +122,8 @@ func (s *VaultService) WithClock(now func() time.Time) *VaultService {
 type SweepResult struct {
 	Rotated int
 	Failed  int
+	// Reconciled: rotations whose outcome was unknown, settled by the target (ADR-0127).
+	Reconciled int
 	// OutsideWindow: the sweep took nothing, the time of day being outside the window.
 	OutsideWindow bool
 }
@@ -153,6 +155,17 @@ func (s *VaultService) RotateDue(ctx context.Context) (SweepResult, error) {
 		}
 		if !taken {
 			continue // another Vault has it, or it is no longer due
+		}
+		// Nothing but an unknown outcome is due: the target is asked, and not changed (ADR-0127).
+		if rotates, _ := a.RotationDue(now, scheduled); !rotates {
+			if _, err := s.reconcile(ctx, a); err != nil {
+				res.Failed++
+				log.Printf("password-vault: the unknown outcome of the last rotation of account %s could not be settled, tried again in %s: %v", a.ID, RotationRetryAfter, err)
+				s.countFailure(ctx, a.ID)
+				continue
+			}
+			res.Reconciled++
+			continue
 		}
 		if err := s.rotate(ctx, "", a.ID, nil); err != nil {
 			res.Failed++

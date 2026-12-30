@@ -99,7 +99,7 @@ export const operatorIdentityClass = [
   "[&_strong]:max-w-[11rem] [&_strong]:overflow-hidden [&_strong]:text-[0.8rem] [&_strong]:text-ellipsis [&_strong]:whitespace-nowrap",
   "[&_small]:text-chrome-muted [&_small]:text-[0.7rem]",
 ].join(" ");
-export const operatorChevronClass = "flex-none text-fg-tertiary [.sidebar-collapsed_&]:hidden";
+export const operatorChevronClass = "flex-none text-chrome-muted [.sidebar-collapsed_&]:hidden";
 export const userMenuSummaryClass = [
   "grid gap-[0.2rem] pt-[0.55rem] px-[0.65rem] pb-[0.7rem] [border-bottom:1px_solid_var(--ob-color-border-subtle)]",
   "[&_strong]:text-fg [&_strong]:text-[0.85rem] [&_span]:text-fg-tertiary [&_span]:text-[0.72rem] [&_span]:[overflow-wrap:anywhere]",

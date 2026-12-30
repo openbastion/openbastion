@@ -227,3 +227,9 @@ Avant de revenir en arrière, désactivez les comptes par étiquettes : l'ancien
 - **Mettez à jour le Vault en dernier**, après `audit-service`, `kubernetes-proxy` et `session-broker` : lui seul permet de poser une politique sur un compte Kubernetes. Un proxy ancien ferait refuser la connexion à ces comptes.
 - Aucune migration. Les comptes sans politique ne changent pas.
 - **Avant de revenir en arrière, retirez ces politiques.** Un ancien Session Broker ne les lit pas : les sessions s'ouvriraient sans elles.
+
+## ADR-0240 — un compte de base de données par session
+
+Rien ne change tant que l'option est éteinte ; les migrations 025 et 026 du Vault se font seules. Pour l'allumer, mettez d'abord à jour `password-vault`, `session-broker` et `database-proxy`, puis donnez `DATABASE_PER_SESSION_ACCOUNTS` et `TARGET_TLS_ROOTS_FILE` au Vault ([configuration](configuration.md)) et ouvrez-lui le réseau des bases. Avec un Broker plus ancien, un compte réglé ainsi n'ouvre aucune session ; avec un Database Proxy plus ancien, le workbench s'ouvre mais un client natif est refusé.
+
+**Avant de revenir à une version plus ancienne**, terminez les sessions et attendez que `vault_session_accounts` soit vide : une version sans ADR-0240 ne supprime pas ces comptes.

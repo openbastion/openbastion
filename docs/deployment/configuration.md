@@ -192,6 +192,13 @@ Il sert l'atelier de bases de données de la console. Au Session Broker, `DATABA
 | `DATABASE_MAX_CONNECTIONS`, `DATABASE_MAX_CONNECTIONS_PER_TARGET`, `DATABASE_MAX_CONNECTIONS_PER_USER` | 256, 32, 8 | par instance |
 | `DATABASE_RESULT_MEMORY_MIB`, résultats en cours de lecture | 512 | 16 – 16384 |
 
+**Un compte par session (ADR-0240).** Éteint par défaut, PostgreSQL 16 ou plus récent. Chaque connexion d'une session a son propre compte sur la base, créé par le Vault et supprimé à la fin de la session. Le Vault doit donc pouvoir joindre les bases. Mettez à jour le Vault, le Session Broker et le Database Proxy ensemble avant de l'allumer. Le réglage de chaque compte est décrit dans [Comptes privilégiés](../administration/privileged-accounts.md#un-compte-par-session-postgresql-adr-0240). Un compte réglé ainsi ne redevient pas partagé. Une session ouvre au plus 50 connexions, fermées comprises. Avec Docker Compose, ajoutez `docker-compose.database-accounts.yml`. Une fois l'option employée, ne l'éteignez que quand aucun compte de session ne reste : éteinte, elle arrête aussi leur suppression (le Vault le dit à son démarrage).
+
+| Variable du Password Vault | Rôle |
+|---|---|
+| `DATABASE_PER_SESSION_ACCOUNTS` | `true` permet de faire d'un compte PostgreSQL le créateur des comptes de session. **Défaut : `false`.** Toute autre valeur arrête le service. |
+| `TARGET_TLS_ROOTS_FILE` | Autorités (PEM) qui signent les certificats des bases. Obligatoire avec l'option précédente. Mêmes autorités que le Database Proxy. |
+
 **Clients natifs (ADR-0139).** Éteints par défaut. Ils ouvrent un port de plus, le seul du proxy à publier vers les postes.
 
 | Variable du Database Proxy | Rôle |
@@ -317,3 +324,7 @@ Chaque service PostgreSQL accepte `DB_POOL_MAX_OPEN_CONNS` (défaut 10, bornes 1
 Dans Docker Compose, utilisez les variables hôte par service documentées dans [`postgresql-connection-budget.md`](../architecture/postgresql-connection-budget.md). Les valeurs par défaut restent 10/10. Si vous changez `max_open`, ajustez aussi `max_idle` pour qu'il ne le dépasse pas et mettez à jour `deploy/postgresql/capacity.yaml` avec le plafond d'instances réel. Avant déploiement, exécutez `make db-pool-budget-check` ; le workflow CI Go exécute le même contrôle.
 
 Chaque service publie ses statistiques `database/sql` sur `GET /metrics`, uniquement via le listener interne protégé par mTLS, donc par la socket du service quand il n'a pas de `PORT`. Prometheus sait lire une socket depuis sa version 3.15.0 ; cela n'a pas été essayé ici. Ce endpoint n'est pas exposé par la Gateway. Voir le guide d'architecture pour les noms de métriques et les limites du contrôle statique.
+
+## Nom de l'installation (ADR-0239)
+
+`INSTALLATION_NAME`, vide par défaut, se donne à tous les services qui ont une base. Un service refuse de démarrer sur la base d'une autre installation. Mise en place et changement de nom : [`several-clients.md`](several-clients.md).

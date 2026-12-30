@@ -22,6 +22,9 @@ export function findingsFor(accounts: Account[], now: number, t: TFunction): Fin
     if (account.rotationOwedSince) {
       reasons.push({ text: t("security.reasons.rotationOwed"), rotation: true });
     }
+    if (account.rotationUnconfirmedSince) {
+      reasons.push({ text: t("security.reasons.rotationUnconfirmed"), rotation: true });
+    }
     if ((account.rotationFailures ?? 0) > 0) {
       reasons.push({ text: t("security.reasons.rotationFailures", { count: account.rotationFailures }), rotation: true });
     }

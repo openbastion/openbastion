@@ -90,6 +90,11 @@ type PrivilegedAccount struct {
 	// and DatabaseReadOnly or DatabaseReadWrite. The name is empty for any other account.
 	DatabaseName string
 	DatabaseMode string
+	// DatabaseIdentity is who its sessions are on the target (ADR-0240): DatabaseShared, the account
+	// itself; or DatabasePerSession, an account made for each of them by this one, which is never given,
+	// with the rights of DatabaseProfile. The profile is empty for a shared account.
+	DatabaseIdentity string
+	DatabaseProfile  string
 
 	// Kubernetes is the cluster and the container of a Kubernetes account (ADR-0238); nil for any other.
 	Kubernetes *kubetarget.Target
@@ -110,6 +115,13 @@ type PrivilegedAccount struct {
 	// RotationOwedSince is when a session on this account ended and left a rotation owed
 	// (ADR-0044); nil: nothing is owed. Any rotation that succeeds clears it.
 	RotationOwedSince *time.Time
+	// RotationUnconfirmedSince is when the rotation whose outcome on the target is unknown began
+	// (ADR-0127): its new secret is kept, not injected, until the target settles it. Nil: none is.
+	RotationUnconfirmedSince *time.Time
+
+	// Owner is who answers for the account, as its administrator wrote it (ADR-0127): shown, never
+	// used to decide anything.
+	Owner string
 }
 
 // RotationDue says whether the account is to be rotated at now (ADR-0040, ADR-0044): it owes a
@@ -158,7 +170,14 @@ type SecretVersion struct {
 	// Pending is a new secret written beside the current one during a rotation, not yet
 	// set and verified on the target (ADR-0037): never injected until it becomes current.
 	Pending bool
+	// HeldUntil is until when one rotation alone may touch a pending version (ADR-0127); nil or past:
+	// nobody is working on it, and what the target took is unknown.
+	HeldUntil *time.Time
 }
+
+// RotationLease is how long one rotation holds a pending version. A rotation gives up well before:
+// a Vault that dies during one leaves the version to the next sweep.
+const RotationLease = 2 * time.Minute
 
 // ScopeGrant mirrors the authorization issued by AuthorizeScope
 // (proto/vault/v1/vault.proto) — single-use, tied to one proxy identity.
@@ -169,6 +188,12 @@ type ScopeGrant struct {
 	ProxyServiceID      string
 	ExpiresAt           time.Time
 	Consumed            bool
+
+	// For an account that makes one for each session (ADR-0240): whose the session is, when it ends,
+	// and whether it has. Empty for any other.
+	OperatorID    string
+	SessionEndsAt time.Time
+	SessionEnded  bool
 }
 
 // AccountSummary is what an operator may know of an account it can open a session on

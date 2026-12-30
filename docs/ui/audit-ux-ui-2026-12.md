@@ -113,6 +113,10 @@ thème clair et sombre, journal de la console.
 Le pied légal portait le jeton `text-fg-tertiary`, celui de C9 : **2,4:1** en thème clair. Il passe au
 jeton secondaire dans le composant partagé, donc dans les deux applications.
 
+**Suite de C9, 30 décembre 2026** : le jeton lui-même est corrigé. `text-fg-tertiary` vaut `#596881` en thème
+clair, soit 5,18:1 au moins sur les fonds employés par les écrans ; le thème sombre ne change pas.
+`TestAdminUI_EveryScreenIsReadableInBothThemes` relit les 25 écrans de l'Admin UI dans Chromium, dans les deux thèmes.
+
 **Incrément 4** (styles du portail en utilitaires Tailwind, C7) :
 
 | Ce qui est vérifié | Comment | Résultat |

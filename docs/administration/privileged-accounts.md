@@ -82,6 +82,16 @@ curl -X POST https://bastion.example.com/api/v1/vault/accounts/{accountId}/rotat
   -H "Authorization: Bearer $ADMIN_TOKEN"
 ```
 
+**Résultat inconnu (ADR-0127)** : si la cible ne confirme pas (connexion coupée, cible muette), le Vault ne dit ni « réussi » ni « échoué ». Il garde les deux secrets, l'Admin UI montre « résultat inconnu », et son balayage demande plus tard à la cible lequel ouvre. Il n'y change rien. L'audit le dit : `vault.rotate` en échec avec `outcome=unknown`, puis soit un `vault.rotate` réussi, soit `outcome=not_applied`.
+
+**Responsable du compte (ADR-0127)** : le nom de la personne ou de l'équipe qui en répond, donné à l'enregistrement (`owner`) ou changé ensuite. Il est affiché, et ne donne aucun droit.
+
+```sh
+curl -X PUT https://bastion.example.com/api/v1/vault/accounts/{accountId}/owner \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"owner":"Équipe bases de données"}'
+```
+
 **Rappel** : l'API ne renvoie jamais le secret lui-même, à aucun moment, pour aucun rôle — cohérent avec ADR-0003. Un administrateur configure des comptes, il n'en consulte jamais les mots de passe.
 
 ## Transferts de fichiers : SFTP et SCP (ADR-0038)
@@ -256,6 +266,60 @@ curl -X PUT https://bastion.example.com/api/v1/vault/accounts/{accountId}/tls-pi
 
 - **En `read_only`**, chaque requête s'exécute dans une transaction en lecture seule, puis est annulée. Un réglage fait par `SET` ne dure donc pas d'une requête à l'autre.
 - **En `read_write`, OpenBastion ne filtre rien.** La limite est celle des droits du compte sur la base : donnez-lui seulement ce qu'il faut.
+
+### Un compte par session (PostgreSQL, ADR-0240)
+
+Par défaut, tous les opérateurs arrivent sur la base sous le même compte. Avec ce réglage, chaque connexion a le sien : le Vault le crée à l'ouverture, et le supprime à la fin de la session. La base sait donc à quelle session appartient chaque requête, et l'audit dit à qui était la session.
+
+Trois noms à connaître :
+
+- **le profil** : un rôle PostgreSQL qui ne peut pas se connecter, et qui porte les droits des opérateurs ;
+- **le créateur** : le compte enregistré dans le Vault, qui crée les autres. Personne n'ouvre de session avec lui ;
+- **le compte de session** : `ob_` suivi de 32 caractères, avec les droits du profil.
+
+**Avant de commencer**
+
+- PostgreSQL 16 ou plus récent, joignable depuis le Vault.
+- L'option est allumée ([configuration](../deployment/configuration.md)).
+- Un utilisateur de la base réservé à cet usage, un par installation d'OpenBastion. **Le réglage est sans retour** : tout autre enregistrement de cet utilisateur sur ce serveur n'ouvrira plus de session. Pour garder un accès partagé, prenez un autre utilisateur.
+- Le droit `vault:account:database-identity` sur `vault:account-admin:{accountId}`.
+
+**Mise en place**
+
+1. Enregistrez le compte et épinglez le certificat, comme ci-dessus.
+2. Onglet **Comptes**, bouton **Un compte par session**. Saisissez le nom du profil : la page écrit le script des deux rôles.
+3. Relisez ce script, choisissez les droits du profil (l'exemple lit le schéma `public`), puis faites-le exécuter sur la base par un superutilisateur. OpenBastion n'en exécute rien.
+4. Cochez la confirmation et enregistrez. Le Vault interroge la base et refuse un compte ou un profil qui a trop de droits, ou pas assez. La page dit quoi corriger.
+5. Ouvrez une session et exécutez `SELECT session_user, current_user;` : un compte `ob_…`, puis le profil.
+
+Par l'API :
+
+```sh
+curl -X PUT https://bastion.example.com/api/v1/vault/accounts/{accountId}/database-identity \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"databaseIdentity": "per_session", "databaseProfile": "shop_lecture"}'
+```
+
+**Ce qui change**
+
+- La lecture seule ou l'écriture se règle comme avant ; en écriture, la limite est les droits du profil.
+- Un client natif donne le **nom du profil** comme utilisateur, avec le ticket.
+- Ce qu'un opérateur crée appartient au profil et reste après la session.
+- **Changer le profil** vaut pour les prochaines connexions ; celles qui sont ouvertes gardent l'ancien.
+- Une session ouvre au plus 50 connexions, fermées comprises.
+
+**Suivre les suppressions.** Le bouton **Comptes de session**, ou `GET /vault/accounts/{accountId}/session-accounts`, montre les comptes encore sur la base : nom, session, opérateur, état. Le Vault réessaie seul une suppression qui échoue, d'abord après 10 secondes, puis de plus en plus tard, jusqu'à 5 minutes. La liste des comptes privilégiés signale les échecs, et l'alerte `vault.database_account_stuck` part après 15 minutes ([alertes](notifications.md)).
+
+| Cause affichée | Que faire |
+|---|---|
+| La base ne répond pas | Rétablissez-la, ou l'accès du Vault. Le compte n'accepte plus de nouvelle connexion par mot de passe après l'heure de fin de la session. |
+| La base a refusé une étape | Lisez le journal du Vault. Souvent, le créateur a perdu un droit : rejouez la dernière partie du script. |
+| Des connexions ne se ferment pas | Un superutilisateur les coupe : `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'ob_…';` |
+| Un objet, ou des droits, dans une autre base | Dans **cette autre base**, un superutilisateur exécute `REASSIGN OWNED BY "ob_…" TO "<profil>";` puis `DROP OWNED BY "ob_…";`. Pour l'éviter, retirez `CONNECT` à `PUBLIC` sur les autres bases du serveur. |
+
+À dix suppressions en échec, plus aucune session ne s'ouvre avec ce compte. La raison est affichée en tête de la liste.
+
+**Avant d'éteindre l'option, ou de désinstaller**, terminez les sessions et attendez une liste vide pour chaque compte : éteinte, l'option arrête aussi les suppressions.
 
 ### Se connecter à PostgreSQL avec `psql` ou DBeaver
 

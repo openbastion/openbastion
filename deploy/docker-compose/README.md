@@ -23,6 +23,9 @@ Existing installations created before ADR-0215 can then add only the new Redis s
 
 **Keep a copy of `.env` outside the host, encrypted, never in git.**
 
+Several clients on one host: one installation each, drawn with `init.sh --name <client>` and compared with
+`check-installations.sh` ([how](../../docs/deployment/several-clients.md), ADR-0239). Never copy an `.env` for another client.
+
 ## The first users
 
 No user exists, and there is no demo password. The CLI creates them, under the `admin-cli`
@@ -95,6 +98,18 @@ The `database` profile starts the Database Proxy, which opens databases in the c
 4. Onboard a `postgresql` or `mysql` account and pin its certificate: see [privileged accounts](../../docs/administration/privileged-accounts.md). An installation from before this profile needs its certificate: the `pki` job issues it at this `up`.
 
 The proxy opens no port on the host, and a target without TLS is refused.
+
+### One account for each session (ADR-0240)
+
+Off by default. With it, the Vault can create an account on a PostgreSQL 16 server or later for each connection of a session, and remove it at the end: the database tells the sessions apart, and the creating account is never given to anybody.
+
+```sh
+docker compose --env-file deploy/docker-compose/.env \
+  -f deploy/docker-compose/docker-compose.yml \
+  -f deploy/docker-compose/docker-compose.database-accounts.yml --profile database up -d --build --wait
+```
+
+The Vault then connects to the database servers itself, with the authorities of `DATABASE_TARGET_CA_FILE`. An account set this way never becomes shared again. Do not take the file away while session accounts remain: the Vault says how many when it starts, and nothing else removes them.
 
 ### Native clients (ADR-0139)
 
@@ -333,6 +348,8 @@ available Redis endpoint with the same TLS, ACL, namespace and no-fallback guara
 
 | Variable | Default | |
 |---|---|---|
+| `INSTALLATION_NAME` | unset | the client this installation serves; written in each database, which then refuses the services of another ([several clients](../../docs/deployment/several-clients.md)) |
+| `OB_TRUST_DOMAIN` | `openbastion.local` | trust domain of the internal certificates; one per installation |
 | `OB_BIND` | `127.0.0.1` | address the two ports are published on |
 | `OB_GATEWAY_PORT` | `8080` | public API |
 | `OB_SSH_PORT` | `2222` | SSH proxy |

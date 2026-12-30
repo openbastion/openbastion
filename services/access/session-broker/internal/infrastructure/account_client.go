@@ -56,8 +56,9 @@ func (c *AccountLookupHTTPClient) GetAccount(ctx context.Context, accountID stri
 	return out.TargetHost, out.Username, nil
 }
 
-// GetDatabaseIdentity is application.AccountLookup.GetDatabaseIdentity. An account without one of the
-// two is an error: the person would be told to connect as nobody.
+// GetDatabaseIdentity is application.AccountLookup.GetDatabaseIdentity. An account that makes
+// one for each session answers its profile: its own name opens nothing. One without either name
+// is an error: the person would be told to connect as nobody.
 func (c *AccountLookupHTTPClient) GetDatabaseIdentity(ctx context.Context, accountID string) (role, database string, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/vault/v1/accounts/"+url.PathEscape(accountID), nil)
 	if err != nil {
@@ -72,11 +73,16 @@ func (c *AccountLookupHTTPClient) GetDatabaseIdentity(ctx context.Context, accou
 		return "", "", fmt.Errorf("get-account: status %d", resp.StatusCode)
 	}
 	var out struct {
-		Username     string `json:"username"`
-		DatabaseName string `json:"databaseName"`
+		Username         string `json:"username"`
+		DatabaseName     string `json:"databaseName"`
+		DatabaseIdentity string `json:"databaseIdentity"`
+		DatabaseProfile  string `json:"databaseProfile"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&out); err != nil {
 		return "", "", err
+	}
+	if out.DatabaseIdentity == "per_session" {
+		out.Username = out.DatabaseProfile
 	}
 	if out.Username == "" || out.DatabaseName == "" {
 		return "", "", fmt.Errorf("get-account: a database account without a role or a database")
@@ -237,6 +243,7 @@ func (c *AccountLookupHTTPClient) CheckAccount(ctx context.Context, accountID st
 		TLSCertificateSHA256 string `json:"tlsCertificateSha256"`
 		TargetDomain         string `json:"targetDomain"`
 		ApprovalRequired     bool   `json:"approvalRequired"`
+		SessionRefusal       string `json:"sessionRefusal"`
 		Kubernetes           *struct {
 			CertificateAuthority string `json:"certificateAuthority"`
 			ServerName           string `json:"serverName"`
@@ -244,6 +251,9 @@ func (c *AccountLookupHTTPClient) CheckAccount(ctx context.Context, accountID st
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&out); err != nil {
 		return false, "", err
+	}
+	if out.SessionRefusal != "" {
+		return false, "", domain.ErrAccountCreator // the only one there is
 	}
 	switch out.Protocol {
 	case "ssh":

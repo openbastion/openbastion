@@ -160,6 +160,8 @@ CREATE TABLE privileged_accounts (
     command_policy   JSONB NOT NULL DEFAULT '{"rules": [], "otherwise": "allow"}', -- ADR-0228 : SSH et Kubernetes ; 64 règles au plus (CHECK)
     database_name    TEXT NOT NULL DEFAULT '',                     -- ADR-0237 : la base ouverte ; postgresql, mysql, redis (son numéro), mongodb et sqlserver seulement, obligatoire pour eux
     database_mode    TEXT NOT NULL DEFAULT 'read_only',            -- ADR-0237 : read_only | read_write
+    database_identity TEXT NOT NULL DEFAULT 'shared',              -- ADR-0240 : shared | per_session (postgresql seulement)
+    database_profile TEXT NOT NULL DEFAULT '',                     -- ADR-0240 : rôle dont les comptes de session reçoivent les droits
     tls_certificate_sha256 TEXT NOT NULL DEFAULT '',               -- ADR-0071 : pin SHA-256 du certificat feuille, vide pour SSH
     target_domain    TEXT NOT NULL DEFAULT '',                     -- ADR-0071 : nom DNS/IP vérifié, vide pour SSH
     rotation_policy  TEXT NOT NULL DEFAULT 'post_use'
@@ -592,6 +594,10 @@ CREATE TABLE idempotency_keys (
 );
 ```
 
+### Nom de l'installation (ADR-0239)
+
+`pkg/migrate` crée dans chaque base, à côté de `schema_migrations`, la table `openbastion_installation` : une ligne au plus, le nom de l'installation à qui appartiennent les données. Un service d'une autre installation est refusé avant toute lecture. Aucune autre table ne porte de notion de client.
+
 ### Rotation sur la cible (ADR-0037)
 
 `services/vault/password-vault/migrations/002_rotation.sql` :
@@ -646,6 +652,13 @@ ALTER TABLE sessions ADD COLUMN IF NOT EXISTS after_use_owed BOOLEAN NOT NULL DE
 CREATE INDEX IF NOT EXISTS sessions_after_use_owed_idx ON sessions (id) WHERE after_use_owed;
 ```
 
+### Rotation au résultat inconnu, et responsable d'un compte (ADR-0127)
+
+`services/vault/password-vault/migrations/024_rotation_reconciliation.sql` ajoute deux colonnes :
+
+- `vault_secrets.rotation_held_until` : jusqu'à quand une rotation tient sa version en attente (deux minutes). Personne d'autre ne la règle d'ici là. `NULL` ou passé : le résultat est inconnu et le balayage interroge la cible. Le défaut de la colonne vaut aussi deux minutes, pour qu'une version écrite par un Vault pas encore mis à jour soit tenue.
+- `privileged_accounts.owner` : le responsable affiché, 128 caractères au plus, vide par défaut.
+
 ### Tunnels locaux SSH (ADR-0204)
 
 `services/vault/password-vault/migrations/012_ssh_tunnel_policy.sql` ajoute à `privileged_accounts` une politique JSONB `{ "destinations": [{"host": "db.internal", "port": 5432}] }`. La liste est vide par défaut, limitée à 32 destinations exactes et sans joker/plage. `services/access/session-broker/migrations/012_ssh_tunnel_capability.sql` ajoute `sessions.ssh_tunnel_allowed`, une capacité de session vérifiée par Authorization à la création et incluse comme queue facultative `0x02` dans le MAC ADR-0116 : `FALSE` conserve exactement l'encodage des anciennes lignes ; `TRUE` ajoute le marqueur signé. Le Broker transmet au ticket proxy l'acteur, le compte, le droit et l'instantané normalisé de la liste ; le proxy ne fait confiance ni au client SSH ni à une destination non présente dans cette liste.
@@ -659,6 +672,20 @@ Aucune table nouvelle côté enregistrement : une ligne tapée dans un pod est u
 ### Comptes de base de données (ADR-0237)
 
 `services/vault/password-vault/migrations/018_database_accounts.sql` ajoute à `privileged_accounts` les colonnes `database_name` (63 octets au plus, obligatoire pour `postgresql`, vide sinon) et `database_mode` (`read_only` par défaut, ou `read_write`), et permet l'épinglage TLS à ce protocole. Les comptes existants ne changent pas. `019_mysql_accounts.sql` ajoute le protocole `mysql`, pour MySQL comme pour MariaDB : même épinglage, même mode, un nom de base de 64 caractères au plus. `020_redis_accounts.sql` ajoute le protocole `redis`, pour Redis comme pour Valkey : la base y est un numéro. `021_mongodb_accounts.sql` ajoute le protocole `mongodb` : un nom de 63 octets au plus, sans les caractères que MongoDB refuse. `022_sqlserver_accounts.sql` ajoute le protocole `sqlserver` : un nom de 128 caractères au plus.
+
+`025_database_identity.sql` ajoute `database_identity` (`shared` par défaut, ou `per_session`) et `database_profile` (ADR-0240). Un compte `per_session` est `postgresql` et nomme un profil de 1 à 63 octets ; un compte `shared` n'en a pas. Les comptes existants ne changent pas.
+
+`026_session_accounts.sql` crée `vault_session_accounts` : une ligne par compte créé sur une base pour une session (ADR-0240). Elle est écrite **avant** le compte, et supprimée quand la base a confirmé son absence et que l'audit l'a su.
+
+| Colonne | Contenu |
+|---|---|
+| `role` | Nom du compte sur la base, clé primaire : `ob_` et 32 chiffres hexadécimaux |
+| `account_id`, `session_id`, `operator_id`, `profile` | Créateur (clé étrangère), session, opérateur, et profil du jour de la création |
+| `state` | `creating`, `active`, `removing`, ou `removed` tant que l'audit n'a pas l'événement |
+| `ends_at`, `next_attempt_at` | Fin de la session ; prochain passage du balayage |
+| `removing_since`, `attempts`, `last_error`, `alerted_at` | Suivi d'une suppression ; `last_error` est un code fermé |
+
+Aucun mot de passe n'y entre. La même migration ajoute à `vault_scope_grants` `operator_id`, `session_ends_at` et `session_ended` : une session finie ne peut plus rien créer.
 
 Le Command Recorder n'a **pas de nouvelle table** : une requête et son issue sont deux entrées de `session_command_entries`, scellées et chaînées comme les autres. Leur type (`statement` ou `outcome`) est dans le contenu chiffré, donc couvert par la chaîne d'intégrité.
 

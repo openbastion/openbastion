@@ -4787,6 +4787,96 @@ paths:
         "429": { description: "Le budget de modification du compte est épuisé." }
         "503": { description: "Audit ou Vault indisponible ; le mode n'est pas modifié." }
 
+  /vault/accounts/{accountId}/database-identity:
+    parameters:
+      - name: accountId
+        in: path
+        required: true
+        schema: { type: string }
+    put:
+      tags: [vault]
+      summary: Fait d'un compte PostgreSQL le créateur d'un compte par session (ADR-0240)
+      description: >
+        Éteint par défaut (`DATABASE_PER_SESSION_ACCOUNTS`). Le Vault demande d'abord à la base si le
+        compte et son profil ont les droits qu'il faut, et pas davantage. Le compte n'est plus jamais
+        donné à une session, qui reçoit un compte créé pour elle, et ne redevient pas `shared`. Tout autre
+        enregistrement du même utilisateur sur le même serveur n'ouvre plus de session (`409`). Rappeler la route change le profil. Réservé à
+        l'administrateur du compte (`vault:account:database-identity`), audité avant persistance
+        (`vault.database_identity_set`) ; l'identité et les rôles viennent du jeton vérifié.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [databaseIdentity, databaseProfile]
+              properties:
+                databaseIdentity: { type: string, enum: [per_session] }
+                databaseProfile: { type: string, minLength: 1, maxLength: 63, description: "Rôle PostgreSQL sans connexion dont chaque compte créé reçoit les droits ; 63 octets au plus" }
+      responses:
+        "200":
+          description: Identité enregistrée
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [databaseIdentity, databaseProfile]
+                properties:
+                  databaseIdentity: { type: string, enum: [per_session] }
+                  databaseProfile: { type: string }
+        "400": { description: "Corps invalide, ou compte qui n'est pas PostgreSQL." }
+        "403": { description: "L'appelant n'administre pas ce compte." }
+        "404": { description: "Compte inconnu ou désactivé." }
+        "409": { description: "Vault qui ne crée pas de comptes de session, certificat non épinglé, base qui n'a pas pu être interrogée, ou droits du compte ou du profil refusés ; le texte nomme la cause (`version`, `creator_too_powerful`, `creator_cannot_create`, `creator_other_roles`, `profile_missing`, `profile_can_log_in`, `profile_not_administered`, `profile_too_powerful`)." }
+        "429": { description: "Le budget de modification du compte est épuisé." }
+        "503": { description: "Audit ou Vault indisponible ; rien n'est modifié." }
+
+  /vault/accounts/{accountId}/session-accounts:
+    parameters:
+      - name: accountId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [vault]
+      summary: Liste les comptes de session encore présents sur la base (ADR-0240)
+      description: >
+        Les comptes que ce créateur a faits et qui sont encore sur la base, ou peut-être : 200 au plus,
+        ceux dont la suppression échoue d'abord, puis par heure de fin. Un compte désactivé répond aussi.
+        Réservé à qui peut régler le créateur (`vault:account:database-identity`) ; les rôles viennent
+        du jeton vérifié. Aucun secret, et jamais le texte de la base.
+      responses:
+        "200":
+          description: Comptes de session
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, totalItems, maxPendingRemovals]
+                properties:
+                  totalItems: { type: integer }
+                  maxPendingRemovals: { type: integer, description: "À ce nombre de suppressions en échec, plus aucune session ne s'ouvre avec le compte" }
+                  items:
+                    type: array
+                    maxItems: 200
+                    items:
+                      type: object
+                      required: [role, sessionId, operatorId, profile, state, sessionEndsAt]
+                      properties:
+                        role: { type: string, description: "Nom du compte sur la base (`ob_…`)" }
+                        sessionId: { type: string }
+                        operatorId: { type: string }
+                        profile: { type: string, description: "Rôle dont il a reçu les droits à sa création" }
+                        state: { type: string, enum: [creating, active, removing, removed], description: "`removed` : supprimé, et pas encore inscrit à l'audit" }
+                        sessionEndsAt: { type: string, format: date-time, description: "Fin de la session au plus tard" }
+                        removingSince: { type: string, format: date-time }
+                        attempts: { type: integer, description: "Essais de suppression ; absent à 0" }
+                        reason: { type: string, enum: [unreachable, refused, sessions_remain, objects_elsewhere], description: "Pourquoi le dernier essai a échoué ; absent : aucun n'a échoué" }
+        "403": { description: "L'appelant n'administre pas ce compte." }
+        "404": { description: "Compte inconnu." }
+        "409": { description: "Vault qui ne crée pas de comptes de session." }
+
   /vault/accounts/{accountId}/kubernetes-authority:
     parameters:
       - name: accountId
@@ -5030,6 +5120,52 @@ paths:
               schema: { type: integer, minimum: 1 }
         "503": { description: L'audit ou une dépendance du Vault ne répond pas ; aucun changement non audité n'est appliqué. }
 
+  /vault/accounts/{accountId}/owner:
+    parameters:
+      - name: accountId
+        in: path
+        required: true
+        schema: { type: string }
+    put:
+      tags: [vault]
+      summary: Dit qui répond d'un compte
+      description: >
+        ADR-0127. Demande `vault:account:owner` sur `vault:account-admin:{id}`.
+        Le responsable est un texte affiché dans les écrans : il ne donne
+        aucun droit et n'entre dans aucune décision. L'auteur et ses rôles
+        viennent du jeton vérifié, jamais du corps. Le changement est audité
+        (`vault.owner_set`) avant d'être appliqué, et compte dans le budget
+        par identité (`VAULT_ACCOUNT_ACTION_BURST` et
+        `VAULT_ACCOUNT_ACTION_RATE_PER_MINUTE`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [owner]
+              properties:
+                owner: { type: string, maxLength: 128, description: "Une ligne, sans blanc au début ni à la fin ; vide : personne n'est désigné." }
+      responses:
+        "200":
+          description: Responsable mis à jour
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  owner: { type: string }
+        "400": { description: "Champ absent ou inconnu, plus de 128 caractères, caractère non imprimable, blanc au début ou à la fin." }
+        "403": { description: L'appelant n'a pas ce droit sur ce compte. }
+        "404": { description: Compte inconnu ou désactivé. }
+        "429":
+          description: Le budget par utilisateur de modification de compte est épuisé ; réessayer après Retry-After.
+          headers:
+            Retry-After:
+              description: Secondes avant le prochain jeton.
+              schema: { type: integer, minimum: 1 }
+        "503": { description: L'Audit Service ne répond pas ; rien n'est changé. }
   /vault/accounts/{accountId}/rotate:
     parameters:
       - name: accountId
@@ -5059,7 +5195,7 @@ paths:
         "409":
           description: Le compte s'ouvre avec un certificat et n'a pas de secret stocké (ADR-0226), n'a pas de compte de réconciliation utilisable, ou pas de clé d'hôte épinglée (ADR-0039), ou une rotation est déjà en cours
         "502":
-          description: La cible a refusé le nouveau secret (rien n'a changé), ou il n'a pas pu être vérifié (gardé en attente, réglé à la rotation suivante)
+          description: La cible a refusé le nouveau secret (rien n'a changé), ou le résultat est inconnu (ADR-0127) — le nouveau secret est gardé en attente, `rotationUnconfirmedSince` le dit, et le Vault interroge la cible de nouveau
         "503":
           description: L'Audit Service ne répond pas — aucune rotation sans trace
         "403":
@@ -6006,11 +6142,13 @@ components:
             accounts.disable: false
             accounts.pin: true
             accounts.approval: false
+            accounts.owner: false
             accounts.screenProfile: false
             accounts.browserSFTPPolicy: false
             accounts.kerberos: false
             accounts.sshAuthentication: false
             accounts.databaseMode: false
+            accounts.databaseIdentity: false
             accounts.kubernetesNodeAccess: false
             policies.create: false
             policies.read: false
@@ -6170,7 +6308,7 @@ components:
         proxyEndpoint: { type: string, example: "db.bastion.example.com:15432", description: "À joindre en TLS, nom vérifié (sslmode=verify-full pour psql, --ssl-mode=VERIFY_IDENTITY pour mysql)" }
         ticket: { type: string, description: "À usage unique, à donner comme mot de passe" }
         expiresAt: { type: string, format: date-time, description: "Fin du ticket, pas de la session" }
-        databaseUser: { type: string, description: "Le rôle ou l'utilisateur du compte ; un autre est refusé" }
+        databaseUser: { type: string, description: "Le rôle ou l'utilisateur du compte, ou le profil d'un compte `per_session` (ADR-0240) ; un autre est refusé" }
         databaseName: { type: string, description: "La base du compte ; pour Redis, son numéro" }
 
     ScreenAttach:
@@ -6293,7 +6431,8 @@ components:
             closed, revoked, expired, recording_lost, unavailable, target_lost,
             malformed_message, too_many_connections, audit_unavailable, proxy_stopping ; à l'ouverture :
             pin_missing, pin_mismatch, tls_required, target_auth_failed, target_auth_method,
-            target_unreachable, target_refused, account_too_powerful, target_error ; de la Gateway : unsupported, ticket_invalid, rate_limited,
+            target_unreachable, target_refused, account_too_powerful, target_error,
+            session_account_failed, session_accounts_pending, session_accounts_limit (ADR-0240) ; de la Gateway : unsupported, ticket_invalid, rate_limited,
             proxy_unavailable. Un code inconnu se lit comme une fin.
 
     SFTPAttach:
@@ -6681,12 +6820,17 @@ components:
               $ref: "#/components/schemas/CommandPolicy"
               description: Compte SSH ou Kubernetes seulement (ADR-0228) ; sans règle et `allow` par défaut.
             databaseMode: { type: string, enum: [read_only, read_write], description: "Compte de base de données seulement (ADR-0237) : ce que ses sessions peuvent faire ; read_only à la création" }
+            databaseIdentity: { type: string, enum: [shared, per_session], description: "Compte de base de données seulement (ADR-0240) : `shared`, ses sessions utilisent le compte lui-même ; `per_session`, il crée un compte pour chacune" }
+            databaseProfile: { type: string, description: "Compte `per_session` : le rôle PostgreSQL dont chaque compte créé reçoit les droits" }
+            sessionRefusal: { type: string, enum: [creator_never_given], readOnly: true, description: "Rendu par `GET /vault/accounts/{accountId}` seulement (ADR-0240) : aucune session ne s'ouvre avec ce compte, qui sert à en créer d'autres ; absent : rien ne s'y oppose de ce côté" }
+            stuckSessionAccounts: { type: integer, readOnly: true, description: "Rendu par `GET /vault/accounts` seulement (ADR-0240) : combien de comptes de sessions passées résistent à leur suppression ; absent à 0" }
             kerberos:
               $ref: "#/components/schemas/KerberosSettings"
               description: Compte RDP seulement (ADR-0100) ; absent, NTLMv2. Posé, Kerberos seul, sans repli vers NTLM.
             sshAuthorityLine: { type: string, readOnly: true, description: "Compte SSH, si le Vault a une autorité SSH et si l'identifiant peut figurer dans un certificat : la ligne à installer sur la cible, dans le authorized_keys du compte Unix (ADR-0226). Rendue aussi pour un compte `password`, à installer avant sa conversion. Publique : elle ne contient aucun secret." }
             lastRotatedAt: { type: string, format: date-time }
             rotationOwedSince: { type: string, format: date-time, description: "Une session s'est terminée et le compte doit une rotation (ADR-0044) ; absent : il ne doit rien. Le Vault la paie, et la réessaie tant qu'il n'y arrive pas." }
+            rotationUnconfirmedSince: { type: string, format: date-time, description: "La dernière rotation a commencé là et son résultat est inconnu (ADR-0127) ; absent : rien n'est en doute. L'ancien secret reste injecté ; le Vault interroge la cible de nouveau et règle seul." }
             rotationFailures: { type: integer, description: "Rotations planifiées échouées d'affilée (ADR-0041) ; absent à 0. Tous les ROTATION_ALERT_AFTER_FAILURES échecs, vault.rotation_overdue est écrit à l'audit." }
             nextRotationAt: { type: string, format: date-time, description: "Compte scheduled seulement : quand il sera échu (ADR-0040). Le Vault balaie toutes les ROTATION_SWEEP_SECONDS : la rotation a lieu au premier balayage qui suit." }
             hostKeyFingerprint: { type: string, example: "SHA256:yghJebhOfPlVqBTuLQp+13ACAaCo+e5vLM/jNp6sJso", description: "Empreinte de hostKey (celle de l'autorité pour une ligne @cert-authority, ADR-0048) ; vide pour un compte enregistré avant ADR-0039 et jamais épinglé, qui n'ouvre aucune session" }

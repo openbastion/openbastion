@@ -27,7 +27,7 @@ services/
     workflow-service/            hiérarchie N+1 et approbations ; propriétaire des relations et snapshots
   proxy/ssh-proxy/               premier proxy réel (golang.org/x/crypto/ssh) ; sshcodec/
   proxy/rdp-vnc-proxy/           proxy écran VNC et RDP (RDP ouvert par défaut, ADR-0088) ; internal/engine/
-  proxy/database-proxy/          atelier de base de données (ADR-0237) ; PostgreSQL, MySQL, MariaDB, Redis, Valkey, MongoDB, SQL Server ; internal/engine/, internal/pgclient/, internal/mysqlclient/, internal/redisclient/, internal/mongoclient/, internal/tdsclient/
+  proxy/database-proxy/          atelier de base de données (ADR-0237) ; PostgreSQL, MySQL, MariaDB, Redis, Valkey, MongoDB, SQL Server ; internal/engine/, internal/mysqlclient/, internal/redisclient/, internal/mongoclient/, internal/tdsclient/
   proxy/kubernetes-proxy/        shell enregistré dans un pod (ADR-0238), éteint par défaut ; internal/cluster/ : les quatre requêtes vers le cluster
   vault/password-vault/          comptes, secrets (chiffrés), scopes à usage unique
   recording-audit/
@@ -62,4 +62,5 @@ Une page de la documentation n'existe que si son contenu est réel ; ce qui est 
 - `pkg/cmdpolicy` : politique de commande (ADR-0228), partagée par le Vault, la Gateway, le Broker, le SSH Proxy et le Kubernetes Proxy ; `judge` lit une ligne et est le seul paquet à importer `mvdan.cc/sh/v3`.
 - `pkg/accesschange` : outbox des changements d'accès signalés au Session Broker (Authorization, Authentication, Password Vault) — ADR-0223 §4 ; stdlib seulement.
 - `pkg/objectlock` : client S3 d'un bucket verrouillé (ADR-0219, ADR-0230), utilisé par le Video Recorder et l'Audit Service ; seul paquet qui importe `minio-go`, hors tests.
+- `pkg/pgclient` : client PostgreSQL écrit ici (TLS épinglé, SCRAM seulement), et le protocole (`pgwire`) ; partagé par le Database Proxy et le Password Vault (ADR-0237, ADR-0240).
 - `pkg/tlspin` : primitives de pinning TLS des cibles ; la configuration pin-only est disponible uniquement dans les builds `development`.

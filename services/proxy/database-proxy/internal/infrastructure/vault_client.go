@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/pkg/securemem"
@@ -31,6 +32,7 @@ type fetchCredentialResponseBody struct {
 	CredentialMaterial   []byte `json:"credential_material"`
 	TargetHost           string `json:"target_host"`
 	TargetUser           string `json:"target_user"`
+	ClientUser           string `json:"client_user"`
 	TLSCertificateSHA256 string `json:"tls_certificate_sha256"`
 	TargetDomain         string `json:"target_domain"`
 	DatabaseName         string `json:"database_name"`
@@ -49,7 +51,7 @@ func (c *VaultClient) FetchCredential(ctx context.Context, scopeToken, callingPr
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return proxycore.Fetched{}, fmt.Errorf("fetch-credential: status %d", resp.StatusCode)
+		return proxycore.Fetched{}, refused(resp)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxCredentialResponse+1))
 	defer securemem.Zero(data)
@@ -67,8 +69,31 @@ func (c *VaultClient) FetchCredential(ctx context.Context, scopeToken, callingPr
 	if len(out.CredentialMaterial) == 0 {
 		return proxycore.Fetched{}, fmt.Errorf("fetch-credential: empty credential material")
 	}
-	return proxycore.Fetched{Type: out.CredentialType, Material: out.CredentialMaterial, TargetHost: out.TargetHost, TargetUser: out.TargetUser,
+	return proxycore.Fetched{Type: out.CredentialType, Material: out.CredentialMaterial, TargetHost: out.TargetHost, TargetUser: out.TargetUser, ClientUser: out.ClientUser,
 		TLSCertificateSHA256: out.TLSCertificateSHA256, TargetDomain: out.TargetDomain, TargetDatabase: out.DatabaseName, DatabaseMode: out.DatabaseMode}, nil
+}
+
+// The refusals of the Vault that a person can act upon (ADR-0240): the account of the session could not be
+// made, or no more may be. Any other stays "unavailable".
+var sessionAccountRefusals = []string{"session_account_failed", "session_accounts_pending", "session_accounts_limit"}
+
+// refused reads the code of the Vault, never its text.
+func refused(resp *http.Response) error {
+	err := fmt.Errorf("fetch-credential: status %d", resp.StatusCode)
+	if resp.StatusCode != http.StatusConflict {
+		return err
+	}
+	var refusal struct {
+		Code string `json:"code"`
+	}
+	_ = json.NewDecoder(io.LimitReader(resp.Body, 4<<10)).Decode(&refusal)
+	switch {
+	case slices.Contains(sessionAccountRefusals, refusal.Code):
+		return &proxycore.ScreenFailure{Code: refusal.Code, Err: err}
+	case refusal.Code == "session_ended":
+		return fmt.Errorf("%w (%w)", proxycore.ErrSessionRevoked, err)
+	}
+	return err
 }
 
 func post(ctx context.Context, client *http.Client, url string, body []byte) (*http.Response, error) {

@@ -11,6 +11,7 @@ type fakeVault struct {
 	calls          int
 	err            error
 	targetUser     string
+	clientUser     string
 	targetDatabase string
 	tlsPin         string
 	targetDomain   string
@@ -27,7 +28,7 @@ func (f *fakeVault) FetchCredential(ctx context.Context, scopeToken, callingProx
 	// independently.
 	cp := make([]byte, len(f.material))
 	copy(cp, f.material)
-	return Fetched{Type: "password", Material: cp, TargetHost: "10.0.0.5:22", HostKey: "ssh-ed25519 AAAA", TargetUser: f.targetUser, TargetDatabase: f.targetDatabase, TLSCertificateSHA256: f.tlsPin, TargetDomain: f.targetDomain, DatabaseMode: f.databaseMode}, nil
+	return Fetched{Type: "password", Material: cp, TargetHost: "10.0.0.5:22", HostKey: "ssh-ed25519 AAAA", TargetUser: f.targetUser, ClientUser: f.clientUser, TargetDatabase: f.targetDatabase, TLSCertificateSHA256: f.tlsPin, TargetDomain: f.targetDomain, DatabaseMode: f.databaseMode}, nil
 }
 
 func TestCredentialFetcher_PurgeZeroesMemory(t *testing.T) {
@@ -83,12 +84,12 @@ func TestCredential_PurgeIsIdempotent(t *testing.T) {
 }
 
 func TestCredentialFetcher_CarriesAndPurgesScreenTargetMetadata(t *testing.T) {
-	vault := &fakeVault{material: []byte("password"), targetUser: "operator", targetDatabase: "ledger", tlsPin: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", targetDomain: "target.example"}
+	vault := &fakeVault{material: []byte("password"), targetUser: "operator", clientUser: "app_ro", targetDatabase: "ledger", tlsPin: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", targetDomain: "target.example"}
 	cred, err := NewCredentialFetcher(vault, "rdp-vnc-proxy").Fetch(context.Background(), "scope")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cred.TargetUser != "operator" || cred.TargetDatabase != "ledger" || cred.TLSCertificateSHA256 != vault.tlsPin || cred.TargetDomain != "target.example" {
+	if cred.TargetUser != "operator" || cred.ClientUser != "app_ro" || cred.TargetDatabase != "ledger" || cred.TLSCertificateSHA256 != vault.tlsPin || cred.TargetDomain != "target.example" {
 		t.Fatalf("screen metadata was not carried: user=%q pin=%q domain=%q", cred.TargetUser, cred.TLSCertificateSHA256, cred.TargetDomain)
 	}
 	cred.Purge()

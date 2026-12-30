@@ -21,12 +21,12 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 | 7 | [Break-glass](#7-break-glass) | 6 |
 | 8 | [Proxy SSH](#8-proxy-ssh) | 13 |
 | 9 | [Proxy écran RDP et VNC](#9-proxy-écran-rdp-et-vnc) | 41 |
-| 10 | [Proxy base de données](#10-proxy-base-de-données) | 3 |
+| 10 | [Proxy base de données](#10-proxy-base-de-données) | 4 |
 | 11 | [Chaîne d'audit](#11-chaîne-daudit) | 16 |
 | 12 | [Lectures auditées](#12-lectures-auditées) | 6 |
 | 13 | [Enregistrement et relecture](#13-enregistrement-et-relecture) | 11 |
 | 14 | [Interfaces et notifications](#14-interfaces-et-notifications) | 19 |
-| 15 | [Déploiement, CI et chaîne d'approvisionnement](#15-déploiement-ci-et-chaîne-dapprovisionnement) | 14 |
+| 15 | [Déploiement, CI et chaîne d'approvisionnement](#15-déploiement-ci-et-chaîne-dapprovisionnement) | 15 |
 | 16 | [Agents distribués](#16-agents-distribués) | 9 |
 | 17 | [Posture de sécurité](#17-posture-de-sécurité) | 3 |
 | 18 | [Alignement UI, contrats et roadmap](#18-alignement-ui-contrats-et-roadmap) | 22 |
@@ -238,6 +238,7 @@ Terminer le protocole SQL, séparer ticket opérateur et credential cible, et en
 | 1 | [ADR-0139](0139-le-proxy-postgresql-termine-deux-canaux-tls-et-n-expose-aucun-secret.md) | Le proxy PostgreSQL termine deux canaux TLS et n’expose aucun secret cible | Accepté |
 | 2 | [ADR-0140](0140-contrats-de-session-et-denregistrement-des-operations-postgresql.md) | Les contrats PostgreSQL séparent l’établissement de session et l’acquittement des opérations | Remplacé par ADR-0237 |
 | 3 | [ADR-0237](0237-une-base-de-donnees-s-interroge-depuis-la-console-et-le-proxy-parle-seul-a-la-cible.md) | Une base de données s'interroge depuis la console : le navigateur envoie une requête, et seul le Database Proxy parle à la cible | Accepté |
+| 4 | [ADR-0240](0240-un-compte-de-base-de-donnees-peut-etre-cree-pour-une-session-puis-supprime.md) | Un compte de base de données peut être créé pour une session, puis supprimé | Accepté |
 
 ### 11. Chaîne d'audit
 
@@ -338,6 +339,7 @@ Installer, vérifier à chaque commit, épingler, analyser et mettre à jour les
 | 12 | [ADR-0182](0182-les-agents-travaillent-chacun-dans-un-worktree-et-une-microvm-sbx.md) | Les agents travaillent chacun dans un worktree et une microVM sbx, sous un hook de périmètre qui refuse en cas de doute | Accepté |
 | 13 | [ADR-0189](0189-postgresql-n-accepte-du-reseau-que-tls-et-chaque-service-le-verifie-par-son-nom.md) | PostgreSQL n'accepte du réseau que TLS, et chaque service le vérifie par son nom | Accepté |
 | 14 | [ADR-0217](0217-images-windows-preinstallees-services-github-actions.md) | Les images Windows préinstallées s’exécutent comme services GitHub Actions, épinglées par digest | Accepté |
+| 15 | [ADR-0239](0239-une-installation-par-client-et-chaque-base-connait-la-sienne.md) | Un client a sa propre installation, et chaque base refuse les services d'une autre | Accepté, mis en œuvre |
 
 ### 16. Agents distribués
 
@@ -378,7 +380,7 @@ Traçabilité des écrans, supervision, workflow, secrets dynamiques, alertes et
 | 4 | [ADR-0124](0124-infrastructure-sante.md) | La santé des composants est agrégée sans exposer les routes internes | Proposé |
 | 5 | [ADR-0125](0125-sessions-replay.md) | Les sessions et relectures exposent uniquement les capacités réellement acquittées | Proposé |
 | 6 | [ADR-0126](0126-workflow-approbations.md) | Les workflows d’accès imposent une approbation explicite et vérifiable | Proposé |
-| 7 | [ADR-0127](0127-secrets-dynamiques.md) | Les secrets dynamiques restent confinés au Vault et au proxy autorisé | Proposé |
+| 7 | [ADR-0127](0127-secrets-dynamiques.md) | Les secrets dynamiques restent confinés au Vault et au proxy autorisé | Accepté |
 | 8 | [ADR-0128](0128-risque-forensics.md) | La détection de risque utilise des signaux minimisés et des règles explicables | Proposé |
 | 9 | [ADR-0129](0129-tracabilite-ui-roadmap.md) | Les écrans roadmap distinguent les capacités livrées des capacités planifiées | Proposé |
 | 10 | [ADR-0130](0130-connecteurs-protocoles.md) | Les connecteurs et protocoles ne sont visibles qu’après preuve de disponibilité | Proposé |
@@ -655,3 +657,5 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0236](0236-une-politique-qui-donne-un-acces-peut-porter-des-conditions.md) | Une politique qui donne un accès peut porter des conditions : horaire, réseau, second facteur | Accepté, mis en œuvre | Invariants de sécurité transverses |
 | [ADR-0237](0237-une-base-de-donnees-s-interroge-depuis-la-console-et-le-proxy-parle-seul-a-la-cible.md) | Une base de données s'interroge depuis la console : le navigateur envoie une requête, et seul le Database Proxy parle à la cible | Accepté | Proxy base de données |
 | [ADR-0238](0238-un-shell-dans-un-pod-kubernetes-s-ouvre-par-un-proxy-qui-n-envoie-que-cela.md) | Un shell dans un pod Kubernetes s'ouvre par un proxy dédié, qui n'envoie rien d'autre au cluster | Accepté, mis en œuvre : (a), (b) et (c) | Proxy Kubernetes |
+| [ADR-0239](0239-une-installation-par-client-et-chaque-base-connait-la-sienne.md) | Un client a sa propre installation, et chaque base refuse les services d'une autre | Accepté, mis en œuvre | Déploiement, CI et chaîne d'approvisionnement |
+| [ADR-0240](0240-un-compte-de-base-de-donnees-peut-etre-cree-pour-une-session-puis-supprime.md) | Un compte de base de données peut être créé pour une session, puis supprimé | Accepté | Proxy base de données |

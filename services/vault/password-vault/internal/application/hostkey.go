@@ -64,12 +64,17 @@ type OnboardInput struct {
 	DatabaseName string
 	// Kubernetes: required for an account of a Kubernetes cluster, refused for any other (ADR-0238).
 	Kubernetes *kubetarget.Target
+	// Owner: who answers for the account; may be empty (ADR-0127).
+	Owner string
 }
 
 // OnboardPinned validates the protocol-specific onboarding identity. SSH requires a valid host key;
 // VNC/RDP and databases are created without a pin and cannot receive a scope until SetTLSPin succeeds;
 // a Kubernetes account names its cluster's authority from the start.
 func (s *VaultService) OnboardPinned(ctx context.Context, actorRoles []string, in OnboardInput) error {
+	if err := domain.CheckOwner(in.Owner); err != nil {
+		return err
+	}
 	if err := s.checkSSHAuthentication(&in); err != nil {
 		return err
 	}
@@ -122,7 +127,7 @@ func (s *VaultService) OnboardPinned(ctx context.Context, actorRoles []string, i
 		ID: in.ID, Name: in.Name, Username: in.Username, TargetHost: in.TargetHost, Protocol: in.Protocol, RotationPolicy: in.Policy,
 		ReconciliationAccountID: in.ReconciliationAccountID, HostKey: key, RotationIntervalDays: in.RotationIntervalDays,
 		ApprovalRequired: in.ApprovalRequired, SSHAuthentication: in.SSHAuthentication,
-		DatabaseName: in.DatabaseName, DatabaseMode: domain.DatabaseReadOnly, Kubernetes: in.Kubernetes,
+		DatabaseName: in.DatabaseName, DatabaseMode: domain.DatabaseReadOnly, Kubernetes: in.Kubernetes, Owner: in.Owner,
 	}, in.InitialSecret)
 }
 
@@ -163,11 +168,14 @@ func (s *VaultService) SetHostKey(ctx context.Context, actorID string, actorRole
 // Delivered is what the Vault hands a protocol proxy for one session: secret plus target identity.
 // SSH uses HostKey; VNC/RDP use TargetUser, TLSCertificateSHA256 and TargetDomain (ADR-0071).
 type Delivered struct {
-	Type                 string
-	Material             []byte
-	TargetHost           string
-	HostKey              string
-	TargetUser           string
+	Type       string
+	Material   []byte
+	TargetHost string
+	HostKey    string
+	TargetUser string
+	// ClientUser is the name a native client gives when it cannot know TargetUser, made for its session
+	// (ADR-0240): the profile. Empty: TargetUser.
+	ClientUser           string
 	TLSCertificateSHA256 string
 	TargetDomain         string
 	// DatabaseName and DatabaseMode of an account that opens a database (ADR-0237).

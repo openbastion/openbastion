@@ -2,6 +2,7 @@ package infrastructure
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/application"
 )
 
@@ -124,6 +126,35 @@ func TestVault_TakesAWholeCredentialOrNone(t *testing.T) {
 		} else if strings.Contains(err.Error(), "czNj") || strings.Contains(err.Error(), "s3cr3t") || strings.Contains(err.Error(), "scope") {
 			t.Errorf("%s: the error tells %v", name, err)
 		}
+	}
+}
+
+// What a person can act upon has a code of its own (ADR-0240); any other refusal has none.
+func TestVault_SaysWhyTheAccountOfASessionWasNotMade(t *testing.T) {
+	fetch := func(status int, body string) error {
+		_, err := (&VaultClient{BaseURL: answers(t, []int{status}, body).URL}).FetchCredential(context.Background(), "scope", "database-proxy")
+		if err == nil || strings.Contains(err.Error(), "10.1.2.3") {
+			t.Fatalf("%d %s: %v", status, body, err)
+		}
+		return err
+	}
+	var coded *proxycore.ScreenFailure
+	for _, code := range []string{"session_account_failed", "session_accounts_pending", "session_accounts_limit"} {
+		if err := fetch(409, `{"code":"`+code+`","error":"at 10.1.2.3"}`); !errors.As(err, &coded) || coded.Code != code {
+			t.Errorf("%s: %v", code, err)
+		}
+	}
+	if err := fetch(409, `{"code":"session_ended","error":"x"}`); !errors.Is(err, proxycore.ErrSessionRevoked) {
+		t.Errorf("session_ended: %v", err)
+	}
+	for body, status := range map[string]int{`{"code":"session_account_failed"}`: 403, `{"code":"at 10.1.2.3"}`: 409, "session_account_failed": 409, `{"code":"session_ended"}`: 503} {
+		if err := fetch(status, body); errors.As(err, &coded) || errors.Is(err, proxycore.ErrSessionRevoked) {
+			t.Errorf("%d %s: %v", status, body, err)
+		}
+	}
+	got, err := (&VaultClient{BaseURL: answers(t, []int{200}, `{"credential_type":"password","credential_material":"czNjcjN0","target_user":"ob_1","client_user":"app_ro"}`).URL}).FetchCredential(context.Background(), "scope", "database-proxy")
+	if err != nil || got.TargetUser != "ob_1" || got.ClientUser != "app_ro" {
+		t.Errorf("%+v, %v", got, err)
 	}
 }
 

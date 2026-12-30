@@ -19,6 +19,7 @@ require (
 	github.com/coder/websocket v1.8.17
 	github.com/openbastion/openbastion/pkg/buildinfo v0.0.0
 	github.com/openbastion/openbastion/pkg/command v0.0.0
+	github.com/openbastion/openbastion/pkg/pgclient v0.0.0
 	github.com/openbastion/openbastion/pkg/processsecurity v0.0.0-20261123171932-2a177f4763d3
 	github.com/openbastion/openbastion/pkg/screenstream v0.0.0 // indirect
 	github.com/openbastion/openbastion/pkg/securemem v0.0.0-20261123171932-2a177f4763d3
@@ -43,5 +44,7 @@ replace github.com/openbastion/openbastion/pkg/tlspin => ../../../pkg/tlspin
 replace github.com/openbastion/openbastion/pkg/workbench => ../../../pkg/workbench
 
 replace github.com/openbastion/openbastion/pkg/buildinfo => ../../../pkg/buildinfo
+
+replace github.com/openbastion/openbastion/pkg/pgclient => ../../../pkg/pgclient
 
 replace github.com/openbastion/openbastion/pkg/command => ../../../pkg/command

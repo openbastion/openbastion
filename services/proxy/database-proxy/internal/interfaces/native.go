@@ -2,6 +2,7 @@ package interfaces
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -11,11 +12,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/pgclient/pgwire"
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/application"
 	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/domain"
 	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/engine"
-	"github.com/openbastion/openbastion/services/proxy/database-proxy/internal/pgwire"
 )
 
 // NativeEngines are the ones whose native clients can be served (ADR-0139, ADR-0237 f to j).
@@ -226,7 +227,9 @@ func (s *NativeServer) authenticate(stream *nativeStream) (domain.PendingSession
 
 // serve runs one connection of a PostgreSQL client, from the credential to the end of what it opened.
 func (s *NativeServer) serve(ctx context.Context, stream *nativeStream, request pgwire.StartupRequest, pending domain.PendingSession, from netip.Addr) error {
-	matches := func(cred *proxycore.Credential) bool { return request.Matches(cred.TargetUser, cred.TargetDatabase) }
+	matches := func(cred *proxycore.Credential) bool {
+		return request.Matches(cmp.Or(cred.ClientUser, cred.TargetUser), cred.TargetDatabase)
+	}
 	return openNative(ctx, s.Databases, pending, matches, func(ctx context.Context, opener PostgreSQLOpener, cred *proxycore.Credential) (*engine.NativePostgreSQL, error) {
 		return opener.OpenNative(ctx, cred, request.ApplicationName, request.Parameters)
 	}, func(ctx context.Context, target *engine.NativePostgreSQL) error {
