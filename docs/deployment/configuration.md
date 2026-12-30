@@ -176,12 +176,13 @@ Le proxy SSH, le proxy RDP/VNC, le Database Proxy, le Kubernetes Proxy et le Pas
 |---|---|
 | `TARGET_ALLOWED_CIDRS` | Exceptions, séparées par des virgules : `100.64.0.0/10,127.0.0.0/8`. Les tunnels SSH n'en bénéficient pas. |
 | `TARGET_DENIED_CIDRS` | Plages à refuser en plus. Elle l'emporte sur l'autre, et vaut aussi pour les tunnels. |
+| `TARGET_CLUSTER_SERVICES` | Services d'un cluster Kubernetes ouverts un par un malgré `TARGET_DENIED_CIDRS` : `db.shop.svc.cluster.local:5432=10.43.7.9`, séparés par des virgules, 64 au plus (ADR-0242). Seuls ce nom entier et ce port sont ouverts, et seulement si le nom répond cette adresse. Les tunnels SSH n'en bénéficient pas. Le chart l'écrit depuis `network.clusterServices`. |
 
 - **Donnez les mêmes valeurs aux cinq services** : `ssh-proxy`, `rdp-vnc-proxy`, `database-proxy`, `kubernetes-proxy` et `password-vault`. Le `docker-compose.yml` livré le fait à partir de votre `.env`.
 - **Déclarez dans `TARGET_DENIED_CIDRS` les réseaux de la plateforme** (services OpenBastion, PostgreSQL, API Kubernetes) : ce sont des adresses privées, donc permises sinon. Ne le faites pas si une cible se trouve sur le même réseau.
 - 32 préfixes au plus dans chacune. Un préfixe illisible ou mal aligné (`10.0.0.1/8`), ou une exception qui ouvrirait une plage toujours refusée, **arrête le service** au démarrage.
 - Les valeurs en vigueur sont dans le journal de démarrage et à l'audit (`proxy.target_policy_loaded`, `vault.target_policy_loaded`).
-- Un refus écrit `session.target_refused` ou `vault.target_refused`, avec l'adresse résolue (`address`) et la raison (`category`). L'opérateur lit seulement que la cible est injoignable.
+- Un refus écrit `session.target_refused` ou `vault.target_refused`, avec l'adresse résolue (`address`) et la raison (`category`). `cluster_service_moved` : un service ouvert du cluster ne répond plus à l'adresse que vous aviez relevée. L'opérateur lit seulement que la cible est injoignable.
 - Les adresses des KDC Kerberos d'un compte RDP suivent la même règle.
 
 ## Database Proxy (ADR-0237)
@@ -244,7 +245,7 @@ L'autorité du cluster n'est pas ici : elle est dans chaque compte.
 
 ## Cibles déclarées dans Kubernetes (ADR-0242)
 
-Éteint par défaut. **Le service qui lit le cluster, `target-discovery`, n'est pas encore livré** : ces réglages préparent le Vault, qui ne reçoit rien d'ici là.
+Éteint par défaut, et pour une installation sur Kubernetes seulement. Le chart pose toutes ces variables à partir de `targetDiscovery` : partez du [guide](kubernetes.md#9-déclarer-les-cibles-depuis-kubernetes).
 
 | Variable du Password Vault | Rôle |
 |---|---|
@@ -252,7 +253,17 @@ L'autorité du cluster n'est pas ici : elle est dans chaque compte.
 | `TARGET_DISCOVERY_CLUSTER_ADDRESS` | API du cluster, `hôte:port`, pour les déclarations qui visent des pods. Sans elle, ces déclarations sont refusées. |
 | `TARGET_DISCOVERY_CLUSTER_CA_FILE`, `TARGET_DISCOVERY_CLUSTER_SERVER_NAME` | Autorité (PEM) et nom du certificat de cette API. Les trois vont ensemble. |
 
-Une valeur illisible arrête le Vault. L'adresse déclarée suit les mêmes règles que celle d'un compte ([ci-dessus](#adresses-que-les-cibles-peuvent-avoir-adr-0222)). Changer le cluster change l'empreinte des déclarations de pods : une adoption commencée avant est refusée (`409`).
+| Variable de `target-discovery` | Défaut | Rôle |
+|---|---|---|
+| `TARGET_DISCOVERY_NAMESPACES` | — | La même liste qu'au Vault. Obligatoire. |
+| `TARGET_DISCOVERY_INTERVAL_SECONDS` | `30` | Temps entre deux lectures, de 5 à 3600. |
+| `TARGET_DISCOVERY_API_URL` | `https://kubernetes.default.svc` | API du cluster où il tourne, en HTTPS. |
+| `TARGET_DISCOVERY_TOKEN_FILE`, `TARGET_DISCOVERY_API_CA_FILE` | ceux d'un pod Kubernetes | Son jeton et l'autorité de cette API, relus à chaque lecture. |
+| `VAULT_URL` | | Le Password Vault, qu'il joint avec son certificat `target-discovery`. |
+
+`target-discovery` n'ouvre aucun port et n'a pas de sonde : s'il ne lit plus, l'onglet **Cibles déclarées** le dit, avec la date de la dernière lecture.
+
+Une valeur illisible arrête le Vault ou `target-discovery`. L'adresse déclarée suit les mêmes règles que celle d'un compte ([ci-dessus](#adresses-que-les-cibles-peuvent-avoir-adr-0222)). Changer le cluster change l'empreinte des déclarations de pods : une adoption commencée avant est refusée (`409`).
 
 ## Réévaluation des sessions ouvertes (ADR-0223)
 

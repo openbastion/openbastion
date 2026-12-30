@@ -1,12 +1,13 @@
 # What each service is: the one table the templates read. Never a value: an administrator does not change it.
 #
-#   port, grpcPort   what it listens on inside the cluster, under mutual TLS
+#   port, grpcPort   what it listens on inside the cluster, under mutual TLS. Neither port nor public: it listens on nothing
 #   calls            variable: the service whose address it takes. Also its network rules, both ways
 #   reaches          services it joins at an address it is told at run time
 #   uses             the dependencies it reaches: postgres, redis, targets
 #   database         it has a PostgreSQL database of its own
 #   settings         the variables an administrator may set, and those they must (required)
 #   secrets          the keys of its Secret. A name in _FILE is copied to a private file, any other is a variable
+#   clusterToken     the one service with a token of the cluster: it lists OpenBastionTarget, and nothing else (ADR-0242)
 #   files            the keys of its ConfigMap: files anyone may read, authorities and role maps
 #
 # Checked against the code by test/integration/helm_chart_test.go: a caller that a service admits is
@@ -56,6 +57,11 @@ password-vault:
   settings: [DATABASE_PER_SESSION_ACCOUNTS, KEY_REWRAP_SWEEP_SECONDS, ROTATION_ALERT_AFTER_FAILURES, ROTATION_SWEEP_SECONDS, ROTATION_WINDOW_UTC, SSH_CA_MOUNT, SSH_CA_ROLE,
     SSH_CA_SOURCE_ADDRESSES, SSH_CA_TTL_SECONDS, TRANSIT_ADDR, TRANSIT_APPROLE_MOUNT, TRANSIT_KEY, TRANSIT_MOUNT, TRANSIT_TOKEN_RELOAD_SECONDS]
   files: [SSH_CA_PUBLIC_KEY_FILE, TARGET_TLS_ROOTS_FILE, TRANSIT_CA_FILE]
+target-discovery:
+  family: discovery
+  clusterToken: true
+  calls: {VAULT_URL: password-vault}
+  settings: [TARGET_DISCOVERY_INTERVAL_SECONDS]
 audit-service:
   port: 8082
   database: true

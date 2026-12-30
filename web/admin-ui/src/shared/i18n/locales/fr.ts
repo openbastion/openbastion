@@ -2115,6 +2115,8 @@ export default {
         database: "Le nom de la base manque ou est invalide.",
         pods: "Les pods, le conteneur ou la commande sont invalides.",
         no_cluster: "Le cluster n'est pas renseigné dans la configuration du Vault.",
+        service: "Le nom ou le port du service est invalide.",
+        service_closed: "Ce service n'est pas ouvert dans la configuration de l'installation.",
         description: "La description est trop longue ou contient des caractères de contrôle.",
         unreadable: "l'espace n'a pas pu être lu.",
         too_many: "l'espace déclare trop de cibles ; aucune n'est prise en compte.",

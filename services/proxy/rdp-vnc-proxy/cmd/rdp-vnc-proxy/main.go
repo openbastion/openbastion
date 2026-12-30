@@ -144,11 +144,11 @@ func runService() {
 		log.Fatalf("rdp-vnc-proxy: %v", err)
 	}
 	// The addresses a target, or a KDC, may have (ADR-0222): a value it cannot read stops the proxy.
-	targetPolicy, err := targetdial.ParsePolicy(os.Getenv("TARGET_ALLOWED_CIDRS"), os.Getenv("TARGET_DENIED_CIDRS"))
+	targetPolicy, err := targetdial.PolicyFromEnv(os.Getenv)
 	if err != nil {
 		log.Fatalf("rdp-vnc-proxy: %v", err)
 	}
-	log.Printf("rdp-vnc-proxy: target addresses: exceptions %s (TARGET_ALLOWED_CIDRS), also refused %s (TARGET_DENIED_CIDRS)", targetPolicy.Allowed(), targetPolicy.Denied())
+	log.Printf("rdp-vnc-proxy: target addresses: exceptions %s (TARGET_ALLOWED_CIDRS), also refused %s (TARGET_DENIED_CIDRS), services of the cluster %s (TARGET_CLUSTER_SERVICES)", targetPolicy.Allowed(), targetPolicy.Denied(), targetPolicy.Services())
 	// The timeouts are the codecs': two minutes is the most either may be set to.
 	targets := &targetdial.Dialer{Policy: targetPolicy, Timeout: 2 * time.Minute}
 	vncCodec := &engine.VNCCodec{

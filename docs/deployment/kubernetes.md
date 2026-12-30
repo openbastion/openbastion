@@ -40,7 +40,7 @@ kubectl label namespace acme pod-security.kubernetes.io/enforce=restricted
 
 **Les certificats internes.** Chaque service a son identité. Deux façons :
 
-- `certificates.source: secrets` (défaut) : vous créez `openbastion-<service>-tls` avec `tls.crt`, `tls.key` et `ca.crt`. L'identité est `spiffe://<trustDomain>/<service>` ; les noms DNS sont `<service>` et `localhost`, plus `*.<service>` pour un proxy ; l'adresse est `127.0.0.1`. Il en faut un aussi pour `admin-cli`.
+- `certificates.source: secrets` (défaut) : vous créez `openbastion-<service>-tls` avec `tls.crt`, `tls.key` et `ca.crt`. L'identité est `spiffe://<trustDomain>/<service>` ; les noms DNS sont `<service>` et `localhost`, plus `*.<service>` pour un proxy ; l'adresse est `127.0.0.1`. Il en faut un aussi pour `admin-cli`, et pour `target-discovery` si vous l'activez (§9).
 - `cert-manager` : le chart demande ces mêmes certificats à l'autorité que vous nommez. Elle ne doit signer que pour cette installation.
 
 Un certificat renouvelé est repris sans redémarrage.
@@ -146,12 +146,51 @@ Pour le nœud perdu : ce qui est en deux exemplaires répond de nouveau après 5
 
 Pour une maintenance prévue, utilisez `kubectl drain NOEUD --ignore-daemonsets --delete-emptydir-data` : les proxys laissent finir leurs sessions, et l'Audit Service s'arrête le temps de changer de nœud.
 
-## 9. Limites
+## 9. Déclarer les cibles depuis Kubernetes
+
+Une équipe écrit un objet `OpenBastionTarget` dans son espace de noms ; un administrateur d'OpenBastion [l'adopte](../administration/privileged-accounts.md#adopter-une-cible-déclarée-dans-kubernetes-adr-0242). **La déclaration seule n'ouvre rien.** Éteint par défaut ([ADR-0242](../adr/0242-une-cible-se-declare-dans-kubernetes-et-un-administrateur-l-adopte.md)).
+
+1. **Créez le type**, une fois par cluster, avec les droits d'administrateur du cluster : `kubectl apply -f deploy/helm/openbastiontarget.yaml`. Helm ne l'installe pas et ne le met pas à jour : réappliquez-le quand il change. Le supprimer supprime toutes les déclarations du cluster.
+2. **Créez le certificat** `openbastion-target-discovery-tls`, comme les autres (§3). Avec cert-manager, rien à faire.
+3. **Nommez les espaces**, dans vos valeurs :
+   ```yaml
+   targetDiscovery:
+     enabled: true
+     namespaces: [shop, billing]
+     # Pour les shells dans des pods déclarés seulement ; demande proxies.kubernetes :
+     cluster: {address: "k8s.example.com:6443", serverName: k8s.example.com, caConfigMap: kube-root-ca.crt}
+   networkPolicies:
+     kubernetesApi: {to: [{ipBlock: {cidr: 192.0.2.10/32}}], port: 6443}
+   ```
+   `cluster.address` est l'adresse par laquelle le Kubernetes Proxy joint l'API : elle doit être dans `network.targetCIDRs`, hors de `clusterCIDRs`. Pour `kubernetesApi`, l'adresse à mettre est celle que montre `kubectl -n default get endpointslices`, pas celle du service `kubernetes`.
+4. **Donnez aux équipes le droit de déclarer.** Aucun rôle du cluster ne l'a, `edit` compris. `deploy/helm/examples/openbastiontargets.yaml` contient ce droit et un exemple de chaque forme de déclaration.
+
+`target-discovery` est le seul pod qui reçoit un jeton du cluster. Il peut **lister les `OpenBastionTarget` des espaces nommés**, et rien d'autre : ni pod, ni secret, ni autre espace. Le chart crée ce droit dans chaque espace. Si vous ne pouvez pas y écrire, mettez `createRoles: false` et remettez au responsable de l'espace le `Role` et le `RoleBinding` que `helm template` affiche avec `true`.
+
+**Si le cluster ne répond plus**, rien ne disparaît : l'onglet garde le dernier état connu et le dit. Une déclaration retirée ne ferme pas le compte adopté ; elle est signalée.
+
+### Ouvrir un service du cluster
+
+Les adresses du cluster (`network.clusterCIDRs`) ne sont jamais des cibles, sauf les services que vous nommez un par un :
+
+```yaml
+network:
+  clusterServices:
+    - {namespace: shop, name: db, port: 5432, clusterIP: 10.43.7.9, podLabels: {app: db}}
+```
+
+- `clusterIP` est l'adresse que montre `kubectl -n shop get service db`. **Si le service est recréé avec une autre adresse, plus aucune session ne s'y ouvre** jusqu'à ce que vous la corrigiez : l'équipe choisit ce que répond le nom, pas vous. Fixez `spec.clusterIP` dans le service pour l'éviter. Un service sans adresse propre (`clusterIP: None`) ne peut pas être ouvert.
+- `podLabels`, et `podPort` s'il diffère de `port`, désignent ses pods dans les règles réseau.
+- L'équipe le déclare par `service: {name: db, port: 5432}`, dans son propre espace. Un compte créé à la main utilise `db.shop.svc.cluster.local:5432`.
+- L'espace de noms d'OpenBastion et l'API du cluster ne peuvent pas être ouverts.
+
+## 10. Limites
 
 - **L'Audit Service est un point unique** : pendant son absence, aucune session ne s'ouvre, et une commande tapée n'est pas exécutée et coupe sa session.
 - **Un nœud perdu peut couper une session d'un autre nœud.** Si une commande y est validée avant que le cluster ait retiré le nœud perdu, et que le Command Recorder joint était dessus, la commande n'est pas exécutée et la session est coupée. Une session laissée au repos continue.
 - **Un proxy absent bloque les terminaisons de sa famille.**
 - **La clé d'hôte du proxy SSH est tirée à chaque démarrage** : après un redémarrage, un client `ssh` signale une clé changée.
 - **Les limites de débit de la Gateway sont par instance** : deux Gateways, deux fois le budget.
+- **Une adresse de service libérée puis reprise par un autre espace n'est pas vue** si le nom ouvert répond toujours cette adresse. L'identité épinglée du compte l'est.
 - Qui administre le cluster lit ses `Secret` : il est dans le périmètre de confiance.
 - Non éprouvés ici : la perte de Transit, un contrôleur d'entrée autre que le Traefik de k3s, un vrai cert-manager, un réseau autre que celui de k3s, la haute disponibilité de vos dépendances, l'arrêt progressif d'une session RDP.

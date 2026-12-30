@@ -79,10 +79,12 @@ describe("ADR-0242 targets declared in Kubernetes", () => {
   });
 
   it("says why one is refused, what a namespace is worth, and offers nothing on them", async () => {
-    open({ [list]: page([{ ...web, status: "refused", problem: "address_refused", targetHost: undefined, protocol: undefined }, { ...web, name: "db", status: "refused", problem: "from_a_later_version" }],
+    open({ [list]: page([{ ...web, status: "refused", problem: "address_refused", targetHost: undefined, protocol: undefined }, { ...web, name: "db", status: "refused", problem: "from_a_later_version" },
+      { ...web, name: "redis", status: "refused", problem: "service_closed" }],
       [{ namespace: "billing", readAt: "2026-12-29T10:00:00Z", problem: "too_many" }, { namespace: "shop", problem: "unreadable" }]) });
     expect(await screen.findByText("Cette adresse n'est pas une cible permise.")).toBeTruthy();
     expect(screen.getByText("raison inconnue de cette console.")).toBeTruthy();
+    expect(screen.getByText("Ce service n'est pas ouvert dans la configuration de l'installation.")).toBeTruthy();
     expect(screen.getByText(/« billing ».*trop de cibles.*date du/)).toBeTruthy();
     expect(screen.getByText(/« shop ».*jamais été lu/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Adopter|Écarter/ })).toBeNull();

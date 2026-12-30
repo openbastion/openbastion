@@ -39,6 +39,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
       ./services/proxy/rdp-vnc-proxy/cmd/rdp-vnc-proxy \
       ./services/proxy/database-proxy/cmd/database-proxy \
       ./services/proxy/kubernetes-proxy/cmd/kubernetes-proxy \
+      ./services/vault/target-discovery/cmd/target-discovery \
       ./services/vault/password-vault/cmd/password-vault \
       ./services/recording-audit/audit-service/cmd/audit-service \
       ./services/recording-audit/command-recorder/cmd/command-recorder \

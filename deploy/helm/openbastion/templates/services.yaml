@@ -11,6 +11,9 @@ automountServiceAccountToken: false
 {{- $replicas := int (include "ob.replicas" $ctx) }}
 {{- $secretKeys := include "ob.secretKeys" $ctx | fromYamlArray }}
 {{- $keyFiles := list }}{{ range $secretKeys }}{{ if hasSuffix "_FILE" . }}{{ $keyFiles = append $keyFiles . }}{{ end }}{{ end }}
+{{- $listens := or $s.port $s.public }}
+{{- $declaredCluster := and (eq $name "password-vault") $root.Values.targetDiscovery.enabled $root.Values.targetDiscovery.cluster.address }}
+{{- if $listens }}
 ---
 apiVersion: v1
 kind: Service
@@ -39,6 +42,7 @@ spec:
     {{- with $s.grpcPort }}
     - {name: grpc, port: {{ . }}}
     {{- end }}
+{{- end }}
 ---
 apiVersion: apps/v1
 kind: {{ $stateful | ternary "StatefulSet" "Deployment" }}
@@ -61,7 +65,7 @@ spec:
     metadata:
       labels: {{- include "ob.labels" $ctx | nindent 8 }}
     spec:
-      serviceAccountName: openbastion
+      serviceAccountName: {{ if $s.clusterToken }}openbastion-target-discovery{{ else }}openbastion{{ end }}
       automountServiceAccountToken: false
       enableServiceLinks: false
       # A proxy lets its sessions finish, then writes their end: 30 s more than the drain.
@@ -107,6 +111,7 @@ spec:
           {{- include "ob.container" $root | nindent 10 }}
           command: [/usr/local/bin/{{ $name }}]
           env: {{- include "ob.env" $ctx | nindent 12 }}
+          {{- if $listens }}
           ports:
             - {name: main, containerPort: {{ $s.port | default 8443 }}}
             {{- with $s.grpcPort }}
@@ -134,13 +139,17 @@ spec:
             exec: {command: [/usr/local/bin/{{ $name }}, probe, --path, /healthz]}
             {{- end }}
           {{- end }}
-          {{- if not $stateful }}
+          {{- end }}
+          {{- if and $listens (not $stateful) }}
           # The time for every node to stop sending it new calls.
           lifecycle: {preStop: {sleep: {seconds: 5}}}
           {{- end }}
           resources: {{- toYaml ($s.values.resources | default (dict "requests" (dict "cpu" "50m" "memory" "64Mi"))) | nindent 12 }}
           volumeMounts:
             - {name: pki, mountPath: /pki, readOnly: true}
+            {{- if or $s.clusterToken $declaredCluster }}
+            - {name: cluster, mountPath: /cluster, readOnly: true}
+            {{- end }}
             {{- if $s.database }}
             - {name: postgres, mountPath: /postgres, readOnly: true}
             {{- end }}
@@ -166,6 +175,18 @@ spec:
       volumes:
         - name: pki
           secret: {secretName: {{ include "ob.certificate" $ctx }}, defaultMode: 0440}
+        {{- if $s.clusterToken }}
+        # The only token of the cluster in this installation (ADR-0242 §5): an hour long, and this pod's alone.
+        - name: cluster
+          projected:
+            defaultMode: 0440
+            sources:
+              - serviceAccountToken: {path: token, expirationSeconds: 3600}
+              - configMap: {name: kube-root-ca.crt, items: [{key: ca.crt, path: ca.crt}]}
+        {{- else if $declaredCluster }}
+        - name: cluster
+          configMap: {name: {{ $root.Values.targetDiscovery.cluster.caConfigMap }}, items: [{key: ca.crt, path: ca.crt}]}
+        {{- end }}
         {{- if $s.database }}
         - name: postgres
           configMap: {name: {{ $root.Values.postgres.caConfigMap }}, items: [{key: ca.crt, path: ca.crt}]}
