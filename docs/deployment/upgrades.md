@@ -235,6 +235,14 @@ Rien ne change tant que l'option est éteinte ; les migrations 025 et 026 du Vau
 
 **Avant de revenir à une version plus ancienne**, terminez les sessions et attendez que `vault_session_accounts` soit vide : une version sans ADR-0240 ne supprime pas ces comptes.
 
+## Nombre de volumes de SeaweedFS (30 décembre 2026)
+
+Ne concerne que Docker Compose avec `--profile recording`. `-volume.max` passe de `0` à `1000`. Relancez votre commande `up` habituelle, avec ce profil : `seaweedfs` est recréé, et les écrans sont indisponibles pendant ce temps.
+
+- Les enregistrements présents sont gardés. Une installation bloquée par l'ancien réglage écrit de nouveau dès ce redémarrage.
+- La capacité est au plus de 30 000 Gio (1000 volumes de 30 Gio). Si votre stockage dépasse déjà cette taille, augmentez le nombre avant de mettre à jour : les volumes présents resteraient lisibles, mais aucun nouveau ne serait créé.
+- L'ancien réglage pouvait laisser jusqu'à 30 Go libres sur un grand disque. SeaweedFS peut maintenant le remplir (il vise 1 % d'espace libre, sans le garantir) : surveillez le disque, surtout s'il porte aussi PostgreSQL.
+
 ## ADR-0242 (b) et (c) — cibles déclarées dans Kubernetes
 
 Rien ne change tant que `targetDiscovery.enabled` est faux et `network.clusterServices` vide. Aucune migration. Pour les allumer, suivez le [guide](kubernetes.md#9-déclarer-les-cibles-depuis-kubernetes) : le type et le certificat d'abord, puis `helm upgrade`. **Avant de revenir à une version plus ancienne**, retirez les comptes qui visent un service du cluster : ils n'ouvriraient plus de session.

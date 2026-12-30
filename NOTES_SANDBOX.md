@@ -8820,10 +8820,20 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Contre-épreuves** : 32, toutes détectées : 29 règles retirées une à une d'une copie du chart, vues par les tests de rendu, et trois rejouées sur un vrai cluster — sans règles réseau, le Vault se joint de partout (règle 9) ; avec les écrans en mémoire, le ticket est refusé (règle 16) ; sans attente, les sessions ouvertes sont coupées par la mise à jour (règle 17). Trois avaient d'abord survécu ; les tests les couvrent. La règle 15 avait la sienne en (a).
 - **Trouvé** : un seul DNS de cluster suffit à tout arrêter si son nœud tombe ; une commande tapée pendant l'absence de l'Audit Service coupe sa session (`high-availability.md` disait le contraire, corrigé) ; une sonde sur `/readyz` retirerait toutes les instances en même temps.
 - **Corrigé** : la CLI d'administration réessaie 20 s une connexion refusée, le temps que le cluster applique ses règles réseau. Chaque connexion est réessayée, pas seulement la première : l'exemplaire suivant peut encore refuser.
-- **Trouvé en CI, pas corrigé dans Compose** : avec `-volume.max=0`, SeaweedFS compte un volume par 30 Go libres. Sur un petit disque il n'en a qu'un, que son journal interne prend après une minute environ : plus aucun écran ne s'enregistre, donc plus aucun ne s'ouvre. Le banc fixe 50 volumes ; `deploy/docker-compose` et `deploy/base44` gardent `0`.
+- ~~**Trouvé en CI, pas corrigé dans Compose** : avec `-volume.max=0`, SeaweedFS compte un volume par 30 Go libres. Sur un petit disque il n'en a qu'un, que son journal interne prend après une minute environ : plus aucun écran ne s'enregistre, donc plus aucun ne s'ouvre. Le banc fixe 50 volumes ; `deploy/docker-compose` et `deploy/base44` gardent `0`.~~ Corrigé le même jour : section suivante.
 - **Non joué** : cert-manager lui-même (images inaccessibles d'ici ; les certificats demandés sont comparés à ceux attendus), un vrai contrôleur d'entrée, un autre réseau que celui de k3s, l'arrêt progressif d'une session RDP.
 - **À décider un jour** : une commande tapée juste après la perte d'un nœud peut couper la session d'un autre nœud, le temps d'une connexion au Command Recorder mort.
 - **ADR-0241 complet.** GAP-011 est refermé pour k3s.
+
+## 30 décembre 2026 — Les écrans s'enregistrent sur un petit disque (Compose, Base44)
+
+- **Corrigé** : SeaweedFS démarre avec `-volume.max=1000` au lieu de `0` dans les deux fichiers Compose, le script WORM et le laboratoire de restauration. Avec `0`, il compte un volume par 30 Go libres ; son journal interne en prend deux après une minute, et plus aucun enregistrement ne s'écrivait.
+- **Plus large que le constat initial** : l'écriture échoue avec 5, 58 et 80 Go libres, et passe avec 100 et 130 Go.
+- **Contre-épreuve** : `TestCompose_RecordingsAreStoredOnASmallDisk` lit les réglages dans les deux fichiers Compose et écrit sur 5 Go. Avec l'ancien réglage, il échoue sur les deux (`500`).
+- **Installation existante** : un stockage bloqué sous `0` écrit de nouveau dès le redémarrage avec `1000`, bucket conservé. Un maximum inférieur aux volumes présents ne casse ni leur lecture ni leur écriture, mais aucun volume nouveau n'est créé.
+- **Capacité** : 30 000 Gio au plus ; 50 volumes, le nombre du banc Helm, auraient borné une installation à 1 500 Gio. Disque de 1 Go rempli : même nombre d'écritures acceptées avec `0` et `1000`, puis refus.
+- **Choix renversable** : le nombre, 1000.
+- **Limite** : rien ne borne la place prise par les enregistrements (`docs/security/known-limitations.md`).
 
 ## 30 décembre 2026 — La Gateway derrière le Traefik de k3s (ADR-0241)
 
