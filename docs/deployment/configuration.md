@@ -242,6 +242,18 @@ Il ouvre un shell enregistré dans un pod, depuis le terminal web des deux conso
 
 L'autorité du cluster n'est pas ici : elle est dans chaque compte.
 
+## Cibles déclarées dans Kubernetes (ADR-0242)
+
+Éteint par défaut. **Le service qui lit le cluster, `target-discovery`, n'est pas encore livré** : ces réglages préparent le Vault, qui ne reçoit rien d'ici là.
+
+| Variable du Password Vault | Rôle |
+|---|---|
+| `TARGET_DISCOVERY_NAMESPACES` | Espaces de noms autorisés à déclarer des cibles, séparés par des virgules, 64 au plus, sans joker. **Vide : aucun.** |
+| `TARGET_DISCOVERY_CLUSTER_ADDRESS` | API du cluster, `hôte:port`, pour les déclarations qui visent des pods. Sans elle, ces déclarations sont refusées. |
+| `TARGET_DISCOVERY_CLUSTER_CA_FILE`, `TARGET_DISCOVERY_CLUSTER_SERVER_NAME` | Autorité (PEM) et nom du certificat de cette API. Les trois vont ensemble. |
+
+Une valeur illisible arrête le Vault. L'adresse déclarée suit les mêmes règles que celle d'un compte ([ci-dessus](#adresses-que-les-cibles-peuvent-avoir-adr-0222)). Changer le cluster change l'empreinte des déclarations de pods : une adoption commencée avant est refusée (`409`).
+
 ## Réévaluation des sessions ouvertes (ADR-0223)
 
 Le Session Broker vérifie de nouveau, à chaque connexion, à l'approbation d'une demande, puis régulièrement pendant la session, que l'utilisateur est actif, que le compte n'est pas désactivé et que les politiques permettent toujours la session et ses capacités (tunnel, presse-papiers). Sinon il la coupe.

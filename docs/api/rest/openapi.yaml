@@ -4327,7 +4327,7 @@ paths:
         "501":
           description: sshAuthentication `certificate` alors que le Vault n'a pas d'autorité SSH (SSH_CA_*, ADR-0226) ; rien n'est enregistré.
         "503":
-          description: Une dépendance du Vault (Authorization Service, base) ne répond pas ; rien n'est enregistré. Le corps ne dit pas la cause (ADR-0043).
+          description: Une dépendance du Vault (Authorization Service, Audit Service, base) ne répond pas ; rien n'est enregistré. La création est écrite à l'audit d'abord (`vault.account_created`, ADR-0242). Le corps ne dit pas la cause (ADR-0043).
 
   /vault/accounts/{accountId}:
     parameters:
@@ -4365,6 +4365,123 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: "L'audit ne répond pas : le retrait y est écrit d'abord (`vault.account_withdrawn`, ADR-0242), le compte reste actif"
+
+  /vault/target-declarations:
+    get:
+      tags: [vault]
+      summary: Cibles déclarées dans Kubernetes, en attente d'adoption ou décidées
+      description: >-
+        Demande le droit de lister les comptes (`vault:account:list`). Une déclaration n'est pas un
+        compte : elle n'ouvre rien tant qu'elle n'est pas adoptée (ADR-0242). Seuls les espaces de
+        noms autorisés à l'installation paraissent.
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: status
+          in: query
+          description: États voulus, séparés par des virgules ; absent, tous.
+          schema: { type: string, example: "proposed,refused" }
+      responses:
+        "200":
+          description: Les espaces surveillés, et une page de déclarations
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PagedResponse"
+                  - type: object
+                    required: [namespaces, items]
+                    properties:
+                      namespaces:
+                        type: array
+                        description: Vide, aucun espace n'est autorisé à déclarer.
+                        items:
+                          type: object
+                          required: [namespace]
+                          properties:
+                            namespace: { type: string }
+                            readAt: { type: string, format: date-time, description: "Dernière lecture complète ; absent : jamais lu" }
+                            problem: { type: string, enum: [unreadable, too_many, bad_names], description: "Pourquoi ce qui est affiché date de readAt" }
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/TargetDeclaration" }
+        "400": { description: État inconnu }
+        "401": { description: Jeton absent ou invalide }
+        "403": { description: Refusé par l'Authorization Service }
+        "503": { description: Une dépendance du Vault ne répond pas }
+
+  /vault/target-declarations/{namespace}/{name}/adoption:
+    parameters:
+      - { name: namespace, in: path, required: true, schema: { type: string } }
+      - { name: name, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [vault]
+      summary: Adopte une cible déclarée, et crée son compte
+      description: >-
+        Demande le droit de créer le compte (`vault:account:onboard`). La cible, le protocole, l'utilisateur
+        et la base viennent de la déclaration ; les redire est refusé (400). `digest` nomme ce qui a
+        été lu : si la déclaration a changé depuis, 409 et rien n'est créé. L'audit reçoit
+        `vault.target_adopted` puis `vault.account_created` avant la création. Le compte ne suit pas
+        la déclaration ensuite (ADR-0242).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [digest, id, name]
+              properties:
+                digest: { type: string, pattern: '^[a-f0-9]{64}$', description: "Celui de la déclaration lue" }
+                id: { type: string }
+                name: { type: string }
+                rotationPolicy: { type: string, enum: [manual, post_use, scheduled] }
+                rotationIntervalDays: { type: integer, minimum: 1, maximum: 365 }
+                reconciliationAccountId: { type: string }
+                initialSecret: { type: string, format: byte }
+                hostKey: { type: string, description: "Obligatoire pour SSH, relevée sur la cible : la déclaration ne peut pas la proposer" }
+                sshAuthentication: { type: string, enum: [password, certificate] }
+                approvalRequired: { type: boolean }
+                owner: { type: string, maxLength: 128 }
+      responses:
+        "201": { description: Compte créé }
+        "400": { description: "Champ inconnu, ou réglage de compte refusé (voir POST /vault/accounts)" }
+        "401": { description: Jeton absent ou invalide }
+        "403": { description: Refusé par l'Authorization Service }
+        "404": { description: Déclaration inconnue ou disparue }
+        "409": { description: "La déclaration a changé, est refusée ou déjà adoptée ; ou un compte de cet identifiant, ou de ce nom sur cette cible, existe" }
+        "429": { description: Trop d'actions sur les comptes }
+        "503": { description: "L'audit ou une autre dépendance ne répond pas ; rien n'est créé" }
+
+  /vault/target-declarations/{namespace}/{name}/dismissal:
+    parameters:
+      - { name: namespace, in: path, required: true, schema: { type: string } }
+      - { name: name, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [vault]
+      summary: Écarte une cible déclarée jusqu'à ce qu'elle change
+      description: Demande le droit de créer tout compte. Écrit `vault.target_dismissed` à l'audit avant d'avoir effet (ADR-0242).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [digest]
+              properties:
+                digest: { type: string, pattern: '^[a-f0-9]{64}$' }
+      responses:
+        "204": { description: Écartée }
+        "400": { description: Corps invalide }
+        "401": { description: Jeton absent ou invalide }
+        "403": { description: Refusé par l'Authorization Service }
+        "404": { description: Déclaration inconnue ou disparue }
+        "409": { description: La déclaration a changé depuis qu'elle a été lue, ou n'est plus une proposition }
+        "429": { description: Trop d'actions sur les comptes }
+        "503": { description: L'audit ou une autre dépendance ne répond pas ; rien ne change }
 
   /vault/accounts/{accountId}/host-key:
     parameters:
@@ -6724,6 +6841,27 @@ components:
         command: { type: array, items: { type: string }, description: "Le shell et ses arguments ; [\"/bin/sh\"] par défaut" }
         nodeAccessAllowed: { type: boolean, description: "Faux à la création ; se change par /kubernetes-node-access" }
 
+    TargetDeclaration:
+      type: object
+      description: >
+        Une cible qu'une équipe déclare dans son espace de noms (ADR-0242). Tout ce qu'elle contient
+        a été écrit par cette équipe, et rien n'en est vérifié. Refusée, seul `problem` en est rendu.
+      required: [namespace, name, status, digest, changedAt]
+      properties:
+        namespace: { type: string }
+        name: { type: string }
+        status: { type: string, enum: [proposed, dismissed, adopted, refused, withdrawn], description: "`proposed` avec un accountId : modifiée depuis l'adoption ; `withdrawn` : disparue, et son compte existe encore" }
+        digest: { type: string, description: "Nomme exactement ce qui est rendu ici ; une décision le renvoie" }
+        changedAt: { type: string, format: date-time }
+        problem: { type: string, enum: [spec, protocol, address, address_refused, username, database, pods, no_cluster, description] }
+        accountId: { type: string }
+        protocol: { type: string }
+        targetHost: { type: string }
+        username: { type: string }
+        databaseName: { type: string }
+        description: { type: string, maxLength: 256 }
+        kubernetes: { $ref: "#/components/schemas/KubernetesTarget" }
+
     PrivilegedAccountInput:
       type: object
       required: [name, username, targetHost, protocol]
@@ -6828,6 +6966,14 @@ components:
               $ref: "#/components/schemas/KerberosSettings"
               description: Compte RDP seulement (ADR-0100) ; absent, NTLMv2. Posé, Kerberos seul, sans repli vers NTLM.
             sshAuthorityLine: { type: string, readOnly: true, description: "Compte SSH, si le Vault a une autorité SSH et si l'identifiant peut figurer dans un certificat : la ligne à installer sur la cible, dans le authorized_keys du compte Unix (ADR-0226). Rendue aussi pour un compte `password`, à installer avant sa conversion. Publique : elle ne contient aucun secret." }
+            declaration:
+              type: object
+              readOnly: true
+              description: "Rendu par `GET /vault/accounts` seulement (ADR-0242) : la déclaration Kubernetes dont le compte a été adopté ; absent : aucune. Le compte ne la suit pas."
+              properties:
+                namespace: { type: string }
+                name: { type: string }
+                state: { type: string, enum: [current, changed, withdrawn] }
             lastRotatedAt: { type: string, format: date-time }
             rotationOwedSince: { type: string, format: date-time, description: "Une session s'est terminée et le compte doit une rotation (ADR-0044) ; absent : il ne doit rien. Le Vault la paie, et la réessaie tant qu'il n'y arrive pas." }
             rotationUnconfirmedSince: { type: string, format: date-time, description: "La dernière rotation a commencé là et son résultat est inconnu (ADR-0127) ; absent : rien n'est en doute. L'ancien secret reste injecté ; le Vault interroge la cible de nouveau et règle seul." }

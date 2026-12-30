@@ -58,6 +58,14 @@ func NewPostgresStore(db *sql.DB) *PostgresStore {
 }
 
 func (s *PostgresStore) Create(ctx context.Context, a *domain.PrivilegedAccount) error {
+	return createAccount(ctx, s.db, a)
+}
+
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func createAccount(ctx context.Context, db execer, a *domain.PrivilegedAccount) error {
 	sshAuthentication := a.SSHAuthentication
 	if sshAuthentication == "" {
 		sshAuthentication = domain.SSHPassword
@@ -74,7 +82,7 @@ func (s *PostgresStore) Create(ctx context.Context, a *domain.PrivilegedAccount)
 		}
 		kubernetes = string(raw)
 	}
-	_, err := s.db.ExecContext(ctx, `
+	_, err := db.ExecContext(ctx, `
 		INSERT INTO privileged_accounts (id, name, username, target_host, protocol, rotation_policy, created_at, reconciliation_account_id, host_key, rotation_interval_days, approval_required, tls_certificate_sha256, target_domain, ssh_authentication, database_name, database_mode, kubernetes, owner)
 		VALUES ($1, $2, $3, $4, $5, $6, now(), $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17)`,
 		a.ID, a.Name, a.Username, a.TargetHost, a.Protocol, string(a.RotationPolicy), a.ReconciliationAccountID, a.HostKey, a.RotationIntervalDays, a.ApprovalRequired, a.TLSCertificateSHA256, a.TargetDomain, sshAuthentication, a.DatabaseName, databaseMode, kubernetes, a.Owner)

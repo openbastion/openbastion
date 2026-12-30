@@ -246,6 +246,10 @@ func TestHelmChart_OpensTheFlowsOfTheCallersTablesAndNoOther(t *testing.T) {
 	for _, path := range files {
 		service := filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(path))))
 		want := callersOf(t, path, identities)
+		// ADR-0242: the Vault knows target-discovery already; the chart opens its flow with the service itself.
+		if i := slices.Index(want, "target-discovery"); i >= 0 && service == "password-vault" {
+			want = slices.Delete(want, i, i+1)
+		}
 		slices.Sort(want)
 		for _, caller := range want {
 			out[caller] = append(out[caller], service)

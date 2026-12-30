@@ -410,6 +410,8 @@ func (g *GatewayServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/sessions/", g.handleSessionRoute)
 	mux.HandleFunc("/vault/accounts", g.requireAuth(g.handleVaultAccountsCollection))
 	mux.HandleFunc("/vault/accounts/", g.requireAuth(g.handleVaultAccountItem))
+	mux.HandleFunc("/vault/target-declarations", g.requireAuth(g.handleTargetDeclarations))
+	mux.HandleFunc("/vault/target-declarations/{namespace}/{name}/{decision}", g.requireAuth(g.handleTargetDeclarationDecision))
 	mux.HandleFunc("/policies", g.requireAuth(g.handlePoliciesCollection))
 	mux.HandleFunc("/policies/explain", g.requireAuth(g.handleExplainPolicies))            // ADR-0225
 	mux.HandleFunc("/policies/simulate", g.requireAuth(g.handleSimulatePolicy))            // ADR-0225
@@ -2383,7 +2385,8 @@ func (g *GatewayServer) handleVaultAccountsCollection(w http.ResponseWriter, r *
 		g.forwardPassthrough(w, r, http.MethodGet, g.vaultURL+"/vault/v1/accounts?"+q.Encode())
 
 	case http.MethodPost:
-		body, ok := bodyWithIdentity(w, r, map[string]any{"actorRoles": id.Roles})
+		// The Vault writes the creation, and who asked for it, to the audit first (ADR-0242).
+		body, ok := bodyWithIdentity(w, r, map[string]any{"actorRoles": id.Roles, "actorId": id.UserID})
 		if !ok {
 			return
 		}
@@ -2916,6 +2919,7 @@ func (g *GatewayServer) handleVaultAccountItem(w http.ResponseWriter, r *http.Re
 		// handleVaultAccountsCollection — DELETE carries no body either.
 		q := make(neturl.Values)
 		q.Set("actorRoles", strings.Join(id.Roles, ","))
+		q.Set("actorId", id.UserID)
 		g.forwardPassthrough(w, r, http.MethodDelete, g.vaultURL+"/vault/v1/accounts/"+rest+"?"+q.Encode())
 
 	default:

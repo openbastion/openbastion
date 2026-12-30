@@ -61,22 +61,6 @@ func (s *VaultService) WithRotation(targets TargetChanger, audit AuditEmitter) *
 	return s
 }
 
-// OnboardAccountWithReconciliation onboards an account that names its reconciliation account.
-func (s *VaultService) OnboardAccountWithReconciliation(ctx context.Context, actorRoles []string, id, name, username, targetHost, protocol string, policy domain.RotationPolicy, initialSecret []byte, reconciliationID string) error {
-	if reconciliationID != "" {
-		if err := s.checkReconciliation(ctx, id, targetHost, reconciliationID); err != nil {
-			return err
-		}
-	}
-	if err := s.OnboardAccount(ctx, actorRoles, id, name, username, targetHost, protocol, policy, initialSecret); err != nil {
-		return err
-	}
-	if reconciliationID == "" {
-		return nil
-	}
-	return s.accounts.SetReconciliation(ctx, id, reconciliationID)
-}
-
 // SetReconciliationAccount names (or changes) the reconciliation account of accountID.
 func (s *VaultService) SetReconciliationAccount(ctx context.Context, actorRoles []string, accountID, reconciliationID string) error {
 	if err := s.requireAdminAccess(ctx, actorRoles, accountID, "vault:account:onboard"); err != nil {

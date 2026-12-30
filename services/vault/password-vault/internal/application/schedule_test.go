@@ -100,7 +100,7 @@ func TestRotateDue_RotatesWhatIsDue_AsTheSystem_AndOnlyThat(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := svc.DisableAccount(ctx, adminRoles, "off"); err != nil {
+	if err := svc.DisableAccount(ctx, "ann", adminRoles, "off"); err != nil {
 		t.Fatal(err)
 	}
 

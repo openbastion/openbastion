@@ -98,7 +98,8 @@ func TestSetCommandPolicyNeedsAnAuditAndALiveAccount(t *testing.T) {
 	kms, _ := infrastructure.NewLocalKMS()
 	unaudited := application.NewVaultService(store, store, store, kms, authz)
 	ctx := context.Background()
-	if err := onboardTest(unaudited, ctx, adminRoles, "shell", "s", "root", host, "ssh", domain.RotationManual, []byte("pw")); err != nil {
+	audited := application.NewVaultService(store, store, store, kms, authz).WithRotation(newFakeTarget(), &fakeAudit{})
+	if err := onboardTest(audited, ctx, adminRoles, "shell", "s", "root", host, "ssh", domain.RotationManual, []byte("pw")); err != nil {
 		t.Fatal(err)
 	}
 	policy := cmdpolicy.Policy{Rules: []cmdpolicy.Rule{{Command: "reboot", Outcome: cmdpolicy.Deny}}, Otherwise: cmdpolicy.Allow}
@@ -139,7 +140,7 @@ func TestTryCommandPolicyIsAuthorizedAndChangesNothing(t *testing.T) {
 		t.Fatalf("authorization checked %s %s", authz.lastResource, authz.lastAction)
 	}
 	authz.allowed, audit.down = true, false
-	if err := svc.DisableAccount(ctx, adminRoles, "shell"); err != nil {
+	if err := svc.DisableAccount(ctx, "ann", adminRoles, "shell"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.TryCommandPolicy(ctx, adminRoles, "shell", policy, []string{"ls"}); !errors.Is(err, domain.ErrNotFound) {
