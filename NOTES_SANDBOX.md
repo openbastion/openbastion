@@ -8715,3 +8715,9 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Migration 025** : deux colonnes, rejouable ; les comptes existants ne changent pas.
 - **Choix renversables et limites** : dans l'ADR. Non éprouvé : un vrai PostgreSQL 15.
 - **Reste** : création et suppression (b), raccord (c), écrans et guide (d).
+
+## 30 décembre 2026 — Un terminal de pod coupé dès son ouverture dit pourquoi (ADR-0238 a, correction)
+
+- **Trouvé par la CI** (`TestKubernetesTerminal_ACutByTheGatewayStillSaysWhy`, rouge par intermittence) : une session terminée pendant que la Gateway accusait l'ouverture du terminal fermait la connexion du navigateur sans raison. Rien ne passait de plus ; seule la cause manquait à l'opérateur.
+- **Corrigé** : l'accusé s'écrit sous le même délai que le relais, qui laisse au proxy le temps de donner sa raison.
+- **Mesuré**, sous `-race` et huit processus à la fois : 9 échecs sur 120 avant, 0 sur 120 après.
