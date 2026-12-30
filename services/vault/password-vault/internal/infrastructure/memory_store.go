@@ -24,6 +24,7 @@ type InMemoryStore struct {
 	accounts map[string]*domain.PrivilegedAccount
 	secrets  map[string][]*domain.SecretVersion // accountID -> versions, append-only order
 	scopes   map[string]*domain.ScopeGrant
+	made     map[string]*sessionAccount // by role
 }
 
 func NewInMemoryStore() *InMemoryStore {
@@ -31,6 +32,7 @@ func NewInMemoryStore() *InMemoryStore {
 		accounts: map[string]*domain.PrivilegedAccount{},
 		secrets:  map[string][]*domain.SecretVersion{},
 		scopes:   map[string]*domain.ScopeGrant{},
+		made:     map[string]*sessionAccount{},
 	}
 }
 

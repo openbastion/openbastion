@@ -18,6 +18,7 @@ type AlertNotifier interface {
 // names are pkg/mtls's (alerts_test.go holds them to it).
 var alertEmitters = map[string]string{
 	"vault.rotation_overdue":           "password-vault", // ADR-0041
+	"vault.database_account_stuck":     "password-vault", // ADR-0240
 	"session.reevaluation_unavailable": "session-broker", // ADR-0223
 	"auth.directory_resync_failed":     "authentication", // ADR-0229
 	ActionExportFailing:                selfEmitter,      // ADR-0227

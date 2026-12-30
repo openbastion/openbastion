@@ -8721,3 +8721,13 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Trouvé par la CI** (`TestKubernetesTerminal_ACutByTheGatewayStillSaysWhy`, rouge par intermittence) : une session terminée pendant que la Gateway accusait l'ouverture du terminal fermait la connexion du navigateur sans raison. Rien ne passait de plus ; seule la cause manquait à l'opérateur.
 - **Corrigé** : l'accusé s'écrit sous le même délai que le relais, qui laisse au proxy le temps de donner sa raison.
 - **Mesuré**, sous `-race` et huit processus à la fois : 9 échecs sur 120 avant, 0 sur 120 après.
+
+## 30 décembre 2026 — Le Vault crée le compte de la session, puis le supprime (ADR-0240 b)
+
+- **Livré**, incrément (b) : à l'échange du scope, le Vault crée sur la base un compte `ob_…` pour cette seule session ; à la fin, il coupe ses connexions, donne ses objets au profil, supprime le compte et vérifie son absence. Éteint par défaut. **Le Broker ne le demande pas encore** : un compte `per_session` n'ouvre toujours aucune session.
+- **Prouvé par processus réels sous mTLS et un vrai PostgreSQL 16** (`TestSessionAccounts_AcrossCrashesOfTheVault`) : Vault tué pendant la création, juste après, pendant la suppression et juste après ; cible coupée puis revenue ; fin jamais annoncée ; audit arrêté ; mot de passe changé par l'opérateur ; deux sessions isolées ; compte d'une autre installation signalé et laissé en place. Les mots de passe de session sont absents des journaux de la cible, du Vault et de l'audit, et de la base.
+- **Mesuré** : une ouverture attend son compte 28 ms en médiane, 33 ms au plus sur 20, tout sur la même machine.
+- **Mutations** : 30. Une avait d'abord survécu par manque d'un test, ajouté (le compte de session ne peut pas redonner le profil) ; toutes sont tuées.
+- **Migration 026** : la table `vault_session_accounts` et trois colonnes sur les scopes, rejouable. Contrat : deux champs ajoutés à `AuthorizeScope`. Nouvelle alerte : `vault.database_account_stuck`. Aucune dépendance nouvelle.
+- **Choix renversables et limites** : dans l'ADR.
+- **Reste** : raccord du Broker et du Database Proxy (c), écrans et guide (d).

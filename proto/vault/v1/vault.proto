@@ -48,6 +48,9 @@ message AuthorizeScopeRequest {
   string privileged_account_id = 3;
   string proxy_service_id = 4;     // identité mTLS du proxy autorisé à échanger ce scope
   google.protobuf.Timestamp expires_at = 5;
+  // Exigés pour un compte qui en crée un par session (ADR-0240) ; ignorés pour tout autre.
+  string operator_id = 6;          // à qui est la session
+  google.protobuf.Timestamp session_ends_at = 7; // quand elle finit : le compte créé ne lui survit pas
 }
 
 message AuthorizeScopeResponse {

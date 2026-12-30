@@ -16,6 +16,7 @@ import (
 )
 
 type fakeCreators struct {
+	application.SessionAccounts
 	err    error
 	asked  []application.CreatorTarget
 	secret string
@@ -53,7 +54,7 @@ func TestSetDatabasePerSession_AsksTheTarget_ThenTheAudit_ThenChanges(t *testing
 		t.Fatalf("a Vault that creates no account: %v", err)
 	}
 	creators := &fakeCreators{}
-	svc.WithPerSessionAccounts(creators)
+	svc.WithPerSessionAccounts(creators, store)
 	mysql := onboardDatabase(t, svc, func(in *application.OnboardInput) { in.ID, in.Name, in.Protocol = "my", "my", domain.ProtocolMySQL })
 	unpinned := databaseInput()
 	unpinned.ID, unpinned.Name = "unpinned", "unpinned"
@@ -144,7 +145,7 @@ func TestSetDatabasePerSession_AsksTheTarget_ThenTheAudit_ThenChanges(t *testing
 // ADR-0240 §6: the creator is given to nobody, under any record, nor through a scope of before.
 func TestCreator_IsNeverGiven(t *testing.T) {
 	svc, store, _, _ := pinnedService(t)
-	svc.WithPerSessionAccounts(&fakeCreators{})
+	svc.WithPerSessionAccounts(&fakeCreators{}, store)
 	ctx := context.Background()
 	id := onboardDatabase(t, svc, func(*application.OnboardInput) {})
 	record := func(account string, change func(*application.OnboardInput)) string {
