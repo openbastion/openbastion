@@ -89,6 +89,46 @@ Les variables ci-dessus déclarent **un** émetteur OIDC et **un** annuaire. Pou
 - **Les refus sont écrits à l'audit (ADR-0186)** : chaque retour refusé donne `auth.login_refused`, au mieux et dans le budget des refus, avec `reason` (`malformed_callback`, `unknown_attempt`, `expired_attempt`, `wrong_browser`, `wrong_application`, `provider_removed`, `exchange_refused`, `id_token_refused`, `no_role`). Le nom de la ressource est `oidc` tant que la tentative est inconnue, `oidc:<fournisseur>` ensuite, et le nom du compte pour une identité sans rôle. Ni code, ni `state`, ni jeton, ni réponse du fournisseur n'y figurent. Une rafale de retours forgés s'écrit sous `oidc` et partage un seul budget.
 - **Second facteur** : le code d'enrôlement d'un compte d'annuaire du fichier se donne pour son annuaire, `openbastion-cli mfa enrollment-code -authn … -directory alice -directory-id corp-ad` ([`second-factor.md`](second-factor.md)).
 
+## Un fournisseur SAML 2.0 (ADR-0243)
+
+Une entrée de la liste `saml` du fichier. **Les boutons de l'Admin UI et du User Portal ne sont pas encore livrés** (incrément c) : aujourd'hui, l'API fonctionne, les écrans ne la proposent pas.
+
+```json
+{"saml": [
+  {"id": "corp", "label": "Connexion Corp",
+   "entity_id": "https://idp.example/realms/corp", "sso_url": "https://idp.example/realms/corp/protocol/saml",
+   "certificate_file": "/etc/openbastion/corp-saml.pem",
+   "sp_entity_id": "https://bastion.example", "acs_url": "https://bastion.example/auth/saml/corp/acs",
+   "groups_attribute": "groups", "name_attribute": "displayName",
+   "role_map_file": "/etc/openbastion/corp-roles.json", "user_portal": true}
+]}
+```
+
+| Champ | Ce qu'il dit |
+|---|---|
+| `entity_id`, `sso_url` | Le nom du fournisseur, exactement, et l'adresse où envoyer le navigateur (`https`) |
+| `certificate_file` | Son certificat de signature, un seul, en PEM. Ni son groupe ni les autres ne doivent pouvoir écrire le fichier : qui l'écrit peut signer pour n'importe qui |
+| `next_certificate_file` | Facultatif : le certificat suivant, accepté dès maintenant |
+| `sp_entity_id` | Le nom d'OpenBastion chez le fournisseur (son « audience ») |
+| `acs_url` | L'adresse de la Gateway suivie de `/auth/saml/<id>/acs`, à déclarer chez le fournisseur |
+| `subject_attribute` | L'attribut qui identifie une personne pour toujours. Absent : le `NameID`, qui doit alors être **persistant** |
+| `groups_attribute`, `role_map_file` | L'attribut qui porte les groupes, et la table qui en fait des rôles |
+| `name_attribute` | Facultatif : le nom affiché |
+| `user_portal` | Offre aussi ce fournisseur au User Portal |
+| `previous_entity_id` | Déclare un changement d'`entity_id`, comme `previous_issuer` pour OIDC ([ci-dessous](#chaque-fournisseur-oidc-garde-son-émetteur-adr-0078)) |
+
+**À régler chez le fournisseur** : signer **l'assertion** (la signature de la réponse seule ne suffit pas), en RSA ou ECDSA avec SHA-256 ou mieux ; ne pas la chiffrer ; répondre par `POST`. La demande d'OpenBastion n'est pas signée.
+
+- **La connexion commence toujours chez OpenBastion.** Une tuile qui part du portail du fournisseur est refusée.
+- **Une adresse e-mail, un nom ou un UPN n'identifie pas un compte** : ils changent de main. Ces attributs, et tout `NameID` non persistant, sont refusés.
+- **Renouveler le certificat** : mettez le nouveau dans `next_certificate_file` et redémarrez, changez-le chez le fournisseur, puis remplacez l'ancien. Le journal prévient au démarrage quand le dernier certificat finit dans moins de 30 jours. Un certificat fini ne bloque pas le démarrage, mais toutes ses connexions sont refusées.
+- **Les comptes** s'appellent `saml:<id>:<identifiant>`. Comme avec OIDC, le second facteur est celui du fournisseur, et un compte désactivé ici reste refusé.
+- **Une connexion compte trois fois** dans le budget de connexion par adresse (départ, réponse, fin).
+- **Les refus à l'audit** : `auth.login_refused`, avec les raisons d'OIDC et `response_malformed`, `signature_refused`, `certificate_expired`, `assertion_refused`, `provider_refused`. Le détail, sans un mot de la réponse, est dans le journal du service.
+- **Orienter par domaine** (ci-dessous) ne vaut pas encore pour SAML.
+
+Essayé avec Keycloak 26.5 seulement. Chez Keycloak, le client a `Name ID format` à `persistent` avec `Force name ID format`, `Sign assertions` allumé, `Client signature required` éteint, et un mapper `Group list` nommé `groups`, sans chemin complet.
+
 ## Un annuaire est relu entre deux connexions (ADR-0229)
 
 Chaque annuaire est relu toutes les 15 minutes, par `entryUUID` ou `objectGUID` et avec le compte de service. Ce que cela change pour un compte est dans [`user-accounts.md`](user-accounts.md). Ce que cela demande à l'annuaire :

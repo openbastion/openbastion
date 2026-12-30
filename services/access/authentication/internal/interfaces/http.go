@@ -62,6 +62,11 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/auth/v1/oidc/start", s.handleOIDCStart)
 	mux.HandleFunc("/auth/v1/discover", s.handleDiscover) // ADR-0180
 	mux.HandleFunc("/auth/v1/oidc/callback", s.handleOIDCCallback)
+	// ADR-0243, in saml_http.go.
+	mux.HandleFunc("GET /auth/v1/saml", s.handleSAMLInfo)
+	mux.HandleFunc("POST /auth/v1/saml/start", s.handleSAMLStart)
+	mux.HandleFunc("POST /auth/v1/saml/response", s.handleSAMLResponse)
+	mux.HandleFunc("POST /auth/v1/saml/finish", s.handleSAMLFinish)
 	mux.HandleFunc("/auth/v1/ldap", s.handleLDAPInfo)
 	mux.HandleFunc("/auth/v1/ldap/login", s.handleLDAPLogin)
 	mux.HandleFunc("/auth/v1/mfa/verify", s.handleMFAVerify)

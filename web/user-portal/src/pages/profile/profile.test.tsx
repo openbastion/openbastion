@@ -330,7 +330,7 @@ describe("validProfile", () => {
   const cases: Record<string, unknown> = {
     "another user": profile({ id: "u_bob" }),
     "an extra field": profile({ passwordHash: "x" }),
-    "an odd source": profile({ identitySource: "saml" }),
+    "an odd source": profile({ identitySource: "kerberos" }),
     "an empty username": profile({ username: "" }),
     "an empty role": profile({ roles: [""] }),
     "roles not a list": profile({ roles: "dba" }),

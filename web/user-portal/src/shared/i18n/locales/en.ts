@@ -567,6 +567,7 @@ export const en: Record<string, string> = {
   "Source de l'identité": "Identity source",
   "Compte local (mot de passe OpenBastion)": "Local account (OpenBastion password)",
   "Fournisseur d'identité (OIDC)": "Identity provider (OIDC)",
+  "Fournisseur d'identité (SAML)": "Identity provider (SAML)",
   "Annuaire (LDAP ou Active Directory)": "Directory (LDAP or Active Directory)",
   "Configurée": "Configured",
   "Non configurée": "Not configured",

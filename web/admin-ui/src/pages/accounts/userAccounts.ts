@@ -10,7 +10,7 @@ export interface UserAccount {
   id: string;
   username: string;
   displayName: string;
-  identitySource: "local" | "oidc" | "ldap";
+  identitySource: "local" | "oidc" | "saml" | "ldap";
   identityProvider?: string;
   roles: string[];
   state: UserState;
@@ -32,7 +32,7 @@ const fields = (v: unknown) => (v && typeof v === "object" ? v : {}) as Record<s
 export function validUser(value: unknown): value is UserAccount {
   const u = fields(value);
   return isText(u.id) && isText(u.username) && isText(u.revision) && typeof u.displayName === "string" &&
-    ["local", "oidc", "ldap"].includes(u.identitySource as string) &&
+    ["local", "oidc", "saml", "ldap"].includes(u.identitySource as string) &&
     (u.identityProvider === undefined || typeof u.identityProvider === "string") &&
     Array.isArray(u.roles) && u.roles.every(isText) &&
     userStates.includes(u.state as UserState) && (u.disabledAt === undefined || isTime(u.disabledAt));

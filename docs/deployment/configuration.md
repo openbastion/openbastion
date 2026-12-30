@@ -323,6 +323,10 @@ L'Authentication Service peut laisser un annuaire vérifier le mot de passe de s
 
 `IDENTITY_PROVIDERS_FILE` déclare plusieurs émetteurs OIDC et plusieurs annuaires à la fois, à la place des variables `OIDC_*` et `LDAP_*` (les deux ensemble : refus de démarrer). Le fichier, vérifié en entier, ne contient aucun secret mais ne doit être modifiable que par son propriétaire. Son format, la reprise des comptes existants et les refus sont décrits dans [`identity-providers.md`](../administration/identity-providers.md#plusieurs-fournisseurs-à-la-fois-adr-0076).
 
+## Fournisseur SAML 2.0 (ADR-0243)
+
+La liste `saml` de `IDENTITY_PROVIDERS_FILE`. Aucune nouvelle variable. Chaque entrée nomme un fichier de certificat (`certificate_file`). **Le chart Helm ne monte pas encore les fichiers que nomme `IDENTITY_PROVIDERS_FILE`** : ni ce certificat, ni la table des rôles d'une entrée, ni un `client_secret_file`. L'Authentication Service n'appelle jamais le fournisseur ; seul le navigateur doit le joindre. Voir [`identity-providers.md`](../administration/identity-providers.md#un-fournisseur-saml-20-adr-0243).
+
 ## Microsoft Entra ID (ADR-0079)
 
 Une entrée `oidc` de `IDENTITY_PROVIDERS_FILE` de profil `entra` (`"profile": "entra"`, `"tenant_id": "<GUID>"`) est liée à un seul tenant : son émetteur doit être exactement `https://login.microsoftonline.com/<tenant_id>/v2.0`, et chaque jeton doit porter ce tenant (`tid`). Aucune nouvelle variable. L'Authentication Service doit joindre `login.microsoftonline.com` en HTTPS (par `HTTPS_PROXY` si la sortie passe par un proxy). Voir [`identity-providers.md`](../administration/identity-providers.md#microsoft-entra-id-adr-0079).

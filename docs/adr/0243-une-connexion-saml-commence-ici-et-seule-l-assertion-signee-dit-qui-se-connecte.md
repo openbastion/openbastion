@@ -75,3 +75,12 @@ Invariants touchés : l'identité qui décide est celle que le service vérifie 
 | Les deux dépendances de la règle 12 ? | oui |
 | Refuser la connexion lancée depuis le portail du fournisseur ? | oui |
 | Lier aussi le retour OIDC au navigateur, en premier incrément ? | oui |
+
+**Livré (b), le 30 décembre 2026.** Choix pris en l'écrivant, tous renversables :
+
+- L'adresse `acs_url` doit finir par `/auth/saml/<id>/acs` : une erreur de recopie arrête le démarrage au lieu d'échouer à la première connexion.
+- Un certificat déjà expiré n'arrête pas le démarrage, ce qui fermerait la porte à tous les autres comptes ; ses connexions sont refusées et le journal le dit.
+- Une assertion chiffrée est refusée, une demande n'est pas signée, et `RelayState` est ignoré.
+- Un attribut écrit plusieurs fois apporte toutes ses valeurs (Keycloak écrit `Role` une fois par rôle) ; l'identifiant, lui, doit être unique.
+- Les signatures ECDSA au format de la norme (r et s côte à côte) sont converties : la bibliothèque ne sait lire que le format de Go.
+- L'orientation par domaine (ADR-0180) ne couvre pas SAML.

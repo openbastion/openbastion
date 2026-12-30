@@ -400,6 +400,7 @@ func (s *AuthenticationService) FinishOIDCBound(ctx context.Context, code, state
 // what is known. Before the attempt is found nothing is: the name is "oidc", whatever the callback
 // claimed, so that forged callbacks share one refusal budget and choose no name in the chain.
 type oidcRefusal struct {
+	source                                             string // "saml" for its logins (ADR-0243); empty, "oidc"
 	reason, provider, application, callbackApplication string
 	name                                               string // the identity's account name, once the provider vouched for it
 }
@@ -409,14 +410,18 @@ func (r oidcRefusal) because(reason string) oidcRefusal { r.reason = reason; ret
 // oidcRefused writes a refused federated login, at best and within the refusal budget, like any
 // refused login (ADR-0064 §5): the answer does not depend on it.
 func (s *AuthenticationService) oidcRefused(ctx context.Context, r oidcRefusal) {
+	source := r.source
+	if source == "" {
+		source = domain.SourceOIDC
+	}
 	name := r.name
 	if name == "" {
-		name = domain.SourceOIDC
+		name = source
 		if r.provider != "" {
 			name += ":" + r.provider
 		}
 	}
-	details := map[string]string{"identity_source": domain.SourceOIDC, "reason": r.reason}
+	details := map[string]string{"identity_source": source, "reason": r.reason}
 	if r.provider != "" {
 		details["identity_provider"] = r.provider
 	}

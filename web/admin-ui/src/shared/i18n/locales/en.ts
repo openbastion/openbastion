@@ -1142,7 +1142,7 @@ export default {
     filters: { aria: "Find a user", text: "Name", state: "State", anyState: "All states", submit: "Search" },
     columns: { user: "User", source: "Source", roles: "Roles", state: "State", actions: "Actions" },
     states: { active: "active", pending: "to activate", disabled: "disabled" },
-    sources: { local: "local", oidc: "OIDC", ldap: "directory" },
+    sources: { local: "local", oidc: "OIDC", saml: "SAML", ldap: "directory" },
     detail: {
       description: "This account signs in to OpenBastion.",
       displayName: "Display name",

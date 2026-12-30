@@ -8885,3 +8885,14 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : le secret est en `sessionStorage`, la seule mémoire qui survive au passage chez le fournisseur sans être partagée entre onglets ; l'API reste ouverte aux clients sans page, qui ne donnent pas d'empreinte.
 - **Limite** : ouvrir le retour dans un autre onglet, ou recharger la page de retour, oblige à recommencer.
 - **Non joué** : le User Portal dans un vrai navigateur (ses tests couvrent la page).
+
+## 30 décembre 2026 — Connexion SAML dans l'Authentication Service et la Gateway (ADR-0243 b)
+
+- **Livré** : la liste `saml` d'`IDENTITY_PROVIDERS_FILE`, la vérification de la réponse, quatre routes publiques, la migration `026`, le guide. Éteint par défaut. **Pas encore de bouton** dans les écrans : c'est (c).
+- **Prouvé avec un vrai Keycloak 26.5** et PostgreSQL 16 : les deux applications, un seul compte, puis la même réponse modifiée, envoyée à un autre fournisseur, rejouée, ou finie dans un autre onglet. Les huit formes connues d'enveloppement de signature, le commentaire dans le `NameID`, la DTD, le certificat glissé dans la réponse et SHA-1 sont refusés en test unitaire.
+- **Contre-épreuves** : 61, toutes détectées. Sept avaient d'abord survécu : changer un algorithme dans un document signé casse déjà la signature, donc nos listes n'étaient pas prouvées. Le test signe maintenant vraiment sous chaque forme refusée.
+- **Fuzzing** : `FuzzSAMLResponse`, 270 277 essais en 20 s ici, 30 s en CI. Son premier jet n'en faisait que 12 : chaque processus tirait sa propre clé.
+- **Trouvé en relisant, confirmé avec Keycloak** : il écrit l'attribut `Role` une fois par rôle, et le premier jet refusait tout attribut répété. Aucun utilisateur ayant plusieurs rôles n'aurait pu se connecter.
+- **Dépendances nouvelles**, dans le seul module `authentication` : `goxmldsig` 1.6.2, `etree` 1.8.1, et `clockwork` 0.5.0 qu'elles tirent.
+- **Choix renversables** : voir la fin d'ADR-0243.
+- **Non joué** : Entra ID et ADFS ; l'ECDSA avec un vrai fournisseur ; une installation Compose ou Helm avec SAML.

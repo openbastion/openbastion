@@ -31,6 +31,11 @@ func CallerRules() []mtls.Rule {
 		{Method: http.MethodPost, Path: "/auth/v1/oidc/start", Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPost, Path: "/auth/v1/discover", Callers: []string{mtls.APIGateway}}, // ADR-0180
 		{Method: http.MethodPost, Path: "/auth/v1/oidc/callback", Callers: []string{mtls.APIGateway}},
+		// Login with a SAML provider (ADR-0243): the Gateway forwards every step.
+		{Method: http.MethodGet, Path: "/auth/v1/saml", Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodPost, Path: "/auth/v1/saml/start", Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodPost, Path: "/auth/v1/saml/response", Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodPost, Path: "/auth/v1/saml/finish", Callers: []string{mtls.APIGateway}},
 		// Directory login (ADR-0061): the Gateway forwards it, and asks whether it is on.
 		{Method: http.MethodGet, Path: "/auth/v1/ldap", Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPost, Path: "/auth/v1/ldap/login", Callers: []string{mtls.APIGateway}},

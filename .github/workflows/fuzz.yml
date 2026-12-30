@@ -24,6 +24,8 @@ on:
       - services/proxy/database-proxy/internal/tdswire/**
       - services/proxy/database-proxy/internal/engine/**
       - services/proxy/kubernetes-proxy/internal/cluster/**
+      - services/access/authentication/internal/infrastructure/saml*
+      - services/access/authentication/go.mod
       - .github/workflows/fuzz.yml
 permissions:
   contents: read
@@ -41,7 +43,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [./pkg/rdp, ./pkg/vnc, ./pkg/screenstream, ./pkg/cmdpolicy/judge, ./pkg/workbench, ./pkg/pgclient, ./pkg/pgclient/pgwire, ./services/proxy/database-proxy/internal/respwire, ./services/proxy/database-proxy/internal/mysqlclient, ./services/proxy/database-proxy/internal/mywire, ./services/proxy/database-proxy/internal/redisclient, ./services/proxy/database-proxy/internal/mongoclient, ./services/proxy/database-proxy/internal/mongowire, ./services/proxy/database-proxy/internal/tdsclient, ./services/proxy/database-proxy/internal/tdswire, ./services/proxy/database-proxy/internal/engine, ./services/proxy/kubernetes-proxy/internal/cluster]
+        package: [./pkg/rdp, ./pkg/vnc, ./pkg/screenstream, ./pkg/cmdpolicy/judge, ./pkg/workbench, ./pkg/pgclient, ./pkg/pgclient/pgwire, ./services/proxy/database-proxy/internal/respwire, ./services/proxy/database-proxy/internal/mysqlclient, ./services/proxy/database-proxy/internal/mywire, ./services/proxy/database-proxy/internal/redisclient, ./services/proxy/database-proxy/internal/mongoclient, ./services/proxy/database-proxy/internal/mongowire, ./services/proxy/database-proxy/internal/tdsclient, ./services/proxy/database-proxy/internal/tdswire, ./services/proxy/database-proxy/internal/engine, ./services/proxy/kubernetes-proxy/internal/cluster, ./services/access/authentication/internal/infrastructure]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -54,3 +54,5 @@ ADR-0169 §6 notait la difficulté : un refus avant toute identité n'a pas de n
 - **Rendre ces refus fail-closed** : refuser un refus ne protège rien (ADR-0064) ; écarté.
 
 **Complété le 30 décembre 2026 par ADR-0243** : une raison de plus, `wrong_browser`, pour un retour qui n'apporte pas le secret de l'onglet qui a commencé la connexion.
+
+**Complété le 30 décembre 2026 par ADR-0243 (b)** : les mêmes règles pour SAML, sous la source `saml`, avec cinq raisons de plus : `response_malformed`, `signature_refused`, `certificate_expired`, `assertion_refused`, `provider_refused`.

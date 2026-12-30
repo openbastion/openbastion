@@ -142,7 +142,7 @@ func myProfileOf(data []byte, userID string) (*MyProfileJSON, int) {
 		return nil, http.StatusServiceUnavailable
 	}
 	switch in.IdentitySource {
-	case "local", "oidc", "ldap":
+	case "local", "oidc", "saml", "ldap":
 	default:
 		return nil, http.StatusServiceUnavailable
 	}
