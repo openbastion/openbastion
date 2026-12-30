@@ -1,0 +1,91 @@
+package integration_test
+
+// The example of docs/deployment/kubernetes.md §4: the Traefik that k3s installs, before the Gateway. The two
+// files of deploy/helm/examples are applied as they are given.
+
+import (
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+var traefikImages = []string{"rancher/klipper-helm:v0.9.10-build20251111", "rancher/klipper-lb:v0.4.13", "rancher/mirrored-library-traefik:3.5.1"}
+
+func TestHelmIngress_TraefikStandsBeforeTheGateway(t *testing.T) {
+	l := startHelmLab(t, 1, traefikImages...)
+	l.gateway = "https://bastion.example.com"
+	examples := filepath.Join(repoRoot(t), "deploy/helm/examples")
+
+	leaf := l.leaf(t, l.public, "gateway", nil, "bastion.example.com")
+	l.apply(t, object{"apiVersion": "v1", "kind": "ConfigMap", "metadata": object{"name": "gateway-ca", "namespace": helmNamespace}, "data": object{"ca.crt": string(l.public.CertPEM())}},
+		object{"apiVersion": "v1", "kind": "Secret", "type": "kubernetes.io/tls", "metadata": object{"name": "bastion-tls", "namespace": helmNamespace},
+			"stringData": object{"tls.crt": string(leaf.CertPEM), "tls.key": string(leaf.KeyPEM)}})
+	waitUntil(t, 3*time.Minute, "k3s to have its Traefik", func() bool {
+		out, _ := l.try("", l.kubectl, "-n", "kube-system", "get", "deployment", "traefik", "-o", "jsonpath={.status.readyReplicas}")
+		return out == "1"
+	})
+	if out, err := l.try("", l.kubectl, "apply", "-f", filepath.Join(examples, "traefik.yaml")); err != nil {
+		t.Fatalf("traefik.yaml: %v\n%s", err, out)
+	}
+	raw, err := os.ReadFile(filepath.Join(examples, "traefik-values.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var example object
+	if err := yaml.Unmarshal(raw, &example); err != nil {
+		t.Fatal(err)
+	}
+	screens, onboardScreen := l.withScreens(t)
+	l.install(t, "install", l.values(1, screens, object{"gateway": object{"service": object{"type": "ClusterIP"}}}, example))
+	waitUntil(t, 2*time.Minute, "Traefik to keep the clients' addresses", func() bool {
+		out, _ := l.try("", l.kubectl, "-n", "kube-system", "get", "service", "traefik", "-o", "jsonpath={.spec.externalTrafficPolicy}")
+		return out == "Local"
+	})
+	j := l.begin(t)
+
+	t.Run("a session and a screen", func(t *testing.T) {
+		id, _, sh := l.open(t, j)
+		if err := sh.answers("whoami"); err != nil {
+			t.Fatal(err)
+		}
+		l.commandsOf(t, j, id, "whoami")
+		onboardScreen(j)
+		if err := l.tryScreen(j); err != nil { // its frames come over a WebSocket
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("nothing but Traefik reaches the Gateway", func(t *testing.T) {
+		l.probePod(t, "default", "outsider", object{})
+		l.probePod(t, "kube-system", "neighbour", object{})
+		gateway := l.podIP(t, "api-gateway") + ":8443"
+		for _, pod := range [][2]string{{"default", "outsider"}, {"kube-system", "neighbour"}} {
+			if !l.reaches(pod[0], pod[1], l.ip(labTarget)+":2022") {
+				t.Fatalf("%s reaches nothing: this proves nothing", pod[1])
+			}
+			if l.reaches(pod[0], pod[1], gateway) {
+				t.Errorf("%s reaches the Gateway", pod[1])
+			}
+		}
+	})
+
+	// Each client has a budget of its own, whatever it says of its address (ADR-0015).
+	t.Run("the Gateway knows the address of each client", func(t *testing.T) {
+		c := l.network + "-redis"
+		l.docker(t, "exec", "-u", "0", c, "sh", "-c", "echo '"+l.ip(10)+" bastion.example.com' >> /etc/hosts")
+		attempts := l.docker(t, "exec", c, "sh", "-c", fmt.Sprintf(`for i in $(seq 30); do wget -q -O /dev/null --no-check-certificate --header 'Content-Type: application/json' --header "X-Forwarded-For: 203.0.113.$i" \
+			--post-data '{"username":"nobody-'$i'","password":"wrong"}' %s/auth/login 2>&1; done; true`, l.gateway))
+		if !strings.Contains(attempts, " 401") || !strings.Contains(attempts, " 429") {
+			t.Fatalf("the other client did not spend its budget:\n%s", attempts)
+		}
+		if _, status := gatewayLogin(t, j.gateway, "operator", "op-password-123"); status != http.StatusOK {
+			t.Errorf("its budget was this client's too: %d", status)
+		}
+	})
+}

@@ -18,6 +18,8 @@ jobs:
         include:
           - name: refusals, network rules, one instance of each on k3s
             tests: "^TestHelmChart|^TestHelm_OneInstance"
+          - name: behind the Traefik of k3s
+            tests: "^TestHelmIngress"
           - name: every failure on three nodes, two instances of each
             tests: "^TestHelm_EveryFailure"
     steps:
