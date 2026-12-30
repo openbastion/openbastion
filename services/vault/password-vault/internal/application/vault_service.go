@@ -10,7 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/openbastion/openbastion/pkg/accesscontext"
 	"github.com/openbastion/openbastion/pkg/hostkey/sshcert"
@@ -71,6 +74,9 @@ type VaultService struct {
 	window     RotationWindow
 	alertAfter int
 
+	// discovery is what may be declared from Kubernetes (ADR-0242); zero: nothing.
+	discovery TargetDiscovery
+
 	// sshAuthority signs the certificates of the accounts that open with one (ADR-0226); nil: none can.
 	sshAuthority *SSHAuthority
 }
@@ -97,29 +103,14 @@ func (s *VaultService) requireAdminAccess(ctx context.Context, actorRoles []stri
 	return nil
 }
 
-func (s *VaultService) OnboardAccount(ctx context.Context, actorRoles []string, id, name, username, targetHost, protocol string, policy domain.RotationPolicy, initialSecret []byte) error {
-	return s.onboard(ctx, actorRoles, &domain.PrivilegedAccount{
-		ID: id, Name: name, Username: username, TargetHost: targetHost, Protocol: protocol, RotationPolicy: policy,
-	}, initialSecret)
-}
+// ErrBadAccountID: what no audit event could name.
+var ErrBadAccountID = errors.New("the identifier of an account is 1 to 256 bytes, without control characters")
 
-// onboard writes the account — every field of it in one write — then its first secret.
-func (s *VaultService) onboard(ctx context.Context, actorRoles []string, account *domain.PrivilegedAccount, initialSecret []byte) error {
-	id := account.ID
-	if err := s.requireAdminAccess(ctx, actorRoles, id, "vault:account:onboard"); err != nil {
-		return err
+func checkAccountID(id string) error {
+	if id == "" || len(id) > 256 || !utf8.ValidString(id) || strings.ContainsFunc(id, unicode.IsControl) {
+		return ErrBadAccountID
 	}
-	if err := s.accounts.Create(ctx, account); err != nil {
-		return err
-	}
-	if account.SSHAuthentication == domain.SSHCertificate {
-		return nil // no secret to store (ADR-0226)
-	}
-	// A freshly created account has no prior secret version by
-	// construction — version 1, always, no lookup needed (unlike Rotate
-	// below, which must compute this before it changes the very state
-	// the lookup would otherwise see).
-	return s.storeVersion(ctx, id, initialSecret, 1)
+	return nil
 }
 
 // GetAccount returns domain.ErrNotFound for a disabled account exactly as
@@ -190,12 +181,19 @@ func ClampPage(page, pageSize int) (int, int) {
 // if the account is unknown or already disabled, matching Rotate's
 // existing not-found semantics (checked via Get, which itself now
 // excludes disabled accounts — see GetAccount above).
-func (s *VaultService) DisableAccount(ctx context.Context, actorRoles []string, id string) error {
+// The audit has it before it is done (ADR-0242).
+func (s *VaultService) DisableAccount(ctx context.Context, actorID string, actorRoles []string, id string) error {
 	if err := s.requireAdminAccess(ctx, actorRoles, id, "vault:account:delete"); err != nil {
 		return err
 	}
 	if _, err := s.GetAccount(ctx, id); err != nil {
 		return err
+	}
+	if s.audit == nil {
+		return ErrAuditUnavailable
+	}
+	if err := s.audit.EmitEvent(ctx, actorID, "vault.account_withdrawn", "account", id, true); err != nil {
+		return fmt.Errorf("%w (the account was not withdrawn): %w", ErrAuditUnavailable, err)
 	}
 	return s.accounts.Disable(ctx, id)
 }

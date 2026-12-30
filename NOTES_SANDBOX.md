@@ -8824,3 +8824,12 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Non joué** : cert-manager lui-même (images inaccessibles d'ici ; les certificats demandés sont comparés à ceux attendus), un vrai contrôleur d'entrée, un autre réseau que celui de k3s, l'arrêt progressif d'une session RDP.
 - **À décider un jour** : une commande tapée juste après la perte d'un nœud peut couper la session d'un autre nœud, le temps d'une connexion au Command Recorder mort.
 - **ADR-0241 complet.** GAP-011 est refermé pour k3s.
+
+## 30 décembre 2026 — Une cible déclarée est une proposition qu'on adopte (ADR-0242 a)
+
+- **Livré** : propositions et adoption au Vault, routes de la Gateway, onglet « Cibles déclarées » de l'Admin UI, et `vault.account_created` / `vault.account_withdrawn` écrits avant toute création ou tout retrait de compte.
+- **Rien ne lit encore le cluster** : `target-discovery` et le chart sont l'incrément (b). Aucun espace n'est autorisé par défaut.
+- **Prouvé** sur de vrais processus sous mTLS et PostgreSQL 16. 25 contre-épreuves, toutes détectées ; deux avaient d'abord survécu.
+- **Change pour l'existant** : sans Audit Service, créer ou retirer un compte répond `503`. Les tests d'intégration qui démarraient un Vault sans audit reçoivent un puits (`withAuditSink`).
+- **Choix renversables** : voir la fin d'ADR-0242.
+- **Non joué** : l'écran relié à un vrai cluster ; les parcours Docker Compose et Helm n'ont pas été rejoués ici.

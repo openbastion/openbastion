@@ -13,16 +13,17 @@ const MaxOwnerLength = 128
 // ErrBadOwner: the owner is too long, holds a character that does not print, or blanks around it.
 var ErrBadOwner = errors.New("the owner of an account is at most 128 printable characters, without blanks around")
 
-// CheckOwner refuses what a screen or a log could not show as one line of plain text: a control
-// character, or one that reorders or hides its neighbours. Empty: nobody is named.
+// CheckOwner refuses what is not a line of text. Empty: nobody is named.
 func CheckOwner(owner string) error {
-	if !utf8.ValidString(owner) || utf8.RuneCountInString(owner) > MaxOwnerLength || owner != strings.TrimSpace(owner) {
+	if !IsLine(owner, MaxOwnerLength) {
 		return ErrBadOwner
 	}
-	for _, r := range owner {
-		if !unicode.IsPrint(r) {
-			return ErrBadOwner
-		}
-	}
 	return nil
+}
+
+// IsLine says whether s is one line of plain text, of at most max characters and without blanks around:
+// no control character, nor one that reorders or hides its neighbours on a screen or in a log.
+func IsLine(s string, max int) bool {
+	return utf8.ValidString(s) && utf8.RuneCountInString(s) <= max && s == strings.TrimSpace(s) &&
+		!strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) })
 }

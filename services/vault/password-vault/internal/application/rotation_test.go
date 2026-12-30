@@ -86,7 +86,8 @@ func TestRotate_WithoutAReconciliationAccountIsRefused_AndNothingChanges(t *test
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
-	if err := svc.OnboardAccountWithReconciliation(ctx, adminRoles, "x2", "x", "x", host, "ssh", domain.RotationManual, []byte("x"), "elsewhere"); !errors.Is(err, application.ErrNoReconciliation) {
+	if err := svc.OnboardPinned(ctx, adminRoles, application.OnboardInput{ID: "x2", Name: "x", Username: "x", TargetHost: host, Protocol: "ssh", HostKey: testHostKey,
+		Policy: domain.RotationManual, InitialSecret: []byte("x"), ReconciliationAccountID: "elsewhere"}); !errors.Is(err, application.ErrNoReconciliation) {
 		t.Fatalf("onboarding with a reconciliation of another target: %v", err)
 	}
 	if _, err := svc.GetAccount(ctx, "x2"); err == nil {

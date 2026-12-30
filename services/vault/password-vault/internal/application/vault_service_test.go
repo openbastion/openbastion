@@ -420,7 +420,7 @@ func TestListAccounts_ExcludesDisabledAccounts(t *testing.T) {
 	ctx := context.Background()
 	_ = onboardTest(svc, ctx, adminRoles, "acc1", "target1", "root", "10.0.0.1:22", "ssh", domain.RotationManual, []byte("s1"))
 	_ = onboardTest(svc, ctx, adminRoles, "acc2", "target2", "root", "10.0.0.2:22", "ssh", domain.RotationManual, []byte("s2"))
-	if err := svc.DisableAccount(ctx, adminRoles, "acc2"); err != nil {
+	if err := svc.DisableAccount(ctx, "ann", adminRoles, "acc2"); err != nil {
 		t.Fatalf("DisableAccount: %v", err)
 	}
 
@@ -479,7 +479,7 @@ func TestDisableAccount_GetAccountThenReturns404(t *testing.T) {
 	svc := newTestService(t)
 	ctx := context.Background()
 	_ = onboardTest(svc, ctx, adminRoles, "acc1", "target", "root", "10.0.0.1:22", "ssh", domain.RotationManual, []byte("s3cret"))
-	if err := svc.DisableAccount(ctx, adminRoles, "acc1"); err != nil {
+	if err := svc.DisableAccount(ctx, "ann", adminRoles, "acc1"); err != nil {
 		t.Fatalf("DisableAccount: %v", err)
 	}
 	if _, err := svc.GetAccount(ctx, "acc1"); !errors.Is(err, domain.ErrNotFound) {
@@ -489,7 +489,7 @@ func TestDisableAccount_GetAccountThenReturns404(t *testing.T) {
 
 func TestDisableAccount_FailsForUnknownAccount(t *testing.T) {
 	svc := newTestService(t)
-	if err := svc.DisableAccount(context.Background(), adminRoles, "does-not-exist"); err == nil {
+	if err := svc.DisableAccount(context.Background(), "ann", adminRoles, "does-not-exist"); err == nil {
 		t.Fatal("expected DisableAccount to fail for an unknown account id")
 	}
 }
@@ -505,7 +505,7 @@ func TestDisableAccount_DeniedWithoutAuthorization(t *testing.T) {
 	}
 	restrictive := &fakeAuthz{allowed: false, reason: "role lost admin rights"}
 	svc2 := application.NewVaultService(store, store, store, kms, restrictive).WithRotation(newFakeTarget(), &fakeAudit{})
-	if err := svc2.DisableAccount(ctx, []string{"someone-without-rights"}, "acc1"); err == nil {
+	if err := svc2.DisableAccount(ctx, "ann", []string{"someone-without-rights"}, "acc1"); err == nil {
 		t.Fatal("expected DisableAccount to be denied without a matching authorization policy")
 	}
 	if restrictive.lastAction != "vault:account:delete" {
@@ -535,7 +535,7 @@ func TestDisableAccount_BlocksRotate(t *testing.T) {
 		t.Fatalf("OnboardAccount: %v", err)
 	}
 	reconcilable(t, svc, "acc1")
-	if err := svc.DisableAccount(ctx, adminRoles, "acc1"); err != nil {
+	if err := svc.DisableAccount(ctx, "ann", adminRoles, "acc1"); err != nil {
 		t.Fatalf("DisableAccount: %v", err)
 	}
 
@@ -569,7 +569,7 @@ func TestDisableAccount_BlocksAuthorizeScope(t *testing.T) {
 	svc := newTestService(t)
 	ctx := context.Background()
 	_ = onboardTest(svc, ctx, adminRoles, "acc1", "target", "root", "10.0.0.1:22", "ssh", domain.RotationManual, []byte("s3cret"))
-	if err := svc.DisableAccount(ctx, adminRoles, "acc1"); err != nil {
+	if err := svc.DisableAccount(ctx, "ann", adminRoles, "acc1"); err != nil {
 		t.Fatalf("DisableAccount: %v", err)
 	}
 	if _, _, err := svc.AuthorizeScope(ctx, "session1", "acc1", "ssh-proxy", time.Minute); !errors.Is(err, domain.ErrNotFound) {

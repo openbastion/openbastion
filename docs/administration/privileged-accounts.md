@@ -48,6 +48,31 @@ Réservé aux administrateurs du compte, et écrit dans l'audit avant d'avoir li
 
 **Mise à jour vers ADR-0039** : les comptes enregistrés avant n'ont pas de clé. La migration `003_host_key.sql` les laisse vides, et ils n'ouvrent **aucune session** et ne sont **pas renouvelés** tant que vous ne les avez pas épinglés (`PUT …/host-key` ci-dessus, ou le bouton « Épingler la clé d'hôte » de l'Admin UI, qui les marque « non épinglée »). Épinglez-les avant la mise à jour si les sessions ne doivent pas s'interrompre.
 
+## Créer et retirer un compte s'écrit d'abord à l'audit (ADR-0242)
+
+La création (`vault.account_created`) et le retrait (`vault.account_withdrawn`) d'un compte sont écrits au journal d'audit, sous votre nom, **avant** d'avoir lieu. Sans Audit Service, l'API répond `503` et rien ne change. Si l'enregistrement échoue ensuite, un second événement en échec le dit.
+
+## Adopter une cible déclarée dans Kubernetes (ADR-0242)
+
+> Le service qui lit le cluster n'est pas encore livré. L'onglet est là, et dit qu'aucun espace n'est autorisé tant que `TARGET_DISCOVERY_NAMESPACES` est vide ([configuration](../deployment/configuration.md#cibles-déclarées-dans-kubernetes-adr-0242)).
+
+Une équipe déclare une cible dans son espace de noms. OpenBastion la propose ; elle **n'ouvre aucun accès** tant que vous ne l'avez pas adoptée.
+
+1. Ouvrez **Accès privilégiés → Cibles déclarées**. Chaque ligne dit quel espace l'a écrite. Le nom, l'adresse et la description viennent de l'équipe : rien n'en est vérifié.
+2. Vérifiez l'adresse, puis **Adopter**. Il faut le droit de créer un compte.
+3. Donnez ce que l'espace ne peut pas dire : le secret, et la clé d'hôte SSH, relevée sur la cible elle-même. Pour les autres protocoles, épinglez ensuite le certificat comme pour tout compte.
+4. Donnez le droit de s'en servir par une politique, comme d'habitude.
+
+**Écarter** une proposition la retire de la liste jusqu'à ce que l'équipe la modifie.
+
+| Vous voyez | Ce que cela veut dire |
+|---|---|
+| « La déclaration a changé » en adoptant (`409`) | L'équipe l'a modifiée depuis votre lecture. Rien n'est créé ; relisez-la. |
+| Modifiée depuis l'adoption | Le compte garde l'adresse que vous aviez adoptée. Adopter de nouveau crée **un autre** compte ; retirez l'ancien s'il ne sert plus. |
+| Sans déclaration | L'équipe l'a retirée. **Le compte marche toujours** : c'est à vous de le retirer. |
+| Refusée | La raison est affichée. L'équipe doit la corriger. |
+| Un avertissement sur un espace | Il n'a pas pu être lu, ou déclare plus de 200 cibles. La liste montre son dernier état connu. |
+
 ## Compte SSH sans mot de passe : un certificat par session (ADR-0226)
 
 Avec `"sshAuthentication": "certificate"`, le Vault ne stocke aucun secret pour ce compte. Chaque session reçoit un certificat signé pour elle, valable 60 s, qui n'ouvre que la cible de **ce** compte. Il faut d'abord une [autorité SSH](../security/key-management.md#lautorité-des-certificats-ssh-adr-0226). Le choix se fait à la création du compte, dans l'Admin UI (`Ouverture de la cible`) ou par l'API ; un compte à mot de passe [se convertit](ssh-certificates.md#convertir-un-compte-à-mot-de-passe), et son mot de passe stocké est alors effacé. Le [guide des sessions par certificat](ssh-certificates.md) donne la mise en place sur la cible, le changement d'autorité et le dépannage.

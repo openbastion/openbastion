@@ -98,11 +98,12 @@ func noFactorURL() string {
 	return noFactor.srv.URL
 }
 
-// withAuditSink adds AUDIT_URL=<sink> to the environment of an Authentication or an Authorization
-// Service started without one, and for the second AUTHENTICATION_URL=<no second factor>.
+// withAuditSink adds AUDIT_URL=<sink> to the environment of an Authentication, an Authorization or a
+// Password Vault Service started without one (no account is created without the audit, ADR-0242), and for the second AUTHENTICATION_URL=<no second factor>.
 func withAuditSink(binPath string, env []string) []string {
 	pkg, _ := builtFrom.Load(binPath)
-	if p, _ := pkg.(string); !strings.HasSuffix(p, "/services/access/authentication/cmd/authentication") && !strings.HasSuffix(p, "/services/access/authorization/cmd/authorization") {
+	if p, _ := pkg.(string); !strings.HasSuffix(p, "/services/access/authentication/cmd/authentication") && !strings.HasSuffix(p, "/services/access/authorization/cmd/authorization") &&
+		!strings.HasSuffix(p, "/services/vault/password-vault/cmd/password-vault") {
 		return env
 	}
 	// Of two values of one variable, the process takes the last: what the scenario passes wins.

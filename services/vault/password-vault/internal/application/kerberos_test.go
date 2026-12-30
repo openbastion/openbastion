@@ -108,7 +108,7 @@ func TestSetKerberos_OnlyAnAdministrator_AuditedFirst_RDPOnly_DeliveredWithTheSe
 		t.Fatalf("audit: %s", got)
 	}
 
-	if err := svc.DisableAccount(ctx, adminRoles, "desk"); err != nil {
+	if err := svc.DisableAccount(ctx, "ann", adminRoles, "desk"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.SetKerberos(ctx, "user_admin", adminRoles, "desk", corp); !errors.Is(err, domain.ErrNotFound) {
