@@ -49,6 +49,12 @@ function contrast(foreground, background, values) {
 const pairs = [
   ["texte principal", "--ob-color-text-primary", "--ob-color-bg-surface", 4.5],
   ["texte secondaire", "--ob-color-text-secondary", "--ob-color-bg-surface", 4.5],
+  // The help texts: on every surface a screen puts them on, not only the white card.
+  ["texte tertiaire", "--ob-color-text-tertiary", "--ob-color-bg-surface", 4.5],
+  ["texte tertiaire sur le fond de page", "--ob-color-text-tertiary", "--ob-color-bg-canvas", 4.5],
+  ["texte tertiaire sur surface atténuée", "--ob-color-text-tertiary", "--ob-color-bg-surface-muted", 4.5],
+  ["texte tertiaire sur surface discrète", "--ob-color-text-tertiary", "--ob-color-bg-surface-subtle", 4.5],
+  ["texte tertiaire sur ligne d'accent", "--ob-color-text-tertiary", "--ob-color-accent-subtle", 4.5],
   ["accent", "--ob-color-accent", "--ob-color-bg-surface", 4.5],
   ["succès", "--ob-color-status-success", "--ob-color-bg-surface", 4.5],
   ["avertissement", "--ob-color-status-warning", "--ob-color-bg-surface", 4.5],

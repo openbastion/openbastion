@@ -8753,3 +8753,12 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Constaté, non corrigé** : le gris des textes d'aide (`text-fg-tertiary`, 2,56:1 sur blanc) est sous le seuil de 4,5:1 dans toute l'Admin UI. Les deux nouvelles fenêtres ne l'emploient pas.
 - **Mutations** : 37, toutes tuées. Une avait d'abord survécu parce qu'un test regardait la page avant son chargement ; il attend maintenant.
 - **Choix renversables et limites** : dans l'ADR.
+
+## 30 décembre 2026 — Les textes d'aide se lisent en thème clair
+
+- **Corrigé à la source** : le jeton `--ob-color-text-tertiary` passe de `#94A3B8` à `#596881` en thème clair, pour les deux applications. Textes d'aide, en-têtes de colonnes et compteurs : 2,34 à 2,56:1 avant, 5,18:1 au moins sur les fonds employés par les écrans. Le thème sombre, déjà conforme, ne change pas.
+- **Effet de bord évité** : le chevron du menu opérateur est sur la barre latérale, marine dans les deux thèmes ; il serait tombé à 2,92:1. Il prend le gris de cette barre.
+- **Gardes** : `check-contrast.mjs` vérifie ce jeton sur cinq fonds et dans les deux thèmes ; `TestAdminUI_EveryScreenIsReadableInBothThemes` lit les 25 écrans de l'Admin UI et la page 404 dans Chromium, sur de vrais services, et refuse un écran que l'utilisateur du test ne peut pas ouvrir. Le portail avait déjà ce parcours.
+- **Contre-épreuve** : l'ancien gris fait échouer les deux (89 textes signalés dans le navigateur) ; l'ancien chevron seul en fait signaler un.
+- **Choix renversable** : la teinte, un cran sous le texte secondaire (`#52627A`), donc moins distincte de lui qu'avant.
+- **Non lu** : les fenêtres et menus ouverts, et les écrans du Broker sur des données réelles (il tourne ici sans base, ses listes répondent 503).

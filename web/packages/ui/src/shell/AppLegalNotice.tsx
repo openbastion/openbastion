@@ -17,8 +17,8 @@ export type AppLegalNoticeProps = {
 // keeps its own weight (0,3,0 and 0,3,1).
 export const legalNoticeClass = [
   "flex items-center justify-between flex-wrap [gap:0.5rem_1rem] py-[0.75rem] px-[clamp(1rem,3vw,2rem)]",
-  // The secondary text token, not the tertiary one: the tertiary is 2.4:1 on light surfaces, under
-  // WCAG AA, and the licence line has to be readable (docs/ui/audit-ux-ui-2026-12.md, C9).
+  // The secondary text token, not the quieter tertiary one: the licence line has to be readable
+  // (docs/ui/audit-ux-ui-2026-12.md, C9).
   "[border-top:1px_solid_var(--ob-color-border-subtle)] text-fg-secondary bg-surface text-[0.76rem]",
   "[&_nav]:flex [&_nav]:flex-wrap [&_nav]:[gap:0.35rem_1rem] [&_a]:text-accent-strong",
   "[@media(max-width:600px)]:items-start [@media(max-width:600px)]:flex-col",
