@@ -32,8 +32,8 @@ export const pageHintsSummaryClass = "w-fit [padding:0.15rem_0] text-accent text
 export const pageSubtitleClass = "max-w-[68ch] text-fg-secondary text-[length:var(--ob-reference-page-subtitle-size)] leading-[1.45]";
 export const hintClass = "max-w-[68ch] text-fg-tertiary text-[0.88rem]";
 // Muted text: a screen's secondary sentence (an introduction, a field's help, an identifier's label).
-// The secondary text token, which keeps WCAG AA contrast on every surface of both themes (5.8:1 and more);
-// the tertiary one does not on light surfaces (2.4:1). It replaces `ob-muted`, a class no rule had ever
+// The secondary text token, which keeps WCAG AA contrast on every surface of both themes, a step
+// above the tertiary one of the help texts. It replaces `ob-muted`, a class no rule had ever
 // defined, which drew nothing: tinting it was the owner's choice (ADR-0167, 19 December 2026).
 export const mutedTextClass = "text-fg-secondary";
 export const formActionsClass = "flex flex-wrap gap-[0.5rem] justify-end";
