@@ -93,3 +93,12 @@ SCIM 2.0 (RFC 7643 et 7644) renverse le sens : le fournisseur (Entra ID, Okta) a
 - Une demande qui passerait la limite est annulée entière, jamais faite à moitié.
 - Un `PUT` qui ne dit rien des membres n'en retire aucun. Un `PATCH` répond `204`, sans la liste des membres.
 - Deux actions de plus que la règle 11 : `auth.scim_departures_held`, poussée comme alerte, et `auth.scim_departures_confirmed`.
+
+**Livré (c), le 30 décembre 2026.** L'état SCIM dans l'Admin UI, et le guide [`scim-entra-okta.md`](../administration/scim-entra-okta.md). Choix pris en l'écrivant, tous renversables :
+
+- **« Dernière synchronisation » est la dernière requête faite avec un secret valable**, à la minute près : SCIM ne dit pas quand un cycle finit. Si cette date ne peut pas être écrite, le départ passe quand même.
+- **L'état d'un compte se lit sur son détail, pas dans la liste** : actif, inactif, supprimé ou non annoncé. « Non annoncé » rend visible un `externalId` mal réglé, qui était jusque-là muet.
+- **L'écran ne fait que lire.** Laisser passer des départs retenus reste à la CLI ; la carte en donne la commande.
+- `GET /directory/scim` demande le droit de lire les utilisateurs et n'est pas inscrit à l'audit : il ne nomme personne. Les groupes d'une personne ne sont pas montrés.
+- **Pas d'alerte quand un fournisseur cesse d'appeler** : cela se voit à l'écran seulement.
+- **Les échanges ne sont toujours pas rejoués « tels quels »** depuis les pages de Microsoft et d'Okta, injoignables. Le guide le dit et cite ses sources ; un essai contre un vrai tenant reste à faire.

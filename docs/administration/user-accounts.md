@@ -8,6 +8,7 @@ Pour l'administrateur qui crée un compte, traite un départ ou change des rôle
 
 - **Créer un compte ou `Donner un code`** montre le code une seule fois. S'il est perdu, donnez-en un autre.
 - **Les rôles se saisissent** : l'écran ne connaît pas la liste des rôles. Relisez ce qu'il annonce donner et retirer.
+- **« Chez son fournisseur »** (compte OIDC ou SAML dont le fournisseur déclare SCIM, ADR-0244) : active, inactive, supprimée ou non annoncée. Inactive ou supprimée, la personne ne se connecte pas, même si son compte est actif ici.
 - **« Le changement a peut-être été fait »** : la réponse s'est perdue. L'écran montre le compte relu ; vérifiez-le avant de recommencer.
 - **Votre propre compte ne se change pas ici**, comme par l'API.
 

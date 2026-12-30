@@ -14,6 +14,7 @@ L'API REST publique est servie par la Gateway sous `/api/v1`. Sa spécification 
 | `/auth/saml/start` | POST | auth | Commence une connexion SAML ; `browserChallenge` obligatoire (ADR-0243) |
 | `/auth/saml/{provider}/acs` | POST | auth | Reçoit la réponse du fournisseur, postée par le navigateur ; renvoie vers la page de l'application (ADR-0243) |
 | `/auth/saml/finish` | POST | auth | Échange le code de la page de retour contre un jeton, une fois, dans l'onglet de départ (ADR-0243) |
+| `/directory/scim` | GET | auth | Pour chaque fournisseur qui déclare SCIM : dernière requête, personnes, groupes, fin du secret, départs en attente ; aucune personne nommée (ADR-0244) |
 | `/scim/v2/Users` | GET, POST | auth | Pour un fournisseur d'identité, avec son secret : cherche ou annonce une personne (ADR-0244) |
 | `/scim/v2/Users/{id}` | GET, PUT, PATCH, DELETE | auth | Lit, change ou supprime une personne annoncée ; inactive ou supprimée, elle perd tout accès (ADR-0244) |
 | `/scim/v2/Groups` | GET, POST | auth | Cherche ou annonce un groupe, qui ne donne aucun rôle (ADR-0244) |

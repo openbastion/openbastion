@@ -53,6 +53,7 @@ func CallerRules() []mtls.Rule {
 		{Method: http.MethodPut, Path: "/auth/v1/scim/v2/Groups/{id}", Template: true, Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPatch, Path: "/auth/v1/scim/v2/Groups/{id}", Template: true, Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodDelete, Path: "/auth/v1/scim/v2/Groups/{id}", Template: true, Callers: []string{mtls.APIGateway}},
+		{Method: http.MethodGet, Path: "/auth/v1/internal/scim-status", Callers: []string{mtls.APIGateway}},
 		{Method: http.MethodPost, Path: "/auth/v1/scim-departures/confirm", Callers: []string{mtls.AdminCLI}},
 		{Method: http.MethodGet, Path: "/auth/v1/scim-tokens", Callers: []string{mtls.AdminCLI}},
 		{Method: http.MethodPost, Path: "/auth/v1/scim-tokens", Callers: []string{mtls.AdminCLI}},

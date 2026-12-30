@@ -4205,6 +4205,30 @@ paths:
               schema: { $ref: '#/components/schemas/UserActionChallenge' }
         '429': { description: "Budget des actions épuisé, ou trop de preuves fausses (`second_factor_locked`) ; réessayer après Retry-After" }
         '503': { description: "Authorization, Authentication ou sa base indisponible ; Audit indisponible pour un geste qui donne un accès. Rien n'est fait" }
+  /directory/scim:
+    get:
+      tags: [identity]
+      summary: Où en est le SCIM de chaque fournisseur (ADR-0244)
+      description: >-
+        Requiert `directory:user:read` sur `directory:user-admin`. Un fournisseur par entrée qui déclare `scim` ;
+        aucune personne n'est nommée. Aucun paramètre n'est accepté.
+      operationId: getScimStatus
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Les fournisseurs
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ScimStatus' }
+        '400': { description: "Paramètre de requête refusé" }
+        '401': { description: "Jeton absent, invalide ou révoqué" }
+        '403': { description: "Permission directory:user:read absente" }
+        '429': { description: "Limite de requêtes de la Gateway atteinte ; réessayer après Retry-After" }
+        '503': { description: "Authorization ou Authentication indisponible" }
   /directory/users/search:
     get:
       tags: [identity]
@@ -4240,6 +4264,7 @@ paths:
       summary: Lit un compte (ADR-0229)
       description: >-
         Mêmes droit et audit que la recherche. `revision` est à renvoyer pour changer le compte.
+        `scim` n'est donné qu'ici, et si le fournisseur du compte déclare SCIM (ADR-0244).
       operationId: getUser
       security:
         - bearerAuth: []
@@ -6276,6 +6301,37 @@ components:
         state: { type: string, enum: [active, pending, disabled], description: "`pending` : compte local sans mot de passe, qui attend son code d'activation." }
         disabledAt: { type: string, format: date-time }
         revision: { type: string, description: "Opaque. Change avec les rôles, la désactivation, la réactivation et le mot de passe." }
+        scim:
+          type: object
+          additionalProperties: false
+          required: [state]
+          description: "Ce que le fournisseur annonce du titulaire (ADR-0244). `not_announced` : son départ ne serait pas vu."
+          properties:
+            state: { type: string, enum: [active, inactive, removed, not_announced] }
+            changedAt: { type: string, format: date-time }
+    ScimStatus:
+      type: object
+      additionalProperties: false
+      required: [providers]
+      properties:
+        providers:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, label, source, requireProvisioned, activePersons, inactivePersons, groups]
+            properties:
+              id: { type: string }
+              label: { type: string }
+              source: { type: string, enum: [oidc, saml] }
+              requireProvisioned: { type: boolean, description: "Une personne non annoncée est refusée." }
+              lastRequestAt: { type: string, format: date-time, description: "Dernière requête faite avec un secret valable, à la minute près." }
+              activePersons: { type: integer, minimum: 0 }
+              inactivePersons: { type: integer, minimum: 0 }
+              groups: { type: integer, minimum: 0 }
+              secretExpiresAt: { type: string, format: date-time, description: "Fin du dernier secret en vigueur. Absent : aucun, les départs n'arrivent plus." }
+              heldSince: { type: string, format: date-time, description: "Depuis quand des départs trop nombreux attendent un administrateur." }
+              confirmedUntil: { type: string, format: date-time, description: "Jusqu'à quand un administrateur les laisse passer." }
     UserAccountsPage:
       type: object
       additionalProperties: false

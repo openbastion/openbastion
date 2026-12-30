@@ -1,13 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { Settings } from "./Settings";
+import { SignedInContext } from "../../shared/session";
+import { fakeApi } from "../../test-helpers";
+
+function show() {
+  const { api } = fakeApi({ "GET /directory/scim": { body: { providers: [] } } });
+  render(<SignedInContext.Provider value={{ api, who: null, signOut: () => {} }}><Settings /></SignedInContext.Provider>);
+}
 
 // Paramètres reproduces the five reference sections. The public API exposes no settings resource,
 // so the test also holds the line the screen draws: the reference's save action is present but
 // unavailable, and each section states what the deployment declares.
 describe("Paramètres — référence openbastion-parametres*.svg", () => {
   it("opens on Général, fills the fields the browser really knows, and leaves the rest unexposed", () => {
-    render(<Settings />);
+    show();
     expect(screen.getByRole("heading", { level: 1, name: "Paramètres" })).toBeTruthy();
     expect(screen.getByText("Configurez votre espace et les règles de sécurité du bastion.")).toBeTruthy();
 
@@ -22,7 +29,7 @@ describe("Paramètres — référence openbastion-parametres*.svg", () => {
   });
 
   it("keeps the default security rules in their reference position without pretending to toggle them", () => {
-    render(<Settings />);
+    show();
     expect(screen.getByText("Authentification multifacteur")).toBeTruthy();
     expect(screen.getByText("Enregistrement des sessions")).toBeTruthy();
     expect(screen.getByText("Approbation des accès sensibles")).toBeTruthy();
@@ -31,7 +38,7 @@ describe("Paramètres — référence openbastion-parametres*.svg", () => {
   });
 
   it("follows the section chosen in the tabs", () => {
-    render(<Settings />);
+    show();
 
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Sécurité" }), { button: 0 });
     expect(screen.getByText("Politiques, authentification forte et intégrité des opérations.")).toBeTruthy();
@@ -56,7 +63,7 @@ describe("Paramètres — référence openbastion-parametres*.svg", () => {
   });
 
   it("opens the Identities & SSO section from the identity card of Général", () => {
-    render(<Settings />);
+    show();
     fireEvent.click(screen.getByRole("button", { name: /Configurer le SSO/ }));
     expect(screen.getByText("Fournisseurs d’identité déclarés")).toBeTruthy();
   });

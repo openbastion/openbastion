@@ -60,6 +60,35 @@ describe("the users of OpenBastion (ADR-0229)", () => {
     expect(calls.map((c) => c.path)).toEqual(["/directory/users/search?page=1"]);
   });
 
+  it("says what a provider announces of the holder, and keeps it after a change (ADR-0244)", async () => {
+    const eve = { ...bob, identitySource: "oidc", scim: { state: "not_announced" } };
+    const routes = mount({ "GET /directory/users/user_b": { body: eve } }).routes;
+    await manage("ldap:corp:bob");
+    expect(screen.getByText("Chez son fournisseur")).toBeTruthy();
+    expect(screen.getByText("non annoncée")).toBeTruthy();
+    expect(screen.getByText(/son départ ne serait pas vu ici/)).toBeTruthy();
+    routes["POST /directory/users/user_b/disable"] = { body: { ...bob, identitySource: "oidc", state: "disabled", disabledAt: "2026-12-30T10:00:00Z", revision: "r9" } };
+    click("Désactiver");
+    type(/Motif/, reason);
+    click("Désactiver le compte");
+    expect(await screen.findByText("Compte désactivé.")).toBeTruthy();
+    expect(screen.getByText("non annoncée")).toBeTruthy();
+
+    cleanup();
+    mount({ "GET /directory/users/user_b": { body: { ...eve, scim: { state: "active", changedAt: "2026-12-30T10:00:00Z" } } } });
+    await manage("ldap:corp:bob");
+    expect(screen.getByText(/dernier changement le/)).toBeTruthy();
+    expect(screen.queryByText(/users\.scim/)).toBeNull(); // nothing to say of an active one
+    expect(screen.queryByText(/son départ ne serait pas vu ici/)).toBeNull();
+
+    cleanup();
+    mount({});
+    await manage("alice");
+    expect(screen.queryByText("Chez son fournisseur")).toBeNull();
+    expect(validUser({ ...eve, scim: { state: "root" } })).toBe(false);
+    expect(validUser({ ...eve, scim: { state: "active", changedAt: "hier" } })).toBe(false);
+  });
+
   it("shows no account when the answer is about another one", async () => {
     mount({ "GET /directory/users/user_a": { body: { ...bob } } });
     fireEvent.click(await screen.findByRole("button", { name: "Gérer alice" }));

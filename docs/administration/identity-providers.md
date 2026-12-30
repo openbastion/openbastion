@@ -238,7 +238,9 @@ Sans SCIM, quelqu'un qui quitte l'entreprise garde sa session et son jeton, une 
 
 **SCIM retire, il ne donne jamais.** Ni une personne annoncée ni un groupe annoncé ne crée un compte ou ne donne un rôle : le compte naît à la première connexion, et les rôles viennent de ce que le fournisseur y signe.
 
-**Qui vole le secret peut couper des accès**, jusqu'à la moitié des comptes du fournisseur, sans pouvoir en ouvrir un. Gardez un compte local d'administration. L'écran n'est pas encore livré.
+**Qui vole le secret peut couper des accès**, jusqu'à la moitié des comptes du fournisseur, sans pouvoir en ouvrir un. Gardez un compte local d'administration.
+
+**Pas à pas pour Entra ID et Okta** : [`scim-entra-okta.md`](scim-entra-okta.md).
 
 1. Déclarez-le dans l'entrée `oidc` ou `saml` du fichier, puis redémarrez l'Authentication Service :
 
@@ -261,7 +263,7 @@ Sans SCIM, quelqu'un qui quitte l'entreprise garde sa session et son jeton, une 
 | OIDC | le `sub` du jeton |
 | SAML | l'identifiant stable : le `NameID` persistant, ou `subject_attribute` |
 
-Pour vérifier : connectez une personne d'essai, désactivez-la chez le fournisseur, et cherchez `auth.scim_user_revoked` dans l'audit.
+Pour vérifier : connectez une personne d'essai et ouvrez son compte dans l'Admin UI (`Utilisateurs`, `Gérer`). « Chez son fournisseur » doit dire **active** ; **non annoncée** veut dire que son départ ne serait pas vu. Désactivez-la ensuite chez le fournisseur, et cherchez `auth.scim_user_revoked` dans l'audit.
 
 5. **Annoncez aussi les groupes** qui valent un rôle. Le groupe est reconnu dans la table des rôles (`role_map_file`) par son `externalId` **ou** par son `displayName` : l'un des deux doit y être écrit, exactement comme à la connexion. Sinon, le journal de l'Authentication Service dit à sa création qu'il ne vaut aucun rôle, et le quitter ne retire rien.
 
@@ -271,6 +273,16 @@ Pour vérifier : connectez une personne d'essai, désactivez-la chez le fourniss
 | une personne ajoutée à un groupe | rien avant sa prochaine connexion |
 
 Un rôle qui vient d'un groupe que le fournisseur signe sans l'annoncer reste, sauf si un groupe annoncé et quitté valait le même. Il revient alors à une connexion faite 15 minutes plus tard. Pendant ces 15 minutes, une connexion ne rend pas un rôle qui vient d'être retiré : elle peut avoir commencé avant.
+
+### Voir si le fournisseur appelle toujours
+
+`Paramètres`, onglet `Identités & SSO`, carte « Départs annoncés par SCIM ». Il faut le droit de lire les utilisateurs. Pour chaque fournisseur qui déclare `scim` :
+
+- **la dernière requête** faite avec un secret valable, à la minute près. Un fournisseur qui n'a rien à dire appelle quand même à chaque cycle : une date qui n'avance plus est une panne ;
+- les personnes actives et inactives, et les groupes, qu'il annonce ;
+- la fin du dernier secret, et les départs qui attendent un administrateur, avec la commande qui les laisse passer.
+
+L'écran ne change rien : les secrets et la garde se gèrent par la CLI.
 
 ### Des départs trop nombreux attendent un administrateur
 
@@ -297,4 +309,4 @@ Pour couper quelqu'un tout de suite pendant ce temps : `openbastion-cli user dis
 - **Le délai est celui du fournisseur**, qui synchronise par cycles. Pour une urgence : `openbastion-cli user disable`.
 - **Remplacer un secret** : créez le second, donnez-le au fournisseur, puis révoquez le premier (`scim tokens` les liste, `scim revoke-token -id …`). Deux au plus sont en vigueur. Une [alerte](notifications.md) part 30 jours avant la fin de chacun.
 - **Ce qui est gardé** : d'une personne `externalId`, `userName`, `displayName`, `active` ; d'un groupe `externalId`, `displayName`, `members` (20 000 au plus). Un groupe dans un groupe et une personne inconnue sont passés. Le reste (adresses, mot de passe) est accepté et oublié.
-- **Entra ID et Okta** : les formes de requête qu'ils documentent sont éprouvées (`Replace` avec `"False"` en texte, `replace` sans `path`, `PUT`, `members[value eq "…"]`), **mais rien n'a été essayé contre un vrai tenant**. Dans Entra ID, l'`externalId` n'est pas forcément l'`objectId` par défaut : contrôlez la table de correspondance.
+- **Entra ID et Okta** : les formes de requête qu'ils documentent sont éprouvées (`Replace` avec `"False"` en texte, `replace` sans `path`, `PUT`, `members[value eq "…"]`), **mais rien n'a été essayé contre un vrai tenant**. Les réglages : [`scim-entra-okta.md`](scim-entra-okta.md).

@@ -27,7 +27,9 @@ type usersWorld struct {
 	asked     []string        // the same, in the order asked
 	written   []string        // "METHOD path body" of what changes something
 	answers   map[string]string
-	status    int // of the writes
+	others    map[string]string // other internal routes, by path
+	read      []string          // the paths and queries of the GETs
+	status    int               // of the writes
 	header    http.Header
 	audits    []map[string]any
 	auditDown bool
@@ -53,6 +55,14 @@ func users(t *testing.T, budget int) *usersWorld {
 		body, _ := io.ReadAll(r.Body)
 		w.mu.Lock()
 		defer w.mu.Unlock()
+		if r.Method == http.MethodGet {
+			w.read = append(w.read, r.URL.String())
+		}
+		if answer, known := w.others[r.URL.Path]; known {
+			rw.Header().Set("Cache-Control", "no-store")
+			_, _ = rw.Write([]byte(answer))
+			return
+		}
 		path, ok := strings.CutPrefix(r.URL.Path, "/auth/v1/internal/accounts")
 		answer, known := w.answers[r.Method+" "+path]
 		if !ok || !known {

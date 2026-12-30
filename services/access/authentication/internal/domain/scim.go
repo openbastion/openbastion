@@ -180,6 +180,30 @@ type SCIMToken struct {
 	Hash                 []byte
 	CreatedAt, ExpiresAt time.Time
 	RevokedAt            *time.Time
+	LastUsedAt           *time.Time // about: NoteSCIMTokenUsed
+}
+
+// SCIMStatus is where a provider stands: a time that is nil never was, or is over.
+type SCIMStatus struct {
+	LastRequestAt            *time.Time // with a secret in force then
+	Active, Inactive, Groups int        // persons, those removed left out
+	SecretExpiresAt          *time.Time // of the last of its secrets in force
+	HeldSince                *time.Time // departures wait for an administrator
+	ConfirmedUntil           *time.Time // an administrator lets them all through
+}
+
+// What a provider that declares SCIM says of the holder of an account.
+const (
+	SCIMActive       = "active"
+	SCIMInactive     = "inactive"
+	SCIMRemoved      = "removed"
+	SCIMNotAnnounced = "not_announced" // or under another identifier: their departure would not be seen
+)
+
+// SCIMAnnounced is one of these, and since when; nil when nobody was announced.
+type SCIMAnnounced struct {
+	State     string
+	ChangedAt *time.Time
 }
 
 // SCIMRepository keeps the persons and the secrets. A change of a person and a login of theirs never
@@ -224,6 +248,13 @@ type SCIMRepository interface {
 	// ErrPersonInactive, ErrPersonDeleted, ErrPersonNotAnnounced when required, or ErrRolesWithheld when
 	// no role is left, and nothing is done; nor is it to an account that is disabled, which is returned so.
 	SignInAnnounced(ctx context.Context, realm SCIMRealm, externalID string, required bool, u User) (*User, error)
+
+	// SCIMStatuses is where each of providers stands.
+	SCIMStatuses(ctx context.Context, providers []string) (map[string]SCIMStatus, error)
+	// SCIMAnnounced is what provider announces of the holder of userID, an account of its own.
+	SCIMAnnounced(ctx context.Context, provider, userID string) (SCIMAnnounced, error)
+	// NoteSCIMTokenUsed keeps that the secret id was used now, unless that was kept less than every ago.
+	NoteSCIMTokenUsed(ctx context.Context, id string, every time.Duration) error
 
 	// SaveSCIMToken keeps t unless its provider has max in force already: ErrTooManySCIMTokens.
 	SaveSCIMToken(ctx context.Context, t SCIMToken, max int) error

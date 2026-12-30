@@ -25,6 +25,8 @@ type accountResponse struct {
 	State            string     `json:"state"`
 	DisabledAt       *time.Time `json:"disabled_at"`
 	Revision         string     `json:"revision"`
+	// SCIM is of the reading of one account that asks for it, by scim=true (ADR-0244 c).
+	SCIM *accountSCIM `json:"scim,omitempty"`
 }
 
 func accountBody(a domain.Account) accountResponse {
@@ -108,7 +110,15 @@ func (s *HTTPServer) handleSearchAccounts(w http.ResponseWriter, r *http.Request
 // GET /auth/v1/internal/accounts/{user_id}
 func (s *HTTPServer) handleGetAccount(w http.ResponseWriter, r *http.Request) {
 	a, err := s.svc.Account(r.Context(), r.PathValue("user_id"))
-	writeAccount(w, "read", a, err)
+	body := accountBody(a)
+	if err == nil {
+		err = s.withSCIM(r, a, &body)
+	}
+	if err != nil {
+		accountError(w, "read", err)
+		return
+	}
+	writeUserAdmin(w, body)
 }
 
 // POST /auth/v1/internal/accounts

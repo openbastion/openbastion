@@ -756,7 +756,29 @@ export default {
       provisioning: {
         title: "Provisionnement des comptes",
         body: "Création ou reprise à la première authentification ; rôles recalculés à chaque connexion.",
-        note: "Annuaires relus toutes les 15 minutes par défaut ; comptes locaux dans Accès privilégiés, onglet Utilisateurs. SCIM : non livré.",
+        note: "Annuaires relus toutes les 15 minutes par défaut ; comptes locaux dans Accès privilégiés, onglet Utilisateurs.",
+      },
+      scim: {
+        title: "Départs annoncés par SCIM",
+        subtitle: "Un fournisseur OIDC ou SAML annonce qui part ou quitte un groupe : l’accès est coupé aussitôt.",
+        note: "SCIM retire un accès, il n’en donne jamais. Le secret et la garde se gèrent avec openbastion-cli.",
+        none: "Aucun fournisseur ne déclare SCIM. Un compte OIDC ou SAML n’est relu qu’à sa connexion suivante.",
+        forbidden: "Cet état demande le droit de lire les utilisateurs.",
+        unavailable: "L’état SCIM n’a pas pu être lu.",
+        states: { held: "EN ATTENTE", noSecret: "SANS SECRET", never: "JAMAIS APPELÉ", receiving: "REÇOIT" },
+        held: "Trop de départs à la fois : depuis le {{since}}, ceux de trop attendent un administrateur, et ces personnes gardent leur accès. Vérifiez chez le fournisseur ; s’ils sont vrais :",
+        noSecret: "Aucun secret en vigueur : les départs de ce fournisseur n’arrivent plus.",
+        secretSoon: "Le dernier secret finit le {{until}}. Créez le suivant avant, sinon les départs n’arriveront plus.",
+        lastRequest: "Dernière requête",
+        neverCalled: "aucune",
+        active: "Personnes actives",
+        inactive: "Personnes inactives",
+        groups: "Groupes",
+        secretUntil: "Secret valable jusqu’au",
+        others: "Personne non annoncée",
+        othersRefused: "refusée",
+        othersAllowed: "peut se connecter",
+        confirmedUntil: "Départs laissés passer jusqu’au",
       },
       overview: {
         title: "Vue d’ensemble",
@@ -779,7 +801,7 @@ export default {
       },
       limits: {
         title: "Non disponibles à ce stade",
-        body: "SCIM, Kerberos, RADIUS et PKI. Ne pas confondre avec les capacités OIDC, SAML et LDAP.",
+        body: "Kerberos, RADIUS et PKI. Ne pas confondre avec les capacités OIDC, SAML et LDAP.",
       },
     },
     integrations: {
@@ -1157,6 +1179,16 @@ export default {
       disabledAt: "Désactivé le",
       id: "Identifiant technique",
       federated: "Les rôles et le mot de passe de ce compte viennent de son fournisseur ou de son annuaire. Changez-les là-bas.",
+    },
+    scim: {
+      label: "Chez son fournisseur",
+      since: "dernier changement le",
+      states: { active: "active", inactive: "inactive", removed: "supprimée", not_announced: "non annoncée" },
+      help: {
+        inactive: "Son fournisseur l’annonce inactive : elle ne peut pas se connecter, même si son compte est actif ici.",
+        removed: "Son fournisseur l’a supprimée : elle ne peut pas se connecter tant qu’il ne l’annonce pas de nouveau.",
+        not_announced: "Son fournisseur ne l’a pas annoncée sous l’identifiant de ce compte : son départ ne serait pas vu ici. Vérifiez qu’elle est affectée à l’application et que l’externalId est le bon ; un compte Entra ID plus ancien que SCIM se relie à sa prochaine connexion.",
+      },
     },
     create: { open: "Créer un utilisateur", username: "Nom d’utilisateur", usernameHelp: "Il ne pourra ni changer ni resservir." },
     roles: {

@@ -47,6 +47,7 @@ func (s *HTTPServer) scimRoutes(mux *http.ServeMux) {
 	for name, body := range map[string]any{"ServiceProviderConfig": scimServiceProviderConfig, "ResourceTypes": scimList(2, 1, []any{scimUserResourceType, scimGroupResourceType}), "Schemas": scimList(2, 1, []any{scimUserSchemaBody, scimGroupSchemaBody})} {
 		mux.HandleFunc("GET "+base+name, s.scim(func(w http.ResponseWriter, _ *http.Request, _ string) { writeSCIM(w, http.StatusOK, body) }))
 	}
+	mux.HandleFunc("GET /auth/v1/internal/scim-status", s.handleSCIMStatus)
 	mux.HandleFunc("POST /auth/v1/scim-tokens", s.handleCreateSCIMToken)
 	mux.HandleFunc("GET /auth/v1/scim-tokens", s.handleListSCIMTokens)
 	mux.HandleFunc("POST /auth/v1/scim-tokens/revoke", s.handleRevokeSCIMToken)

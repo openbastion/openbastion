@@ -58,7 +58,8 @@ export function UserPanel({ target, credentials, onClose }: { target: PanelTarge
     setError(undefined);
     if (result.activation) setGiven({ username: (result.user ?? user)!.username, activation: result.activation });
     else {
-      setUser(result.user);
+      // The answer to a change does not say what the provider announces: the change has no part in it.
+      setUser(result.user && { ...result.user, scim: user?.scim });
       setOk(t(`users.gestures.${gesture}.done`));
     }
     setGesture(undefined);
@@ -106,6 +107,7 @@ function UserDetail({ user, own, onGesture }: { user: UserAccount; own: boolean;
   const { t, i18n } = useAppTranslation();
   const { can } = useCapabilities();
   const local = user.identitySource === "local";
+  const time = (at: string) => <time dateTime={at}>{new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium", timeStyle: "short" }).format(new Date(at))}</time>;
   // Who takes hold of an account holds its roles: the server asks for the right on each of them.
   const withRoles = (right: Capability): Capability => (can(right) && user.roles.length > 0 ? "users.assignRoles" : right);
   return (
@@ -113,12 +115,14 @@ function UserDetail({ user, own, onGesture }: { user: UserAccount; own: boolean;
       <dl className="grid grid-cols-[minmax(8rem,0.7fr)_minmax(0,1.3fr)] gap-x-4 gap-y-3 text-sm [&_dd]:[overflow-wrap:anywhere]">
         <dt>{t("users.detail.displayName")}</dt><dd>{user.displayName || "—"}</dd>
         <dt>{t("users.columns.state")}</dt><dd><UserStateBadge state={user.state} /></dd>
-        {user.disabledAt ? <><dt>{t("users.detail.disabledAt")}</dt><dd><time dateTime={user.disabledAt}>{new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium", timeStyle: "short" }).format(new Date(user.disabledAt))}</time></dd></> : null}
+        {user.disabledAt ? <><dt>{t("users.detail.disabledAt")}</dt><dd>{time(user.disabledAt)}</dd></> : null}
         <dt>{t("users.columns.source")}</dt><dd><UserSource user={user} /></dd>
+        {user.scim ? <><dt>{t("users.scim.label")}</dt><dd>{t(`users.scim.states.${user.scim.state}`)}{user.scim.changedAt ? <> — {t("users.scim.since")} {time(user.scim.changedAt)}</> : null}</dd></> : null}
         <dt>{t("users.columns.roles")}</dt><dd>{user.roles.length > 0 ? user.roles.join(", ") : t("users.noRole")}</dd>
         <dt>{t("users.detail.id")}</dt><dd><code>{user.id}</code></dd>
       </dl>
       {local ? null : <p data-slot="hint" className={hintClass}>{t("users.detail.federated")}</p>}
+      {user.scim && user.scim.state !== "active" ? <Alert tone={user.scim.state === "not_announced" ? "warning" : "info"}>{t(`users.scim.help.${user.scim.state}`)}</Alert> : null}
       {own ? <p data-slot="hint" className={hintClass}>{t("users.errors.own_account")}</p> : (
         <div role="group" aria-label={t("users.columns.actions")} className="flex flex-wrap gap-2">
           {local ? <GatedButton capability={can("users.update") ? "users.assignRoles" : "users.update"} onClick={() => onGesture("roles")}>{t("users.gestures.roles.title")}</GatedButton> : null}
