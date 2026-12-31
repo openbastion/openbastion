@@ -31,7 +31,7 @@ import (
 )
 
 const (
-	coreDNSImage  = "rancher/mirrored-coredns-coredns:1.13.1"
+	coreDNSImage  = "rancher/mirrored-coredns-coredns:1.14.7"
 	postgresImage = "postgres:16-alpine"
 	redisImage    = "redis:8.12-alpine"
 
