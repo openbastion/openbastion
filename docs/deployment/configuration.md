@@ -326,7 +326,7 @@ L'Authentication Service peut laisser un annuaire vérifier le mot de passe de s
 
 ## Fournisseur SAML 2.0 (ADR-0243)
 
-La liste `saml` de `IDENTITY_PROVIDERS_FILE`. Aucune nouvelle variable. Chaque entrée nomme un fichier de certificat (`certificate_file`). **Le chart Helm ne monte pas encore les fichiers que nomme `IDENTITY_PROVIDERS_FILE`** : ni ce certificat, ni la table des rôles d'une entrée, ni un `client_secret_file`. L'Authentication Service n'appelle jamais le fournisseur ; seul le navigateur doit le joindre. Voir [`identity-providers.md`](../administration/identity-providers.md#un-fournisseur-saml-20-adr-0243).
+La liste `saml` de `IDENTITY_PROVIDERS_FILE`. Aucune nouvelle variable. Chaque entrée nomme un fichier de certificat (`certificate_file`). Sur Kubernetes, ce fichier et les autres que nomme `IDENTITY_PROVIDERS_FILE` se déclarent dans les valeurs du chart : [`kubernetes.md`](kubernetes.md#10-brancher-vos-fournisseurs-didentité). L'Authentication Service n'appelle jamais le fournisseur ; seul le navigateur doit le joindre. Voir [`identity-providers.md`](../administration/identity-providers.md#un-fournisseur-saml-20-adr-0243).
 
 ## SCIM (ADR-0244)
 

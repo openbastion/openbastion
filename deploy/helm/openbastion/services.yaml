@@ -8,7 +8,8 @@
 #   settings         the variables an administrator may set, and those they must (required)
 #   secrets          the keys of its Secret. A name in _FILE is copied to a private file, any other is a variable
 #   clusterToken     the one service with a token of the cluster: it lists OpenBastionTarget, and nothing else (ADR-0242)
-#   files            the keys of its ConfigMap: files anyone may read, authorities and role maps
+#   files            the keys of its ConfigMap: files anyone may read, authorities and role maps. Those that
+#                    IDENTITY_PROVIDERS_FILE names are the administrator's: services.authentication.identityProviders
 #
 # Checked against the code by test/integration/helm_chart_test.go: a caller that a service admits is
 # in calls or reaches, and every variable here is one its program reads.

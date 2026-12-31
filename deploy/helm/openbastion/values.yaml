@@ -132,6 +132,8 @@ tolerations: []
 #   secret               the Secret of its keys; openbastion-<service> by default
 #   optionalSecretKeys   the keys of that Secret it has beside the required ones, such as KMS_KEY_HEX
 #   configMap, files     a ConfigMap of public files, and the keys it holds, such as LDAP_CA_FILE
+#   identityProviders    of authentication: what its IDENTITY_PROVIDERS_FILE names. files are keys of configMap,
+#                        read at /files/<key>; secrets are keys of secret, read at /keys/<key>
 #   settings             its variables, by name: docs/deployment/configuration.md
 #   poolConnections      what each instance may open on PostgreSQL
 #   resources            requests and limits

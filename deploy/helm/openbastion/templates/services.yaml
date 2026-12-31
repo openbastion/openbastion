@@ -11,6 +11,10 @@ automountServiceAccountToken: false
 {{- $replicas := int (include "ob.replicas" $ctx) }}
 {{- $secretKeys := include "ob.secretKeys" $ctx | fromYamlArray }}
 {{- $keyFiles := list }}{{ range $secretKeys }}{{ if hasSuffix "_FILE" . }}{{ $keyFiles = append $keyFiles . }}{{ end }}{{ end }}
+{{- /* What IDENTITY_PROVIDERS_FILE names: beside the others, under the same two directories. */}}
+{{- $named := $s.values.identityProviders | default dict }}
+{{- $keyFiles = concat $keyFiles ($named.secrets | default list) }}
+{{- $publicFiles := concat ($s.values.files | default list) ($named.files | default list) }}
 {{- $listens := or $s.port $s.public }}
 {{- $declaredCluster := and (eq $name "password-vault") $root.Values.targetDiscovery.enabled $root.Values.targetDiscovery.cluster.address }}
 {{- if $listens }}
@@ -156,7 +160,7 @@ spec:
             {{- if $keyFiles }}
             - {name: keys, mountPath: /keys, readOnly: true}
             {{- end }}
-            {{- if $s.values.files }}
+            {{- if $publicFiles }}
             - {name: files, mountPath: /files, readOnly: true}
             {{- end }}
             {{- if $s.public }}
@@ -198,18 +202,18 @@ spec:
             defaultMode: 0440
             items:
               {{- range $keyFiles }}
-              - {key: {{ . }}, path: {{ . }}}
+              - {key: {{ quote . }}, path: {{ quote . }}}
               {{- end }}
         - name: keys
           emptyDir: {medium: Memory, sizeLimit: 4Mi}
         {{- end }}
-        {{- if $s.values.files }}
+        {{- if $publicFiles }}
         - name: files
           configMap:
             name: {{ $s.values.configMap }}
             items:
-              {{- range $s.values.files }}
-              - {key: {{ . }}, path: {{ . }}}
+              {{- range $publicFiles }}
+              - {key: {{ quote . }}, path: {{ quote . }}}
               {{- end }}
         {{- end }}
         {{- if $s.public }}

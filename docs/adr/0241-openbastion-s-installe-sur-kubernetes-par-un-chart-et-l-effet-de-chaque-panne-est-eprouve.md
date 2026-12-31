@@ -197,3 +197,12 @@ La règle 15 corrige un défaut qui existe déjà hors de Kubernetes : elle pass
 **Additif du 30 décembre 2026 — un pod reçoit un jeton du cluster (ADR-0242)**
 
 La règle 6 disait qu'aucun pod n'en reçoit. **`target-discovery`, éteint par défaut, est la seule exception.** Son jeton dure une heure, est lié à son pod et ne permet que de lister les `OpenBastionTarget` des espaces nommés : un `Role` par espace, aucun `ClusterRole`. Il a son propre compte de service ; les autres pods gardent le leur, sans droit et sans jeton. Le profil `restricted` s'applique à lui comme aux autres.
+
+**Additif du 31 décembre 2026 — les fichiers que nomme `IDENTITY_PROVIDERS_FILE`**
+
+- **Le manque** : le chart montait ce fichier et refusait ceux qu'il nomme (certificat SAML, table des rôles, secret d'un client OIDC, mot de passe d'un annuaire). Plusieurs fournisseurs, SAML et SCIM ne pouvaient donc pas être activés dans un cluster.
+- **La règle** : `services.authentication.identityProviders` les nomme, `files` depuis la `ConfigMap` et `secrets` depuis le `Secret`, avec les mêmes contrôles et la même copie des clés (règle 7) que les autres. Ce sont des noms choisis par l'administrateur, en minuscules : ils ne peuvent pas désigner une clé que le chart connaît, comme `DATABASE_URL`.
+- **Prouvé sur un vrai k3s** à un nœud : un fournisseur SAML avec SCIM et un annuaire activés par une mise à jour ; un départ annoncé à travers la Gateway ; un nom de fichier erroné, que le cluster signale sans arrêter ce qui tourne. 17 contre-épreuves, toutes détectées.
+- **Écarté** : que le chart lise le JSON pour en déduire les noms. Il faudrait l'écrire dans les valeurs, et le chart ne crée ni `ConfigMap` ni `Secret`.
+- **Limites** : le chart ne redémarre pas le service quand le contenu change ; aucune connexion SAML n'a été menée au bout dans le cluster, faute d'un fournisseur sur ce banc.
+- **Choix renversables** : le nom du réglage, `/files` et `/keys`, les minuscules.

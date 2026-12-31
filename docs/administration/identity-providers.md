@@ -79,6 +79,7 @@ Les variables ci-dessus déclarent **un** émetteur OIDC et **un** annuaire. Pou
 }
 ```
 
+- **Sur Kubernetes**, les chemins sont `/files/<nom>` et `/keys/<nom>` : [comment les déclarer](../deployment/kubernetes.md#10-brancher-vos-fournisseurs-didentité).
 - **L'identifiant (`id`) lie les comptes à leur fournisseur** : `[a-z0-9-]`, 1 à 32 caractères, unique dans le fichier. **Ne le réutilisez jamais pour un autre fournisseur, et ne changez pas l'émetteur ou l'annuaire d'un identifiant existant** : les comptes de cet identifiant seraient ceux du nouveau. Pour un émetteur OIDC, le service le refuse au démarrage ([ci-dessous](#chaque-fournisseur-oidc-garde-son-émetteur-adr-0078)) ; pour un annuaire, rien ne l'en empêche. Pour un nouveau fournisseur, un nouvel identifiant. Le libellé (`label`, 1 à 64 caractères) est ce que l'écran de connexion affiche.
 - **Les comptes** s'appellent `oidc:<id>:<sub>` et `ldap:<id>:<identifiant stable>` : le même `sub` chez deux émetteurs donne deux comptes. Les rôles viennent de la table de **ce** fournisseur seulement.
 - **Les comptes existants** (créés par les variables) s'appellent `oidc:<sub>` et `ldap:<identifiant>`. En passant au fichier, **une entrée de chaque type au plus** peut les reprendre avec `"adopt_legacy_accounts": true`. Sans cette déclaration, ils ne peuvent plus se connecter, et le démarrage le dit (« made before ADR-0076 belong to no entry »). Ne reprenez les comptes qu'avec l'entrée **du même fournisseur** qu'avant.
