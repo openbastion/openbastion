@@ -24,7 +24,7 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 | 10 | [Proxy base de données](#10-proxy-base-de-données) | 4 |
 | 11 | [Chaîne d'audit](#11-chaîne-daudit) | 16 |
 | 12 | [Lectures auditées](#12-lectures-auditées) | 6 |
-| 14 | [Enregistrement et relecture](#13-enregistrement-et-relecture) | 13 |
+| 13 | [Enregistrement et relecture](#13-enregistrement-et-relecture) | 14 |
 | 14 | [Interfaces et notifications](#14-interfaces-et-notifications) | 19 |
 | 15 | [Déploiement, CI et chaîne d'approvisionnement](#15-déploiement-ci-et-chaîne-dapprovisionnement) | 16 |
 | 16 | [Agents distribués](#16-agents-distribués) | 9 |
