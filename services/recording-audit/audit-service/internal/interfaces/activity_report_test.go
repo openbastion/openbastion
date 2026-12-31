@@ -112,10 +112,10 @@ type heldChain struct {
 	entered, release chan struct{}
 }
 
-func (h heldChain) All(ctx context.Context) ([]*domain.Event, error) {
+func (h heldChain) Snapshot(ctx context.Context, read func(domain.ChainReader) error) error {
 	h.entered <- struct{}{}
 	<-h.release
-	return h.InMemoryStore.All(ctx)
+	return h.InMemoryStore.Snapshot(ctx, read)
 }
 
 func TestActivityReportRoute_OneReportOverTheBoundIs429WithRetryAfter(t *testing.T) {

@@ -123,3 +123,33 @@ Il faut pouvoir écrire dans la base d'audit ou dans les archives pour en profit
 | Accepter qu'une altération **hors** de ce qui est servi n'arrête plus la lecture, mais soit vue en environ 5 minutes ? | oui : ce qui est servi reste vérifié à chaque fois, et ADR-0248 a pris le même délai |
 | Accepter que `scanned_events` compte ce qui a été lu, et non plus toute l'histoire ? | oui : le chiffre dit alors ce qui a vraiment été vérifié pour cette réponse |
 | Livrer d'abord les alertes, dans leur propre PR ? | oui : c'est un blocage de toute l'installation, le reste n'est qu'une lenteur |
+
+## Additif du 31 décembre 2026 — incrément (a) livré
+
+Une alerte de session ne vérifie plus toute la chaîne. `verify-chain` et l'archivage la lisent au fil de l'eau. Le journal, l'activité, le relevé et les injections vérifient encore tout : c'est (b) et (c).
+
+Mêmes données, même machine, avant et après :
+
+| Événements | Une alerte | Événement ordinaire derrière elle | `verify-chain` | Mémoire de `verify-chain` |
+|---|---|---|---|---|
+| 1 000 | 32 → 2,7 ms | 30 → 1,0 ms | 20 → 8 ms | 6 → moins de 1 Mio |
+| 100 000 | 678 → 2,6 ms | 664 → 1,5 ms | 0,74 → 0,66 s | 155 → 4 Mio |
+| 1 000 000 | **6,7 s → 2,9 ms** | **6,7 s → 1,8 ms** | 7,1 → 7,4 s | **1 505 → 7 Mio** |
+
+**La commande refusée en boucle, cette fois jouée**, 20 secondes à un million d'événements, pendant que quelqu'un d'autre travaille :
+
+| | Avant | Après |
+|---|---|---|
+| Connexions auditées et lignes enregistrées par l'autre personne | 11 de chaque | 746 de chaque |
+| La plus longue attente d'une connexion | 6,9 s | 38 ms |
+
+Ce que l'écriture a précisé :
+
+- **Le verrou est rendu entre deux alertes**, au lieu d'être tenu pour tout le lot.
+- **L'événement qui déclenche l'alerte doit porter une signature.** Un événement réécrit dans un ancien format sans clé ne correspondait à aucune règle : l'alerte aurait été jetée en silence. Elle reste en attente.
+- **L'archivage vérifie le mois en le lisant** pour l'archiver. Avant, il vérifiait, puis relisait : une altération entre les deux aurait été archivée.
+- **`verify-chain` répond `503`, et non `409`, quand la base ne répond pas** : ce n'est pas une altération.
+- Les ancres et l'instantané lus par `verify-chain` sont ceux de la vérification de fond : un mois archivé pendant la vérification ne la fait plus échouer.
+- Tous ces choix sont renversables.
+
+Limites : l'archivage charge toujours le mois qu'il archive ; le service traite 32 alertes par seconde au plus, comme avant.

@@ -3,6 +3,7 @@ package application
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -181,5 +182,34 @@ func TestChainWatch_AChainRewrittenWithoutAKeyIsNotTheOneThatWasVerified(t *test
 	}
 	if svc.checkWholeChain(ctx) == nil {
 		t.Error("the full check verified it")
+	}
+}
+
+// stoppedAtTheEnd cancels its caller once the last event is read.
+type stoppedAtTheEnd struct {
+	*infrastructure.InMemoryStore
+	stop context.CancelFunc
+}
+
+func (s stoppedAtTheEnd) Snapshot(ctx context.Context, read func(domain.ChainReader) error) error {
+	return s.InMemoryStore.Snapshot(ctx, func(r domain.ChainReader) error { return read(stoppedReader{r, s.stop}) })
+}
+
+type stoppedReader struct {
+	domain.ChainReader
+	stop context.CancelFunc
+}
+
+func (r stoppedReader) EventsFrom(ctx context.Context, id string, visit func(*domain.Event) error) error {
+	defer r.stop()
+	return r.ChainReader.EventsFrom(ctx, id, visit)
+}
+
+func TestVerifyChain_StoppedBeforeTheAnchorsIsNoVerdict(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	svc := NewAuditService(stoppedAtTheEnd{infrastructure.NewInMemoryStore(), stop})
+	emitN(t, svc, 2)
+	if err := svc.VerifyChain(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v, want the cancellation", err)
 	}
 }

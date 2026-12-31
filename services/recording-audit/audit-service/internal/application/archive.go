@@ -7,6 +7,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -86,10 +87,6 @@ func (s *AuditService) archiveOne(ctx context.Context) (string, error) {
 	if err := s.VerifyChain(ctx); err != nil {
 		return "", refused("the chain does not verify, nothing is archived: %v", err)
 	}
-	events, err := s.store.All(ctx)
-	if err != nil {
-		return "", err
-	}
 	checkpoints, err := s.anchors.Checkpoints(ctx)
 	if err != nil {
 		return "", err
@@ -99,53 +96,33 @@ func (s *AuditService) archiveOne(ctx context.Context) (string, error) {
 	// the two). Finish it — if its archive is still the one it names.
 	if n := len(checkpoints); n > 0 {
 		last := checkpoints[n-1]
-		if at := indexOf(events, last.LastID); at >= 0 {
-			sum, err := s.archive.to.Sum(ctx, last.Archive)
-			if err != nil {
-				return "", refused("archive %s of the last checkpoint cannot be read: %v", last.Archive, err)
-			}
-			if !hmac.Equal(sum, last.SHA256) {
-				return "", refused("archive %s is not the one its checkpoint names", last.Archive)
-			}
-			if err := s.exportedThrough(ctx, events, at+1); err != nil {
-				return "", err
-			}
-			if !archivedEventAfter(events[at+1:], last.Archive) {
-				if _, err := s.EmitEventAs(ctx, selfEmitter, "", "audit.archived", "audit", last.Archive, true); err != nil {
-					return "", err
-				}
-			}
-			if err := s.store.DeleteThrough(ctx, last.LastID, at+1); err != nil {
-				return "", err
-			}
-			return last.Archive, nil
+		hash, err := s.store.HashOf(ctx, last.LastID)
+		if err != nil {
+			return "", err
+		}
+		if hash != nil {
+			return last.Archive, s.finishArchive(ctx, last)
 		}
 	}
 
-	if len(events) == 0 {
-		return "", nil
-	}
-	month := monthOf(events[0].Timestamp)
-	cutoff := monthOf(s.now()).AddDate(0, -s.archive.months, 0)
-	if !month.Before(cutoff) {
-		return "", nil
-	}
-	next := month.AddDate(0, 1, 0)
-	k := 0
-	for k < len(events) && events[k].Timestamp.Before(next) {
-		k++
-	}
-	if err := s.exportedThrough(ctx, events, k); err != nil {
+	segment, err := s.dueMonth(ctx, checkpoints)
+	if err != nil {
 		return "", err
 	}
-	segment := events[:k]
+	if len(segment) == 0 {
+		return "", nil
+	}
+	month := monthOf(segment[0].Timestamp)
+	if err := s.exportedThrough(ctx, segment); err != nil {
+		return "", err
+	}
 	name := fmt.Sprintf("audit-%04d-%02d.jsonl", month.Year(), int(month.Month()))
 	sum, err := s.archive.to.Write(ctx, name, segment)
 	if err != nil {
 		return "", refused("writing %s: %v", name, err)
 	}
 
-	start, err := s.startOfChain(events, checkpoints)
+	start, err := s.startOfChain(segment[:1], checkpoints)
 	if err != nil {
 		return "", err
 	}
@@ -153,6 +130,7 @@ func (s *AuditService) archiveOne(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	k := len(segment)
 	inSegment := make(map[string]bool, k)
 	for _, e := range segment {
 		inSegment[e.ID] = true
@@ -186,20 +164,82 @@ func (s *AuditService) archiveOne(ctx context.Context) (string, error) {
 	return name, nil
 }
 
+var errEndOfMonth = errors.New("the month is read")
+
+// dueMonth reads the events of the oldest month if it is due, none otherwise, and verifies them again:
+// what is archived is what was verified, not a second read that may differ.
+func (s *AuditService) dueMonth(ctx context.Context, checkpoints []domain.Checkpoint) ([]*domain.Event, error) {
+	var segment []*domain.Event
+	var walk chainWalk
+	var next time.Time
+	cutoff := monthOf(s.now()).AddDate(0, -s.archive.months, 0)
+	err := s.store.EventsFrom(ctx, "", func(e *domain.Event) error {
+		if len(segment) == 0 {
+			if !monthOf(e.Timestamp).Before(cutoff) {
+				return errEndOfMonth
+			}
+			start, err := s.startOfChain([]*domain.Event{e}, checkpoints)
+			if err != nil {
+				return refused("%v", err)
+			}
+			walk = chainWalk{previous: start.LastHash, version: start.LastVersion}
+			next = monthOf(e.Timestamp).AddDate(0, 1, 0)
+		}
+		if !e.Timestamp.Before(next) {
+			return errEndOfMonth
+		}
+		if err := s.verifyNext(&walk, e); err != nil {
+			return refused("the chain does not verify, nothing is archived: %v", err)
+		}
+		segment = append(segment, e)
+		return nil
+	})
+	if err != nil && !errors.Is(err, errEndOfMonth) {
+		return nil, err
+	}
+	return segment, nil
+}
+
+// finishArchive deletes the events of the last checkpoint, which are archived and still here.
+func (s *AuditService) finishArchive(ctx context.Context, last domain.Checkpoint) error {
+	sum, err := s.archive.to.Sum(ctx, last.Archive)
+	if err != nil {
+		return refused("archive %s of the last checkpoint cannot be read: %v", last.Archive, err)
+	}
+	if !hmac.Equal(sum, last.SHA256) {
+		return refused("archive %s is not the one its checkpoint names", last.Archive)
+	}
+	var segment []*domain.Event
+	ended, written := false, false
+	if err := s.store.EventsFrom(ctx, "", func(e *domain.Event) error {
+		if !ended {
+			segment = append(segment, e)
+			ended = e.ID == last.LastID
+		} else if e.Action == "audit.archived" && e.ResourceID == last.Archive {
+			written = true
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if !ended {
+		return refused("the events of archive %s left while it was being finished", last.Archive)
+	}
+	if err := s.exportedThrough(ctx, segment); err != nil {
+		return err
+	}
+	if !written {
+		if _, err := s.EmitEventAs(ctx, selfEmitter, "", "audit.archived", "audit", last.Archive, true); err != nil {
+			return err
+		}
+	}
+	return s.store.DeleteThrough(ctx, last.LastID, len(segment))
+}
+
 // monthOf is the first instant of t's calendar month, in UTC.
 func monthOf(t time.Time) time.Time {
 	t = t.UTC()
 	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
-}
-
-// archivedEventAfter says whether the archiving of `name` is already in these events.
-func archivedEventAfter(events []*domain.Event, name string) bool {
-	for _, e := range events {
-		if e.Action == "audit.archived" && e.ResourceID == name {
-			return true
-		}
-	}
-	return false
 }
 
 func indexOf(events []*domain.Event, id string) int {
