@@ -8990,3 +8990,17 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : voir l'additif d'ADR-0247.
 - **Trouvé en mesurant** : le ralentissement de l'enregistrement vient de l'Audit Service, qui revérifie toute la chaîne à chaque entrée (`backlog.md`).
 - **Non joué** : un renvoi pendant une mise à jour sur k3s, prévu avec (b).
+
+## 31 décembre 2026 — L'explorateur de fichiers du portail attend le retour de l'audit (ADR-0247 b)
+
+- **Livré** : le début et la fin d'un transfert attendent l'Audit Service et le Command Recorder, 30 s au plus ; fermer l'explorateur, une révocation ou une expiration abandonnent un début, et rien n'atteint la cible ; un début audité reçoit sa fin (`not_transmitted`) après la session ; l'écran prévient après 2 s et attend 40 s.
+- **Trois défauts de `main` trouvés par les essais réels, et corrigés** :
+  - l'écran demandait à lire le fichier à envoyer, et le proxy refusait : **aucun envoi depuis le portail n'aboutissait** ;
+  - « Envoi terminé. » s'effaçait aussitôt ;
+  - avec Redis pour registre, la Gateway prenait une seconde sans révocation pour une panne : **terminaux et explorateurs du navigateur étaient coupés après 1,003 s** (additif d'ADR-0215).
+- **Prouvé** sur de vrais services sous mTLS et PostgreSQL, à travers la Gateway : 80 transferts pendant un redémarrage de l'Audit Service, une réponse perdue, un départ, une révocation, un enregistreur absent, une absence de plus de 30 s. Dans un navigateur : l'avis paraît, disparaît, l'envoi et le téléchargement aboutissent.
+- **k3s à trois nœuds, mise à jour complète** : trois explorateurs, 73 fichiers envoyés, tous intacts, un début et une fin chacun dans l'audit. Une coupure par explorateur, au remplacement de sa Gateway ; aucune due à l'audit.
+- **Contre-épreuves** : 24 mutations du proxy et 4 de l'écran, toutes détectées ; le scénario réel échoue contre l'ancien proxy (4 cas sur 5), et le test Redis échouait avant la correction. Suite du portail : 443 tests.
+- **Limites** : la Gateway n'attend pas ses relais à l'arrêt ; après plus de 30 s d'absence, un début peut rester sans fin ; un proxy qui s'arrête n'a que 5 s pour les dernières écritures.
+- **Choix renversables** : voir l'additif (b) d'ADR-0247.
+- **Non joué** : `scp` et `rsync` pendant la mise à jour sur k3s ; l'explorateur avec un vrai `sshd`.

@@ -25,6 +25,7 @@ export function SFTPExplorer({ api, sessionId, onClose }: { api: Api; sessionId:
   const [entries, setEntries] = useState<SFTPEntry[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [policy, setPolicy] = useState<{ uploadEnabled: boolean; downloadEnabled: boolean }>({ uploadEnabled: false, downloadEnabled: false });
   const clientRef = useRef<SFTPClient | null>(null);
@@ -98,7 +99,7 @@ export function SFTPExplorer({ api, sessionId, onClose }: { api: Api; sessionId:
           socket!.addEventListener("close", onClose, { once: true });
         });
         if (disposed || !socket || socket.readyState !== WebSocket.OPEN) return;
-        client = new SFTPClient(socket);
+        client = new SFTPClient(socket, (value) => { if (!disposed) setWaiting(value); });
         clientRef.current = client;
         await client.init();
         if (disposed) return;
@@ -128,8 +129,8 @@ export function SFTPExplorer({ api, sessionId, onClose }: { api: Api; sessionId:
     setBusy("upload"); setProblem(null); setNotice(null);
     try {
       await clientRef.current.upload(destination, file);
+      await refresh(path); // it clears the notice
       setNotice(text.sftp.uploadComplete);
-      await refresh(path);
     } catch (error) { fail(error); }
     finally { setBusy(null); if (fileInput.current) fileInput.current.value = ""; }
   }
@@ -152,6 +153,7 @@ export function SFTPExplorer({ api, sessionId, onClose }: { api: Api; sessionId:
         <Button type="button" variant="secondary" onClick={onClose}>{text.sftp.close}</Button>
       </header>
       {phase === "connecting" ? <p role="status">{text.sftp.connecting}</p> : null}
+      {waiting ? <Alert tone="warning">{text.sftp.waiting}</Alert> : null}
       {phase === "failed" ? <Alert tone="danger">{problem ?? text.sftp.unavailable}</Alert> : null}
       {phase === "closed" ? <Alert tone="warning">{text.sftp.unavailable}</Alert> : null}
       {problem && phase === "ready" ? <Alert tone="danger">{problem}</Alert> : null}

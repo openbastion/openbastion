@@ -20,7 +20,7 @@ const transferNotice = "openbastion: this transfer waits for its recording, whic
 	"It goes on by itself, or the session ends after 30 seconds. Close your client to give it up.\n"
 
 // TransferRecorder is an EventRecorder that can wait (proxycore.RecordingTap). The browser's file explorer
-// has none: its evidence goes to the Audit Service, which would record it twice (ADR-0202).
+// waits in its own recorder, which also writes to the Audit Service (ADR-0247).
 type TransferRecorder interface {
 	RecordTransfer(ctx context.Context, event proxycore.TransferEvent, left <-chan struct{}) error
 	Settle(ctx context.Context) error

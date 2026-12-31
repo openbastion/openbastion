@@ -123,8 +123,9 @@ type waitingRig struct {
 	db                         *sql.DB
 	audit, proxy, recorder     *mtlsProc
 	startAudit                 func() *mtlsProc
-	toAudit, toRecorder        *tcpGate
-	gateway, adminToken, token string // token: of somebody who may open every account
+	toAudit, toRecorder        *tcpGate // of the recorder, and of the proxy
+	proxyAudit                 *tcpGate // from the proxy to the Audit Service
+	gateway, adminToken, token string   // token: of somebody who may open every account
 }
 
 const waitingTargetSecret = "waiting-target-secret"
@@ -153,14 +154,16 @@ func startWaitingRig(t *testing.T, name string, base int, target string, account
 	recorder := startMTLSService(t, root, bin("./services/recording-audit/command-recorder/cmd/command-recorder", "recorder"), port(6), pki, mtls.CommandRecorder,
 		"DATABASE_URL="+dsn, "KMS_KEY_HEX="+testKMSKeyHex(t), "AUDIT_URL="+toAudit.url, "AUTHORIZATION_URL="+authz.baseURL)
 	toRecorder := startGate(t, recorder.baseURL)
+	proxyAudit := startGate(t, audit.baseURL)
 	proxy := startMTLSService(t, root, bin("./services/proxy/ssh-proxy/cmd/ssh-proxy", "proxy"), port(8), pki, mtls.SSHProxy,
-		"VAULT_URL="+vault.baseURL, "AUDIT_URL="+audit.baseURL, "RECORDER_URL="+toRecorder.url, "SESSION_BROKER_URL="+brokerURL,
+		"SSH_WEB_SFTP_ENABLED=true", "VAULT_URL="+vault.baseURL, "AUDIT_URL="+proxyAudit.url, "RECORDER_URL="+toRecorder.url, "SESSION_BROKER_URL="+brokerURL,
 		"RECORDING_POLICY=required", "SSH_PORT="+port(9), "SSH_PUBLIC_ENDPOINT=127.0.0.1:"+port(9))
 	broker := startMTLSService(t, root, bin("./services/access/session-broker/cmd/session-broker", "broker"), port(7), pki, mtls.SessionBroker,
 		"AUTHENTICATION_URL="+authn.baseURL, "AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL="+vault.baseURL, "AUDIT_URL="+audit.baseURL, "SSH_PROXY_URL="+proxy.baseURL)
 	gateway := startService(t, root, bin("./services/access/api-gateway/cmd/api-gateway", "gateway"), port(0), pki.env(mtls.APIGateway,
 		"AUTHENTICATION_URL="+authn.baseURL, "SESSION_BROKER_URL="+broker.baseURL, "VAULT_URL="+vault.baseURL, "AUTHORIZATION_URL="+authz.baseURL,
-		"AUDIT_URL="+audit.baseURL, "COMMAND_RECORDER_URL="+recorder.baseURL, "SESSION_REQUEST_BURST=50", "SESSION_ACTION_BURST=50", "CLIENT_LOGIN_BURST=50", "CLIENT_REQUEST_BURST=1000")...)
+		"AUDIT_URL="+audit.baseURL, "COMMAND_RECORDER_URL="+recorder.baseURL, "USER_PORTAL_DIR="+os.Getenv("OPENBASTION_TERMINAL_UI_DIR"), "OPENBASTION_ENV=test", "WEB_SSH_TERMINAL_ENABLED=true", "WEB_SSH_TERMINAL_STORE=memory",
+		"WEB_SSH_SFTP_ENABLED=true", "SESSION_REQUEST_BURST=50", "SESSION_ACTION_BURST=50", "CLIENT_LOGIN_BURST=50", "CLIENT_REQUEST_BURST=1000")...)
 
 	admin := pki.clientAs(t, mtls.AdminCLI)
 	login := func(name, role string) string {
@@ -183,7 +186,7 @@ func startWaitingRig(t *testing.T, name string, base int, target string, account
 			t.Fatalf("onboard: %d", got)
 		}
 	}
-	return &waitingRig{t: t, db: db, audit: audit, proxy: proxy, recorder: recorder, startAudit: startAudit, toAudit: toAudit, toRecorder: toRecorder,
+	return &waitingRig{t: t, db: db, audit: audit, proxy: proxy, recorder: recorder, startAudit: startAudit, toAudit: toAudit, toRecorder: toRecorder, proxyAudit: proxyAudit,
 		gateway: gateway.baseURL, adminToken: adminToken, token: login("waiting-holder", "dba")}
 }
 

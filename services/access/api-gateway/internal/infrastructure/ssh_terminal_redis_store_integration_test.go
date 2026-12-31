@@ -290,6 +290,43 @@ func TestSSHTerminalRedisMonitorCancelsLocalRelayOnRemoteRevocation(t *testing.T
 	}
 }
 
+// Seconds without a revocation are not an outage: no relay is cut, through a reconciliation as well, and
+// the subscription still hears the next revocation at once.
+func TestSSHTerminalRedisMonitorLeavesARelayAloneWhileNothingIsRevoked(t *testing.T) {
+	store, _, _ := redisStoreIntegrationPair(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cookie, attachID, ticket := registerRedisAttach(t, store, "session-quiet", "operator", time.Now().Add(time.Minute))
+	attach, err := store.Consume(ctx, cookie, ticket, "session-quiet", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry := NewSSHTerminalRelayRegistry()
+	registry.ObserveSession("session-quiet")
+	if err := store.ConfirmActive(ctx, "session-quiet", attachID, attach.Generation, "gateway-quiet", 30*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	cancelled, begun := make(chan struct{}), time.Now()
+	if !registry.BindActive("session-quiet", attachID, attach.Generation, func() { close(cancelled) }) {
+		t.Fatal("could not bind local relay")
+	}
+	monitorDone := make(chan struct{})
+	go func() { defer close(monitorDone); RunSSHTerminalRedisMonitor(ctx, store, registry, "gateway-quiet") }()
+	defer func() { cancel(); <-monitorDone }()
+	select {
+	case <-cancelled:
+		t.Fatalf("the relay was cut after %v, and nobody revoked anything", time.Since(begun).Round(time.Millisecond))
+	case <-time.After(SSHTerminalRedisDefaultReconcileInterval + 1500*time.Millisecond):
+	}
+	if _, err := store.RevokeSession(ctx, "session-quiet"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-cancelled:
+	case <-time.After(time.Second): // sooner than the next reconciliation
+		t.Fatal("the revocation was not heard")
+	}
+}
+
 func TestSSHTerminalRedisMonitorReconcilesGeneration(t *testing.T) {
 	store, _, client := redisStoreIntegrationPair(t)
 	ctx, cancel := context.WithCancel(context.Background())

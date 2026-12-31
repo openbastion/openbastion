@@ -146,18 +146,23 @@ func (l *helmLab) request(j *helmJourney, token, method, path string, body any) 
 // newSession asks for a session and its connection: it goes through the Gateway, Authentication, the
 // Broker, Authorization, the Vault, the proxy and the Audit Service.
 func (l *helmLab) newSession(j *helmJourney) (id string, err error) {
-	status, body := l.request(j, j.operator, http.MethodPost, "/sessions", object{"targetAccountId": "acc_ssh", "protocol": "ssh", "justification": "bench", "durationMinutes": 60})
+	if id, err = l.sessionOn(j, "acc_ssh"); err != nil {
+		return "", err
+	}
+	if status, body := l.request(j, j.operator, http.MethodPost, "/sessions/"+id+"/connect", nil); status != http.StatusOK {
+		return id, fmt.Errorf("connect: %d %.120s", status, body)
+	}
+	return id, nil
+}
+
+func (l *helmLab) sessionOn(j *helmJourney, account string) (id string, err error) {
+	status, body := l.request(j, j.operator, http.MethodPost, "/sessions", object{"targetAccountId": account, "protocol": "ssh", "justification": "bench", "durationMinutes": 60})
 	if status != http.StatusCreated {
 		return "", fmt.Errorf("create: %d %.120s", status, body)
 	}
 	var session struct{ ID string }
-	if err := json.Unmarshal([]byte(body), &session); err != nil {
-		return "", err
-	}
-	if status, body = l.request(j, j.operator, http.MethodPost, "/sessions/"+session.ID+"/connect", nil); status != http.StatusOK {
-		return session.ID, fmt.Errorf("connect: %d %.120s", status, body)
-	}
-	return session.ID, nil
+	err = json.Unmarshal([]byte(body), &session)
+	return session.ID, err
 }
 
 // prober opens sessions one after the other, and remembers when one opened.
@@ -247,7 +252,7 @@ func TestHelm_EveryFailureOfTheTableOnThreeNodes(t *testing.T) {
 	// k3s has one DNS pod: with the node that has it, every name is lost. The guide asks for two.
 	l.kube(t, "-n", "kube-system", "scale", "deployment/coredns", "--replicas=2")
 	several, onboardScreen := l.withScreens(t)
-	several["features"], several["proxies"].(object)["drainSeconds"] = object{"webTerminal": true, "shadow": true}, 20
+	several["features"], several["proxies"].(object)["drainSeconds"] = object{"webTerminal": true, "webSFTP": true, "shadow": true}, 20
 	l.install(t, "install", l.values(2, several))
 	j := l.begin(t)
 	report := func(what string, d time.Duration, failures []string) {
@@ -481,8 +486,58 @@ func TestHelm_EveryFailureOfTheTableOnThreeNodes(t *testing.T) {
 			_, _, address, ticket := l.connect(t, j, "acc_files")
 			putters = append(putters, openTransfer(t, address, ticket, "").sftp(t))
 		}
+		// And the file explorer of the portal (ADR-0247). Its connection goes through a Gateway, which is
+		// replaced as well: it is then opened again, and nothing but the Gateways may ask for it.
+		remote := t.TempDir()
+		_, port, _ = net.SplitHostPort(startTransferTargetOn(t, "0.0.0.0:0", "root", "the-secret-of-the-portal", remote))
+		if got := gatewayOnboardAccount(t, j.gateway, j.admin, "acc_portal_files", "acc_portal_files", "root", net.JoinHostPort(l.ip(1), port), "the-secret-of-the-portal"); got != http.StatusCreated {
+			t.Fatalf("onboarding the portal's files: %d", got)
+		}
+		if status, raw := l.request(j, j.admin, http.MethodPut, "/vault/accounts/acc_portal_files/browser-sftp-policy",
+			object{"browserSftpPolicy": object{"uploadEnabled": true, "downloadEnabled": true}}); status/100 != 2 {
+			t.Fatalf("the policy of the portal's files: %d %s", status, raw)
+		}
+		explore := func() (*portalFiles, error) {
+			id, err := l.sessionOn(j, "acc_portal_files")
+			if err != nil {
+				return nil, err
+			}
+			return openPortalFiles(j.gateway, j.operator, id)
+		}
+		explorers, explored, opened := make([]*portalFiles, 3), make([]int, 3), make([][]string, 3)
+		for i := range explorers {
+			var err error
+			if explorers[i], err = explore(); err != nil {
+				t.Fatal(err)
+			}
+			opened[i] = []string{explorers[i].session}
+		}
 		p := l.probe(j)
 		start := time.Now()
+		for i, f := range explorers {
+			transfers.Go(func() {
+				for ; !past.Load(); explored[i]++ {
+					name := fmt.Sprintf("%d-%d", i, explored[i])
+					err := f.put(name, name)
+					if got, _ := os.ReadFile(filepath.Join(remote, name)); err == nil && string(got) != name {
+						t.Errorf("explorer %d said that file %d was sent: the target has %q", i, explored[i], got)
+					}
+					for err != nil {
+						if time.Since(start) > 3*time.Minute {
+							t.Errorf("explorer %d, file %d: %v", i, explored[i], err)
+							return
+						}
+						t.Logf("explorer %d, %s after the start: %v (%v)", i, time.Since(start).Round(100*time.Millisecond), err, f.ends.why.Load())
+						time.Sleep(500 * time.Millisecond)
+						var again *portalFiles
+						if again, err = explore(); err == nil {
+							f, opened[i] = again, append(opened[i], again.session)
+						}
+					}
+				}
+				_ = f.ws.CloseNow()
+			})
+		}
 		for i, client := range putters {
 			transfers.Go(func() {
 				for ; !past.Load(); moved[i]++ {
@@ -523,6 +578,20 @@ func TestHelm_EveryFailureOfTheTableOnThreeNodes(t *testing.T) {
 		transfers.Wait()
 		t.Logf("%v files were put, the slowest of each client in %v", moved, slowest)
 		report("an update of every service: the longest wait of a transfer", slices.Max(slowest), nil)
+		t.Logf("%v files were sent by the explorers, over sessions %v", explored, opened)
+		for i, sessions := range opened {
+			if explored[i] < 10 || len(sessions) > 1+2 {
+				t.Errorf("explorer %d sent %d files over %d sessions: two Gateways were replaced", i, explored[i], len(sessions))
+			}
+			// The proxy settles what a cut left once the session is over: one start, one end.
+			var last string
+			waitUntil(t, time.Minute, "one end for each start of explorer "+fmt.Sprint(i), func() bool {
+				last = l.sql(t, "audit_service", `SELECT count(*) FROM (SELECT details::jsonb ->> 'transfer_id' FROM audit_events WHERE action LIKE 'session.sftp_transfer%'
+					AND resource_id IN ('`+strings.Join(sessions, "','")+`') GROUP BY 1
+					HAVING count(*) FILTER (WHERE action = 'session.sftp_transfer_started') <> 1 OR count(*) <> 2) t`)
+				return strings.TrimSpace(last) == "0"
+			})
+		}
 		for instance, sh := range shells {
 			select {
 			case <-sh.closed:

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { SFTPClient, validSFTPAttach, validSFTPAttachAck, validSFTPAttachTicket, sftpWebSocketURL } from "./sftp";
 
 const attachId = "a".repeat(32);
@@ -105,6 +105,7 @@ describe("ADR-0202 browser SFTP contract", () => {
     const upload = client.upload("upload.bin", file);
     await socket.waitForSent(2);
     const open = socket.lastRequest(); expect(open.type).toBe(3);
+    expect(readU32(socket.lastBytes(), readString(socket.lastBytes(), 9).next)).toBe(0x2 | 0x8 | 0x10); // write, create, truncate
     socket.emit(packet(102, join(u32(open.id), str("write-handle"))));
     await socket.waitForSent(3);
     const first = socket.lastBytes(); const write1 = socket.lastRequest();
@@ -199,5 +200,50 @@ describe("ADR-0202 browser SFTP contract", () => {
     socket.emit(status(close.id, 0));
     await expect(listing).resolves.toEqual([{ name: "report.txt", path: "report.txt", kind: "file", size: 123 }]);
     await client.close();
+  });
+});
+
+describe("ADR-0247 a transfer that waits for the audit", () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  async function waiting() {
+    vi.useFakeTimers();
+    const socket = new FakeSocket();
+    const said: boolean[] = [];
+    const client = new SFTPClient(socket as unknown as WebSocket, (value) => said.push(value));
+    const init = client.init(); socket.emit(packet(2, u32(3))); await init;
+    const upload = client.upload("upload.bin", new File([], "upload.bin"));
+    const ended = upload.then(() => "done", (error: Error) => error.message);
+    return { socket, said, client, ended };
+  }
+
+  it("says so after two seconds, and takes the answer that comes after 30", async () => {
+    const { socket, said, ended } = await waiting();
+    await vi.advanceTimersByTimeAsync(1_900);
+    expect(said).toEqual([]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(said).toEqual([true]);
+    await vi.advanceTimersByTimeAsync(31_000);
+    socket.emit(packet(102, join(u32(socket.lastRequest().id), str("handle"))));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(said).toEqual([true, false]);
+    expect(socket.lastRequest().type).toBe(4);
+    socket.emit(status(socket.lastRequest().id, 0));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await ended).toBe("done");
+    expect(said).toEqual([true, false]);
+  });
+
+  it("gives up after 40 seconds, or as soon as it is closed", async () => {
+    const late = await waiting();
+    await vi.advanceTimersByTimeAsync(40_100);
+    expect(await late.ended).toBe("SFTP response timed out");
+    const left = await waiting();
+    await vi.advanceTimersByTimeAsync(3_000);
+    await left.client.close();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await left.ended).toBe("SFTP connection closed");
+    expect(left.socket.readyState).toBe(WebSocket.CLOSED);
+    expect(left.said).toEqual([true, false]);
   });
 });
