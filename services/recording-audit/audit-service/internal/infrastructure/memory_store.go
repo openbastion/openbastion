@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"sync"
@@ -107,6 +108,11 @@ func (s *InMemoryStore) HashOf(ctx context.Context, id string) ([]byte, error) {
 
 // EventsFrom is domain.ChainReader.EventsFrom.
 func (s *InMemoryStore) EventsFrom(ctx context.Context, id string, visit func(*domain.Event) error) error {
+	return s.EventsFromAtMost(ctx, id, math.MaxInt, visit)
+}
+
+// EventsFromAtMost is domain.ChainReader.EventsFromAtMost.
+func (s *InMemoryStore) EventsFromAtMost(ctx context.Context, id string, limit int, visit func(*domain.Event) error) error {
 	events, _ := s.All(ctx)
 	at := 0
 	if id != "" {
@@ -115,7 +121,7 @@ func (s *InMemoryStore) EventsFrom(ctx context.Context, id string, visit func(*d
 	if at < 0 {
 		return nil
 	}
-	for _, e := range events[at:] {
+	for _, e := range events[at:][:min(limit, len(events)-at)] {
 		if err := visit(e); err != nil {
 			return err
 		}

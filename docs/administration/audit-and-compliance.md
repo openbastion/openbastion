@@ -298,7 +298,9 @@ curl -sS "$GATEWAY/audit/events?action=session.create&dateFrom=2026-12-01T00:00:
 - **Chaque lecture servie est écrite dans la chaîne** au nom du lecteur (`audit.journal.served`, `audit.journal.event_served`). Un refus `403` ne l'est pas.
 - `429` `journal_busy` : l'Audit Service sert déjà 2 lectures du journal ; attendre `Retry-After`.
 - `503` : Authorization ou Audit Service indisponible, historique non vérifiable, ou lecture non écrite. Ce n'est pas un verdict de falsification : seul `verify-chain` en donne un.
-- **Coût** : chaque lecture vérifie toute la chaîne et toutes les archives. Les durées mesurées sont dans ADR-0212.
+- **Ce qui est vérifié** (ADR-0249) : les événements récents, puis tout ce que la période demandée fait lire, archives comprises. Une altération là fait refuser la lecture aussitôt. Ailleurs, la lecture est servie, juste, et la vérification de fond la voit en 5 minutes environ ; tout est alors refusé.
+- **Coût** : il suit la période, pas l'âge de l'installation. Les durées mesurées sont dans ADR-0249. Une période qui touche un mois archivé lit tout ce mois. Un identifiant inconnu coûte une vérification complète : « introuvable » n'est jamais répondu pour un événement supprimé.
+- **Après un redémarrage**, la première lecture attend la fin de la première vérification complète, environ 8 secondes par million d'événements. Au-delà de 30 secondes, la Gateway répond une erreur : réessayer.
 - **Dans l'Admin UI** : Audit & conformité, onglet Journal d'audit. L'onglet lit une page à son ouverture ; sans la permission, il la nomme et ne lit rien.
 
 ## Relevé d'activité privilégiée (ADR-0160)

@@ -153,3 +153,34 @@ Ce que l'écriture a précisé :
 - Tous ces choix sont renversables.
 
 Limites : l'archivage charge toujours le mois qu'il archive ; le service traite 32 alertes par seconde au plus, comme avant.
+
+## Additif du 31 décembre 2026 — incrément (b) livré
+
+Le journal, le détail d'un événement et « Mon activité » ne lisent et ne vérifient plus que ce qu'ils servent. Le relevé et les injections vérifient encore tout : c'est (c).
+
+Un million d'événements sur 100 jours, PostgreSQL 16, 4 cœurs, avant et après, puis après archivage de septembre et octobre :
+
+| Lecture | Avant | Après | Avant, avec archives | Après, avec archives |
+|---|---|---|---|---|
+| Journal, 1 jour | 6,7 s | **93 ms** | 7,9 s | **0,10 s** |
+| Journal, 7 jours | 7,0 s | **0,49 s** | 8,0 s | **0,53 s** |
+| Journal, 31 jours | 6,9 s | **2,2 s** | 8,0 s | **2,3 s** |
+| Journal, un jour il y a 80 jours | 6,9 s | **78 ms** | 8,2 s | 3,6 s (tout le mois archivé est lu) |
+| Mon activité, 7 jours | 6,8 s | **0,49 s** | 7,8 s | **0,52 à 0,54 s** |
+| Détail d'un événement en base | 6,7 s | **10 ms** | 8,0 s | **10 ms** |
+| Identifiant inconnu | 6,6 s | 7,0 s | 8,1 s | 8,8 s |
+
+- La mémoire allouée par une lecture de 7 jours passe de 3,2 Gio à 218 Mio.
+- **L'index occupe 344 Kio** par million d'événements.
+
+Ce que l'écriture a précisé :
+
+- **La base ne peut pas cacher qu'un mois est archivé.** Remettre dans la base la dernière ligne d'un mois archivé aurait pu faire sauter son archive. Seuls les points de contrôle signés et l'index en décident.
+- **Une ligne ajoutée juste avant ou juste après la période est vue** : la lecture va un événement plus loin de chaque côté.
+- **Un mois archivé n'est pas un bloc de l'index** : son point de contrôle, signé, dit déjà ce que l'index retiendrait.
+- **« Inconnu » n'est répondu qu'une fois les archives, la base et la fin de la chaîne vérifiées après la demande**, même si une vérification de fond tournait déjà.
+- **Le hash de début d'un bloc n'ajoute rien** : retiré, aucun test n'échoue, contrairement à ce que ce document demandait. Chaque événement signe le hash du précédent ; celui de fin fixe donc tout le bloc.
+- **Une lecture qui déclenche une vérification complète et la voit échouer écrit `audit.chain_unverified`**, comme pour l'enregistrement.
+- Tous ces choix sont renversables.
+
+Limites : une archive est lue pendant qu'une transaction de lecture reste ouverte dans la base ; après un redémarrage, la première lecture attend la vérification complète, et la Gateway abandonne au bout de 30 secondes, soit vers quatre millions d'événements.

@@ -49,6 +49,7 @@ type chainWatch struct {
 	// heads is what the chain says up to the mark, whose own proof the next catch-up may add; guarded by
 	// AuditService.mu, nil until the whole chain was read once.
 	heads recordingHeads
+	index *chainIndex // the same, for what is read of the chain (ADR-0249); nil when heads is
 
 	mu       sync.Mutex // guards what follows; never held during a call
 	every    time.Duration
@@ -224,15 +225,20 @@ func (s *AuditService) readWholeChain(ctx context.Context) error {
 	before := s.watch.mark
 	collect := s.watch.heads == nil
 	s.mu.Unlock()
-	heads, archived := recordingHeads{}, recordingHeads{}
+	heads, archived, index := recordingHeads{}, recordingHeads{}, &chainIndex{}
+	first := ""
 
 	markThere := before == nil || before.id == ""
 	read, err := s.readRetained(ctx, func(e *domain.Event) {
+		if first == "" {
+			first = e.ID
+		}
 		if before != nil && e.ID == before.id {
 			markThere = hmac.Equal(e.Hash, before.hash)
 		}
 		if collect {
 			heads.add(e)
+			index.add(e)
 		}
 	})
 	if err != nil {
@@ -270,7 +276,7 @@ func (s *AuditService) readWholeChain(ctx context.Context) error {
 			heads.merge(id, head)
 		}
 		if s.watch.mark == before {
-			s.watch.mark, s.watch.heads = last, heads
+			s.watch.mark, s.watch.heads, s.watch.index = last, heads, index
 			return nil
 		}
 		// Lines were recorded meanwhile: what they left must still be there, and heads lacks what came
@@ -278,20 +284,24 @@ func (s *AuditService) readWholeChain(ctx context.Context) error {
 		if err := s.catchUp(ctx); err != nil {
 			return err
 		}
-		reached, proofs, err := s.follow(ctx, last)
+		reached, since, err := s.follow(ctx, last, true)
 		if err != nil {
 			return err
 		}
-		for _, e := range proofs {
+		for _, e := range since {
 			heads.add(e)
+			index.add(e)
 		}
-		s.watch.mark, s.watch.heads = reached, heads
+		s.watch.mark, s.watch.heads, s.watch.index = reached, heads, index
 		return nil
 	case markLive || s.watch.mark != before:
+		if s.watch.index != nil {
+			s.watch.index.startAt(first)
+		}
 		return s.catchUp(ctx)
 	default:
 		// The mark left with its month: what followed it may have left too, and heads would miss it.
-		s.watch.heads = nil
+		s.watch.heads, s.watch.index = nil, nil
 		return errMarkLost
 	}
 }
@@ -435,24 +445,23 @@ func (s *AuditService) catchUp(ctx context.Context) error {
 			return err
 		}
 	}
-	reached, proofs, err := s.follow(ctx, s.watch.mark)
+	reached, since, err := s.follow(ctx, s.watch.mark, s.watch.heads != nil)
 	if err != nil {
 		return err
 	}
 	s.watch.mark = reached
-	if s.watch.heads != nil {
-		for _, e := range proofs {
-			s.watch.heads.add(e)
-		}
+	for _, e := range since {
+		s.watch.heads.add(e)
+		s.watch.index.add(e)
 	}
 	return nil
 }
 
 // follow verifies that mark is in the chain as it was, and every event after it. It returns the last
-// one, and the proofs of recordings met on the way.
-func (s *AuditService) follow(ctx context.Context, mark *chainMark) (*chainMark, []*domain.Event, error) {
+// one and, if keep, those it met, mark included.
+func (s *AuditService) follow(ctx context.Context, mark *chainMark, keep bool) (*chainMark, []*domain.Event, error) {
 	var walk chainWalk
-	var proofs []*domain.Event
+	var since []*domain.Event
 	reached := *mark
 	if err := s.store.EventsFrom(ctx, mark.id, func(e *domain.Event) error {
 		if walk.count == 0 && mark.id != "" {
@@ -464,8 +473,8 @@ func (s *AuditService) follow(ctx context.Context, mark *chainMark) (*chainMark,
 		if err := s.verifyNext(&walk, e); err != nil {
 			return fmt.Errorf("%w: %v", errMarkLost, err)
 		}
-		if _, proof := recordingProof(e); proof {
-			proofs = append(proofs, e)
+		if keep {
+			since = append(since, e)
 		}
 		reached = chainMark{id: e.ID, hash: e.Hash}
 		return nil
@@ -478,7 +487,7 @@ func (s *AuditService) follow(ctx context.Context, mark *chainMark) (*chainMark,
 	if walk.count == 0 && mark.id != "" {
 		return nil, nil, errMarkLost
 	}
-	return &reached, proofs, nil
+	return &reached, since, nil
 }
 
 // provenHead is onVerifiedChain for a recording: what stops it says that no proof may be given.

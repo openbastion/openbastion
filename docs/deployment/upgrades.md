@@ -9,6 +9,11 @@
 - **Ne jamais modifier une ligne de `schema_migrations` ni un fichier de migration publié** : le service refuserait de démarrer (voir §10).
 - **Mise à jour vers l'attestation des métadonnées de session (ADR-0116, migration `007_metadata_attestation.sql` du Session Broker)** : elle exige une **fenêtre de maintenance**. La migration refuse de s'appliquer, et le Broker de démarrer, tant qu'une session est en attente ou active, qu'une expiration reste à auditer, ou qu'une fin de session reste à dire au Vault : terminer les sessions, laisser le Broker de la version précédente finir ses balayages, puis mettre à jour. Le Broker exige aussi `SESSION_METADATA_HMAC_KEY_FILE` (voir `configuration.md`). L'historique existant est marqué `legacy_unverified` : visible en lecture seule, jamais reconnecté, décidé, terminé ni signé après coup.
 
+## ADR-0249 — une lecture de l'audit ne vérifie plus que ce qu'elle sert
+
+- Rien à faire : pas de migration, pas de réglage.
+- **Après le démarrage, le journal et « Mon activité » attendent la première vérification complète**, environ 8 secondes par million d'événements. Au-delà de 30 secondes, la Gateway répond une erreur : réessayez.
+
 ## ADR-0248 — une ligne enregistrée ne revérifie plus toute la chaîne d'audit
 
 - Rien à faire : pas de migration, pas de réglage obligatoire. `AUDIT_FULL_CHECK_SECONDS` vaut 300.

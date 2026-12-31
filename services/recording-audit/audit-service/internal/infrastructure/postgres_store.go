@@ -260,13 +260,22 @@ func (r chainReader) HashOf(ctx context.Context, id string) ([]byte, error) {
 }
 
 func (r chainReader) EventsFrom(ctx context.Context, id string, visit func(*domain.Event) error) error {
-	from, args := "", []any(nil)
+	return r.events(ctx, id, nil, visit)
+}
+
+func (r chainReader) EventsFromAtMost(ctx context.Context, id string, limit int, visit func(*domain.Event) error) error {
+	return r.events(ctx, id, limit, visit)
+}
+
+// events reads without a bound when limit is nil: LIMIT NULL is none.
+func (r chainReader) events(ctx context.Context, id string, limit any, visit func(*domain.Event) error) error {
+	from, args := "", []any{limit}
 	if id != "" {
-		from, args = `WHERE seq >= (SELECT seq FROM audit_events WHERE id = $1)`, []any{id}
+		from, args = `WHERE seq >= (SELECT seq FROM audit_events WHERE id = $2)`, []any{limit, id}
 	}
 	rows, err := r.q.QueryContext(ctx, `
 		SELECT id, ts, actor_id, action, resource_type, resource_id, details, success, prev_hash, hash, hash_version, emitter, chain_key_id
-		FROM audit_events `+from+` ORDER BY seq ASC`, args...)
+		FROM audit_events `+from+` ORDER BY seq ASC LIMIT $1`, args...)
 	if err != nil {
 		return unavailable(err)
 	}
@@ -289,6 +298,11 @@ func (r chainReader) EventsFrom(ctx context.Context, id string, visit func(*doma
 // EventsFrom is domain.ChainReader.EventsFrom.
 func (s *PostgresStore) EventsFrom(ctx context.Context, id string, visit func(*domain.Event) error) error {
 	return chainReader{s.db}.EventsFrom(ctx, id, visit)
+}
+
+// EventsFromAtMost is domain.ChainReader.EventsFromAtMost.
+func (s *PostgresStore) EventsFromAtMost(ctx context.Context, id string, limit int, visit func(*domain.Event) error) error {
+	return chainReader{s.db}.EventsFromAtMost(ctx, id, limit, visit)
 }
 
 // Snapshot is application.Store.Snapshot: one read-only transaction, which blocks no writer.
