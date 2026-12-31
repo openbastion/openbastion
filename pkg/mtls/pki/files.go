@@ -13,7 +13,7 @@ import (
 // StandardServices are the identities of a complete OpenBastion deployment.
 var StandardServices = []string{
 	mtls.APIGateway, mtls.Authentication, mtls.Authorization, mtls.SessionBroker, mtls.WorkflowService,
-	mtls.SSHProxy, mtls.RDPVNCProxy, mtls.DatabaseProxy, mtls.KubernetesProxy, mtls.PasswordVault, mtls.TargetDiscovery, mtls.AuditService, mtls.CommandRecorder,
+	mtls.SSHProxy, mtls.RDPVNCProxy, mtls.DatabaseProxy, mtls.KubernetesProxy, mtls.AgentControl, mtls.PasswordVault, mtls.TargetDiscovery, mtls.AuditService, mtls.CommandRecorder,
 	mtls.VideoRecorder, mtls.RecordingProvisioner, mtls.SeaweedFS, mtls.Redis, mtls.PostgreSQL, mtls.AdminCLI,
 }
 

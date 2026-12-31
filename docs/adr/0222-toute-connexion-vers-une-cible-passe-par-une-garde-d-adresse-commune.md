@@ -100,3 +100,7 @@ Jusqu'ici, une plage de `TARGET_DENIED_CIDRS` l'emportait sur tout. **`TARGET_CL
 - La liste est dans le journal de démarrage et à l'audit, en entier ou par son empreinte si elle dépasse la place d'un détail.
 
 Vide par défaut : rien ne change pour les installations existantes.
+
+**Additif du 31 décembre 2026, ADR-0250 (a)** — *l'adresse d'une cible de site est jugée dans le site*
+
+Quand un compte porte un site, le proxy ne se connecte pas à la cible : il demande la connexion à l'agent. La garde du centre ne peut donc pas la juger. **L'agent applique la même garde**, avec le même code, après la résolution du nom ; ses `TARGET_ALLOWED_CIDRS` et `TARGET_DENIED_CIDRS` sont les siennes. Sa liste locale s'y ajoute et ne peut que restreindre. `TARGET_DENIED_CIDRS` d'un proxy ne vaut pas pour un site : ces adresses sont celles d'un autre réseau.

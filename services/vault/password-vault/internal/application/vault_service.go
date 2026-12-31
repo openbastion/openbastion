@@ -222,6 +222,9 @@ type ScopeRequest struct {
 	// OperatorID and SessionEndsAt are needed by an account that makes one for each session (ADR-0240).
 	OperatorID    string
 	SessionEndsAt time.Time
+	// Site the session will go through. A Broker older than the sites names none, and gets no scope on an
+	// account that has one (ADR-0250): its proxy would connect directly.
+	Site string
 }
 
 // AuthorizeSessionScope gives the proxy of the account's protocol a one-use scope on its credential.
@@ -256,6 +259,9 @@ func (s *VaultService) AuthorizeSessionScope(ctx context.Context, req ScopeReque
 	}
 	if req.ProxyServiceID != expectedProxy {
 		return "", time.Time{}, ErrProxyProtocolMismatch
+	}
+	if req.Site != account.Site {
+		return "", time.Time{}, ErrSiteMismatch
 	}
 	// The target identity must also be pinned: SSH host key, or the TLS leaf and name.
 	switch account.Protocol {
@@ -333,7 +339,7 @@ func (s *VaultService) FetchCredential(ctx context.Context, scopeToken, callingP
 		if err != nil {
 			return Delivered{}, err
 		}
-		return Delivered{Type: sshcert.CredentialType, Material: []byte(certificate), TargetHost: account.TargetHost, HostKey: account.HostKey, TargetUser: account.Username}, nil
+		return Delivered{Type: sshcert.CredentialType, Material: []byte(certificate), TargetHost: account.TargetHost, Site: account.Site, HostKey: account.HostKey, TargetUser: account.Username}, nil
 	}
 	if account.DatabaseIdentity == domain.DatabasePerSession {
 		return s.deliverSessionAccount(ctx, account, grant)
@@ -351,9 +357,9 @@ func (s *VaultService) FetchCredential(ctx context.Context, scopeToken, callingP
 		return Delivered{}, err
 	}
 	if account.Protocol == domain.ProtocolKubernetes {
-		return Delivered{Type: KubernetesCredentialType, Material: plaintext, TargetHost: account.TargetHost, TargetUser: account.Username, Kubernetes: account.Kubernetes}, nil
+		return Delivered{Type: KubernetesCredentialType, Material: plaintext, TargetHost: account.TargetHost, Site: account.Site, TargetUser: account.Username, Kubernetes: account.Kubernetes}, nil
 	}
-	return Delivered{Type: "password", Material: plaintext, TargetHost: account.TargetHost, HostKey: account.HostKey, TargetUser: account.Username, TLSCertificateSHA256: account.TLSCertificateSHA256, TargetDomain: account.TargetDomain, DatabaseName: account.DatabaseName, DatabaseMode: account.DatabaseMode, Kerberos: account.Kerberos}, nil
+	return Delivered{Type: "password", Material: plaintext, TargetHost: account.TargetHost, Site: account.Site, HostKey: account.HostKey, TargetUser: account.Username, TLSCertificateSHA256: account.TLSCertificateSHA256, TargetDomain: account.TargetDomain, DatabaseName: account.DatabaseName, DatabaseMode: account.DatabaseMode, Kerberos: account.Kerberos}, nil
 }
 
 func randomID(prefix string) string {

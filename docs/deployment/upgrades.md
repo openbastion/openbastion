@@ -9,6 +9,13 @@
 - **Ne jamais modifier une ligne de `schema_migrations` ni un fichier de migration publié** : le service refuserait de démarrer (voir §10).
 - **Mise à jour vers l'attestation des métadonnées de session (ADR-0116, migration `007_metadata_attestation.sql` du Session Broker)** : elle exige une **fenêtre de maintenance**. La migration refuse de s'appliquer, et le Broker de démarrer, tant qu'une session est en attente ou active, qu'une expiration reste à auditer, ou qu'une fin de session reste à dire au Vault : terminer les sessions, laisser le Broker de la version précédente finir ses balayages, puis mettre à jour. Le Broker exige aussi `SESSION_METADATA_HMAC_KEY_FILE` (voir `configuration.md`). L'historique existant est marqué `legacy_unverified` : visible en lecture seule, jamais reconnecté, décidé, terminé ni signé après coup.
 
+## ADR-0250 (a) — sites isolés, pour SSH
+
+- Rien ne change tant que vous n'allumez pas Agent Control.
+- `password-vault` applique la migration 028. Elle remplace l'unicité « adresse et nom » d'un compte par « site, adresse et nom » : aucun compte existant n'est touché.
+- **Pour l'allumer**, mettez d'abord à jour `authorization`, `audit-service`, `password-vault`, `session-broker`, `ssh-proxy` et `api-gateway`, puis suivez [la configuration](configuration.md#agent-control-et-lagent-adr-0250). Un composant resté en arrière fait refuser les sessions des comptes d'un site ; les autres comptes ne sont pas concernés.
+- **Avant de revenir à une version plus ancienne**, retirez les comptes d'un site : un Vault ancien ne lit pas leur site et les traiterait comme directs.
+
 ## ADR-0249 — une lecture de l'audit ne vérifie plus que ce qu'elle sert
 
 - Rien à faire : pas de migration, pas de réglage.

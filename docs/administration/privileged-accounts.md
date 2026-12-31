@@ -73,6 +73,10 @@ Une équipe déclare une cible dans son espace de noms. OpenBastion la propose ;
 | Refusée | La raison est affichée. L'équipe doit la corriger. |
 | Un avertissement sur un espace | Il n'a pas pu être lu, ou déclare plus de 200 cibles. La liste montre son dernier état connu. |
 
+## Compte dans un site isolé (ADR-0250)
+
+Donnez `site` à la création d'un compte SSH pour que ses sessions passent par l'agent de ce site : voir [`remote-sites.md`](remote-sites.md). Sans `site`, OpenBastion joint la cible lui-même.
+
 ## Compte SSH sans mot de passe : un certificat par session (ADR-0226)
 
 Avec `"sshAuthentication": "certificate"`, le Vault ne stocke aucun secret pour ce compte. Chaque session reçoit un certificat signé pour elle, valable 60 s, qui n'ouvre que la cible de **ce** compte. Il faut d'abord une [autorité SSH](../security/key-management.md#lautorité-des-certificats-ssh-adr-0226). Le choix se fait à la création du compte, dans l'Admin UI (`Ouverture de la cible`) ou par l'API ; un compte à mot de passe [se convertit](ssh-certificates.md#convertir-un-compte-à-mot-de-passe), et son mot de passe stocké est alors effacé. Le [guide des sessions par certificat](ssh-certificates.md) donne la mise en place sur la cible, le changement d'autorité et le dépannage.

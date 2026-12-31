@@ -72,6 +72,7 @@ type GatewayServer struct {
 	authenticationURL  string
 	sessionBrokerURL   string
 	workflowServiceURL string
+	agentControlURL    string // empty: no remote sites (ADR-0250)
 	vaultURL           string
 	authorizationURL   string
 	// commandRecorderURL is where GET /sessions/{id}/recording is routed.
@@ -429,6 +430,9 @@ func (g *GatewayServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/sessions/", g.handleSessionRoute)
 	mux.HandleFunc("/vault/accounts", g.requireAuth(g.handleVaultAccountsCollection))
 	mux.HandleFunc("/vault/accounts/", g.requireAuth(g.handleVaultAccountItem))
+	mux.HandleFunc("/sites", g.requireAuth(g.handleSites))
+	mux.HandleFunc("/sites/{site}/agents", g.requireAuth(g.handleSiteAgents))
+	mux.HandleFunc("/sites/{site}/agents/{agent}/{action}", g.requireAuth(g.handleSiteAgents))
 	mux.HandleFunc("/vault/target-declarations", g.requireAuth(g.handleTargetDeclarations))
 	mux.HandleFunc("/vault/target-declarations/{namespace}/{name}/{decision}", g.requireAuth(g.handleTargetDeclarationDecision))
 	mux.HandleFunc("/policies", g.requireAuth(g.handlePoliciesCollection))
@@ -2410,7 +2414,7 @@ func (g *GatewayServer) handleVaultAccountsCollection(w http.ResponseWriter, r *
 	case http.MethodPost:
 		// The Vault writes the creation, and who asked for it, to the audit first (ADR-0242).
 		body, ok := bodyWithIdentity(w, r, map[string]any{"actorRoles": id.Roles, "actorId": id.UserID})
-		if !ok {
+		if !ok || !g.siteExists(w, r.Context(), body) {
 			return
 		}
 		g.forwardJSON(w, r.Context(), http.MethodPost, g.vaultURL+"/vault/v1/onboard-account", body)

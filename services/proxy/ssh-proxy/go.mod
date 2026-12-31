@@ -78,3 +78,8 @@ replace github.com/openbastion/openbastion/pkg/cmdpolicy => ../../../pkg/cmdpoli
 require github.com/openbastion/openbastion/pkg/cmdguard v0.0.0
 
 replace github.com/openbastion/openbastion/pkg/cmdguard => ../../../pkg/cmdguard
+
+// The targets of remote sites, through their agents (ADR-0250).
+require github.com/openbastion/openbastion/pkg/agentlink v0.0.0
+
+replace github.com/openbastion/openbastion/pkg/agentlink => ../../../pkg/agentlink

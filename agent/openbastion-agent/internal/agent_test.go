@@ -1,0 +1,76 @@
+package internal
+
+import (
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestAllowList(t *testing.T) {
+	list, err := ParseAllowList("# the site\n10.20.0.0/16:22, 3389 # both\n\n192.0.2.7:5432\n[fd00:20::/32]:22\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for to, want := range map[string]bool{
+		"10.20.3.4:22": true, "10.20.3.4:3389": true, "10.20.3.4:23": false, "10.21.0.1:22": false,
+		"192.0.2.7:5432": true, "192.0.2.8:5432": false, "[fd00:20::1]:22": true, "[fd00:21::1]:22": false,
+	} {
+		if got := list.Permits(netip.MustParseAddrPort(to)) == nil; got != want {
+			t.Errorf("%s: %t", to, got)
+		}
+	}
+	if (AllowList{}).Permits(netip.MustParseAddrPort("10.20.3.4:22")) == nil {
+		t.Error("an empty list permits something")
+	}
+	for _, bad := range []string{"10.20.0.0/16", "10.20.0.0/16:", "10.20.0.0/16:0", "10.20.0.0/16:70000", "10.20.0.0/16:22-80", "10.20.1.0/16:22",
+		"db.site.example:22", "fd00::/8:22", "[10.0.0.0/8]:22", "[fe80::1%eth0]:22", "[::ffff:10.0.0.0/104]:22", "*:22", "10.20.0.0/16:22 10.30.0.0/16:22"} {
+		if list, err := ParseAllowList("10.0.0.0/8:22\n" + bad); err == nil || len(list.entries) != 0 {
+			t.Errorf("%q: read as %v", bad, list)
+		}
+	}
+}
+
+func TestReadEnrollment(t *testing.T) {
+	const pem = "-----BEGIN CERTIFICATE-----\\nx\\n-----END CERTIFICATE-----\\n"
+	for name, in := range map[string]string{
+		"not JSON": `token-SECRET`, "no token": `{"server":"a:1","trustDomain":"t","authority":"` + pem + `"}`,
+		"no authority": `{"server":"a:1","trustDomain":"t","token":"token-SECRET"}`, "no port": `{"server":"a","trustDomain":"t","token":"token-SECRET"}`,
+	} {
+		if _, err := ReadEnrollment([]byte(in)); err == nil || strings.Contains(err.Error(), "SECRET") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestLoad_RefusesAKeyOthersCanRead(t *testing.T) {
+	dir := t.TempDir()
+	if _, _, err := Load(dir); err == nil || !strings.Contains(err.Error(), "enroll") {
+		t.Errorf("an empty directory: %v", err)
+	}
+	if err := writeFile(filepath.Join(dir, configFile), []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, keyFile), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := Load(dir); err == nil || !strings.Contains(err.Error(), "0600") {
+		t.Errorf("a key everybody can read: %v", err)
+	}
+}
+
+func TestWants(t *testing.T) {
+	for _, tc := range []struct {
+		waiting   map[string]int
+		instances int
+		want      bool
+	}{
+		{map[string]int{}, 1, true}, {map[string]int{"a": 4}, 1, false}, {map[string]int{"a": 3}, 1, true},
+		{map[string]int{"a": 4}, 2, true}, {map[string]int{"a": 4, "b": 4}, 2, false}, {map[string]int{"a": 4, "b": 4}, 1, false},
+	} {
+		if got := (&Agent{waiting: tc.waiting, instances: tc.instances}).wants(); got != tc.want {
+			t.Errorf("%v of %d instances: %t", tc.waiting, tc.instances, got)
+		}
+	}
+}

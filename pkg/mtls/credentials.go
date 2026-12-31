@@ -313,8 +313,6 @@ func (c *Credentials) Client(peers ...Peer) (*http.Client, error) {
 		byAddr[t.addr] = t
 	}
 
-	td := c.settings.TrustDomain
-	dialer := &net.Dialer{Timeout: 5 * time.Second}
 	tr := &http.Transport{
 		Proxy: nil,
 		DialContext: func(context.Context, string, string) (net.Conn, error) {
@@ -325,38 +323,43 @@ func (c *Credentials) Client(peers ...Peer) (*http.Client, error) {
 			if !ok {
 				return nil, fmt.Errorf("mtls: %s is not a registered peer of this service", addr)
 			}
-			host, _, err := net.SplitHostPort(addr)
-			if err != nil {
-				return nil, err
-			}
-			m := c.current()
-			cfg := &tls.Config{
-				MinVersion:   tls.VersionTLS13,
-				ServerName:   host,
-				RootCAs:      m.cas,
-				Certificates: []tls.Certificate{m.cert},
-				NextProtos:   []string{"http/1.1"},
-				VerifyConnection: func(cs tls.ConnectionState) error {
-					if len(cs.PeerCertificates) == 0 {
-						return ErrNoIdentity
-					}
-					got, err := ServiceFromCertificate(cs.PeerCertificates[0], td)
-					if err != nil {
-						return err
-					}
-					if got != peer.service {
-						return fmt.Errorf("mtls: %s answered as %q, expected %q", peer.dial, got, peer.service)
-					}
-					return nil
-				},
-			}
-			return (&tls.Dialer{NetDialer: dialer, Config: cfg}).DialContext(ctx, peer.network, peer.dial)
+			return c.dial(ctx, peer)
 		},
 		TLSHandshakeTimeout: 5 * time.Second,
 		IdleConnTimeout:     30 * time.Second,
 		MaxIdleConnsPerHost: 4,
 	}
 	return &http.Client{Transport: tr}, nil
+}
+
+// dial opens one connection to peer, which must answer with the identity it is supposed to have.
+func (c *Credentials) dial(ctx context.Context, peer target) (net.Conn, error) {
+	host, _, err := net.SplitHostPort(peer.addr)
+	if err != nil {
+		return nil, err
+	}
+	td, m := c.settings.TrustDomain, c.current()
+	cfg := &tls.Config{
+		MinVersion:   tls.VersionTLS13,
+		ServerName:   host,
+		RootCAs:      m.cas,
+		Certificates: []tls.Certificate{m.cert},
+		NextProtos:   []string{"http/1.1"},
+		VerifyConnection: func(cs tls.ConnectionState) error {
+			if len(cs.PeerCertificates) == 0 {
+				return ErrNoIdentity
+			}
+			got, err := ServiceFromCertificate(cs.PeerCertificates[0], td)
+			if err != nil {
+				return err
+			}
+			if got != peer.service {
+				return fmt.Errorf("mtls: %s answered as %q, expected %q", peer.dial, got, peer.service)
+			}
+			return nil
+		},
+	}
+	return (&tls.Dialer{NetDialer: &net.Dialer{Timeout: 5 * time.Second}, Config: cfg}).DialContext(ctx, peer.network, peer.dial)
 }
 
 // GRPCClientTLS returns a TLS 1.3 configuration for one registered gRPC peer.

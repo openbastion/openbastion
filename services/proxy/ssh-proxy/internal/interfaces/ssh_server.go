@@ -53,6 +53,9 @@ type SSHServer struct {
 	// Targets opens every connection to a target, and holds the policy the tunnels follow without
 	// its exceptions (ADR-0222). Nil is the strict default.
 	Targets *targetdial.Dialer
+	// Sites opens the connections to the targets of remote sites, through their agents (ADR-0250). Nil: no
+	// session on such a target is accepted.
+	Sites SiteDialer
 	// TargetAudit writes session.target_refused.
 	TargetAudit  TargetRefusalAuditor
 	tunnelMu     sync.Mutex
@@ -61,7 +64,7 @@ type SSHServer struct {
 	// SecretTyperReady registers the active SSH target input stream for the
 	// authenticated session-control path (ADR-0097). It is deliberately a
 	// callback: this listener does not expose an unauthenticated injection API.
-	SecretTyperReady func(ctx context.Context, sessionID, protocol, targetHost, targetUser string, typer proxycore.SecretTyper, recorder proxycore.SecretInputRecorder) func()
+	SecretTyperReady func(ctx context.Context, sessionID, protocol, targetHost, targetUser, site string, typer proxycore.SecretTyper, recorder proxycore.SecretInputRecorder) func()
 }
 
 // recordingRefusedMessage is what the operator reads when the recording policy
@@ -86,6 +89,9 @@ const proxyStoppingMessage = "\r\nopenbastion: the proxy is restarting; open the
 // refused address included (ADR-0222): the network's own words would tell a closed port from a
 // filtered one. The cause is in the proxy's log, a refusal in the audit.
 const targetUnreachableMessage = "\r\nopenbastion: target_unreachable: the target could not be reached. Report this to an administrator.\r\n"
+
+// siteUnreachableMessage: the target was not even tried (ADR-0250), and the site's administrators can say why.
+const siteUnreachableMessage = "\r\nopenbastion: site_unreachable: the site of this target cannot be reached for now: none of its agents answers. Report this to an administrator.\r\n"
 
 // hostKeyMismatchMessage is what the operator reads when the target is not the one pinned
 // (ADR-0039): the secret was not sent. The fingerprints are in the proxy's log and the audit.
@@ -176,7 +182,7 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 	}()
 	targetConn, err := s.dialTarget(connCtx, resolved)
 	if err != nil {
-		tell(toClient, shellRequested, targetUnreachableMessage)
+		tell(toClient, shellRequested, unreachableMessage(err))
 		return
 	}
 	defer targetConn.Close()
@@ -234,6 +240,7 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 		SessionRateLimiter: sessionRateLimiter,
 		// The address the session names: it must be the Vault's for this secret (ADR-0039).
 		TargetHost: resolved.TargetHost,
+		Site:       resolved.Site,
 		// SFTP and SCP: each transfer recorded before it is relayed (ADR-0038).
 		Mode: started.mode,
 		SCP:  started.scp,

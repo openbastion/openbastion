@@ -1,9 +1,11 @@
 go 1.26.0
 
 use (
+	./agent/openbastion-agent
 	./cli/openbastion-cli
 	./pkg/accesschange
 	./pkg/accesscontext
+	./pkg/agentlink
 	./pkg/buildinfo
 	./pkg/cmdguard
 	./pkg/cmdpolicy
@@ -37,6 +39,7 @@ use (
 	./services/access/authorization
 	./services/access/session-broker
 	./services/access/workflow-service
+	./services/proxy/agent-control
 	./services/proxy/database-proxy
 	./services/proxy/kubernetes-proxy
 	./services/proxy/rdp-vnc-proxy

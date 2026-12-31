@@ -218,6 +218,11 @@ func (s *SSHServer) serveDirectTCPIP(parent context.Context, pending *infrastruc
 		_ = newChannel.Reject(ssh.Prohibited, "destination is not permitted")
 		return
 	}
+	if pending.Site != "" { // its destinations would be the site's, which no agent opens for a tunnel (ADR-0250)
+		s.auditTunnelRefusal(parent, pending, "site_not_supported", host, request.DestinationPort)
+		_ = newChannel.Reject(ssh.Prohibited, "port forwarding is not available for a target of a remote site")
+		return
+	}
 	if !pending.TunnelPolicy.Allows(host, request.DestinationPort) {
 		s.auditTunnelRefusal(parent, pending, "destination_not_allowed", host, request.DestinationPort)
 		_ = newChannel.Reject(ssh.Prohibited, "destination is not permitted")

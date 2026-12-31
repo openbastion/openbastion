@@ -1,0 +1,85 @@
+# Sites isolés : installer un agent
+
+Un site isolé est un réseau qu'OpenBastion ne peut pas joindre. Un agent installé dans ce site appelle OpenBastion et ouvre les connexions vers ses cibles : **aucun port entrant à ouvrir dans le site** (ADR-0250).
+
+**Aujourd'hui : SSH seulement**, et tout se fait par l'API. Les autres protocoles, les écrans, le chart Helm, Docker Compose et le paquet Linux viendront ensuite.
+
+Avant de commencer, il faut [Agent Control](../deployment/configuration.md#agent-control-et-lagent-adr-0250), et une sortie du site vers son adresse et son port.
+
+## 1. Donner le droit
+
+Créez une politique `allow` sur la ressource `agent-site:*` (ou `agent-site:paris`), pour le rôle qui gérera les sites. Deux actions existent :
+
+| Action | Permet |
+|---|---|
+| `agent:site:read` | Lire tous les sites. Demande `agent-site:*`. |
+| `agent:site:manage` | Déclarer un site et ses agents, donner un jeton, révoquer |
+
+## 2. Déclarer le site et l'agent
+
+```sh
+BASTION=https://bastion.example.com/api/v1   # et TOKEN, votre jeton
+curl -sS -X POST "$BASTION/sites" -H "Authorization: Bearer $TOKEN" \
+  -d '{"name":"paris","description":"Salle des machines"}'
+( umask 077; curl -sS -X POST "$BASTION/sites/paris/agents" -H "Authorization: Bearer $TOKEN" \
+  -d '{"name":"agent-1"}' > enrolement.json )
+```
+
+Un nom a 1 à 63 lettres minuscules, chiffres ou tirets. Le site ne se renomme pas.
+
+`enrolement.json` contient un jeton : il sert **une fois**, pendant **10 minutes**. Trop tard ? `POST /sites/paris/agents/agent-1/enrollment` en donne un autre, et annule le premier.
+
+## 3. Installer l'agent
+
+Sur un hôte Linux du site (amd64 ou arm64) :
+
+1. Construisez le programme et copiez-le : `CGO_ENABLED=0 go build ./agent/openbastion-agent/cmd/openbastion-agent`.
+2. Créez un utilisateur sans privilège, et son dossier : `/etc/openbastion-agent`, à lui seul (`0700`).
+3. Enrôlez-le, puis effacez le fichier : `openbastion-agent enroll --file enrolement.json`. Sa clé est créée sur place et ne sort pas de l'hôte.
+4. **Écrivez ce qu'il a le droit de joindre**, dans `/etc/openbastion-agent/allowed-targets`. Vide, il refuse tout.
+
+   ```text
+   10.20.0.0/16:22
+   10.30.4.12:22,2222
+   ```
+
+   Un réseau par ligne, avec ses ports. OpenBastion ne peut ni lire ni changer cette liste. Elle est relue à chaque connexion ; une ligne illisible fait tout refuser.
+5. Lancez `openbastion-agent run` comme un service, sous cet utilisateur.
+
+Vérifiez : `GET /sites` montre l'agent `connected`, et combien de liaisons attendent sur chaque instance d'Agent Control. Juste après l'enrôlement, il peut être refusé quelques secondes : il réessaie seul.
+
+Pour qu'une panne d'hôte ne coupe pas le site, installez un second agent, avec son propre nom et son propre jeton. Huit agents au plus par site. **Ne copiez jamais le dossier d'un agent** : deux agents avec la même clé se remplacent l'un l'autre, et l'audit le dit (`agent.replaced`).
+
+## 4. Créer un compte du site
+
+Comme tout compte SSH, avec `"site": "paris"` et `"rotationPolicy": "manual"`. L'adresse est celle vue **depuis le site** ; l'agent y résout le nom.
+
+- Relevez la clé d'hôte depuis le site : le Vault ne joint pas la cible.
+- Le site d'un compte ne change pas. Pour en changer, créez un autre compte.
+- Deux sites peuvent avoir la même adresse : ce sont deux cibles.
+- Pas de rotation automatique, ni de redirection de port SSH, vers un site pour l'instant.
+
+L'opérateur ne voit aucune différence. Une session d'un site ne passe **jamais** par un autre chemin.
+
+## 5. Révoquer un agent
+
+```sh
+curl -sS -X POST "$BASTION/sites/paris/agents/agent-1/revocation" -H "Authorization: Bearer $TOKEN"
+```
+
+Ses sessions se coupent, et sa clé n'ouvre plus rien. C'est immédiat sur l'instance qui répond, et prend 5 secondes au plus sur les autres. Son nom peut resservir, sa clé jamais. **Révoquez dès qu'un hôte d'agent est perdu ou suspect.**
+
+Une révocation ne passe pas sans l'Audit Service. S'il est arrêté, fermez le port d'Agent Control à l'adresse du site.
+
+## Ce que l'audit écrit
+
+| Action | Quand |
+|---|---|
+| `agent.site_created`, `agent.declared`, `agent.token_issued`, `agent.enrolled`, `agent.revoked` | **Avant** l'effet ; sans audit, rien n'est fait |
+| `agent.tunnel_requested` | **Avant** de demander la connexion à l'agent : session, personne, compte, adresse, agent |
+| `agent.tunnel_failed`, `agent.tunnel_closed`, `agent.site_unreachable` | Après. `said_by: agent` marque ce que l'agent affirme et que rien ne prouve ; les octets sont comptés par Agent Control |
+| `agent.connected`, `agent.lost`, `agent.replaced` | L'agent apparaît, disparaît, ou un autre processus prend sa clé |
+
+## Quand ça ne marche pas
+
+Voir [Dépannage](../deployment/troubleshooting.md#sites-isolés-et-agents-adr-0250).

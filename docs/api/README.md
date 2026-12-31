@@ -49,6 +49,9 @@ L'API REST publique est servie par la Gateway sous `/api/v1`. Sa spécification 
 | `/vault/accounts/{id}/screen-profile` | PUT | vault | Profil d'écran d'un compte RDP : canaux (`graphics`, `bitmap`) et profondeurs (16, 32) permis, et leurs défauts ; l'opérateur choisit dans ces limites (ADR-0132) |
 | `/vault/accounts/{id}/kerberos` | PUT | vault | Royaume et KDC (1 à 4) d'un compte RDP : ses sessions s'authentifient par Kerberos seul, sans repli vers NTLM ; le ticket nomme `TERMSRV/<nom épinglé>` ; `null` revient à NTLMv2 (ADR-0100) |
 | `/vault/accounts/{id}/rotate` | POST | vault | Rotation manuelle |
+| `/sites` | GET / POST | sites | Sites isolés, leurs agents et leur état ; en déclarer un (ADR-0250) |
+| `/sites/{site}/agents` | POST | sites | Déclarer un agent ; rend son jeton d'enrôlement, une fois |
+| `/sites/{site}/agents/{agent}/enrollment` et `/revocation` | POST | sites | Nouveau jeton ; révocation, qui coupe ses sessions |
 | `/policies` | GET / POST | policies | Politiques RBAC |
 | `/audit/events` | GET | audit | Page du journal d'audit vérifié, sous `audit:journal:read` (ADR-0212) |
 | `/audit/events/{id}` | GET | audit | Détail d'un événement, avec signature (ADR-0212), et motif d'une terminaison groupée (ADR-0224), identités d'une session ouverte pour un tiers (ADR-0207) |

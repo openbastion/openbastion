@@ -102,7 +102,7 @@ func (r *ProtocolProxyRouter) SupportsSSHTunnelPolicy(sessionID string) bool {
 
 // EstablishSessionWithSSHTunnelPolicy routes session-scoped tunnel rights and account allowlist
 // through the SSH pool only (ADR-0204).
-func (r *ProtocolProxyRouter) EstablishSessionWithSSHTunnelPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy, commands cmdpolicy.Policy) (string, string, error) {
+func (r *ProtocolProxyRouter) EstablishSessionWithSSHTunnelPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy, commands cmdpolicy.Policy, site string) (string, string, error) {
 	if protocol != "ssh" {
 		return "", "", fmt.Errorf("SSH tunnel policy is only valid for SSH")
 	}
@@ -110,7 +110,7 @@ func (r *ProtocolProxyRouter) EstablishSessionWithSSHTunnelPolicy(ctx context.Co
 	if pool == nil {
 		return "", "", fmt.Errorf("no proxy pool for protocol %q", protocol)
 	}
-	return pool.EstablishSessionWithSSHTunnelPolicy(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen, browserSFTP, actorID, accountID, allowed, policy, commands)
+	return pool.EstablishSessionWithSSHTunnelPolicy(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen, browserSFTP, actorID, accountID, allowed, policy, commands, site)
 }
 
 // EstablishSessionWithBrowserSFTPPolicy routes the direction grant through the SSH pool only.

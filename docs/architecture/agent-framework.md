@@ -1,129 +1,98 @@
-# Architecture du framework d'agents distribués
+# Agents installés dans les sites isolés
 
-**Jalon** : v0.0.3 · **Statut** : architecture proposée, liée aux ADR-0102 à ADR-0110.
+**Décision** : [ADR-0250](../adr/0250-un-agent-installe-dans-un-site-isole-ouvre-les-connexions-vers-ses-cibles.md) · **Livré** : l'incrément (a), pour SSH et par l'API · **Mode d'emploi** : [`../administration/remote-sites.md`](../administration/remote-sites.md) · **Menaces** : [`../security/threat-model-agents.md`](../security/threat-model-agents.md)
 
-> **31 décembre 2026** : [ADR-0250](../adr/0250-un-agent-installe-dans-un-site-isole-ouvre-les-connexions-vers-ses-cibles.md), accepté, remplace la partie réseau de cette page : une connexion TLS par tunnel au lieu de gRPC, des clés enregistrées au lieu d'une autorité, une liste locale au lieu d'une capacité signée. Là où cette page le contredit, l'ADR fait foi ; elle sera reprise avec l'incrément (a).
+Un agent relaie des connexions depuis un réseau qu'OpenBastion ne joint pas. Il n'ouvre aucun port, n'exécute aucune commande, et ne reçoit ni secret ni contenu : le proxy central reste le seul à parler le protocole de la cible, à tenir le secret et à enregistrer.
 
-Cette page décrit la cible d'architecture. Elle ne signifie pas que les agents ou les services de contrôle sont déjà implémentés.
-
-## 1. Principes
-
-- Séparer le plan de transport réseau (Network Agent) du plan de collecte (Security Agent).
-- Garder l'authentification et l'autorisation des utilisateurs dans les services centraux.
-- Garder la terminaison protocolaire et les credentials de cible dans les proxies.
-- N'ouvrir un tunnel qu'avec une capacité éphémère, liée à une session et à une destination.
-- Traiter toute donnée venant d'un hôte administré comme une observation potentiellement falsifiable.
-- Fermer les tunnels à la perte du canal de contrôle ; ne pas reprendre une session sans nouvelle décision.
-- Ne pas ajouter de chemin d'exécution de commande arbitraire.
-
-## 2. Vue C4 — conteneurs
+## Qui parle à qui
 
 ~~~mermaid
-flowchart TB
-  OP[Administrateur] --> PORTAL[Admin UI / User Portal]
-  PORTAL --> GW[API Gateway]
-  GW --> AUTH[Authentication Service]
-  GW --> AZ[Authorization Service]
-  GW --> BROKER[Session Broker]
-  BROKER --> PROXY[Protocol Proxy]
-  PROXY --> ACTRL[Agent Control]
-  ACTRL <-->|gRPC bidi · TLS 1.3 · mTLS| NA[Network Agent]
-  NA --> TARGET[Hôtes et services privés]
-  SA[Security Agent] -->|gRPC telemetry · mTLS| ATEL[Agent Telemetry]
-  ATEL --> INGEST[Normalisation / stockage télémétrie]
-  INGEST --> TS[Stockage télémétrie / détection]
-  INGEST --> AUDIT[Audit Service · métadonnées de réception et qualité seulement]
-  BROKER --> AUDIT
-  PROXY --> AUDIT
-  RELEASE[Chaîne de livraison signée] --> NA
-  RELEASE --> SA
+flowchart LR
+  GW[API Gateway] -->|sites et agents| AC[Agent Control]
+  PX[SSH Proxy] -->|demande un tunnel| AC
+  AC --> AZ[Authorization]
+  AC --> AU[Audit Service]
+  AC --> DB[(Sites, agents, présence)]
+  subgraph site[Site isolé]
+    AG[openbastion-agent] --> T[Cible]
+  end
+  AG ==>|TLS 1.3, l'agent appelle| AC
 ~~~
 
-| Conteneur | Responsabilité | Identité / privilèges |
+| Composant | Rôle | Ne fait pas |
 |---|---|---|
-| Agent Registry / Enrollment | Inventaire, enrôlement, certificats, révocation | Service mTLS dédié ; accès à l'autorité PKI |
-| Agent Control | Présence, capacités, multiplexage et révocation des tunnels | Service mTLS ; n'émet pas de credentials cible |
-| Agent Telemetry | Réception, validation, acquittement et provenance des observations | Service mTLS ; ne transforme pas les observations en actions PAM |
-| Network Agent | Connexion sortante et sockets TCP explicitement autorisées | Compte système dédié, sans root permanent |
-| Security Agent | Collecte hôte en lecture seule | Processus et identité séparés ; helpers privilégiés étroits seulement |
+| **Agent Control** (`services/proxy/agent-control`) | Tient le registre des sites et des agents, reçoit leurs liaisons, en fait des tunnels à la demande d'un proxy | Aucun accès au Vault ; ne voit que du trafic chiffré |
+| **`openbastion-agent`** (`agent/openbastion-agent`) | Garde des liaisons en attente ; joint la cible demandée si sa liste locale le permet | N'écoute sur aucun port, n'exécute rien |
+| **`pkg/agentlink`** | Les messages, les deux identités, le relais, et le client qu'emploie un proxy | |
 
-## 3. Chemin d'une session
+Agent Control a deux ports qui ne partagent rien : l'un public, pour les agents ; l'autre interne, sous mTLS, pour la Gateway et le SSH Proxy.
+
+## Une session vers un site
 
 ~~~mermaid
 sequenceDiagram
-  actor User as Opérateur
-  participant Auth as Authentication
-  participant AZ as Authorization
-  participant Broker as Session Broker
-  participant Proxy as Proxy protocolaire
-  participant Control as Agent Control
-  participant Agent as Network Agent
-  participant Target as Cible
-
-  User->>Auth: Authentification + MFA
-  Auth-->>User: Identité vérifiée
-  User->>Broker: Demande de session
-  Broker->>AZ: Évaluer la politique
-  AZ-->>Broker: Autorisation
-  Broker->>Proxy: Établir la session
-  Proxy->>Control: Demander un tunnel vers la ressource
-  Control->>Agent: OpenTunnel + capacité JWS
-  Agent->>Agent: Vérifier identité, jti, politique locale et destination
-  Agent->>Target: Dial TCP vers IP/port autorisés
-  Agent-->>Proxy: Flux TCP multiplexé
-  Proxy->>Target: Terminaison SSH/RDP/VNC/SQL et médiation PAM
-  Note over Proxy: Le credential cible reste dans le proxy
-  User->>Target: Échanges protocole via le proxy
-  Broker->>Control: Révocation
-  Control->>Agent: CloseTunnel
-  Agent-->>Control: TunnelClosed
+  participant B as Session Broker
+  participant V as Password Vault
+  participant P as SSH Proxy
+  participant C as Agent Control
+  participant A as Agent
+  participant T as Cible
+  A->>C: 4 liaisons TLS, en attente
+  B->>V: scope pour ce compte et ce site
+  B->>P: session, avec le site
+  P-->>B: confirme le site
+  P->>C: tunnel vers site + adresse
+  C->>C: agent encore permis ? puis audit
+  C->>A: ouvrir adresse:port, sur une liaison en attente
+  A->>A: liste locale, puis résolution et garde d'adresse
+  A->>T: connexion
+  A-->>C: ouvert
+  C-->>P: la connexion devient le tunnel
+  P->>T: SSH de bout en bout : clé d'hôte vérifiée, puis secret
 ~~~
 
-Le diagramme est conceptuel : le proxy échange les données avec la cible à travers le transport de tunnel fourni par l'agent. L'agent ne reçoit jamais le secret cible.
+- **Une connexion par tunnel.** La liaison qui attendait devient le tunnel ; l'agent en ouvre une autre. Rien n'est multiplexé : une session lente n'en bloque pas une autre.
+- **Le site suit le compte.** Le Vault refuse un scope dont le site n'est pas celui du compte, le Broker refuse un proxy qui ne confirme pas, et le proxy refuse un secret d'un autre site. Un composant plus ancien fait donc échouer la connexion, jamais partir le secret ailleurs.
+- **Pas de repli.** Sans agent, la session échoue au bout de 10 secondes (`site_unreachable`).
 
-## 4. Flux de télémétrie
+## Identités
 
-Security Agent collecte des événements structurés en lecture seule. Il les envoie par un flux mTLS distinct. Agent Telemetry vérifie l'identité issue du certificat, les limites, le schéma et la séquence ; il acquitte uniquement les événements acceptés.
+| Sens | Preuve |
+|---|---|
+| L'agent reconnaît Agent Control | Certificat de l'autorité de l'installation, identité `agent-control`, TLS 1.3. Un autre service de la même installation est refusé. |
+| Agent Control reconnaît l'agent | L'empreinte SHA-256 de sa clé publique, enregistrée à l'enrôlement. Contrôlée à chaque liaison, sans reprise de session TLS, puis encore à chaque tunnel. |
+| L'enrôlement | Un jeton de 256 bits, à usage unique, valable 10 minutes, dont seule l'empreinte est gardée |
 
-Les observations sont stockées dans un stockage de télémétrie dédié avec une provenance explicite `host-agent`. Audit Service ne reçoit que les événements de réception, de révocation, de perte ou de qualité de collecte ; le contenu brut des observations n'est pas injecté dans la chaîne d'audit faisant autorité. L'Audit Service conserve les décisions du Broker et les événements des proxies selon ADR-0025 à ADR-0028.
+## Bornes et délais
 
-## 5. Frontières de confiance
+| | Valeur |
+|---|---|
+| Liaisons en attente, par agent et par instance | 4 |
+| Tunnels par agent | 256 |
+| Agents par site | 8 |
+| Message de contrôle | 4 Kio |
+| Signe de vie | toutes les 20 s au plus, réponse en 10 s |
+| Ouverture d'un tunnel | 10 s |
+| Registre relu | toutes les 5 s |
+| Registre illisible | aucun nouveau tunnel ; les ouverts sont coupés après 60 s |
+| Connexions pas encore reconnues sur le port public | 256, dont 64 par adresse, 10 s chacune par étape |
 
-| Frontière | Données traversantes | Contrôles |
-|---|---|---|
-| Gateway / services PAM | identité opérateur et demande de session | JWT/MFA, RBAC/ABAC, mTLS interne |
-| Proxy / Agent Control | identifiant session, ressource, IP/port et capacité | identité mTLS, autorisation par route, JWS éphémère |
-| Agent Control / Network Agent | ordres tunnel et trames TCP | mTLS, séquences, quotas, bornes, révocation |
-| Network Agent / réseau privé | connexion TCP sortante | IP littérale, politique locale, ports/CIDR autorisés |
-| Security Agent / Agent Telemetry | lots d'observations | mTLS, séquences, validation et limites |
-| Network Agent / Security Agent | aucune interface de contrôle partagée | processus, comptes, clés et IPC séparés |
-| Livraison / agents | binaires et politiques | signature, provenance, SBOM, anti-rollback |
+## Plusieurs instances d'Agent Control
 
-## 6. Déploiement et disponibilité
+Elles partagent une base. Chaque agent garde des liaisons sur **chacune** : Agent Control lui dit combien d'instances tournent, et il se reconnecte jusqu'à les avoir toutes. Un proxy s'adresse donc à n'importe laquelle. Une instance perdue coupe les sessions qu'elle portait, et elles seules.
 
-- Un ou plusieurs Network Agents peuvent être déployés par site ; chaque agent a une identité distincte.
-- Les agents initient les connexions sortantes vers les endpoints Agent Control déclarés.
-- Les endpoints serveur sont épinglés ; aucune validation TLS n'est désactivée en production.
-- Les pare-feu des cibles refusent les connexions privilégiées directes depuis les zones opérateurs et n'autorisent que les sources Network Agent déclarées. L'agent ne peut pas empêcher seul un chemin réseau alternatif.
-- Le registre partage l'état d'identité, de révocation et de génération de politique entre replicas.
-- Un agent ne maintient qu'un flux de contrôle actif par génération d'identité.
-- La perte du flux ferme les tunnels ; la reprise exige une nouvelle session, une nouvelle autorisation et une nouvelle capacité.
-- Le Security Agent peut être absent sans désactiver les contrôles PAM ; l'absence de télémétrie est visible et ne vaut pas preuve d'absence d'activité.
+Cela suppose un répartiteur qui distribue les connexions. S'il envoie toujours le même agent à la même instance, les autres ne verront jamais le site.
 
-## 7. Contrats et décisions
+## Mesuré
 
-Les contrats Protobuf proposés sont dans `proto/agent/v1/`. L'exception gRPC est limitée aux flux agent ↔ services Agent Control/Agent Telemetry. Les RPC entre microservices restent HTTP/JSON sous mTLS (ADR-0050).
+Le 31 décembre 2026, sur une machine de 4 cœurs, 14 processus réels sous mTLS et PostgreSQL 16, sans délai réseau :
 
-- ADR-0102 : séparation des agents.
-- ADR-0103 : tunnel sortant et transport.
-- ADR-0104 : PKI et enrôlement.
-- ADR-0105 : capacités et destinations.
-- ADR-0106 : isolation et privilèges.
-- ADR-0107 : télémétrie.
-- ADR-0108 : mises à jour.
-- ADR-0109 : haute disponibilité.
-- ADR-0110 : provenance et audit.
+- 200 tunnels demandés d'un coup : la moitié ouverts en 396 ms, tous en 610 ms ;
+- une session coupée 5 ms après la demande de révocation.
 
-## 8. Hors périmètre
+L'effet d'un lien lent est mesuré dans l'ADR. **Non mesuré** : un vrai lien avec des pertes, un vrai répartiteur de charge.
 
-Aucun agent de production, exécuteur distant, EDR, réponse automatique, SOCKS, UDP, VPN L3 ou accès direct aux credentials n'est livré par le jalon documentaire v0.0.3. Les détails de menace sont dans `docs/security/threat-model-agents.md`.
+## Ce qui n'existe pas
+
+- La suite d'ADR-0250 : (b) les autres protocoles et les rotations, (c) les écrans, (d) chart, compose et paquet Linux.
+- Le **Security Agent** (collecte sur les hôtes, ADR-0106, ADR-0107, ADR-0110) reste une proposition : ni code, ni service.

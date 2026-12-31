@@ -73,14 +73,17 @@ func (s *VaultService) SetReconciliationAccount(ctx context.Context, actorRoles 
 	if a.SSHAuthentication == domain.SSHCertificate {
 		return ErrNoStoredSecret
 	}
-	if err := s.checkReconciliation(ctx, accountID, a.TargetHost, reconciliationID); err != nil {
+	if err := s.checkReconciliation(ctx, accountID, a.Site, a.TargetHost, reconciliationID); err != nil {
 		return err
 	}
 	return s.accounts.SetReconciliation(ctx, accountID, reconciliationID)
 }
 
 // checkReconciliation: another account, enabled, of the same target.
-func (s *VaultService) checkReconciliation(ctx context.Context, accountID, targetHost, reconciliationID string) error {
+func (s *VaultService) checkReconciliation(ctx context.Context, accountID, site, targetHost, reconciliationID string) error {
+	if site != "" {
+		return ErrSiteRotation
+	}
 	if reconciliationID == accountID {
 		return fmt.Errorf("%w: an account cannot be its own reconciliation account", ErrNoReconciliation)
 	}
@@ -91,7 +94,7 @@ func (s *VaultService) checkReconciliation(ctx context.Context, accountID, targe
 	if r.SSHAuthentication == domain.SSHCertificate {
 		return fmt.Errorf("%w: %s opens with a certificate, it has no stored secret", ErrNoReconciliation, reconciliationID)
 	}
-	if r.TargetHost != targetHost {
+	if r.Site != site || r.TargetHost != targetHost {
 		return fmt.Errorf("%w: %s is an account of another target", ErrNoReconciliation, reconciliationID)
 	}
 	return nil
@@ -170,13 +173,16 @@ func (s *VaultService) rotate(ctx context.Context, actorID, accountID string, ne
 	if account.SSHAuthentication == domain.SSHCertificate {
 		return ErrNoStoredSecret
 	}
+	if account.Site != "" {
+		return ErrSiteRotation
+	}
 	if account.ReconciliationAccountID == "" {
 		return ErrNoReconciliation
 	}
 	if account.HostKey == "" {
 		return ErrNoHostKey
 	}
-	if err := s.checkReconciliation(ctx, accountID, account.TargetHost, account.ReconciliationAccountID); err != nil {
+	if err := s.checkReconciliation(ctx, accountID, account.Site, account.TargetHost, account.ReconciliationAccountID); err != nil {
 		return err
 	}
 	if len(newSecret) == 0 {

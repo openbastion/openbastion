@@ -65,7 +65,7 @@ func (f *fakeInstance) EstablishSessionWithBrowserSFTPPolicy(ctx context.Context
 	f.browserSFTPPolicy = policy
 	return f.EstablishSession(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen)
 }
-func (f *fakeInstance) EstablishSessionWithSSHTunnelPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy, commands cmdpolicy.Policy) (string, string, error) {
+func (f *fakeInstance) EstablishSessionWithSSHTunnelPolicy(ctx context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy, commands cmdpolicy.Policy, site string) (string, string, error) {
 	f.browserSFTPPolicy = browserSFTP
 	f.sshTunnelPolicy, f.commandPolicy = policy, commands
 	f.sshTunnelAllowed = allowed
@@ -376,7 +376,7 @@ func TestProxyPool_SSHTunnelPolicyIsSentOnlyToDeterministicOwner(t *testing.T) {
 		t.Fatal("selected SSH proxy does not advertise tunnel policy support")
 	}
 	policy := sshtunnel.Policy{Destinations: []sshtunnel.Destination{{Host: "db.internal", Port: 5432}}}
-	endpoint, ticket, err := p.EstablishSessionWithSSHTunnelPolicy(context.Background(), sessionID, "ssh", "target:22", "root", "scope", time.Minute, false, domain.ClipboardRights{}, domain.ScreenChoice{}, domain.BrowserSFTPPolicy{}, "operator-1", "account-1", true, policy, cmdpolicy.Policy{Otherwise: cmdpolicy.Deny})
+	endpoint, ticket, err := p.EstablishSessionWithSSHTunnelPolicy(context.Background(), sessionID, "ssh", "target:22", "root", "scope", time.Minute, false, domain.ClipboardRights{}, domain.ScreenChoice{}, domain.BrowserSFTPPolicy{}, "operator-1", "account-1", true, policy, cmdpolicy.Policy{Otherwise: cmdpolicy.Deny}, "")
 	if err != nil || endpoint != "b:2222" || ticket != "ticket-from-b" {
 		t.Fatalf("endpoint=%q ticket=%q err=%v", endpoint, ticket, err)
 	}

@@ -9076,3 +9076,15 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Mesuré par une sonde jetée** (lien simulé dans le programme : 40 ms, 50 Mbit/s, tampons de 256 Kio ; ce noyau n'a pas `netem`) : l'écho d'une touche pendant trois téléchargements prend 164 ms dans le flux gRPC unique d'ADR-0103, 56 ms avec une connexion TLS par tunnel. Une première mesure aux tampons non bornés donnait à gRPC des attentes bien pires ; elle est écartée, ce n'était pas un lien réaliste.
 - **Trouvé en lisant le code** : « la même cible » se compare par la seule adresse (réconciliation, créateur de comptes temporaires). Sans effet aujourd'hui ; deux sites aux mêmes adresses la rendraient fausse.
 - **Non mesuré** : un vrai lien avec des pertes, un vrai répartiteur, des centaines de sessions par site.
+
+## 31 décembre 2026 — Joindre une cible SSH dans un site isolé (ADR-0250 a)
+
+- **Livré** : le service `agent-control`, le binaire `openbastion-agent`, l'enrôlement, la révocation, et `site` sur un compte SSH. Par l'API seulement, éteint par défaut.
+- **Mesuré** sur 14 processus réels sous mTLS et PostgreSQL 16, 4 cœurs, sans délai réseau : 200 tunnels demandés d'un coup, la moitié en 396 ms, tous en 610 ms ; une session coupée 5 ms après la révocation (4 ms à un passage précédent) ; de quatre sessions, les deux de l'instance restée debout survivent à la mort de l'autre.
+- **Prouvé sur processus réels** : enrôlement, session SSH à travers l'agent, liste locale qui refuse, deux instances, arrêt brutal, révocation ; ni secret, ni jeton, ni commande dans les journaux de l'agent et d'Agent Control.
+- **Contre-épreuves** : 36 protections retirées une à une, un test échoue pour chacune. Sept avaient d'abord survécu ; leurs tests ont été ajoutés.
+- **Choix renversables** : voir l'additif d'ADR-0250.
+- **Restent dans le dépôt sans servir** : `proto/agent/v1/enrollment.proto` et `agent_common.proto`, contrats de l'ancienne proposition ; un commentaire le dit. Ils peuvent être supprimés.
+- **Limites** : `docs/security/known-limitations.md`, « Sites isolés ».
+- **Reste** : (b) autres protocoles et rotations, (c) écrans et alerte, (d) installation et pannes sur k3s.
+- **Non joué** : un vrai lien avec des pertes, un vrai répartiteur, arm64 ; fichiers, terminal web et clients natifs à travers un agent, couverts par les tests de la fonction de connexion commune seulement.

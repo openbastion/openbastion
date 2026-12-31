@@ -32,6 +32,7 @@ tags:
   - name: sessions
   - name: approval-hierarchy
   - name: vault
+  - name: sites
   - name: policies
   - name: audit
   - name: snippets
@@ -4850,6 +4851,127 @@ paths:
         "503":
           description: "L'audit ne répond pas : le retrait y est écrit d'abord (`vault.account_withdrawn`, ADR-0242), le compte reste actif"
 
+  /sites:
+    get:
+      tags: [sites]
+      summary: Les sites isolés, leurs agents et leur état
+      description: Demande `agent:site:read` sur `agent-site:*` (ADR-0250).
+      responses:
+        "200":
+          description: Tous les sites
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/RemoteSite" }
+        "401": { description: Jeton absent ou invalide }
+        "403": { description: Refusé par l'Authorization Service }
+        "501": { description: Cette installation n'a pas de sites (AGENT_CONTROL_URL) }
+        "503": { description: Une dépendance ne répond pas }
+    post:
+      tags: [sites]
+      summary: Déclare un site isolé
+      description: Demande `agent:site:manage` sur `agent-site:<nom>`. Écrit `agent.site_created` à l'audit d'abord. Un site ne se renomme pas (ADR-0250).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { $ref: "#/components/schemas/RemoteSiteName" }
+                description: { type: string, maxLength: 256, description: "Une ligne, 256 octets au plus" }
+      responses:
+        "201":
+          description: Site déclaré
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RemoteSite" }
+        "400": { description: Nom ou description invalide }
+        "401": { description: Jeton absent ou invalide }
+        "403": { description: Refusé par l'Authorization Service }
+        "409": { description: Ce site existe }
+        "429": { description: Trop d'actions sur les comptes }
+        "501": { description: Cette installation n'a pas de sites (AGENT_CONTROL_URL) }
+        "503": { description: "L'audit ou une autre dépendance ne répond pas ; rien n'est fait" }
+
+  /sites/{site}/agents:
+    parameters:
+      - { name: site, in: path, required: true, schema: { $ref: "#/components/schemas/RemoteSiteName" } }
+    post:
+      tags: [sites]
+      summary: Déclare un agent, et donne de quoi l'enrôler
+      description: Demande `agent:site:manage`. Écrit `agent.declared` à l'audit d'abord. Le jeton n'est rendu que cette fois.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { $ref: "#/components/schemas/RemoteSiteName" }
+      responses:
+        "201":
+          description: Agent déclaré
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RemoteAgentEnrollment" }
+        "400": { description: Nom invalide }
+        "401": { description: Jeton absent ou invalide }
+        "403": { description: Refusé par l'Authorization Service }
+        "404": { description: Site inconnu }
+        "409": { description: "Un agent de ce nom existe, ou le site en a déjà huit" }
+        "429": { description: Trop d'actions sur les comptes }
+        "501": { description: Cette installation n'a pas de sites (AGENT_CONTROL_URL) }
+        "503": { description: "L'audit ou une autre dépendance ne répond pas ; rien n'est fait" }
+
+  /sites/{site}/agents/{agent}/enrollment:
+    parameters:
+      - { name: site, in: path, required: true, schema: { $ref: "#/components/schemas/RemoteSiteName" } }
+      - { name: agent, in: path, required: true, schema: { $ref: "#/components/schemas/RemoteSiteName" } }
+    post:
+      tags: [sites]
+      summary: Donne un nouveau jeton à un agent pas encore enrôlé
+      description: Demande `agent:site:manage`, sans corps. Annule le jeton précédent. Écrit `agent.token_issued` à l'audit d'abord.
+      responses:
+        "200":
+          description: Nouveau jeton
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RemoteAgentEnrollment" }
+        "401": { description: Jeton absent ou invalide }
+        "403": { description: Refusé par l'Authorization Service }
+        "404": { description: "Site ou agent inconnu, ou agent révoqué" }
+        "409": { description: "Déjà enrôlé : le révoquer, puis en déclarer un autre" }
+        "429": { description: Trop d'actions sur les comptes }
+        "501": { description: Cette installation n'a pas de sites (AGENT_CONTROL_URL) }
+        "503": { description: "L'audit ou une autre dépendance ne répond pas ; rien n'est fait" }
+
+  /sites/{site}/agents/{agent}/revocation:
+    parameters:
+      - { name: site, in: path, required: true, schema: { $ref: "#/components/schemas/RemoteSiteName" } }
+      - { name: agent, in: path, required: true, schema: { $ref: "#/components/schemas/RemoteSiteName" } }
+    post:
+      tags: [sites]
+      summary: Révoque un agent, et coupe ce qu'il porte
+      description: >-
+        Demande `agent:site:manage`, sans corps. Écrit `agent.revoked` à l'audit d'abord. Ses sessions se
+        coupent, en 5 secondes au plus sur les autres instances. Sa clé ne sert plus jamais ; son nom peut resservir.
+      responses:
+        "204": { description: Révoqué }
+        "401": { description: Jeton absent ou invalide }
+        "403": { description: Refusé par l'Authorization Service }
+        "404": { description: "Site ou agent inconnu, ou agent déjà révoqué" }
+        "429": { description: Trop d'actions sur les comptes }
+        "501": { description: Cette installation n'a pas de sites (AGENT_CONTROL_URL) }
+        "503": { description: "L'audit ou une autre dépendance ne répond pas ; rien n'est fait" }
+
   /vault/target-declarations:
     get:
       tags: [vault]
@@ -6897,6 +7019,8 @@ components:
             users.enable: false
             users.reset: false
             users.assignRoles: false
+            sites.read: false
+            sites.manage: false
     User:
       type: object
       properties:
@@ -7444,6 +7568,67 @@ components:
         command: { type: array, items: { type: string }, description: "Le shell et ses arguments ; [\"/bin/sh\"] par défaut" }
         nodeAccessAllowed: { type: boolean, description: "Faux à la création ; se change par /kubernetes-node-access" }
 
+    RemoteSiteName:
+      type: string
+      pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
+      example: paris
+
+    RemoteSite:
+      type: object
+      required: [name, description, createdBy, createdAt, agents]
+      properties:
+        name: { $ref: "#/components/schemas/RemoteSiteName" }
+        description: { type: string }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        agents:
+          type: array
+          items: { $ref: "#/components/schemas/RemoteAgent" }
+
+    RemoteAgent:
+      type: object
+      required: [id, site, name, status, createdBy, createdAt, presence]
+      properties:
+        id: { type: string }
+        site: { $ref: "#/components/schemas/RemoteSiteName" }
+        name: { $ref: "#/components/schemas/RemoteSiteName" }
+        status: { type: string, enum: [pending, connected, disconnected, revoked], description: "pending : pas encore enrôlé" }
+        keySha256: { type: string, description: "Empreinte de sa clé publique ; absente avant l'enrôlement" }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        enrolledAt: { type: string, format: date-time }
+        revokedBy: { type: string }
+        revokedAt: { type: string, format: date-time }
+        presence:
+          type: array
+          description: Une entrée par instance d'Agent Control où il est connecté
+          items:
+            type: object
+            required: [instance, waitingLinks, tunnels, version, arch, since]
+            properties:
+              instance: { type: string }
+              waitingLinks: { type: integer, description: "Liaisons prêtes à servir, 4 au plus" }
+              tunnels: { type: integer }
+              version: { type: string, description: "Ce que l'agent dit de lui-même" }
+              arch: { type: string, description: "Ce que l'agent dit de lui-même" }
+              since: { type: string, format: date-time }
+
+    RemoteAgentEnrollment:
+      type: object
+      description: À donner tel quel à `openbastion-agent enroll`. Contient un jeton à usage unique, valable dix minutes.
+      required: [agent, enrollment]
+      properties:
+        agent: { $ref: "#/components/schemas/RemoteAgent" }
+        enrollment:
+          type: object
+          required: [server, trustDomain, authority, token, expiresAt]
+          properties:
+            server: { type: string, example: "agents.bastion.example.com:8443" }
+            trustDomain: { type: string }
+            authority: { type: string, description: "Autorité de l'installation, en PEM" }
+            token: { type: string }
+            expiresAt: { type: string, format: date-time }
+
     TargetDeclaration:
       type: object
       description: >
@@ -7472,6 +7657,7 @@ components:
         name: { type: string }
         username: { type: string, description: "Compte sur la cible — distinct de name, qui identifie l'enregistrement (docs/architecture/data-architecture.md §3)." }
         targetHost: { type: string }
+        site: { type: string, pattern: '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)?$', default: "", description: "Site isolé dont les agents atteignent targetHost (ADR-0250) ; absent : OpenBastion l'atteint lui-même. SSH et rotationPolicy manual seulement ; doit être déclaré (400 sinon) ; ne change plus." }
         protocol: { type: string, enum: [ssh, vnc, rdp, postgresql, mysql, redis, mongodb, sqlserver, kubernetes], description: "kubernetes : un shell dans un pod (ADR-0238) ; postgresql, mysql pour MySQL comme pour MariaDB, redis pour Redis comme pour Valkey, mongodb, sqlserver : une base, atteinte par le Database Proxy (ADR-0237)" }
         databaseName: { type: string, maxLength: 128, description: "Obligatoire pour postgresql, mysql, redis, mongodb et sqlserver, refusé pour les autres : la base que le compte ouvre ; 63 octets au plus pour postgresql, 64 caractères pour mysql ; pour redis, le numéro de la base, 0 le plus souvent ; 63 octets au plus pour mongodb, sans espace ni / \\ . \" $ * < > : | ? ; 128 caractères au plus pour sqlserver (ADR-0237)" }
         kubernetes:

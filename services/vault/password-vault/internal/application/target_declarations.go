@@ -489,6 +489,9 @@ func (s *VaultService) createAccount(ctx context.Context, actorID string, accoun
 	}
 	const action = "vault.account_created"
 	details := map[string]string{"protocol": account.Protocol}
+	if account.Site != "" {
+		details["site"] = account.Site
+	}
 	if from != nil {
 		if err := s.auditDeclaration(ctx, actorID, "vault.target_adopted", from, true); err != nil {
 			return err

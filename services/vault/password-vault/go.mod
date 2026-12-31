@@ -97,3 +97,8 @@ replace github.com/openbastion/openbastion/pkg/pgclient => ../../../pkg/pgclient
 require github.com/openbastion/openbastion/pkg/workbench v0.0.0
 
 replace github.com/openbastion/openbastion/pkg/workbench => ../../../pkg/workbench
+
+// The names of the sites (ADR-0250).
+require github.com/openbastion/openbastion/pkg/agentlink v0.0.0
+
+replace github.com/openbastion/openbastion/pkg/agentlink => ../../../pkg/agentlink

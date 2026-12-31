@@ -93,6 +93,8 @@ type Codec struct {
 	// TargetHost is the address the session names (from the Broker): it must be the one the
 	// Vault gave the secret for (ADR-0039). Empty: not compared.
 	TargetHost string
+	// Site, the same of the site it goes through (ADR-0250).
+	Site string
 
 	// AccountID is the account of the session (from the Broker): a certificate must name it, and it
 	// alone (ADR-0226).
@@ -125,7 +127,7 @@ type Codec struct {
 	// function that removes the live session registration.
 	SessionID           string
 	SecretInputRecorder proxycore.SecretInputRecorder
-	SecretTyperReady    func(ctx context.Context, sessionID, protocol, targetHost, targetUser string, typer proxycore.SecretTyper, recorder proxycore.SecretInputRecorder) func()
+	SecretTyperReady    func(ctx context.Context, sessionID, protocol, targetHost, targetUser, site string, typer proxycore.SecretTyper, recorder proxycore.SecretInputRecorder) func()
 }
 
 // Mode is the kind of session relayed.
@@ -197,6 +199,9 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 	trust, err := pinnedTrust(credential)
 	if err != nil {
 		return err
+	}
+	if credential.Site != c.Site {
+		return fmt.Errorf("%w: the session goes through site %q, the Vault gave the secret for a target of site %q", ErrHostKeyMismatch, c.Site, credential.Site)
 	}
 	if credential.TargetHost != "" && c.TargetHost != "" && credential.TargetHost != c.TargetHost {
 		return fmt.Errorf("%w: the session names %s, the Vault gave the secret for %s", ErrHostKeyMismatch, c.TargetHost, credential.TargetHost)
@@ -304,7 +309,7 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 	}
 
 	if c.SecretTyperReady != nil {
-		cleanup := c.SecretTyperReady(ctx, c.SessionID, "ssh", c.TargetHost, c.TargetUser, input, c.SecretInputRecorder)
+		cleanup := c.SecretTyperReady(ctx, c.SessionID, "ssh", c.TargetHost, c.TargetUser, c.Site, input, c.SecretInputRecorder)
 		if cleanup != nil {
 			defer cleanup()
 		}

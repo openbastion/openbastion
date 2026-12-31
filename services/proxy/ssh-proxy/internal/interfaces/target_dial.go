@@ -7,6 +7,7 @@ import (
 	"net"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/agentlink"
 	"github.com/openbastion/openbastion/pkg/targetdial"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/infrastructure"
 )
@@ -34,6 +35,9 @@ func (s *SSHServer) dialTarget(ctx context.Context, pending *infrastructure.Pend
 		ctx, cancel = context.WithDeadline(ctx, pending.ExpiresAt)
 		defer cancel()
 	}
+	if pending.Site != "" {
+		return s.dialSite(ctx, pending)
+	}
 	conn, err := s.targets().DialContext(ctx, "tcp", pending.TargetHost)
 	if err == nil {
 		return conn, nil
@@ -53,4 +57,51 @@ func (s *SSHServer) dialTarget(ctx context.Context, pending *infrastructure.Pend
 		}
 	}
 	return nil, err
+}
+
+// SiteDialer opens a connection to a target of a remote site (ADR-0250).
+type SiteDialer interface {
+	Dial(ctx context.Context, in agentlink.TunnelRequest) (net.Conn, error)
+}
+
+// dialSite goes through the agents of the site, or not at all: the address is the site's, and may be
+// another machine's here. The agent judges it, and Agent Control writes the refusal.
+func (s *SSHServer) dialSite(ctx context.Context, pending *infrastructure.PendingSession) (net.Conn, error) {
+	if s.Sites == nil {
+		return nil, &siteError{errors.New("this proxy has no Agent Control")}
+	}
+	conn, err := s.Sites.Dial(ctx, agentlink.TunnelRequest{Site: pending.Site, Address: pending.TargetHost, SessionID: pending.SessionID, ActorID: pending.ActorID, AccountID: pending.AccountID})
+	if err != nil {
+		log.Printf("ssh-proxy: session %s: the target was not connected to through site %s: %v", pending.SessionID, pending.Site, err)
+		return nil, &siteError{err}
+	}
+	return conn, nil
+}
+
+type siteError struct{ error }
+
+func (e *siteError) Unwrap() error { return e.error }
+
+// siteUnreachable: the connection to the target was not even tried.
+func siteUnreachable(err error) bool {
+	if !errors.As(err, new(*siteError)) {
+		return false
+	}
+	var said *agentlink.TunnelError
+	return !errors.As(err, &said) || said.Code != agentlink.CodeTargetRefused && said.Code != agentlink.CodeTargetUnreachable
+}
+
+func unreachableMessage(err error) string {
+	if siteUnreachable(err) {
+		return siteUnreachableMessage
+	}
+	return targetUnreachableMessage
+}
+
+// unavailableReason is the same for a browser.
+func unavailableReason(err error) string {
+	if siteUnreachable(err) {
+		return "site unavailable"
+	}
+	return "target unavailable"
 }
