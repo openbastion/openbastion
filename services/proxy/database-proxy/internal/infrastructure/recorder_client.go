@@ -38,21 +38,27 @@ type wireEntry struct {
 	Outcome   *wireOutcome `json:"outcome,omitempty"`
 }
 
+// recordRequest is a batch, and the id it keeps from one attempt to the next (ADR-0245).
+type recordRequest struct {
+	Entries   []wireEntry `json:"entries"`
+	RequestID string      `json:"request_id"`
+}
+
 const (
 	recordAttempts = 2
 	recordBackoff  = 100 * time.Millisecond
 	recordTimeout  = 3 * time.Second
 )
 
-// Record sends entry, and once more when the recorder provably did not store it: it appends, so an
-// entry sent twice would be recorded twice.
+// Record sends entry, and once more, under the same request id so that it is recorded once (ADR-0245),
+// when nothing left or the recorder did not confirm it.
 func (c *RecorderClient) Record(ctx context.Context, entry application.Entry) error {
 	wire := wireEntry{SessionID: entry.SessionID, At: entry.At, Command: entry.Statement, Kind: "statement", Statement: entry.Number}
 	if entry.Outcome != nil {
 		wire.Kind = "outcome"
 		wire.Outcome = &wireOutcome{State: entry.Outcome.State, DurationMS: entry.Outcome.Took.Milliseconds(), Rows: entry.Outcome.Rows, Code: entry.Outcome.Code}
 	}
-	body, err := json.Marshal(map[string]any{"entries": []wireEntry{wire}})
+	body, err := json.Marshal(recordRequest{Entries: []wireEntry{wire}, RequestID: proxycore.NewRequestID()})
 	if err != nil {
 		return err
 	}
@@ -74,7 +80,7 @@ func (c *RecorderClient) send(ctx context.Context, body []byte) (notStored bool,
 	defer cancel()
 	resp, err := post(ctx, c.Client, c.BaseURL+"/recorder/v1/command-entries", body)
 	if err != nil {
-		// Only a connection that was never made says that nothing left.
+		// Only a connection that was never made is sent again: an earlier recorder knows no request id.
 		var op *net.OpError
 		return errors.As(err, &op) && op.Op == "dial", err
 	}

@@ -8940,3 +8940,12 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Non joué** : une connexion SAML ou LDAP menée au bout dans le cluster (l'annuaire du banc ne répond pas, exprès) ; un client OIDC déclaré par le fichier dans le cluster ; SAML et SCIM avec Docker Compose.
 - **Trouvé par la CI, présent avant ce changement** : le test « une mise à jour laisse continuer les sessions ouvertes » tapait une commande 12 s après le début, pendant que l'Audit Service (seul) et le Command Recorder redémarraient aussi. Reproduit : une commande tapée entre la 2e et la 7e seconde coupe sa session (`503 external recording checkpoint was not confirmed`), et parfois encore juste après, quand Kubernetes dit l'Audit Service prêt mais qu'un nœud ne le joint pas encore. Le test joue maintenant d'abord la mise à jour des seuls proxys, où une commande doit passer, puis la mise à jour complète, où une session au repos doit continuer. Le guide le dit (§6 et §7).
 - **Limite du produit, non corrigée** : une mise à jour complète peut couper la session de qui tape à ce moment. Attendre au lieu de couper demande que le Command Recorder reconnaisse une commande renvoyée : aujourd'hui, chaque nouvel essai l'enregistre une fois de plus.
+
+## 31 décembre 2026 — Une commande renvoyée ne s'enregistre qu'une fois (ADR-0245 a)
+
+- **Livré** : un identifiant par lot envoyé par les proxys SSH, Kubernetes et bases de données, reconnu par le Command Recorder (migration `006`), et l'arrêt propre du Command Recorder et de l'Audit Service, 20 s au plus.
+- **Ce qui change aujourd'hui** : le deuxième essai d'un proxy ne laisse plus de doublon dans l'enregistrement. **Une commande tapée pendant le redémarrage de l'Audit Service coupe encore sa session** : c'est (b), puis (c).
+- **Prouvé** sur PostgreSQL 16 et les deux vrais services sous mTLS : la même commande envoyée deux fois sans l'Audit Service, puis deux fois après son retour, laisse une entrée, un rang et un point de contrôle ; seize envois simultanés à deux recorders aussi. Un autre contenu sous le même identifiant répond `409`. Chaque service, arrêté au milieu d'une requête, la finit avant de partir.
+- **Contre-épreuves** : 18, toutes détectées. Une avait d'abord survécu : le vrai client du proxy SSH n'avait pas de test sur l'identifiant gardé.
+- **Choix renversables** : l'en-tête `Openbastion-Request-Ids` de `/readyz` ; l'identifiant et l'empreinte sur la ligne du point de contrôle, plutôt que dans une table à part.
+- **Non joué** : un arrêt propre dans Docker Compose ou k3s.

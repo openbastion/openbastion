@@ -1,12 +1,14 @@
 package mtls
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"os"
 	"strings"
+	"time"
 )
 
 // Listen is where a service listens for the others: one address, or several during a changeover
@@ -141,6 +143,34 @@ func (rt *Runtime) ListenAndServe(l Listen, h http.Handler, rules []Rule) error 
 		return err
 	}
 	return rt.Serve(rt.Server("", h, rules), listeners)
+}
+
+// StopGrace is what a service that finishes its requests takes to stop, at most (ADR-0245). Its
+// orchestrator must give it more.
+const StopGrace = 20 * time.Second
+
+// ListenAndServeUntil is ListenAndServe until ctx ends: it then takes no new request, lets those in
+// progress finish within grace, and returns nil if they all did.
+func (rt *Runtime) ListenAndServeUntil(ctx context.Context, l Listen, h http.Handler, rules []Rule, grace time.Duration) error {
+	listeners, err := l.Open()
+	if err != nil {
+		return err
+	}
+	srv := rt.Server("", h, rules)
+	served := make(chan error, 1)
+	go func() { served <- rt.Serve(srv, listeners) }()
+	select {
+	case err := <-served:
+		return err
+	case <-ctx.Done():
+	}
+	limit, cancel := context.WithTimeout(context.Background(), grace)
+	defer cancel()
+	if err := srv.Shutdown(limit); err != nil {
+		_ = srv.Close()
+		return fmt.Errorf("mtls: requests were still in progress after %s: %w", grace, err)
+	}
+	return nil
 }
 
 // Serve runs srv, which Server built, on every listener until one of them fails or srv is shut

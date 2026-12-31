@@ -83,3 +83,10 @@ Réessayer plus longtemps sans rien d'autre remplirait l'enregistrement de comma
 | Combien de temps attendre ? | 30 secondes, fixes : l'absence mesurée est de 5 à 7 secondes, plus sur une machine lente |
 | Ctrl-C pendant l'attente ? | abandonne la ligne et garde la session |
 | Les bases de données aussi ? | oui, avec la même durée |
+
+**Mise en œuvre de (a), 31 décembre 2026**
+
+- Fait : l'identifiant, envoyé par les trois proxys ; la migration `006` du Command Recorder ; l'arrêt propre des deux services. Les proxys font toujours deux essais : l'attente est (b) et (c).
+- Le Command Recorder dit connaître les identifiants par un en-tête de `/readyz`, `Openbastion-Request-Ids: 1`, présent aussi quand il répond `503` : c'est justement là que le proxy en a besoin. Choix renversable.
+- Sans base de données, le Command Recorder de développement ne reconnaît rien et ne l'annonce pas.
+- Docker Compose laisse maintenant 30 secondes à ces deux services pour s'arrêter ; il les tuait après 10. Le chart en laissait déjà 30.

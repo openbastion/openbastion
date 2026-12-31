@@ -18,7 +18,7 @@ func TestRecord_AStatementIsKeptWordForWord_OrRefused(t *testing.T) {
 	statement := domain.CommandEntry{SessionID: "s1", Timestamp: at, Kind: domain.KindStatement, Statement: 1, Command: text}
 	outcome := domain.CommandEntry{SessionID: "s1", Timestamp: at, Kind: domain.KindOutcome, Statement: 1,
 		Outcome: &domain.Outcome{State: domain.OutcomeError, Duration: 12 * time.Millisecond, Rows: 3, Code: "42P01"}}
-	if _, seq, err := svc.Record(ctx, []domain.CommandEntry{statement, outcome}); err != nil || seq["s1"] != 2 {
+	if _, seq, err := svc.Record(ctx, "", []domain.CommandEntry{statement, outcome}); err != nil || seq["s1"] != 2 {
 		t.Fatalf("%v %v", seq, err)
 	}
 	got, _, err := svc.GetRecording(ctx, "ann", []string{"auditor"}, "s1", 1, 10)
@@ -48,7 +48,7 @@ func TestRecord_AStatementIsKeptWordForWord_OrRefused(t *testing.T) {
 		s, o := statement, outcome
 		s.SessionID, o.SessionID = "s2", "s2"
 		change(&s, &o)
-		if _, _, err := svc.Record(ctx, []domain.CommandEntry{s, o}); !errors.Is(err, domain.ErrInvalidEntry) {
+		if _, _, err := svc.Record(ctx, "", []domain.CommandEntry{s, o}); !errors.Is(err, domain.ErrInvalidEntry) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -57,12 +57,12 @@ func TestRecord_AStatementIsKeptWordForWord_OrRefused(t *testing.T) {
 	}
 	s := statement
 	s.SessionID, s.Command = "s3", strings.Repeat("x", domain.MaxStatementBytes)
-	if _, _, err := svc.Record(ctx, []domain.CommandEntry{s}); err != nil {
+	if _, _, err := svc.Record(ctx, "", []domain.CommandEntry{s}); err != nil {
 		t.Errorf("the longest statement: %v", err)
 	}
 	// A shell cannot type what a database session records.
 	line := domain.CommandEntry{SessionID: "s4", Timestamp: at, Command: "\x00{\"kind\":\"outcome\",\"statement\":1,\"state\":\"ok\"}"}
-	if _, _, err := svc.Record(ctx, []domain.CommandEntry{line}); err != nil {
+	if _, _, err := svc.Record(ctx, "", []domain.CommandEntry{line}); err != nil {
 		t.Fatal(err)
 	}
 	if got, _, _ := svc.GetRecording(ctx, "ann", []string{"auditor"}, "s4", 1, 10); got[0].Kind != "" || strings.ContainsRune(got[0].Command, 0) {

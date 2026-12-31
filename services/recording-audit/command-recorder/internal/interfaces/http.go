@@ -69,6 +69,9 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 // session now. Proxies required to record ask this before admitting a session
 // (ADR-0008), so it must be false whenever a write would fail.
 func (s *HTTPServer) handleReady(w http.ResponseWriter, r *http.Request) {
+	if s.svc.KnowsRequestIDs() {
+		w.Header().Set(requestIDsHeader, "1")
+	}
 	if err := s.svc.Ready(r.Context()); err != nil {
 		// The reason stays in the log: this endpoint is reachable by every
 		// proxy, and a database error can carry addresses and schema names.
@@ -116,8 +119,14 @@ func mayRecord(caller, kind string) bool {
 	return (caller == mtls.DatabaseProxy) == (kind != domain.KindCommand)
 }
 
+// requestIDsHeader is on every answer of /readyz, a refusal included, of a recorder that recognises a
+// batch sent again: a proxy may then send one again without writing it twice (ADR-0245).
+const requestIDsHeader = "Openbastion-Request-Ids"
+
 type recordRequest struct {
-	Entries []commandEntryRequest `json:"entries"`
+	// RequestID names the batch, the same at each attempt. A sender may leave it out.
+	RequestID string                `json:"request_id,omitempty"`
+	Entries   []commandEntryRequest `json:"entries"`
 }
 
 type recordResponse struct {
@@ -145,7 +154,7 @@ func (s *HTTPServer) handleRecord(w http.ResponseWriter, r *http.Request) {
 		}
 		entries = append(entries, e.entry())
 	}
-	n, sequences, err := s.svc.Record(r.Context(), entries)
+	n, sequences, err := s.svc.Record(r.Context(), req.RequestID, entries)
 	if err != nil {
 		http.Error(w, err.Error(), statusFor(err))
 		return
@@ -283,6 +292,8 @@ func statusFor(err error) int {
 	switch {
 	case errors.Is(err, domain.ErrInvalidEntry), errors.Is(err, domain.ErrNotASessionID), errors.Is(err, application.ErrInvalidSearch):
 		return http.StatusBadRequest
+	case errors.Is(err, domain.ErrRequestReused):
+		return http.StatusConflict
 	case errors.Is(err, domain.ErrNoSuchLines):
 		return http.StatusNotFound
 	case errors.Is(err, domain.ErrForbidden):

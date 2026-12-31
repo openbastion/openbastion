@@ -294,6 +294,8 @@ services:
   audit-service:
     <<: *service
     entrypoint: ["/usr/local/bin/audit-service"]
+    # It finishes its requests before it leaves, 20 s at most (ADR-0245): Docker must wait longer.
+    stop_grace_period: 30s
     environment:
       <<: *tls
       DATABASE_URL: postgres://audit_service:${PG_PASSWORD_AUDIT_SERVICE}@postgres:5432/audit_service?sslmode=verify-full&sslrootcert=/pki/ca.pem
@@ -321,6 +323,8 @@ services:
   command-recorder:
     <<: *service
     entrypoint: ["/usr/local/bin/command-recorder"]
+    # It finishes its requests before it leaves, 20 s at most (ADR-0245): Docker must wait longer.
+    stop_grace_period: 30s
     environment:
       <<: *tls
       AUTHORIZATION_URL: unix:///run/openbastion/authorization/internal.sock

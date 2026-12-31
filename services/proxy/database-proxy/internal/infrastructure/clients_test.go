@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -50,6 +51,7 @@ func answers(t *testing.T, statuses []int, body string) *peer {
 
 func TestRecorder_SendsAgainOnlyWhatWasNotStored(t *testing.T) {
 	entry := application.Entry{SessionID: "s1", At: time.Unix(1, 0).UTC(), Number: 3, Statement: "SELECT 1"}
+	requests := map[string]bool{}
 	for name, tc := range map[string]struct {
 		statuses []int
 		calls    int
@@ -67,6 +69,14 @@ func TestRecorder_SendsAgainOnlyWhatWasNotStored(t *testing.T) {
 		if (err == nil) != tc.ok || len(p.sent()) != tc.calls {
 			t.Errorf("%s: %v after %d call(s)", name, err, len(p.sent()))
 		}
+		// Sent again, it is the same request to the byte (ADR-0245); the next entry is another one.
+		if n := len(p.sent()); n > 1 && p.sent()[0] != p.sent()[1] {
+			t.Errorf("%s: %s, sent again as %s", name, p.sent()[0], p.sent()[1])
+		}
+		requests[p.sent()[0]] = true
+	}
+	if len(requests) != 6 {
+		t.Errorf("%d request ids for 6 entries", len(requests))
 	}
 	gone := answers(t, []int{202}, "")
 	gone.Close()
@@ -80,11 +90,12 @@ func TestRecorder_SendsAgainOnlyWhatWasNotStored(t *testing.T) {
 	entry.Statement, entry.Outcome = "", &application.Outcome{State: "error", Took: 1500 * time.Millisecond, Rows: 2, Code: "42601"}
 	_ = c.Record(context.Background(), entry)
 	want := []string{
-		`POST /recorder/v1/command-entries {"entries":[{"session_id":"s1","ts":"1970-01-01T00:00:01Z","command":"SELECT 1","kind":"statement","statement":3}]}`,
-		`POST /recorder/v1/command-entries {"entries":[{"session_id":"s1","ts":"1970-01-01T00:00:01Z","command":"","kind":"outcome","statement":3,"outcome":{"state":"error","duration_ms":1500,"rows":2,"code":"42601"}}]}`,
+		`POST /recorder/v1/command-entries {"entries":[{"session_id":"s1","ts":"1970-01-01T00:00:01Z","command":"SELECT 1","kind":"statement","statement":3}],"request_id":"X"}`,
+		`POST /recorder/v1/command-entries {"entries":[{"session_id":"s1","ts":"1970-01-01T00:00:01Z","command":"","kind":"outcome","statement":3,"outcome":{"state":"error","duration_ms":1500,"rows":2,"code":"42601"}}],"request_id":"X"}`,
 	}
-	if strings.Join(p.sent(), "\n") != strings.Join(want, "\n") {
-		t.Errorf("sent\n%s", strings.Join(p.sent(), "\n"))
+	sent := regexp.MustCompile(`"request_id":"[0-9a-f]{32}"`).ReplaceAllString(strings.Join(p.sent(), "\n"), `"request_id":"X"`)
+	if sent != strings.Join(want, "\n") {
+		t.Errorf("sent\n%s", sent)
 	}
 	if c.RecordBatch(context.Background(), nil) == nil {
 		t.Error("a line of a shell was taken")

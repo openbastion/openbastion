@@ -5,6 +5,7 @@ package mtls_test
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -255,6 +256,79 @@ func TestServe_EndsWithItsFirstListener(t *testing.T) {
 	if c, err := net.Dial("tcp", port); err == nil {
 		_ = c.Close()
 		t.Error("the port still answers")
+	}
+}
+
+// Told to stop, a service finishes the request it has, takes no other, and says it stopped well; past
+// its grace it gives up, and says so (ADR-0245).
+func TestListenAndServeUntil_FinishesWhatItHasBegun(t *testing.T) {
+	for name, tc := range map[string]struct {
+		grace time.Duration
+		works bool
+	}{"in time": {time.Minute, true}, "too long": {50 * time.Millisecond, false}} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			vault, address := e.runtime(mtls.PasswordVault), freePort(t)
+			begun, finish := make(chan struct{}), make(chan struct{})
+			h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/slow" {
+					close(begun)
+					<-finish
+				}
+				_, _ = io.WriteString(w, "done")
+			})
+			ctx, stop := context.WithCancel(context.Background())
+			defer stop()
+			listen := listenOn(t, vault, "tcp://"+address)
+			ended := make(chan error, 1)
+			go func() {
+				ended <- vault.ListenAndServeUntil(ctx, listen, h, []mtls.Rule{{Path: "/slow", Callers: []string{mtls.SessionBroker}}}, tc.grace)
+			}()
+			eventually(t, "the port to answer", func() bool {
+				c, err := net.Dial("tcp", address)
+				if err == nil {
+					_ = c.Close()
+				}
+				return err == nil
+			})
+			up := upstream(t, e.runtime(mtls.SessionBroker), mtls.PasswordVault, "https://"+address)
+			answer := make(chan error, 1)
+			go func() {
+				_, body, err := get(up.Client, up.BaseURL+"/slow")
+				if err == nil && body != "done" {
+					err = errors.New("got " + body)
+				}
+				answer <- err
+			}()
+			<-begun
+			stop()
+			eventually(t, "the port to close", func() bool {
+				c, err := net.Dial("tcp", address)
+				if err == nil {
+					_ = c.Close()
+				}
+				return err != nil
+			})
+			if !tc.works {
+				if err := <-ended; !errors.Is(err, context.DeadlineExceeded) {
+					t.Errorf("stopped with a request in progress: %v", err)
+				}
+				close(finish)
+				return
+			}
+			select {
+			case err := <-ended:
+				t.Fatalf("stopped before the request was finished: %v", err)
+			case <-time.After(100 * time.Millisecond):
+			}
+			close(finish)
+			if err := <-answer; err != nil {
+				t.Errorf("the request in progress: %v", err)
+			}
+			if err := <-ended; err != nil {
+				t.Errorf("a clean stop: %v", err)
+			}
+		})
 	}
 }
 

@@ -9,9 +9,11 @@ import (
 	"database/sql"
 	"log"
 	"os"
+	"os/signal"
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/openbastion/openbastion/pkg/buildinfo"
@@ -161,7 +163,13 @@ func runService() {
 		log.Printf("audit-service: PostgreSQL pool max_open=%d max_idle=%d", poolConfig.MaxOpenConns, poolConfig.MaxIdleConns)
 	}
 	routes := srv.Routes()
-	log.Fatal(rt.ListenAndServe(listen, routes, interfaces.CallerRules()))
+	// Stopped, it finishes what it has begun: a proxy waits for the answer to a command (ADR-0245).
+	stopped, release := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	context.AfterFunc(stopped, release) // a second signal ends it at once
+	if err := rt.ListenAndServeUntil(stopped, listen, routes, interfaces.CallerRules(), mtls.StopGrace); err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("audit-service: stopped, every request finished")
 }
 
 func redactDSN(dsn string) string {
