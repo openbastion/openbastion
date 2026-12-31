@@ -1,6 +1,6 @@
 # ADR-0249 — Une lecture de l'audit ne vérifie plus toute la chaîne, seulement ce qu'elle sert
 
-**Statut** `Proposé` · proposé le 31 décembre 2026
+**Statut** `Accepté` · proposé et accepté le 31 décembre 2026 par le propriétaire du projet (« Accepter et commencer »), avec les trois décisions de fin de document
 
 **Contexte** — [ADR-0248](0248-l-enregistrement-ne-reverifie-plus-toute-la-chaine-d-audit-a-chaque-ligne.md) a rendu constant le coût d'une ligne enregistrée et d'une relecture. Le reste vérifie encore toute la chaîne, archives comprises, à chaque demande : le journal, le détail d'un événement, « Mon activité », le relevé, la liste des injections. **Et les alertes de session, ce qu'ADR-0248 n'avait pas vu.**
 
@@ -116,9 +116,9 @@ Il faut pouvoir écrire dans la base d'audit ou dans les archives pour en profit
 - **Ne corriger que les alertes** : supprime le blocage, mais le journal cesse de répondre un jour. C'est l'incrément (a), utile seul.
 - **Accélérer la vérification complète** (plusieurs cœurs) : elle est enchaînée événement par événement, et le coût resterait celui de toute l'histoire.
 
-**À confirmer à l'acceptation**
+**Confirmé à l'acceptation**
 
-| Question | Proposition |
+| Question | Décision |
 |---|---|
 | Accepter qu'une altération **hors** de ce qui est servi n'arrête plus la lecture, mais soit vue en environ 5 minutes ? | oui : ce qui est servi reste vérifié à chaque fois, et ADR-0248 a pris le même délai |
 | Accepter que `scanned_events` compte ce qui a été lu, et non plus toute l'histoire ? | oui : le chiffre dit alors ce qui a vraiment été vérifié pour cette réponse |

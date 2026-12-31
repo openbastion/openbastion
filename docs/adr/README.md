@@ -278,7 +278,7 @@ Toute lecture servie (session, enregistrement, demandes) est écrite avant d'êt
 | 4 | [ADR-0023](0023-chaque-demande-servie-par-la-liste-des-demandes-en-attente-s.md) | Chaque demande servie par la liste des demandes en attente s'enregistre avant d'être servie — et sans enregistrement, la liste n'est pas servie | Accepté |
 | 5 | [ADR-0024](0024-auditer-les-refus-de-lecture-d-un-enregistrement-dans-un.md) | Auditer les refus de lecture d'un enregistrement, dans un budget par identité — et un seul seau à jetons, partagé (`pkg/refusalbudget`) | Accepté |
 | 6 | [ADR-0212](0212-le-journal-d-audit-se-lit-par-la-gateway.md) | Le journal d'audit se lit par la Gateway, vérifié, borné et lui-même audité | Accepté, mis en œuvre |
-| 7 | [ADR-0249](0249-les-lectures-de-l-audit-ne-verifient-que-ce-qu-elles-servent.md) | Une lecture de l'audit ne vérifie plus toute la chaîne, seulement ce qu'elle sert | Proposé |
+| 7 | [ADR-0249](0249-les-lectures-de-l-audit-ne-verifient-que-ce-qu-elles-servent.md) | Une lecture de l'audit ne vérifie plus toute la chaîne, seulement ce qu'elle sert | Accepté |
 
 ### 13. Enregistrement et relecture
 
@@ -676,4 +676,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0246](0246-un-transfert-de-fichiers-ssh-attend-le-retour-de-l-audit.md) | Un transfert de fichiers SSH attend le retour de l'audit au lieu de couper la session | Accepté | Enregistrement et relecture |
 | [ADR-0247](0247-l-explorateur-de-fichiers-du-portail-attend-le-retour-de-l-audit.md) | L'explorateur de fichiers du portail attend le retour de l'audit, et l'Audit Service reconnaît un événement renvoyé | Accepté | Enregistrement et relecture |
 | [ADR-0248](0248-l-enregistrement-ne-reverifie-plus-toute-la-chaine-d-audit-a-chaque-ligne.md) | L'enregistrement ne revérifie plus toute la chaîne d'audit à chaque ligne | Accepté | Enregistrement et relecture |
-| [ADR-0249](0249-les-lectures-de-l-audit-ne-verifient-que-ce-qu-elles-servent.md) | Une lecture de l'audit ne vérifie plus toute la chaîne, seulement ce qu'elle sert | Proposé | Lectures auditées |
+| [ADR-0249](0249-les-lectures-de-l-audit-ne-verifient-que-ce-qu-elles-servent.md) | Une lecture de l'audit ne vérifie plus toute la chaîne, seulement ce qu'elle sert | Accepté | Lectures auditées |
