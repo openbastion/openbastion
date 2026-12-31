@@ -697,6 +697,9 @@ func TestHelm_OneInstanceOfEachServiceOnARealCluster(t *testing.T) {
 		l.kube(t, "delete", "pod", "unlabelled", "as-authorization", "as-ssh-proxy", "--now")
 	})
 
+	// Before the search for secrets below, which so looks for the providers' too.
+	t.Run("SAML, SCIM and a directory are turned on by an update", func(t *testing.T) { l.turnOnProviders(t, j) })
+
 	t.Run("no secret is in the pods nor in their logs", func(t *testing.T) {
 		pods := l.kube(t, "get", "pods,deployments,statefulsets,configmaps", "-o", "yaml")
 		logs := l.kube(t, "logs", "-l", "app.kubernetes.io/part-of=openbastion", "--all-containers", "--tail=-1", "--max-log-requests=60")

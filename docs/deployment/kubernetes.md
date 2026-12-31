@@ -109,6 +109,8 @@ helm upgrade openbastion deploy/helm/openbastion -n acme -f acme.yaml --wait --t
 
 Sauvegardez d'abord ([mises à jour](upgrades.md)). Un proxy qui part refuse les nouvelles sessions et laisse finir les ouvertes pendant `proxies.drainSeconds`, 300 par défaut. Prévoyez ce temps **par instance** dans `--timeout`. Pendant ce délai, une nouvelle session attribuée à ce proxy est refusée ; redemandez-en une. Un shell ou un écran resté ouvert au-delà est coupé, et le motif est dit à la personne.
 
+**Faites-la à une heure calme.** Elle redémarre aussi l'Audit Service, qui est seul. Une commande tapée dans un shell pendant ce temps n'est pas exécutée et coupe sa session, comme lors d'une panne (§7) : environ cinq secondes mesurées, et jusqu'à ce que chaque nœud le joigne de nouveau. Une session au repos continue.
+
 ## 7. Ce que fait chaque panne
 
 Mesuré le 30 décembre 2026 sur un k3s à trois nœuds, tous sur une même machine à 4 cœurs, deux exemplaires de chaque service. Un passage : ce sont des ordres de grandeur, pas des engagements. Une session était demandée toutes les 100 ms environ. Chaque panne est rejouée en CI, qui affiche ses propres durées.
@@ -122,7 +124,7 @@ Mesuré le 30 décembre 2026 sur un k3s à trois nœuds, tous sur une même mach
 | PostgreSQL absent | Non rejoué : une commande que personne n'enregistre n'est pas exécutée (ADR-0008) | Refusées jusqu'à son retour, plus 0,7 s |
 | Redis absent | Non rejoué : les terminaux du navigateur se ferment (ADR-0215) | SSH natif s'ouvre ; écrans et ateliers refusés jusqu'à son retour, plus 0,8 s |
 | Stockage objet absent | Non rejoué : un écran qui ne s'enregistre plus est coupé | SSH s'ouvre ; écrans refusés jusqu'à son retour, plus 29,6 s, dues surtout au redémarrage du SeaweedFS de l'essai |
-| Mise à jour de tous les services | **Continuent** pendant `drainSeconds` | Trou le plus long : 7,8 s, avec 20 s d'attente |
+| Mise à jour de tous les services | **Continuent au repos** pendant `drainSeconds` ; une commande tapée pendant le redémarrage de l'Audit Service coupe sa session | Trou le plus long : 7,8 s, avec 20 s d'attente |
 | Un nœud vidé (`kubectl drain`) qui portait l'Audit Service | Même arrêt progressif, non rejoué avec des sessions ouvertes | Trou le plus long : 5,9 s |
 | Un nœud perdu, avec l'Audit Service | Celles du nœud sont perdues ; ailleurs, elles continuent au repos | **Aucune, jusqu'à ce qu'une personne agisse** (§8) |
 
@@ -184,7 +186,54 @@ network:
 - L'équipe le déclare par `service: {name: db, port: 5432}`, dans son propre espace. Un compte créé à la main utilise `db.shop.svc.cluster.local:5432`.
 - L'espace de noms d'OpenBastion et l'API du cluster ne peuvent pas être ouverts.
 
-## 10. Limites
+## 10. Brancher vos fournisseurs d'identité
+
+OIDC, annuaires, SAML et SCIM se déclarent dans le fichier `IDENTITY_PROVIDERS_FILE`, décrit dans [`identity-providers.md`](../administration/identity-providers.md#plusieurs-fournisseurs-à-la-fois-adr-0076). Ce fichier en nomme d'autres. Dans le cluster, ils ont deux emplacements :
+
+| Fichier | Où vous le mettez | Chemin à écrire dans le JSON |
+|---|---|---|
+| Public : certificat SAML, table des rôles, autorité d'un annuaire | une `ConfigMap` | `/files/<nom>` |
+| Secret : `client_secret_file`, `bind_password_file` | le `Secret` `openbastion-authentication` | `/keys/<nom>` |
+
+Un nom de fichier est en minuscules, avec chiffres, `.`, `-` et `_`.
+
+1. **Écrivez `providers.json`**, par exemple pour un fournisseur SAML qui annonce ses départs par SCIM et un annuaire :
+   ```json
+   {"saml": [{"id": "corp", "label": "Connexion Corp", "entity_id": "https://idp.example/realms/corp",
+     "sso_url": "https://idp.example/realms/corp/protocol/saml", "certificate_file": "/files/corp-saml.pem",
+     "sp_entity_id": "https://bastion.example.com", "acs_url": "https://bastion.example.com/auth/saml/corp/acs",
+     "groups_attribute": "groups", "role_map_file": "/files/corp-roles.json", "scim": {}}],
+    "directories": [{"id": "labs", "label": "Laboratoires", "url": "ldaps://ldap.labs.example:636", "ca_file": "/files/labs-ca.pem",
+     "schema": "rfc", "bind_dn": "cn=svc,dc=labs", "bind_password_file": "/keys/labs-bind-password",
+     "user_base_dn": "ou=people,dc=labs", "group_base_dn": "ou=groups,dc=labs", "role_map_file": "/files/labs-roles.json"}]}
+   ```
+2. **Créez la `ConfigMap`**, où ce fichier porte le nom de la variable :
+   ```sh
+   kubectl -n acme create configmap identity-providers --from-file=IDENTITY_PROVIDERS_FILE=providers.json \
+     --from-file=corp-saml.pem --from-file=corp-roles.json --from-file=labs-ca.pem --from-file=labs-roles.json
+   ```
+3. **Ajoutez les secrets** au `Secret` `openbastion-authentication`, sous le nom écrit dans le JSON : ici `labs-bind-password`.
+4. **Nommez-les dans vos valeurs**, puis mettez à jour (§6) :
+   ```yaml
+   services:
+     authentication:
+       configMap: identity-providers
+       files: [IDENTITY_PROVIDERS_FILE]
+       identityProviders:
+         files: [corp-saml.pem, corp-roles.json, labs-ca.pem, labs-roles.json]
+         secrets: [labs-bind-password]
+   ```
+5. **Ouvrez le réseau, pour OIDC et les annuaires seulement** : l'Authentication Service les appelle, et `networkPolicies.extraEgress.authentication` doit nommer leur adresse. SAML n'en demande pas, c'est le navigateur qui y va.
+6. **Pour SCIM**, c'est le fournisseur qui appelle : votre contrôleur d'entrée doit laisser passer `/scim/v2`. Créez le secret :
+   ```sh
+   deploy/helm/admin-cli.sh acme scim create-token -provider corp -days 365 </dev/null
+   ```
+
+**Après un changement dans la `ConfigMap` ou le `Secret`**, y compris un certificat SAML renouvelé, redémarrez : `kubectl -n acme rollout restart deployment/authentication`. Le chart ne lit pas leur contenu et ne le fait pas seul.
+
+**Une erreur n'arrête pas ce qui tourne.** Le nouveau pod ne démarre pas, l'ancien continue de servir. Un nom absent de la `ConfigMap` ou du `Secret` se lit dans `kubectl -n acme get events` ; un fichier refusé, dans `kubectl -n acme logs -l app.kubernetes.io/component=authentication --prefix --tail=20`, avec l'entrée et le champ. Corrigez avant tout redémarrage de nœud : l'ancien pod ne serait pas remplacé.
+
+## 11. Limites
 
 - **L'Audit Service est un point unique** : pendant son absence, aucune session ne s'ouvre, et une commande tapée n'est pas exécutée et coupe sa session.
 - **Un nœud perdu peut couper une session d'un autre nœud.** Si une commande y est validée avant que le cluster ait retiré le nœud perdu, et que le Command Recorder joint était dessus, la commande n'est pas exécutée et la session est coupée. Une session laissée au repos continue.

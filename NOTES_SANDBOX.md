@@ -8931,3 +8931,12 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Corrigé en passant** : le relais de la prévisualisation Base44 ne passait ni `/directory` ni `/audit` ; l'onglet Utilisateurs et le journal n'y répondaient pas. Non rejoué dans la prévisualisation elle-même.
 - **Choix renversables** : voir la fin d'ADR-0244.
 - **Non joué** : un vrai Entra ID, un vrai Okta ; les menus décrits par le guide n'ont pas été vus. SCIM avec Compose ou Helm.
+
+## 31 décembre 2026 — SAML, SCIM et plusieurs fournisseurs s'activent avec le chart Helm (ADR-0241)
+
+- **Reproduit puis corrigé** : le chart refusait les fichiers que nomme `IDENTITY_PROVIDERS_FILE` (« is not a file this service reads »). `services.authentication.identityProviders` les monte, publics et secrets ; le guide est `docs/deployment/kubernetes.md` §10.
+- **Prouvé sur un vrai k3s** : fournisseur SAML avec SCIM et annuaire activés par une mise à jour, connexion SAML commencée, secret SCIM créé par `admin-cli.sh`, départ annoncé par la Gateway, et un nom erroné qui n'arrête pas l'ancien pod. 17 contre-épreuves, toutes détectées.
+- **Choix renversables** : voir l'additif d'ADR-0241.
+- **Non joué** : une connexion SAML ou LDAP menée au bout dans le cluster (l'annuaire du banc ne répond pas, exprès) ; un client OIDC déclaré par le fichier dans le cluster ; SAML et SCIM avec Docker Compose.
+- **Trouvé par la CI, présent avant ce changement** : le test « une mise à jour laisse continuer les sessions ouvertes » tapait une commande 12 s après le début, pendant que l'Audit Service (seul) et le Command Recorder redémarraient aussi. Reproduit : une commande tapée entre la 2e et la 7e seconde coupe sa session (`503 external recording checkpoint was not confirmed`), et parfois encore juste après, quand Kubernetes dit l'Audit Service prêt mais qu'un nœud ne le joint pas encore. Le test joue maintenant d'abord la mise à jour des seuls proxys, où une commande doit passer, puis la mise à jour complète, où une session au repos doit continuer. Le guide le dit (§6 et §7).
+- **Limite du produit, non corrigée** : une mise à jour complète peut couper la session de qui tape à ce moment. Attendre au lieu de couper demande que le Command Recorder reconnaisse une commande renvoyée : aujourd'hui, chaque nouvel essai l'enregistre une fois de plus.

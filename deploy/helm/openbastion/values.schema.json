@@ -883,6 +883,30 @@
        "type": "integer",
        "minimum": 1,
        "maximum": 20
+      },
+      "identityProviders": {
+       "type": "object",
+       "additionalProperties": false,
+       "properties": {
+        "files": {
+         "type": "array",
+         "uniqueItems": true,
+         "maxItems": 64,
+         "items": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([a-z0-9._-]{0,61}[a-z0-9])?$"
+         }
+        },
+        "secrets": {
+         "type": "array",
+         "uniqueItems": true,
+         "maxItems": 64,
+         "items": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([a-z0-9._-]{0,61}[a-z0-9])?$"
+         }
+        }
+       }
       }
      }
     },
