@@ -9048,3 +9048,15 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : voir l'additif d'ADR-0249.
 - **Reste** : (b) l'index, le journal et « Mon activité » ; (c) injections et relevé. Tous prennent encore 7 à 8 s à un million d'événements.
 - **Non joué** : k3s ; des archives dans la mesure.
+
+## 31 décembre 2026 — Le journal d'audit ne lit plus que sa période (ADR-0249 b)
+
+- **Livré** : le journal, le détail d'un événement et « Mon activité » relisent et vérifient les seuls blocs utiles. Un index en mémoire dit où lire ; il ne répond jamais à la place de la base.
+- **Mesuré** sur PostgreSQL 16, à un million d'événements : journal de 7 jours 0,49 s contre 7,0 s ; détail d'un événement 10 ms contre 6,7 s ; index 344 Kio. Avec deux mois archivés : 0,53 s contre 8,0 s.
+- **Prouvé** sur PostgreSQL 16 : 17 altérations dans la période, toutes refusées aussitôt ; la même, ailleurs, laisse servir une réponse juste jusqu'à la vérification complète. Un événement supprimé répond `503`, jamais « introuvable ». Un mois archivé avant ou pendant la lecture n'est ni perdu, ni compté deux fois.
+- **Comparé à l'ancien calcul** sur six chaînes tirées au hasard, dont l'horloge recule : mêmes événements, même ordre.
+- **Contre-épreuves** : 28 protections retirées une à une ; un test échoue pour 26. Les deux autres font doublon : le hash de début d'un bloc, que celui de fin fixe déjà, et le refus d'une ligne présente en base mais hors de la chaîne vérifiée, que la vérification complète refuse aussi.
+- **Trouvé en route, corrigé** : la première version lisait deux fois les archives pour un identifiant inconnu (13 s contre 8).
+- **Choix renversables** : voir l'additif d'ADR-0249.
+- **Reste** : (c) injections et relevé, encore environ 8 s à un million d'événements.
+- **Non joué** : k3s ; une vraie Gateway au-delà d'un million d'événements.

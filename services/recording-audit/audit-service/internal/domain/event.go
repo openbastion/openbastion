@@ -41,6 +41,8 @@ type ChainReader interface {
 	// EventsFrom visits, in order, the event id and those that follow it: none if the chain does not
 	// hold it, all of them when id is empty.
 	EventsFrom(ctx context.Context, id string, visit func(*Event) error) error
+	// EventsFromAtMost is EventsFrom, stopped after limit events: the rest is not even read.
+	EventsFromAtMost(ctx context.Context, id string, limit int, visit func(*Event) error) error
 	// HashOf finds the hash of one event; nil when the chain does not hold it.
 	HashOf(ctx context.Context, id string) ([]byte, error)
 }

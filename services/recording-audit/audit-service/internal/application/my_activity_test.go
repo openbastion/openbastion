@@ -180,8 +180,10 @@ func TestMyActivity_ATamperedChainGivesNothing_AndWritesNothing(t *testing.T) {
 	if got, err := svc.MyActivity(context.Background(), "u-alice", "alice", at(1), at(4)); err == nil || got != nil {
 		t.Fatalf("read on a tampered chain: %+v", got)
 	}
-	if after, _ := store.All(context.Background()); len(after) != 1 {
-		t.Fatalf("the read wrote %d events", len(after)-1)
+	for _, action := range actions(t, store)[1:] {
+		if !strings.HasPrefix(action, ActionChainUnverified) {
+			t.Fatalf("the read wrote %s", action)
+		}
 	}
 }
 
@@ -220,6 +222,10 @@ func TestMyActivity_AtMostTheBoundAtOnce_OneMoreIsRefusedNotQueued_AndReportsHav
 	svc.now = c.now
 	emitAs(t, svc, c, 2, "session-broker", "u-alice", "session.create", "session", "s1", nil, true)
 	c.t = at(5)
+	// The first read waits for a full check, which the others would share.
+	if _, err := svc.CheckWholeChain(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 
 	held := heldRead{inner, make(chan struct{}), make(chan struct{})}
 	svc.store = held

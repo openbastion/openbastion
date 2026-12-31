@@ -63,8 +63,7 @@ func (s *AuditService) verifyArchive(ctx context.Context, from ArchiveReader, ch
 	if i > 0 {
 		// The month of the archive before is in its name, which its checkpoint's MAC covers:
 		// the order of months holds without reading that archive.
-		var y, m int
-		if _, err := fmt.Sscanf(prev.Archive, "audit-%04d-%02d.jsonl", &y, &m); err != nil || !month.After(monthOfYM(y, m)) {
+		if before, err := archiveMonth(prev.Archive); err != nil || !month.After(before) {
 			return nil, refused("archive %s is not after the preceding archive month", checkpoint.Archive)
 		}
 	}
@@ -114,8 +113,13 @@ func (s *AuditService) verifyArchive(ctx context.Context, from ArchiveReader, ch
 	return events, nil
 }
 
-func monthOfYM(year, month int) time.Time {
-	return time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC)
+// archiveMonth is the month that the name of an archive says.
+func archiveMonth(name string) (time.Time, error) {
+	var y, m int
+	if _, err := fmt.Sscanf(name, "audit-%04d-%02d.jsonl", &y, &m); err != nil {
+		return time.Time{}, refused("archive %q does not name a month: %v", name, err)
+	}
+	return time.Date(y, time.Month(m), 1, 0, 0, 0, 0, time.UTC), nil
 }
 
 // VerifiedArchive is what the offline verifier reports for an archive that verified.

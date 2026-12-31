@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 	"unicode/utf8"
+
+	"github.com/openbastion/openbastion/services/recording-audit/audit-service/internal/domain"
 )
 
 // A user's own activity (ADR-0163): the events of the verified history whose actor is the user,
@@ -17,7 +19,7 @@ const (
 	MaxMyActivityPeriod = 31 * 24 * time.Hour
 	MaxMyActivityEvents = 200
 	// MaxConcurrentMyActivities is how many of these reads one Audit Service computes at once.
-	// Each reads and verifies the whole history, as a report does: one more is refused rather
+	// Each reads and verifies all its period holds: one more is refused rather
 	// than queued. A starting value, reversible, beside the reports' own limit, so that a page
 	// visited by many users cannot keep an auditor's report waiting, nor the reverse.
 	MaxConcurrentMyActivities = 2
@@ -79,35 +81,28 @@ func (s *AuditService) MyActivity(ctx context.Context, actorID, loginName string
 	}
 	defer s.myActivities.Add(-1)
 
-	all, _, _, err := s.verifiedHistory(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("before the activity read: %w", err)
-	}
-	out := &MyActivity{From: from, To: to, AsOf: asOf, Events: []MyActivityEvent{}}
-	// The history is in chain order: read from its end, the newest first.
-	for i := len(all) - 1; i >= 0; i-- {
-		e := all[i]
+	// One more than what is served says that there are more.
+	events := newest[MyActivityEvent]{keep: MaxMyActivityEvents + 1}
+	if err := s.readPeriod(ctx, from, to, func(e *domain.Event) {
 		if e.Timestamp.Before(from) || !e.Timestamp.Before(to) {
-			continue
+			return
 		}
 		// loginName != "": a caller without a login name matches no refusal. The chain holds no
 		// event without a resource (checkID), so this is defence in depth, not a reachable case.
 		mine := e.ActorID == actorID ||
 			(loginName != "" && e.ActorID == "" && e.Action == loginRefusedAction && e.ResourceType == loginRefusedResourceType && e.ResourceID == loginName)
 		if !mine {
-			continue
-		}
-		if len(out.Events) == MaxMyActivityEvents {
-			out.Truncated = true
-			break
+			return
 		}
 		result := "failure"
 		if e.Success {
 			result = "success"
 		}
-		out.Events = append(out.Events, MyActivityEvent{ID: e.ID, At: e.Timestamp.UTC(), Action: e.Action, Result: result, ResourceType: e.ResourceType, ResourceID: e.ResourceID})
+		events.add(MyActivityEvent{ID: e.ID, At: e.Timestamp.UTC(), Action: e.Action, Result: result, ResourceType: e.ResourceType, ResourceID: e.ResourceID})
+	}); err != nil {
+		return nil, fmt.Errorf("before the activity read: %w", err)
 	}
-	return out, nil
+	return &MyActivity{From: from, To: to, AsOf: asOf, Events: events.from(0, MaxMyActivityEvents), Truncated: events.total > MaxMyActivityEvents}, nil
 }
 
 // validLoginName admits what a token's username can be: empty (no refused logins are matched),
