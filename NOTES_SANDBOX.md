@@ -9016,3 +9016,13 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Limites** : base d'audit entièrement injoignable, l'alerte ne peut pas s'écrire, donc pas partir ; les archives n'étaient pas dans la mesure.
 - **Reste (b)** : relire un enregistrement revérifie toujours toute la chaîne, 8,2 s à un million d'événements.
 - **Non joué** : le délai réel d'une minute ou plus sur un vrai processus (les tests l'abrègent) ; un k3s.
+
+## 31 décembre 2026 — Relire un enregistrement ne revérifie plus toute la chaîne d'audit (ADR-0248 b)
+
+- **Livré** : l'Audit Service garde en mémoire la dernière preuve de chaque enregistrement, archivés compris, et la compare à ce que présente le Recorder après avoir vérifié les derniers événements. **ADR-0248 est complet.**
+- **Mesuré** sur PostgreSQL 16 : **une relecture coûte 0,2 ms, contre 8,2 s à un million d'événements**. Mémoire : 200 Mio par million d'enregistrements.
+- **Prouvé** sur PostgreSQL 16 : la dernière preuve supprimée, modifiée ou attribuée à une autre session ne fait jamais servir un enregistrement raccourci ; ligne écrite pendant la première vérification ou par un autre Audit Service ; preuve partie aux archives ; redémarrage. Sur un vrai service sous mTLS : relecture servie, raccourcie refusée, arrêtée sur une chaîne altérée, reprise.
+- **Contre-épreuves** : 19, toutes détectées. Une vingtième avait survécu : elle retirait une ligne inutile, supprimée depuis.
+- **Choix renversables** : voir l'additif (b) d'ADR-0248.
+- **Limites** : après un redémarrage, la relecture attend la première vérification complète, environ 9 secondes par million d'événements ; la mémoire des preuves ne se purge pas.
+- **Non joué** : k3s ; des archives dans la mesure.

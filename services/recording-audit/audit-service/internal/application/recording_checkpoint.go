@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"strconv"
 
 	"github.com/openbastion/openbastion/services/recording-audit/audit-service/internal/domain"
 )
@@ -158,38 +157,15 @@ func (s *AuditService) VerifyRecordingCheckpoint(ctx context.Context, emitter, r
 			return domain.ErrRecordingCheckpointMismatch
 		}
 	}
-	all, _, _, err := s.verifiedHistory(ctx)
-	if err != nil {
-		return fmt.Errorf("%w: audit history cannot be verified", domain.ErrRecordingCheckpointUnavailable)
-	}
-	var highest int64
-	var highestMAC []byte
-	expectedEmitter := recordingKind + "-recorder"
-	for _, event := range all {
-		if event.Action != "recording.checkpoint" || event.ResourceType != "session" || event.ResourceID != sessionID || event.Details["recording_kind"] != recordingKind || event.Emitter != expectedEmitter {
-			continue
+	return s.provenHead(ctx, func() error {
+		if s.watch.heads == nil {
+			return errHeadsUnread
 		}
-		sequence, parseErr := strconv.ParseInt(event.Details["last_sequence"], 10, 64)
-		mac, decodeErr := hex.DecodeString(event.Details["head_mac"])
-		digest, digestErr := hex.DecodeString(event.Details["payload_digest"])
-		if parseErr != nil || decodeErr != nil || digestErr != nil || len(mac) != sha256.Size || len(digest) != sha256.Size ||
-			event.Details["checkpoint_version"] != "1" || !checkpointOperationID.MatchString(event.Details["operation_id"]) {
-			return domain.ErrRecordingCheckpointMismatch
+		if err := s.catchUp(ctx); errors.Is(err, errMarkLost) {
+			return err
+		} else if err != nil {
+			return fmt.Errorf("%w: %v", domain.ErrRecordingCheckpointUnavailable, err)
 		}
-		if sequence > highest {
-			highest, highestMAC = sequence, mac
-		} else if sequence == highest && highest != 0 && !bytes.Equal(highestMAC, mac) {
-			return domain.ErrRecordingCheckpointMismatch
-		}
-	}
-	if lastSequence == 0 && highest == 0 {
-		return nil
-	}
-	if highest == 0 {
-		return domain.ErrRecordingCheckpointNotFound
-	}
-	if highest != lastSequence || !bytes.Equal(highestMAC, headMAC) {
-		return domain.ErrRecordingCheckpointMismatch
-	}
-	return nil
+		return s.watch.heads.verify(recordingID{recordingKind, sessionID}, lastSequence, headMAC)
+	})
 }

@@ -88,13 +88,15 @@ L'Audit Service écrit périodiquement une **ancre** — l'identifiant et le has
 
 ## Vérification complète de la chaîne, en continu (ADR-0248)
 
-L'Audit Service revérifie toute la chaîne au démarrage, puis toutes les 5 minutes : événements, ancres, archives et points signés. Il le fait même sans session ouverte. Entre deux passes, chaque ligne enregistrée ne vérifie que ce qui la précède de peu : son coût ne grandit plus avec le journal.
+L'Audit Service revérifie toute la chaîne au démarrage, puis toutes les 5 minutes : événements, ancres, archives et points signés. Il le fait même sans session ouverte. Entre deux passes, chaque ligne enregistrée ne vérifie que ce qui la précède de peu : son coût ne grandit plus avec le journal. Relire un enregistrement non plus : le service garde en mémoire la dernière preuve de chacun.
 
 - **Si la vérification échoue, plus aucune ligne ne s'enregistre et plus aucun enregistrement n'est servi** : les sessions se coupent. L'alerte `audit.chain_unverified` part une fois par épisode ([`notifications.md`](notifications.md)). Le service réessaie toutes les 10 secondes et reprend seul dès que la chaîne se vérifie.
 - Si aucune vérification n'aboutit pendant trois fois le délai (base illisible, par exemple), l'enregistrement s'arrête aussi.
 - **Un ancien événement modifié dans la base se voit donc en 5 minutes environ, 15 au pire**, et non plus à la ligne suivante. Un événement récent modifié ou supprimé arrête toujours la ligne suivante.
 - **`AUDIT_FULL_CHECK_SECONDS`** — le délai, **300** par défaut, de 60 à 3600 (hors bornes : refus de démarrer). Le service attend au moins dix fois la durée de la passe précédente : sur un très grand journal, le délai s'allonge seul. Le journal du service dit chaque durée et l'attente suivante.
 - **Durée mesurée** : environ 8 secondes par million d'événements, sur 4 cœurs, sans charger le journal en mémoire.
+- **Après un redémarrage, relire un enregistrement attend la fin de la première vérification**, archives comprises : jusque-là, un enregistrement peut être refusé (`503`). Il suffit de réessayer. Enregistrer n'attend pas.
+- **Mémoire** : environ 200 Mio par million d'enregistrements, archivés compris. Elle ne diminue pas.
 
 ## Export du journal vers un SIEM (ADR-0227)
 
