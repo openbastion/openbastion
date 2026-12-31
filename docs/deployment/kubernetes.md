@@ -120,7 +120,7 @@ Mesuré le 30 décembre 2026 sur un k3s à trois nœuds, tous sur une même mach
 | Un exemplaire de `api-gateway` s'arrête net | Celles du navigateur qu'il relayait se ferment ; les autres continuent | Refusées 0,3 s au plus |
 | … de `authentication`, `authorization`, `session-broker`, `password-vault`, `command-recorder` | Continuent | Refusées 0,2 à 0,5 s au plus |
 | … d'un proxy SSH | **Les siennes sont coupées**, celles de l'autre continuent | Refusées 0,6 s ; les terminaisons de la famille reviennent en 0,8 s. Une session confiée à l'instance qui redémarre n'ouvre son port qu'après 3 à 7 s : le client `ssh` réessaie |
-| `audit-service` s'arrête net | Continuent **au repos** ; une commande tapée n'est pas exécutée et coupe sa session | Refusées 6,8 s |
+| `audit-service` s'arrête net | Continuent **au repos** ; une commande de shell attend son retour, 5,7 s mesurées le 31 décembre 2026 (ADR-0245) ; une requête de base ou un transfert de fichiers coupe sa session | Refusées 6,8 s |
 | PostgreSQL absent | Non rejoué : une commande que personne n'enregistre n'est pas exécutée (ADR-0008) | Refusées jusqu'à son retour, plus 0,7 s |
 | Redis absent | Non rejoué : les terminaux du navigateur se ferment (ADR-0215) | SSH natif s'ouvre ; écrans et ateliers refusés jusqu'à son retour, plus 0,8 s |
 | Stockage objet absent | Non rejoué : un écran qui ne s'enregistre plus est coupé | SSH s'ouvre ; écrans refusés jusqu'à son retour, plus 29,6 s, dues surtout au redémarrage du SeaweedFS de l'essai |

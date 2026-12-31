@@ -219,11 +219,13 @@ func (l *helmLab) nodeNamed(t *testing.T, pod string) string {
 	return l.kube(t, "get", "pod", pod, "-o", "jsonpath={.spec.nodeName}")
 }
 
-func (s *shell) answers(command string) error {
+func (s *shell) answers(command string) error { return s.answersWithin(command, 5*time.Second) }
+
+func (s *shell) answersWithin(command string, limit time.Duration) error {
 	if _, err := fmt.Fprint(s.stdin, command+"\r"); err != nil {
 		return err
 	}
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(limit); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		if strings.Contains(s.output(), "out:"+command) {
 			return nil
 		}
@@ -371,13 +373,16 @@ func TestHelm_EveryFailureOfTheTableOnThreeNodes(t *testing.T) {
 
 	t.Run("a crash of the Audit Service", func(t *testing.T) {
 		_, _, atRest := l.open(t, j)
-		_, _, typing := l.open(t, j)
+		id, _, typing := l.open(t, j)
 		p := l.probe(j)
 		time.Sleep(time.Second)
 		l.crash(t, l.nodeNamed(t, "audit-service-0"), "audit-service")
-		if err := typing.answers("never-run"); err == nil {
-			t.Error("a command ran that the Audit Service had not confirmed")
+		typed := time.Now()
+		if err := typing.answersWithin("typed-during-the-crash", 35*time.Second); err != nil { // ADR-0245
+			t.Errorf("the command typed meanwhile: %v", err)
 		}
+		report("crash of the audit-service: a command typed meanwhile runs", time.Since(typed), nil)
+		l.commandsOf(t, j, id, "typed-during-the-crash")
 		longest, failures := p.steady(t, 25, 2*time.Minute)
 		report("crash of the audit-service", longest, failures)
 		if len(failures) == 0 {
