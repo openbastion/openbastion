@@ -1,6 +1,6 @@
 # ADR-0248 — L'enregistrement ne revérifie plus toute la chaîne d'audit à chaque ligne
 
-**Statut** `Accepté` · 31 décembre 2026
+**Statut** `Accepté` · proposé et accepté le 31 décembre 2026 par le propriétaire du projet (« Accepter et commencer »), avec les trois décisions de fin de document
 
 **Contexte** — Chaque ligne enregistrée reçoit une preuve signée dans la chaîne d'audit (ADR-0218). Avant de la signer, l'Audit Service relit et revérifie **toute** la chaîne, archives comprises. Le coût d'une commande grandit donc avec l'âge de l'installation.
 
