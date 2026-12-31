@@ -228,5 +228,5 @@ Ces écrans n'ont pas encore de maquette : elle est à produire dans le fichier 
 | ADR-0102 à ADR-0110 | Proposés dans cette branche | Acceptation propriétaire |
 | Contrats Protobuf agent | Définis dans proto/agent/v1 | Buf lint, breaking et génération |
 | STRIDE/DREAD | Analyse initiale publiée dans docs/security/threat-model-agents.md | Revue des menaces P0 et validation des contrôles |
-| Implémentation Network Agent | Non commencée | Après ADR-0102 à ADR-0105 et revue STRIDE |
+| Implémentation Network Agent | ADR-0250 accepté le 31 décembre 2026 | Incrément (a), puis (b) à (d) ; revue STRIDE avec (a) |
 | Implémentation Security Agent | Non commencée | Après ADR-0106 à ADR-0110 et revue STRIDE |

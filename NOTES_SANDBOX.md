@@ -9070,9 +9070,9 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Changement accepté dans l'ADR** : `scanned_events` compte ce qui a été lu ; un test existant passe de 4 à 3.
 - **Non joué** : k3s ; une vraie Gateway à un million d'événements ; les listes de plus d'un million d'injections.
 
-## 31 décembre 2026 — Un agent pour atteindre les cibles d'un site isolé (ADR-0250, proposé)
+## 31 décembre 2026 — Un agent pour atteindre les cibles d'un site isolé (ADR-0250, accepté)
 
-- **Écrit, rien d'implémenté** : ADR-0250, `Proposé`, quatre incréments, trois questions au propriétaire. Il reprend la partie réseau d'ADR-0102 à ADR-0110, jamais acceptés ni codés.
+- **Écrit, rien d'implémenté** : ADR-0250, accepté le même jour avec ses trois choix recommandés, quatre incréments. Il reprend la partie réseau d'ADR-0102 à ADR-0110, jamais acceptés ni codés.
 - **Mesuré par une sonde jetée** (lien simulé dans le programme : 40 ms, 50 Mbit/s, tampons de 256 Kio ; ce noyau n'a pas `netem`) : l'écho d'une touche pendant trois téléchargements prend 164 ms dans le flux gRPC unique d'ADR-0103, 56 ms avec une connexion TLS par tunnel. Une première mesure aux tampons non bornés donnait à gRPC des attentes bien pires ; elle est écartée, ce n'était pas un lien réaliste.
 - **Trouvé en lisant le code** : « la même cible » se compare par la seule adresse (réconciliation, créateur de comptes temporaires). Sans effet aujourd'hui ; deux sites aux mêmes adresses la rendraient fausse.
 - **Non mesuré** : un vrai lien avec des pertes, un vrai répartiteur, des centaines de sessions par site.

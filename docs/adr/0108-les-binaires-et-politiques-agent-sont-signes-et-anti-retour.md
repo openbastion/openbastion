@@ -1,6 +1,6 @@
 # ADR-0108 — Les binaires et politiques agent sont signés et protégés contre le retour arrière
 
-**Statut** Proposé · 14 novembre 2026
+**Statut** `Accepté en partie` · 14 novembre 2026 · accepté en partie le 31 décembre 2026 avec [ADR-0250](0250-un-agent-installe-dans-un-site-isole-ouvre-les-connexions-vers-ses-cibles.md) : les binaires signés. La politique signée, le compteur anti-retour et la mise à jour par l'agent ne sont pas repris.
 
 **Contexte**
 

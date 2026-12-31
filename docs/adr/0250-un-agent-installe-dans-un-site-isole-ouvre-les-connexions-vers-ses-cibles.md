@@ -1,6 +1,6 @@
 # ADR-0250 — Un agent installé dans un site isolé ouvre les connexions vers ses cibles, sans rien voir des secrets
 
-**Statut** `Proposé` · 31 décembre 2026
+**Statut** `Accepté` · 31 décembre 2026 · accepté par le propriétaire du projet le même jour (« Accepter et commencer »), avec les trois choix recommandés en fin de document. Mise en œuvre : incrément (a) commencé.
 
 **Contexte** — Un proxy d'OpenBastion ne joint que les cibles que son réseau atteint. Pour un site derrière un NAT ou un pare-feu (agence, usine, réseau d'un client, second nuage), il faut aujourd'hui un VPN ou un port ouvert vers le site. L'analyse d'écarts en fait GAP-008.
 
@@ -72,7 +72,7 @@ Neuf ADR décrivent déjà des agents (ADR-0102 à ADR-0110, 14 novembre 2026), 
 
 22. **Linux d'abord**, amd64 et arm64 : service systemd sans privilège et image de conteneur, signés comme les autres (ADR-0094). **Pas de mise à jour automatique.** Agent Control affiche la version de chaque agent.
 
-*Ce que deviennent les ADR existants, si celui-ci est accepté*
+*Ce que deviennent les ADR existants*
 
 | ADR | Sort |
 |---|---|
@@ -117,7 +117,7 @@ Neuf ADR décrivent déjà des agents (ADR-0102 à ADR-0110, 14 novembre 2026), 
 - **QUIC** : un flux perdu ne retarde pas les autres, mais UDP est souvent fermé en sortie, et c'est une dépendance de plus.
 - **L'agent connecté directement à chaque proxy** : pas de nouveau service, mais quatre ports publics sur les composants qui tiennent les secrets.
 
-**À décider par le propriétaire** (ma recommandation d'abord)
+**Décidé par le propriétaire** le 31 décembre 2026 : la recommandation est retenue pour les trois questions.
 
 1. **Un nouveau service, et un binaire à installer chez les clients ?** Oui : aucun service existant ne devrait recevoir des connexions de l'extérieur à côté de secrets.
 2. **Des clés enregistrées, ou une autorité avec des certificats de 24 h (ADR-0104) ?** Les clés. L'autorité limite à un jour l'usage d'une clé volée, mais la clé de cette autorité devient le secret le plus précieux du service, et un site coupé plus d'un jour doit être enrôlé de nouveau.

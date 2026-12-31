@@ -1,6 +1,6 @@
 # ADR-0109 — La haute disponibilité des agents ne reprend pas une session à l'aveugle
 
-**Statut** Proposé · 14 novembre 2026
+**Statut** `Accepté` · 14 novembre 2026 · accepté le 31 décembre 2026 avec [ADR-0250](0250-un-agent-installe-dans-un-site-isole-ouvre-les-connexions-vers-ses-cibles.md). Le point 4 s'y lit par connexion : un tunnel est sa propre connexion, et la révocation la coupe.
 
 **Contexte**
 
