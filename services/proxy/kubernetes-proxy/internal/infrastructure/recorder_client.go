@@ -27,6 +27,12 @@ type wireEntry struct {
 	Command   string    `json:"command"`
 }
 
+// recordRequest is a batch, and the id it keeps from one attempt to the next (ADR-0245).
+type recordRequest struct {
+	Entries   []wireEntry `json:"entries"`
+	RequestID string      `json:"request_id"`
+}
+
 const (
 	recordAttempts = 2
 	recordBackoff  = 100 * time.Millisecond
@@ -39,15 +45,15 @@ func (c *RecorderClient) RecordBatch(ctx context.Context, entries []proxycore.Co
 	return err
 }
 
-// RecordSequencedBatch sends entries, and once more when the recorder provably did not store them: it
-// appends, so what is sent twice would be recorded twice. It returns the rank of the last entry of each
+// RecordSequencedBatch sends entries, and once more, under the same request id so that they are recorded once
+// (ADR-0245), when nothing left or the recorder did not confirm them. It returns the rank of the last entry of each
 // session, by which the review of a command names it (ADR-0228 § 8).
 func (c *RecorderClient) RecordSequencedBatch(ctx context.Context, entries []proxycore.CommandEntry) (map[string]int64, error) {
 	wire := make([]wireEntry, 0, len(entries))
 	for _, e := range entries {
 		wire = append(wire, wireEntry{SessionID: e.SessionID, At: e.Timestamp, Command: e.Command})
 	}
-	body, err := json.Marshal(map[string]any{"entries": wire})
+	body, err := json.Marshal(recordRequest{Entries: wire, RequestID: proxycore.NewRequestID()})
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +80,7 @@ func (c *RecorderClient) send(ctx context.Context, body []byte) (last map[string
 	defer cancel()
 	resp, err := post(ctx, c.Client, c.BaseURL+"/recorder/v1/command-entries", body)
 	if err != nil {
-		// Only a connection that was never made says that nothing left.
+		// Only a connection that was never made is sent again: an earlier recorder knows no request id.
 		var op *net.OpError
 		return nil, errors.As(err, &op) && op.Op == "dial", err
 	}

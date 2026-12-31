@@ -14,11 +14,11 @@ import (
 func TestReviewedLines_AreTheOnesTheRecordingNamed(t *testing.T) {
 	svc, _, authz, audit := newAuditedService()
 	ctx, now := context.Background(), time.Now()
-	n, last, err := svc.Record(ctx, []domain.CommandEntry{entry("s1", "one", now), entry("s2", "other", now), entry("s1", "two", now.Add(time.Second))})
+	n, last, err := svc.Record(ctx, "", []domain.CommandEntry{entry("s1", "one", now), entry("s2", "other", now), entry("s1", "two", now.Add(time.Second))})
 	if err != nil || n != 3 || last["s1"] != 2 || last["s2"] != 1 || len(last) != 2 {
 		t.Fatalf("%d %v %v", n, last, err)
 	}
-	if _, last, err = svc.Record(ctx, []domain.CommandEntry{entry("s1", "three", now.Add(2*time.Second)), entry("s1", "four", now.Add(3*time.Second))}); err != nil || last["s1"] != 4 {
+	if _, last, err = svc.Record(ctx, "", []domain.CommandEntry{entry("s1", "three", now.Add(2*time.Second)), entry("s1", "four", now.Add(3*time.Second))}); err != nil || last["s1"] != 4 {
 		t.Fatalf("%v %v", last, err)
 	}
 	lines, err := svc.GetReviewedLines(ctx, reader, auditor, "s1", "acct", 2, 3)
@@ -52,7 +52,7 @@ func TestReviewedLines_WhatIsNotServed(t *testing.T) {
 		"another session's": {reader, "s9", "acct", auditor, 1, 1, domain.ErrNoSuchLines},
 	} {
 		svc, _, _, audit := newAuditedService()
-		if _, _, err := svc.Record(ctx, []domain.CommandEntry{entry("s1", "one", time.Now())}); err != nil {
+		if _, _, err := svc.Record(ctx, "", []domain.CommandEntry{entry("s1", "one", time.Now())}); err != nil {
 			t.Fatal(err)
 		}
 		lines, err := svc.GetReviewedLines(ctx, c.caller, c.roles, c.session, c.account, c.first, c.last)
@@ -68,7 +68,7 @@ func TestReviewedLines_WhatIsNotServed(t *testing.T) {
 func TestReviewedLines_WithoutAuthorizationOrAuditNothingIsServed(t *testing.T) {
 	svc, _, authz, audit := newAuditedService()
 	ctx := context.Background()
-	if _, _, err := svc.Record(ctx, []domain.CommandEntry{entry("s1", "one", time.Now())}); err != nil {
+	if _, _, err := svc.Record(ctx, "", []domain.CommandEntry{entry("s1", "one", time.Now())}); err != nil {
 		t.Fatal(err)
 	}
 	authz.err = errors.New("no answer")

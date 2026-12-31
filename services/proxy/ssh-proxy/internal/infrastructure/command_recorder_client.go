@@ -19,21 +19,22 @@ import (
 
 // BatchSender delivers a batch of captured commands to the Command Recorder
 // (proto/recording/v1/recording.proto, SessionRecording.StreamCommandEntries).
+//
+// requestID names the batch: the same at every attempt, it keeps a batch sent again from being
+// recorded twice (ADR-0245).
 type BatchSender interface {
-	SendBatch(ctx context.Context, entries []proxycore.CommandEntry) error
+	SendBatch(ctx context.Context, requestID string, entries []proxycore.CommandEntry) error
 }
 
-// SendError is a failed delivery, and says whether sending the SAME batch again
-// is safe. That is not a detail: the Command Recorder appends, it does not
-// deduplicate, so repeating a batch that did reach it records its commands
-// twice. Retryable is true only when the batch provably was NOT stored:
+// SendError is a failed delivery, and says whether to send the SAME batch again.
+// A recorder that knows request ids (ADR-0245) records it once however often it is
+// sent; an earlier one appends each time, so Retryable stays narrow:
 //
 //   - the connection could not be established (nothing was sent);
-//   - the recorder answered 500 or 503. Its own contract makes both mean
-//     "not stored": a batch is one transaction and 202 is returned only after
-//     it commits. 502 and 504 are NOT in the list — those come from something
-//     in front of the recorder, which may have given up while the recorder
-//     went on to commit.
+//   - the recorder answered 500, not stored, or 503: stored, perhaps, but not
+//     confirmed by the Audit Service. 502 and 504 are NOT in the list — those come
+//     from something in front of the recorder, which may have given up while the
+//     recorder went on to commit.
 //
 // Everything else (a timeout after the request was sent, a dropped
 // connection, a 4xx) is ambiguous or permanent and is not retried. An
@@ -61,9 +62,21 @@ type CommandRecorderHTTPClient struct {
 	Client  *http.Client // nil means http.DefaultClient
 }
 
-func (c *CommandRecorderHTTPClient) SendBatch(ctx context.Context, entries []proxycore.CommandEntry) error {
-	_, err := c.SendSequencedBatch(ctx, entries)
+func (c *CommandRecorderHTTPClient) SendBatch(ctx context.Context, requestID string, entries []proxycore.CommandEntry) error {
+	_, err := c.SendSequencedBatch(ctx, requestID, entries)
 	return err
+}
+
+type wireEntry struct {
+	SessionID string    `json:"session_id"`
+	Timestamp time.Time `json:"ts"`
+	Command   string    `json:"command"`
+}
+
+// recordRequest is a batch, and the id it keeps from one attempt to the next (ADR-0245).
+type recordRequest struct {
+	Entries   []wireEntry `json:"entries"`
+	RequestID string      `json:"request_id"`
 }
 
 type commandEntriesAck struct {
@@ -72,17 +85,12 @@ type commandEntriesAck struct {
 
 // SendSequencedBatch is SendBatch, and says the last rank written for each session. Ranks that cannot
 // be read are missing ranks, not a failure: the batch is recorded.
-func (c *CommandRecorderHTTPClient) SendSequencedBatch(ctx context.Context, entries []proxycore.CommandEntry) (map[string]int64, error) {
-	type wireEntry struct {
-		SessionID string    `json:"session_id"`
-		Timestamp time.Time `json:"ts"`
-		Command   string    `json:"command"`
-	}
+func (c *CommandRecorderHTTPClient) SendSequencedBatch(ctx context.Context, requestID string, entries []proxycore.CommandEntry) (map[string]int64, error) {
 	wire := make([]wireEntry, 0, len(entries))
 	for _, e := range entries {
 		wire = append(wire, wireEntry{SessionID: e.SessionID, Timestamp: e.Timestamp, Command: e.Command})
 	}
-	body, err := json.Marshal(map[string]any{"entries": wire})
+	body, err := json.Marshal(recordRequest{Entries: wire, RequestID: requestID})
 	if err != nil {
 		return nil, err
 	}
@@ -148,10 +156,9 @@ func (c *CommandRecorderHTTPClient) Ready(ctx context.Context) error {
 //
 // Two things keep that from being fragile. Each attempt has its own timeout,
 // so an unresponsive recorder ends a session in seconds instead of freezing
-// it. And a failed attempt is repeated only when the batch provably was not
-// stored (SendError.Retryable), so a blip of the recorder's connection costs a
-// retry, not a session, while a lost response never turns into a duplicated
-// command.
+// it. And a failed attempt is repeated, under the same request id, only when
+// SendError.Retryable says so: a blip of the recorder's connection costs a
+// retry, not a session, and not a command recorded twice.
 type SyncRecorder struct {
 	Sender   BatchSender
 	Attempts int           // zero means 2
@@ -167,7 +174,7 @@ func (r *SyncRecorder) RecordBatch(ctx context.Context, entries []proxycore.Comm
 // RecordSequencedBatch implements proxycore.SequencedRecorder.
 func (r *SyncRecorder) RecordSequencedBatch(ctx context.Context, entries []proxycore.CommandEntry) (last map[string]int64, err error) {
 	sequenced, _ := r.Sender.(interface {
-		SendSequencedBatch(context.Context, []proxycore.CommandEntry) (map[string]int64, error)
+		SendSequencedBatch(context.Context, string, []proxycore.CommandEntry) (map[string]int64, error)
 	})
 	attempts, backoff, timeout := r.Attempts, r.Backoff, r.Timeout
 	if attempts <= 0 {
@@ -179,12 +186,13 @@ func (r *SyncRecorder) RecordSequencedBatch(ctx context.Context, entries []proxy
 	if timeout <= 0 {
 		timeout = 3 * time.Second
 	}
+	requestID := proxycore.NewRequestID()
 	for attempt := 1; attempt <= attempts; attempt++ {
 		attemptCtx, cancel := context.WithTimeout(ctx, timeout)
 		if sequenced != nil {
-			last, err = sequenced.SendSequencedBatch(attemptCtx, entries)
+			last, err = sequenced.SendSequencedBatch(attemptCtx, requestID, entries)
 		} else {
-			err = r.Sender.SendBatch(attemptCtx, entries)
+			err = r.Sender.SendBatch(attemptCtx, requestID, entries)
 		}
 		cancel()
 		if err == nil {
@@ -312,9 +320,10 @@ func (a *AsyncRecorder) run() {
 
 func (a *AsyncRecorder) send(batch []proxycore.CommandEntry) {
 	var err error
+	requestID := proxycore.NewRequestID()
 	for attempt := 1; attempt <= a.attempts; attempt++ {
 		ctx, cancel := context.WithTimeout(context.Background(), a.sendLimit)
-		err = a.sender.SendBatch(ctx, batch)
+		err = a.sender.SendBatch(ctx, requestID, batch)
 		cancel()
 		if err == nil {
 			return

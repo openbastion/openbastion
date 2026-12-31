@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -22,7 +23,7 @@ type fakeSender struct {
 	calls   int
 }
 
-func (f *fakeSender) SendBatch(ctx context.Context, entries []proxycore.CommandEntry) error {
+func (f *fakeSender) SendBatch(ctx context.Context, requestID string, entries []proxycore.CommandEntry) error {
 	if f.block != nil {
 		select {
 		case <-f.block:
@@ -186,7 +187,8 @@ func TestAsyncRecorder_RecordAfterCloseIsRefusedNotPanicking(t *testing.T) {
 func TestCommandRecorderHTTPClient_SendsTheContractShapeAndChecksTheStatus(t *testing.T) {
 	var gotPath string
 	var gotBody struct {
-		Entries []struct {
+		RequestID string `json:"request_id"`
+		Entries   []struct {
 			SessionID string    `json:"session_id"`
 			Ts        time.Time `json:"ts"`
 			Command   string    `json:"command"`
@@ -202,16 +204,16 @@ func TestCommandRecorderHTTPClient_SendsTheContractShapeAndChecksTheStatus(t *te
 
 	c := &CommandRecorderHTTPClient{BaseURL: srv.URL}
 	now := time.Now().UTC()
-	if err := c.SendBatch(context.Background(), []proxycore.CommandEntry{{SessionID: "s9", Timestamp: now, Command: "uptime"}}); err != nil {
+	if err := c.SendBatch(context.Background(), "a-request", []proxycore.CommandEntry{{SessionID: "s9", Timestamp: now, Command: "uptime"}}); err != nil {
 		t.Fatalf("SendBatch: %v", err)
 	}
-	if gotPath != "/recorder/v1/command-entries" || len(gotBody.Entries) != 1 ||
+	if gotPath != "/recorder/v1/command-entries" || gotBody.RequestID != "a-request" || len(gotBody.Entries) != 1 ||
 		gotBody.Entries[0].SessionID != "s9" || gotBody.Entries[0].Command != "uptime" || !gotBody.Entries[0].Ts.Equal(now) {
 		t.Fatalf("unexpected request: path=%q body=%+v", gotPath, gotBody)
 	}
 
 	status = http.StatusBadRequest
-	if err := c.SendBatch(context.Background(), []proxycore.CommandEntry{{SessionID: "s9", Timestamp: now, Command: "x"}}); err == nil {
+	if err := c.SendBatch(context.Background(), "", []proxycore.CommandEntry{{SessionID: "s9", Timestamp: now, Command: "x"}}); err == nil {
 		t.Fatal("a non-202 answer must be an error")
 	}
 }
@@ -220,16 +222,18 @@ func TestCommandRecorderHTTPClient_SendsTheContractShapeAndChecksTheStatus(t *te
 
 // classifiedSender returns scripted errors, in order, then succeeds.
 type classifiedSender struct {
-	mu    sync.Mutex
-	errs  []error
-	calls int
-	got   [][]proxycore.CommandEntry
+	mu       sync.Mutex
+	errs     []error
+	calls    int
+	requests []string
+	got      [][]proxycore.CommandEntry
 }
 
-func (c *classifiedSender) SendBatch(ctx context.Context, entries []proxycore.CommandEntry) error {
+func (c *classifiedSender) SendBatch(ctx context.Context, requestID string, entries []proxycore.CommandEntry) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.calls++
+	c.requests = append(c.requests, requestID)
 	if len(c.errs) > 0 {
 		err := c.errs[0]
 		c.errs = c.errs[1:]
@@ -341,7 +345,7 @@ func TestCommandRecorderHTTPClient_ClassifiesFailuresBySafetyToRetry(t *testing.
 		http.StatusForbidden:           false,
 	} {
 		status = code
-		err := c.SendBatch(context.Background(), entries)
+		err := c.SendBatch(context.Background(), "", entries)
 		if err == nil {
 			t.Fatalf("status %d must be an error", code)
 		}
@@ -354,7 +358,7 @@ func TestCommandRecorderHTTPClient_ClassifiesFailuresBySafetyToRetry(t *testing.
 		dead := httptest.NewServer(http.NotFoundHandler())
 		url := dead.URL
 		dead.Close()
-		err := (&CommandRecorderHTTPClient{BaseURL: url}).SendBatch(context.Background(), entries)
+		err := (&CommandRecorderHTTPClient{BaseURL: url}).SendBatch(context.Background(), "", entries)
 		if err == nil || !retryable(err) {
 			t.Fatalf("a failed dial must be retryable, got %v (retryable=%v)", err, retryable(err))
 		}
@@ -367,7 +371,7 @@ func TestCommandRecorderHTTPClient_ClassifiesFailuresBySafetyToRetry(t *testing.
 		defer close(hang)
 		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 		defer cancel()
-		err := (&CommandRecorderHTTPClient{BaseURL: slow.URL}).SendBatch(ctx, entries)
+		err := (&CommandRecorderHTTPClient{BaseURL: slow.URL}).SendBatch(ctx, "", entries)
 		if err == nil {
 			t.Fatal("expected a timeout")
 		}
@@ -417,5 +421,43 @@ func TestSyncRecorder_SaysTheRankOfTheLastEntry(t *testing.T) {
 	}
 	if last, err := (&SyncRecorder{Sender: &classifiedSender{}}).RecordSequencedBatch(context.Background(), batch); err != nil || last != nil {
 		t.Errorf("%v %v", last, err)
+	}
+}
+
+// ADR-0245: one id for a batch, however often it is sent, and another for the next one.
+func TestRecorders_KeepTheRequestIDFromOneAttemptToTheNext(t *testing.T) {
+	s := &classifiedSender{errs: []error{notStored(), nil, notStored(), notStored()}}
+	r := &SyncRecorder{Sender: s, Backoff: time.Millisecond}
+	if r.RecordBatch(context.Background(), []proxycore.CommandEntry{entryFor("ls")}) != nil {
+		t.Fatal("the second attempt was not made")
+	}
+	a := &AsyncRecorder{sender: s, attempts: 3, backoff: time.Millisecond, sendLimit: time.Second}
+	a.send([]proxycore.CommandEntry{entryFor("ls")})
+	q := s.requests
+	if len(q) != 5 || len(q[0]) != 32 || q[0] != q[1] || q[2] == q[0] || q[2] != q[3] || q[3] != q[4] {
+		t.Fatalf("request ids: %q", q)
+	}
+}
+
+// The same over HTTP, the way a session records: sent again, it is the same request to the byte.
+func TestSyncRecorder_SendsTheSameRequestAgain(t *testing.T) {
+	var bodies []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if bodies = append(bodies, string(body)); len(bodies) == 1 {
+			http.Error(w, "not confirmed", http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer srv.Close()
+	r := &SyncRecorder{Sender: &CommandRecorderHTTPClient{BaseURL: srv.URL}, Backoff: time.Millisecond}
+	for range 2 {
+		if _, err := r.RecordSequencedBatch(context.Background(), []proxycore.CommandEntry{entryFor("ls")}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(bodies) != 3 || bodies[0] != bodies[1] || bodies[1] == bodies[2] || !strings.Contains(bodies[0], `"request_id":"`) {
+		t.Fatalf("sent %q", bodies)
 	}
 }

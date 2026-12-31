@@ -58,6 +58,8 @@ Le dispatcher relit les lignes `pending`, les envoie avec le même identifiant e
 
 `Record` ne renvoie le succès au proxy qu'après confirmation de toutes les preuves du lot. Une erreur ou une expiration laisse l'outbox en attente et ne produit aucun acquittement final.
 
+Un lot qui porte un `request_id` s'écrit une seule fois par session (ADR-0245) : la ligne garde l'identifiant et une empreinte du lot (`request_id`, `request_digest`), sous un index unique `(session_id, request_id)`. Un renvoi retrouve cette ligne et redemande la confirmation de la même opération. L'empreinte est un HMAC sous une clé dérivée de celle de la session : lue seule, elle ne dit rien de la commande. Les deux colonnes restent vides pour les lignes antérieures et les lots sans identifiant.
+
 ## Vérification avant replay
 
 `POST /audit/v1/recording-checkpoints/verify` est réservé aux certificats mTLS du Command Recorder et du Video Recorder. Il reçoit `recording_kind`, `session_id`, `last_sequence` et `head_mac`. L'Audit Service vérifie d'abord sa propre chaîne et ses archives, puis compare la tête locale à la tête externe de séquence maximale pour cette session et ce type d'enregistrement.

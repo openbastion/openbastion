@@ -188,18 +188,18 @@ func (s *PostgresStore) dekForWrite(ctx context.Context, q querier, sessionID st
 // state rows serialize concurrent writers; multi-session batches lock sessions
 // in lexical order to avoid lock-order deadlocks.
 func (s *PostgresStore) AppendBatch(ctx context.Context, entries []domain.CommandEntry) error {
-	_, err := s.appendBatch(ctx, entries, false)
+	_, err := s.appendBatch(ctx, "", entries, false)
 	return err
 }
 
 // AppendBatchWithCheckpoints writes each session's chain head and an outbox row in the same
 // transaction as its command entries. No caller can receive a success acknowledgement before
 // the Audit Service confirms every returned checkpoint.
-func (s *PostgresStore) AppendBatchWithCheckpoints(ctx context.Context, entries []domain.CommandEntry) ([]domain.IntegrityCheckpoint, error) {
-	return s.appendBatch(ctx, entries, true)
+func (s *PostgresStore) AppendBatchWithCheckpoints(ctx context.Context, requestID string, entries []domain.CommandEntry) ([]domain.IntegrityCheckpoint, error) {
+	return s.appendBatch(ctx, requestID, entries, true)
 }
 
-func (s *PostgresStore) appendBatch(ctx context.Context, entries []domain.CommandEntry, checkpoint bool) ([]domain.IntegrityCheckpoint, error) {
+func (s *PostgresStore) appendBatch(ctx context.Context, requestID string, entries []domain.CommandEntry, checkpoint bool) ([]domain.IntegrityCheckpoint, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -255,6 +255,22 @@ func (s *PostgresStore) appendBatch(ctx context.Context, entries []domain.Comman
 			return nil, fmt.Errorf("session %q failed pre-append integrity verification: %w", sessionID, err)
 		}
 
+		var digest []byte
+		if requestID != "" {
+			if digest, err = requestDigest(dek, sessionID, grouped[sessionID]); err != nil {
+				return nil, err
+			}
+			// Under the lock of the session's row: a concurrent sending of the same batch waited there.
+			first, found, err := recordedRequest(ctx, tx, sessionID, requestID, digest)
+			if err != nil {
+				return nil, err
+			}
+			if found {
+				checkpoints = append(checkpoints, first)
+				continue
+			}
+		}
+
 		for _, e := range grouped[sessionID] {
 			sequence++
 			ts := e.Timestamp.UTC().Truncate(time.Microsecond)
@@ -296,8 +312,8 @@ func (s *PostgresStore) appendBatch(ctx context.Context, entries []domain.Comman
 			operationBytes[8] = (operationBytes[8] & 0x3f) | 0x80
 			operationID := fmt.Sprintf("%x-%x-%x-%x-%x", operationBytes[0:4], operationBytes[4:6], operationBytes[6:8], operationBytes[8:10], operationBytes[10:16])
 			if _, err := tx.ExecContext(ctx, `INSERT INTO recording_checkpoint_outbox
-				(operation_id, session_id, last_sequence, head_mac, status, attempts, next_attempt_at)
-				VALUES ($1, $2, $3, $4, 'pending', 0, now())`, operationID, sessionID, sequence, previous); err != nil {
+				(operation_id, session_id, last_sequence, head_mac, status, attempts, next_attempt_at, request_id, request_digest)
+				VALUES ($1, $2, $3, $4, 'pending', 0, now(), NULLIF($5, ''), $6)`, operationID, sessionID, sequence, previous, requestID, digest); err != nil {
 				return nil, fmt.Errorf("persisting recording checkpoint outbox: %w", err)
 			}
 			checkpoints = append(checkpoints, domain.IntegrityCheckpoint{OperationID: operationID, SessionID: sessionID, LastSequence: sequence, HeadMAC: append([]byte(nil), previous...)})
@@ -307,6 +323,25 @@ func (s *PostgresStore) appendBatch(ctx context.Context, entries []domain.Comman
 		return nil, err
 	}
 	return checkpoints, nil
+}
+
+// recordedRequest finds what a session already holds under requestID: the checkpoint of the first time.
+func recordedRequest(ctx context.Context, q querier, sessionID, requestID string, digest []byte) (domain.IntegrityCheckpoint, bool, error) {
+	first := domain.IntegrityCheckpoint{SessionID: sessionID}
+	var recorded []byte
+	err := q.QueryRowContext(ctx, `SELECT operation_id, last_sequence, head_mac, request_digest
+		FROM recording_checkpoint_outbox WHERE session_id = $1 AND request_id = $2`, sessionID, requestID).
+		Scan(&first.OperationID, &first.LastSequence, &first.HeadMAC, &recorded)
+	if errors.Is(err, sql.ErrNoRows) {
+		return first, false, nil
+	}
+	if err != nil {
+		return first, false, err
+	}
+	if !hmac.Equal(recorded, digest) {
+		return first, false, domain.ErrRequestReused
+	}
+	return first, true, nil
 }
 
 // PendingCheckpoints returns a bounded, ordered snapshot of due durable checkpoint work.

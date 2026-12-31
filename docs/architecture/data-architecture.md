@@ -507,6 +507,8 @@ CREATE INDEX idx_session_command_entries_session ON session_command_entries (ses
 -- l'ordre et le curseur de la recherche des sessions (ILIKE … ESCAPE '\' sur ses métadonnées, sans index du texte).
 -- 002_search_window.sql (ADR-0080) : la recherche lit sa fenêtre sur le début de chaque enregistrement.
 -- Aucun index du texte : les commandes ne sont déchiffrées qu'à la volée, et jetées.
+-- 006_request_id.sql (ADR-0245) : recording_checkpoint_outbox.request_id et request_digest (HMAC, 32 octets), uniques par
+-- (session_id, request_id) : un lot renvoyé est reconnu. Voir recording-checkpoint-v1.md.
 CREATE INDEX idx_session_recording_keys_created ON session_recording_keys (created_at DESC, session_id);
 
 -- Video Recorder (ADR-0070) — implémenté : services/recording-audit/video-recorder/migrations.
