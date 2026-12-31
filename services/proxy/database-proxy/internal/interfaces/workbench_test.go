@@ -27,7 +27,8 @@ type platform struct {
 	mu       sync.Mutex
 	events   []string
 	recorded []string
-	down     bool // the recorder
+	down     bool          // the recorder
+	hold     chan struct{} // an entry waits until it is closed
 	openErr  error
 	vaultErr error
 	auditErr error
@@ -66,6 +67,13 @@ func (p *platform) RecordBatch(context.Context, []proxycore.CommandEntry) error 
 	return errors.New("no")
 }
 func (p *platform) Record(_ context.Context, e application.Entry) error {
+	p.mu.Lock()
+	hold := p.hold
+	p.mu.Unlock()
+	if hold != nil {
+		_ = p.note("waits")
+		<-hold
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.down {

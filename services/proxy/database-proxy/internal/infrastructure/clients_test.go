@@ -20,8 +20,9 @@ import (
 // peer answers each request with the next of its answers, and keeps what it was sent.
 type peer struct {
 	*httptest.Server
-	mu  sync.Mutex
-	got []string
+	mu      sync.Mutex
+	got     []string
+	earlier bool // a recorder that does not know request ids
 }
 
 // sent is what the peer received so far. A connection cut without an answer leaves its handler running.
@@ -35,6 +36,9 @@ func answers(t *testing.T, statuses []int, body string) *peer {
 	p := &peer{}
 	p.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		data, _ := io.ReadAll(r.Body)
+		if r.URL.Path == "/readyz" && p.earlier {
+			return // it says nothing of request ids
+		}
 		p.mu.Lock()
 		p.got = append(p.got, r.Method+" "+r.URL.Path+" "+string(data))
 		status := statuses[min(len(p.got), len(statuses))-1]
@@ -65,6 +69,7 @@ func TestRecorder_SendsAgainOnlyWhatWasNotStored(t *testing.T) {
 		"not acknowledged":    {[]int{200}, 1, false},
 	} {
 		p := answers(t, tc.statuses, "")
+		p.earlier = true
 		err := (&RecorderClient{BaseURL: p.URL, Client: &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}}).Record(context.Background(), entry)
 		if (err == nil) != tc.ok || len(p.sent()) != tc.calls {
 			t.Errorf("%s: %v after %d call(s)", name, err, len(p.sent()))
@@ -99,6 +104,56 @@ func TestRecorder_SendsAgainOnlyWhatWasNotStored(t *testing.T) {
 	}
 	if c.RecordBatch(context.Background(), nil) == nil {
 		t.Error("a line of a shell was taken")
+	}
+}
+
+// A recorder that knows request ids is waited for, whatever stopped the answer, unless it refuses (ADR-0245).
+func TestRecorder_WaitsForARecorderThatKnowsRequestIDs(t *testing.T) {
+	entry := application.Entry{SessionID: "s1", Number: 3, Statement: "SELECT 1"}
+	for name, tc := range map[string]struct {
+		asked    bool // the recorder answers when it is asked, and not only when the session began
+		statuses []int
+		calls    int
+		ok       bool
+	}{
+		"back at the fourth attempt": {true, []int{503, 0, 502, 202}, 4, true},
+		"known since the session":    {false, []int{503, 0, 502, 202}, 4, true},
+		"refused":                    {true, []int{503, 409, 202}, 2, false},
+	} {
+		var bodies []string
+		began := false
+		p := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/readyz" {
+				if began && !tc.asked {
+					panic(http.ErrAbortHandler)
+				}
+				w.Header().Set(proxycore.RequestIDsHeader, "1")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			body, _ := io.ReadAll(r.Body)
+			bodies = append(bodies, string(body))
+			if status := tc.statuses[len(bodies)-1]; status != 0 {
+				w.WriteHeader(status)
+				return
+			}
+			panic(http.ErrAbortHandler)
+		}))
+		c := &RecorderClient{BaseURL: p.URL, Client: &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}, Wait: 20 * time.Second}
+		if !tc.asked {
+			_ = c.Ready(context.Background())
+		}
+		began = true
+		err := c.Record(context.Background(), entry)
+		p.Close()
+		if (err == nil) != tc.ok || len(bodies) != tc.calls {
+			t.Errorf("%s: %v after %d call(s)", name, err, len(bodies))
+		}
+		for _, body := range bodies {
+			if body != bodies[0] {
+				t.Errorf("%s: another request was sent: %s", name, body)
+			}
+		}
 	}
 }
 

@@ -8958,3 +8958,14 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : voir la fin d'ADR-0245.
 - **Reste (c)** : les bases de données coupent encore ; la mise à jour complète n'est pas rejouée sur k3s à trois nœuds. Un transfert de fichiers SSH coupe encore aussi, et ADR-0245 ne prévoit pas de le changer.
 - **Non joué** : l'avis dans un éditeur en plein écran ; le terminal SSH du navigateur (même code, vérifié par les tests unitaires seulement).
+
+## 31 décembre 2026 — Une requête de base de données attend le retour de l'audit (ADR-0245 c)
+
+- **Livré** : dans l'atelier et avec un client natif, une requête attend 30 s au plus que son enregistrement réponde, et son issue autant. Arrêtée ou sa session terminée pendant l'attente, elle ne part jamais. **ADR-0245 est complet.**
+- **Prouvé** sur de vrais processus sous mTLS et PostgreSQL 16 : l'Audit Service arrêté puis relancé, chaque requête s'exécute une fois, avec une entrée et une issue ; arrêtée, session terminée ou 30 s passées, elle n'atteint pas la base. `psql` survit à une réponse perdue.
+- **Mesuré sur un k3s à trois nœuds** : une mise à jour de tous les services, une commande de shell par seconde pendant douze secondes. Aucune session coupée ; les attentes vont de 8,7 s à 0.
+- **Contre-épreuves** : 19, toutes détectées. Cinq avaient d'abord survécu, faute de test : l'issue enregistrée à la fin d'une session (deux), un recorder interrogé pendant l'attente, et deux protections antérieures des clients natifs (rien ne s'exécute au `Bind` sans enregistrement, ni au-delà du budget de la session). Deux autres, propres à SQL Server, sont préparées mais n'ont pas tourné : pas d'image ici.
+- **Corrigé en l'écrivant** : quitter l'atelier pendant l'attente retenait la connexion jusqu'au retour de l'enregistrement. Un test du Kubernetes Proxy échouait parfois, déjà sur `main` (12 fois sur 240) : il n'attendait pas qu'une place soit rendue.
+- **Choix renversables** : voir la fin d'ADR-0245.
+- **Reste** : un transfert de fichiers SSH (SFTP, SCP, rsync) coupe encore sa session ; ADR-0245 ne prévoit pas de le changer.
+- **Non joué** : une base de données pendant la mise à jour sur k3s (shells SSH seulement) ; l'arrêt d'une requête SQL Server pendant l'attente, sur cette machine (pas d'image), laissé à la CI.

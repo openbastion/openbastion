@@ -39,6 +39,8 @@ Pour une session PostgreSQL active, **« Ouvrir l'atelier »** affiche la base d
 - **Tout ce que vous exécutez est enregistré**, y compris un mot de passe écrit dans une requête : évitez-le. Les résultats ne le sont pas.
 - **Limites par défaut** : 1 000 lignes et 4 Mio par résultat, 64 Kio par valeur, 60 secondes par requête (jusqu'à 15 minutes si vous le choisissez). Pas d'export en fichier ni de `COPY` depuis ou vers votre poste.
 
+**Une requête simple qui dure anormalement** attend peut-être que l'enregistrement réponde, pendant une mise à jour d'OpenBastion par exemple. Elle part d'elle-même à son retour, ou jamais si vous l'arrêtez. Après 30 secondes, la session est coupée, et la requête n'a pas été exécutée.
+
 **« Issue inconnue »** : la connexion s'est perdue après l'envoi. La requête a pu s'exécuter ; vérifiez avant de la refaire.
 
 ## Fichiers depuis le navigateur (explorateur SFTP, ADR-0202)

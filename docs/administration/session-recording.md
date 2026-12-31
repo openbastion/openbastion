@@ -21,6 +21,7 @@ Chaque requête est enregistrée **mot pour mot**, chiffrée, avant de partir ve
 - **Les données lues ne sont pas enregistrées.** On sait quelle requête a été faite et combien de lignes elle a rendues, pas lesquelles.
 - **Un secret écrit dans une requête est enregistré**, chiffré, comme dans une commande SSH.
 - **« Issue inconnue »** : la connexion s'est perdue après l'envoi. La requête a pu s'exécuter ; vérifiez sur la base.
+- **« Non envoyée »** : la requête a été arrêtée avant d'atteindre la base, par exemple pendant qu'elle attendait le retour de l'enregistrement, 30 secondes au plus (ADR-0245). Une dernière requête **sans issue** a pu s'exécuter ou non : la session s'est terminée avant que l'un ou l'autre soit écrit ; vérifiez sur la base.
 - Une session garde 10 000 requêtes et 32 Mio de texte au plus. Au-delà, il faut une autre session.
 - **Un client natif** (`psql`, `mysql`, DBeaver, `redis-cli`, `mongosh`, `sqlcmd` ; ADR-0139) est enregistré de la même façon. Une commande Redis ou MongoDB est écrite avec ses valeurs ; pour MongoDB, c'est la commande que le client envoie, en JSON étendu, et non le JavaScript tapé dans `mongosh`. D'une requête préparée, on garde le texte, pas les valeurs de ses paramètres ; de même, l'appel d'une procédure SQL Server par un pilote dit son nom et ses paramètres, pas ce qu'ils valent. « Non envoyée » avec le code `not_executed` : elle a été préparée avec ses valeurs, puis abandonnée avant d'être exécutée.
 - `RECORDING_POLICY` ne s'applique pas ici : l'enregistrement est toujours exigé.

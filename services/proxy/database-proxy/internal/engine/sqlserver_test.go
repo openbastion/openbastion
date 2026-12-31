@@ -238,7 +238,7 @@ func TestSQLServer_ReadWrite(t *testing.T) {
 		if a := c.Execute(ctx, "INSERT INTO t VALUES (7); WAITFOR DELAY '00:00:20'", limits); a.State != StateCancelled || c.Lost() {
 			t.Fatalf("%+v", a)
 		}
-		if a := c.Execute(ctx, "SELECT 1", limits); a.State != StateRefused {
+		if a := c.Execute(ctx, "SELECT 1", limits); a.State != StateRefused || a.Code != CodeNotSent {
 			t.Fatalf("%+v", a)
 		}
 	})
