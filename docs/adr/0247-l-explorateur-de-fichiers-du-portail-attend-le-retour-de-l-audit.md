@@ -90,3 +90,14 @@ Il faut donc trois choses : attendre, reconnaître un renvoi, et abandonner au d
 | Ajouter une table à l'Audit Service pour reconnaître un renvoi ? | oui, additive, avec vérification de l'événement signé |
 | Que faire quand la personne ferme l'explorateur pendant l'attente ? | l'envoi ou la réception qui n'a pas commencé est abandonné, et l'audit le dit |
 | Les autres événements d'audit doivent-ils attendre aussi ? | non, pas dans cet ADR |
+
+## Additif du 31 décembre 2026 — incrément (a) livré
+
+L'Audit Service reconnaît un événement renvoyé. **L'explorateur coupe encore** : personne n'envoie d'identifiant avant (b).
+
+- **L'annonce est sur `/healthz`**, pas sur `/readyz` comme au Command Recorder. Les proxys n'ont pas le droit de lire `/readyz` sur l'Audit Service, et cet ADR n'ouvre aucune route.
+- **L'identifiant est signé avec l'événement**, dans le détail `request_id`. Une ligne ajoutée à la main ne peut donc pas désigner un vrai événement de même contenu, écrit par un autre envoi. Il paraît aussi dans l'export et les archives, et compte pour un des 16 détails.
+- La table ne garde ni contenu ni empreinte : le contenu se compare à l'événement signé.
+- La vérification porte sur l'événement lui-même, pas sur toute la chaîne : un renvoi ne coûte pas plus cher quand le journal grandit.
+- Un événement archivé entre-temps répond `409`. Un renvoi suit de quelques secondes, l'archivage de plusieurs mois.
+- Tous ces choix sont renversables.

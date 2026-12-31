@@ -27,6 +27,10 @@ message EmitEventRequest {
   // 16 clés max; clés a-z/0-9/_. (1-64 octets), valeurs UTF-8 sans contrôle
   // (1-256 octets); protégées par le hash v4 (ADR-0068).
   map<string, string> details = 7;
+  // Facultatif : 32 chiffres hexadécimaux minuscules, tirés au hasard par l'émetteur et gardés
+  // d'un essai à l'autre. Un même émetteur et un même identifiant n'écrivent qu'un événement ;
+  // avec un autre contenu : ALREADY_EXISTS (409). Compte pour un des 16 détails (ADR-0247).
+  string request_id = 8;
 }
 
 message EmitEventResponse {

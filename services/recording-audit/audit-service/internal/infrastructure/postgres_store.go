@@ -96,21 +96,59 @@ func (s *PostgresStore) AppendRecordingCheckpoint(ctx context.Context, e *domain
 }
 
 func (s *PostgresStore) Append(ctx context.Context, e *domain.Event) error {
+	_, _, err := s.append(ctx, e, "", nil)
+	return err
+}
+
+// AppendOnce is application.EventRequestStore.AppendOnce.
+func (s *PostgresStore) AppendOnce(ctx context.Context, e *domain.Event, requestID string, detection *domain.Detection) (bool, string, error) {
+	return s.append(ctx, e, requestID, detection)
+}
+
+// append writes the event, its place in the detection outbox if any, and its request if any, in one
+// transaction that holds the chain. The chain's lock comes first: two attempts at one request, from
+// any process, are told apart by the row and never by its unique key.
+func (s *PostgresStore) append(ctx context.Context, e *domain.Event, requestID string, detection *domain.Detection) (written bool, earlierID string, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return false, "", err
 	}
 	defer tx.Rollback()
 	if err := lockAuditChain(ctx, tx); err != nil {
-		return err
+		return false, "", err
+	}
+	if requestID != "" {
+		err := tx.QueryRowContext(ctx, `SELECT audit_event_id FROM audit_event_requests WHERE emitter = $1 AND request_id = $2`, e.Emitter, requestID).Scan(&earlierID)
+		if !errors.Is(err, sql.ErrNoRows) {
+			return false, earlierID, err
+		}
 	}
 	if err := checkAuditChainHead(ctx, tx, e); err != nil {
-		return err
+		return false, "", err
+	}
+	if detection != nil {
+		var pending int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM session_alert_detection_outbox`).Scan(&pending); err != nil {
+			return false, "", err
+		}
+		if pending >= detection.MaxPending {
+			return false, "", domain.ErrSessionAlertOutboxFull
+		}
 	}
 	if err := appendEvent(ctx, tx, e); err != nil {
-		return err
+		return false, "", err
 	}
-	return tx.Commit()
+	if detection != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO session_alert_detection_outbox (source_event_id, catalog_version) VALUES ($1, $2)`, e.ID, detection.CatalogVersion); err != nil {
+			return false, "", err
+		}
+	}
+	if requestID != "" {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO audit_event_requests (emitter, request_id, audit_event_id) VALUES ($1, $2, $3)`, e.Emitter, requestID, e.ID); err != nil {
+			return false, "", err
+		}
+	}
+	return true, "", tx.Commit()
 }
 
 // lockAuditChain makes this transaction the only one, of any process, that may extend the chain
@@ -143,31 +181,8 @@ func checkAuditChainHead(ctx context.Context, q interface {
 // AppendWithDetection atomically stores the signed source event and its outbox reference.
 // The namespaced advisory lock serializes detection-source appends and capacity checks with worker completions.
 func (s *PostgresStore) AppendWithDetection(ctx context.Context, e *domain.Event, catalogVersion string, maxPending int) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err := lockAuditChain(ctx, tx); err != nil {
-		return err
-	}
-	if err := checkAuditChainHead(ctx, tx, e); err != nil {
-		return err
-	}
-	var pending int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM session_alert_detection_outbox`).Scan(&pending); err != nil {
-		return err
-	}
-	if pending >= maxPending {
-		return domain.ErrSessionAlertOutboxFull
-	}
-	if err := appendEvent(ctx, tx, e); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO session_alert_detection_outbox (source_event_id, catalog_version) VALUES ($1, $2)`, e.ID, catalogVersion); err != nil {
-		return err
-	}
-	return tx.Commit()
+	_, _, err := s.append(ctx, e, "", &domain.Detection{CatalogVersion: catalogVersion, MaxPending: maxPending})
+	return err
 }
 
 type execer interface {

@@ -9,6 +9,11 @@
 - **Ne jamais modifier une ligne de `schema_migrations` ni un fichier de migration publié** : le service refuserait de démarrer (voir §10).
 - **Mise à jour vers l'attestation des métadonnées de session (ADR-0116, migration `007_metadata_attestation.sql` du Session Broker)** : elle exige une **fenêtre de maintenance**. La migration refuse de s'appliquer, et le Broker de démarrer, tant qu'une session est en attente ou active, qu'une expiration reste à auditer, ou qu'une fin de session reste à dire au Vault : terminer les sessions, laisser le Broker de la version précédente finir ses balayages, puis mettre à jour. Le Broker exige aussi `SESSION_METADATA_HMAC_KEY_FILE` (voir `configuration.md`). L'historique existant est marqué `legacy_unverified` : visible en lecture seule, jamais reconnecté, décidé, terminé ni signé après coup.
 
+## ADR-0247 — l'Audit Service reconnaît un événement renvoyé
+
+- La migration `009_audit_event_requests.sql` ajoute une petite table à l'Audit Service, sans fenêtre de maintenance. Rien d'autre à faire.
+- Aucun service n'envoie encore d'identifiant : le comportement ne change pas, et l'explorateur de fichiers du portail coupe encore sa session quand l'Audit Service redémarre.
+
 ## ADR-0203 — base dédiée à l'API Gateway
 
 Les installations Docker Compose créées avant ADR-0203 doivent ajouter le secret PostgreSQL propre à l'API Gateway avant le prochain démarrage de la pile :

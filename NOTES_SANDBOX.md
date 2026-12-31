@@ -8981,3 +8981,12 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : voir la fin d'ADR-0246.
 - **Reste** : l'explorateur de fichiers du portail coupe encore. L'enregistrement ralentit à mesure que la base se remplit (backlog).
 - **Non joué** : d'autres clients SFTP qu'OpenSSH et la bibliothèque Go ; `scp` et `rsync` pendant la mise à jour sur k3s.
+
+## 31 décembre 2026 — L'Audit Service reconnaît un événement renvoyé (ADR-0247 a)
+
+- **Livré** : `request_id` facultatif sur `POST /audit/v1/emit-event`, migration `009`, annonce sur `/healthz`. **Aucun émetteur ne s'en sert encore** : l'explorateur de fichiers du portail coupe toujours sa session, c'est (b).
+- **Prouvé** sur deux vrais Audit Services sous mTLS et PostgreSQL 16 : le même événement renvoyé au même processus, à l'autre, après un redémarrage, ou seize fois en même temps, n'est écrit qu'une fois, et la chaîne se vérifie. Une ligne ajoutée à la main dans la table, qui désigne un événement absent, modifié, copié ou d'un autre émetteur, n'obtient jamais d'acquittement.
+- **Contre-épreuves** : 27, toutes détectées. Deux avaient d'abord survécu : un autre émetteur au même identifiant, et l'identifiant écrit hors de la transaction.
+- **Choix renversables** : voir l'additif d'ADR-0247.
+- **Trouvé en mesurant** : le ralentissement de l'enregistrement vient de l'Audit Service, qui revérifie toute la chaîne à chaque entrée (`backlog.md`).
+- **Non joué** : un renvoi pendant une mise à jour sur k3s, prévu avec (b).
