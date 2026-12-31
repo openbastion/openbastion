@@ -301,8 +301,8 @@ var errRsyncNotRecorded = errors.New("rsync: the transfer was not recorded; the 
 
 // recordRsyncStart records the transfer before the target starts it (ADR-0082 § 5).
 func recordRsyncStart(ctx context.Context, events EventRecorder, c RsyncCommand) error {
-	if err := events.RecordEvent(ctx, rsyncDescription(c)); err != nil {
-		return fmt.Errorf("%w: %v", errRsyncNotRecorded, err)
+	if err := recordBefore(ctx, events, rsyncDescription(c)); err != nil {
+		return fmt.Errorf("%w: %w", errRsyncNotRecorded, err)
 	}
 	return nil
 }

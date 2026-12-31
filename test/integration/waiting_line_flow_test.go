@@ -1,6 +1,7 @@
 package integration_test
 
 import (
+	"database/sql"
 	"fmt"
 	"io"
 	"net"
@@ -8,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -114,42 +116,52 @@ func (g *tcpGate) answersLost() int {
 	return g.lost
 }
 
-// ADR-0245 (b) on real processes over mutual TLS, a real bash and PostgreSQL: a line waits for the Audit
-// Service, runs once when it is back, and never runs when it was given up, when its session is over, or
-// after 30 seconds.
-func TestPostgresFlow_ALineWaitsForTheAuditInsteadOfEndingItsSession(t *testing.T) {
-	dsn, db := ownDatabase(t, "waiting")
+// waitingRig is the real processes a session needs, over mutual TLS and with PostgreSQL. The recorder alone
+// can lose the Audit Service, so that a session can still be ended meanwhile.
+type waitingRig struct {
+	t                          *testing.T
+	db                         *sql.DB
+	audit, proxy, recorder     *mtlsProc
+	startAudit                 func() *mtlsProc
+	toAudit, toRecorder        *tcpGate
+	gateway, adminToken, token string // token: of somebody who may open every account
+}
+
+const waitingTargetSecret = "waiting-target-secret"
+
+// startWaitingRig takes ten ports from base.
+func startWaitingRig(t *testing.T, name string, base int, target string, accounts ...string) *waitingRig {
+	t.Helper()
+	dsn, db := ownDatabase(t, name)
 	root, pki := repoRoot(t), newTestPKI(t)
-	bin := func(pkg, name string) string { return buildBinary(t, root, pkg, "waiting-"+name) }
+	bin := func(pkg, service string) string { return buildBinary(t, root, pkg, name+"-"+service) }
+	port := func(n int) string { return strconv.Itoa(base + n) }
 	auditBin := bin("./services/recording-audit/audit-service/cmd/audit-service", "audit")
 	auditEnv := []string{"DATABASE_URL=" + dsn, "AUDIT_CHAIN_KEY_HEX=" + testKMSKeyHex(t), "AUDIT_ANCHOR_FILE=" + t.TempDir() + "/anchors.jsonl"}
 	startAudit := func() *mtlsProc {
-		return startMTLSService(t, root, auditBin, "20841", pki, mtls.AuditService, auditEnv...)
+		return startMTLSService(t, root, auditBin, port(1), pki, mtls.AuditService, auditEnv...)
 	}
 	audit := startAudit()
-	const authnURL, brokerURL = "https://127.0.0.1:20843", "https://127.0.0.1:20847"
-	authz := startMTLSService(t, root, bin("./services/access/authorization/cmd/authorization", "authz"), "20842", pki, mtls.Authorization,
+	authnURL, brokerURL := "https://127.0.0.1:"+port(3), "https://127.0.0.1:"+port(7)
+	authz := startMTLSService(t, root, bin("./services/access/authorization/cmd/authorization", "authz"), port(2), pki, mtls.Authorization,
 		"AUDIT_URL="+audit.baseURL, "AUTHENTICATION_URL="+authnURL)
-	authn := startMTLSService(t, root, bin("./services/access/authentication/cmd/authentication", "authn"), "20843", pki, mtls.Authentication,
+	authn := startMTLSService(t, root, bin("./services/access/authentication/cmd/authentication", "authn"), port(3), pki, mtls.Authentication,
 		"SKIP_DEMO_SEED=1", "AUDIT_URL="+audit.baseURL, "AUTHORIZATION_URL="+authz.baseURL)
-	vault := startMTLSService(t, root, bin("./services/vault/password-vault/cmd/password-vault", "vault"), "20844", pki, mtls.PasswordVault,
+	vault := startMTLSService(t, root, bin("./services/vault/password-vault/cmd/password-vault", "vault"), port(4), pki, mtls.PasswordVault,
 		"SKIP_DEMO_SEED=1", "AUDIT_URL="+audit.baseURL, "AUTHORIZATION_URL="+authz.baseURL)
-	// The recorder alone loses the Audit Service, so that a session can still be ended meanwhile.
 	toAudit := startGate(t, audit.baseURL)
-	recorder := startMTLSService(t, root, bin("./services/recording-audit/command-recorder/cmd/command-recorder", "recorder"), "20846", pki, mtls.CommandRecorder,
+	recorder := startMTLSService(t, root, bin("./services/recording-audit/command-recorder/cmd/command-recorder", "recorder"), port(6), pki, mtls.CommandRecorder,
 		"DATABASE_URL="+dsn, "KMS_KEY_HEX="+testKMSKeyHex(t), "AUDIT_URL="+toAudit.url, "AUTHORIZATION_URL="+authz.baseURL)
 	toRecorder := startGate(t, recorder.baseURL)
-	proxy := startMTLSService(t, root, bin("./services/proxy/ssh-proxy/cmd/ssh-proxy", "proxy"), "20848", pki, mtls.SSHProxy,
+	proxy := startMTLSService(t, root, bin("./services/proxy/ssh-proxy/cmd/ssh-proxy", "proxy"), port(8), pki, mtls.SSHProxy,
 		"VAULT_URL="+vault.baseURL, "AUDIT_URL="+audit.baseURL, "RECORDER_URL="+toRecorder.url, "SESSION_BROKER_URL="+brokerURL,
-		"RECORDING_POLICY=required", "SSH_PORT=20849", "SSH_PUBLIC_ENDPOINT=127.0.0.1:20849")
-	broker := startMTLSService(t, root, bin("./services/access/session-broker/cmd/session-broker", "broker"), "20847", pki, mtls.SessionBroker,
+		"RECORDING_POLICY=required", "SSH_PORT="+port(9), "SSH_PUBLIC_ENDPOINT=127.0.0.1:"+port(9))
+	broker := startMTLSService(t, root, bin("./services/access/session-broker/cmd/session-broker", "broker"), port(7), pki, mtls.SessionBroker,
 		"AUTHENTICATION_URL="+authn.baseURL, "AUTHORIZATION_URL="+authz.baseURL, "VAULT_URL="+vault.baseURL, "AUDIT_URL="+audit.baseURL, "SSH_PROXY_URL="+proxy.baseURL)
-	gateway := startService(t, root, bin("./services/access/api-gateway/cmd/api-gateway", "gateway"), "20840", pki.env(mtls.APIGateway,
+	gateway := startService(t, root, bin("./services/access/api-gateway/cmd/api-gateway", "gateway"), port(0), pki.env(mtls.APIGateway,
 		"AUTHENTICATION_URL="+authn.baseURL, "SESSION_BROKER_URL="+broker.baseURL, "VAULT_URL="+vault.baseURL, "AUTHORIZATION_URL="+authz.baseURL,
-		"AUDIT_URL="+audit.baseURL, "COMMAND_RECORDER_URL="+recorder.baseURL, "CLIENT_LOGIN_BURST=50", "CLIENT_REQUEST_BURST=1000")...)
+		"AUDIT_URL="+audit.baseURL, "COMMAND_RECORDER_URL="+recorder.baseURL, "SESSION_REQUEST_BURST=50", "SESSION_ACTION_BURST=50", "CLIENT_LOGIN_BURST=50", "CLIENT_REQUEST_BURST=1000")...)
 
-	const bare, judged, secret = "acc_waiting", "acc_waiting_policy", "waiting-target-secret"
-	target, home := startBashTargetSSHServer(t, secret)
 	admin := pki.clientAs(t, mtls.AdminCLI)
 	login := func(name, role string) string {
 		t.Helper()
@@ -166,29 +178,64 @@ func TestPostgresFlow_ALineWaitsForTheAuditInsteadOfEndingItsSession(t *testing.
 			t.Fatalf("policy %s: %d", p[0], got)
 		}
 	}
-	for _, account := range []string{bare, judged} {
-		if got := gatewayOnboardAccount(t, gateway.baseURL, adminToken, account, account, "root", target, secret); got != http.StatusCreated {
+	for _, account := range accounts {
+		if got := gatewayOnboardAccount(t, gateway.baseURL, adminToken, account, account, "root", target, waitingTargetSecret); got != http.StatusCreated {
 			t.Fatalf("onboard: %d", got)
 		}
 	}
-	if code, _, answer := rawRequest(t, http.MethodPut, gateway.baseURL+"/vault/accounts/"+judged+"/command-policy", adminToken,
+	return &waitingRig{t: t, db: db, audit: audit, proxy: proxy, recorder: recorder, startAudit: startAudit, toAudit: toAudit, toRecorder: toRecorder,
+		gateway: gateway.baseURL, adminToken: adminToken, token: login("waiting-holder", "dba")}
+}
+
+// open opens a session on an account, and gives its ticket.
+func (r *waitingRig) open(account string) (session, endpoint, ticket string) {
+	r.t.Helper()
+	sess, status := gatewayCreateSession(r.t, r.gateway, r.token, "", nil, account)
+	if status != http.StatusCreated {
+		r.t.Fatalf("create: %d", status)
+	}
+	endpoint, ticket, status = gatewayConnect(r.t, r.gateway, r.token, sess.ID)
+	if status != http.StatusOK {
+		r.t.Fatalf("connect: %d", status)
+	}
+	return sess.ID, endpoint, ticket
+}
+
+func (r *waitingRig) end(session string) {
+	r.t.Helper()
+	if code, _, raw := rawRequest(r.t, http.MethodDelete, r.gateway+"/sessions/"+session, r.token, ""); code/100 != 2 {
+		r.t.Fatalf("end the session: %d %s", code, raw)
+	}
+}
+
+// recorded counts the entries of a session, and those the Audit Service did not confirm.
+func (r *waitingRig) recorded(session string) (entries, unconfirmed int) {
+	r.t.Helper()
+	if err := r.db.QueryRow(`SELECT (SELECT count(*) FROM session_command_entries WHERE session_id = $1),
+		(SELECT count(*) FROM recording_checkpoint_outbox WHERE session_id = $1 AND status <> 'delivered')`, session).Scan(&entries, &unconfirmed); err != nil {
+		r.t.Fatal(err)
+	}
+	return
+}
+
+// ADR-0245 (b) on real processes over mutual TLS, a real bash and PostgreSQL: a line waits for the Audit
+// Service, runs once when it is back, and never runs when it was given up, when its session is over, or
+// after 30 seconds.
+func TestPostgresFlow_ALineWaitsForTheAuditInsteadOfEndingItsSession(t *testing.T) {
+	const bare, judged = "acc_waiting", "acc_waiting_policy"
+	target, home := startBashTargetSSHServer(t, waitingTargetSecret)
+	rig := startWaitingRig(t, "waiting", 20840, target, bare, judged)
+	db, toAudit, toRecorder, proxy, recorder, recorded := rig.db, rig.toAudit, rig.toRecorder, rig.proxy, rig.recorder, rig.recorded
+	if code, _, answer := rawRequest(t, http.MethodPut, rig.gateway+"/vault/accounts/"+judged+"/command-policy", rig.adminToken,
 		`{"commandPolicy":{"rules":[{"command":"reboot","outcome":"deny"}],"otherwise":"allow"}}`); code != http.StatusOK {
 		t.Fatalf("command policy: %d %s", code, answer)
 	}
-	holder := login("waiting-holder", "dba")
 	connect := func(account string) (string, *shell) {
 		t.Helper()
-		sess, status := gatewayCreateSession(t, gateway.baseURL, holder, "", nil, account)
-		if status != http.StatusCreated {
-			t.Fatalf("create: %d", status)
-		}
-		endpoint, ticket, status := gatewayConnect(t, gateway.baseURL, holder, sess.ID)
-		if status != http.StatusOK {
-			t.Fatalf("connect: %d", status)
-		}
+		id, endpoint, ticket := rig.open(account)
 		sh := openShell(t, endpoint, ticket)
 		sh.waitFor("ready> ")
-		return sess.ID, sh
+		return id, sh
 	}
 	typeKeys := func(sh *shell, keys ...string) {
 		t.Helper()
@@ -211,27 +258,19 @@ func TestPostgresFlow_ALineWaitsForTheAuditInsteadOfEndingItsSession(t *testing.
 		raw, _ := os.ReadFile(filepath.Join(home, name))
 		return string(raw)
 	}
-	recorded := func(session string) (entries, unconfirmed int) {
-		t.Helper()
-		if err := db.QueryRow(`SELECT (SELECT count(*) FROM session_command_entries WHERE session_id = $1),
-			(SELECT count(*) FROM recording_checkpoint_outbox WHERE session_id = $1 AND status <> 'delivered')`, session).Scan(&entries, &unconfirmed); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
 
 	t.Run("the Audit Service restarts while a command is typed", func(t *testing.T) {
 		id, sh := connect(bare)
 		typeKeys(sh, "echo x >> before\r")
 		appears("before")
-		stopService(t, audit.runningService)
+		stopService(t, rig.audit.runningService)
 		typeKeys(sh, "echo x >> during\r")
 		sh.waitFor(waitingNotice)
 		typeKeys(sh, "echo x >> ignored\r")
 		if made("during") {
 			t.Fatal("the command ran before it was recorded")
 		}
-		audit = startAudit()
+		rig.audit = rig.startAudit()
 		appears("during")
 		typeKeys(sh, "echo x >> after\r")
 		appears("after")
@@ -292,9 +331,7 @@ func TestPostgresFlow_ALineWaitsForTheAuditInsteadOfEndingItsSession(t *testing.
 			sh.waitFor(waitingNotice)
 		}
 		for _, id := range []string{revokedID, judgedID} {
-			if code, _, raw := rawRequest(t, http.MethodDelete, gateway.baseURL+"/sessions/"+id, holder, ""); code/100 != 2 {
-				t.Fatalf("end the session: %d %s", code, raw)
-			}
+			rig.end(id)
 		}
 		_ = left.close()
 		revoked.waitClosed()
