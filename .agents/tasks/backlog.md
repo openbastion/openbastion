@@ -28,6 +28,7 @@ Le backlog est organisé en trois axes. Les risques de sécurité sont distingu�
 
 | Sujet | État | Prochaine action |
 |---|---|---|
+| **ADR-0250 — agents pour les sites isolés (GAP-008)** | **Proposé** le 31 décembre 2026, rien d'implémenté. Reprend la partie réseau d'ADR-0102 à ADR-0110, jamais acceptés. | Acceptation par le propriétaire, avec trois choix, puis (a) Agent Control, l'agent et SSH, (b) les autres protocoles et les rotations, (c) les écrans, (d) l'installation et les pannes. |
 | ~~**ADR-0249 — lectures de l'audit et alertes de session**~~ | **Livré en entier** le 31 décembre 2026 : alertes (a), journal et activité (b), relevé et injections (c). À un million d'événements : une alerte 2,9 ms contre 6,7 s, un relevé de 31 jours 2,0 s contre 6,1 s, cent injections 71 ms contre 6,5 s. | Rien. Restent lents, comme prévu : un mois archivé, un identifiant inconnu. |
 | **ADR-0244 — SCIM** | Accepté le 30 décembre 2026 ; **livré en entier** le même jour : personnes, secret, coupure, connexion refusée ; groupes, rôles réduits, garde de masse ; état dans l'Admin UI, guide Entra ID et Okta. | Un essai contre un vrai Entra ID et un vrai Okta, qui demande un tenant ; une alerte quand un fournisseur cesse d'appeler. |
 | **SAML avec Entra ID et AD FS** | ADR-0243 est livré et essayé avec Keycloak seulement ; le guide d'Entra ID et d'AD FS est écrit d'après leur documentation, sans essai. L'orientation par domaine (ADR-0180) ne couvre pas SAML. | Un essai avec un vrai tenant et un vrai AD FS, qui demandent l'infrastructure de l'utilisateur. |

@@ -27,7 +27,7 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 | 13 | [Enregistrement et relecture](#13-enregistrement-et-relecture) | 15 |
 | 14 | [Interfaces et notifications](#14-interfaces-et-notifications) | 19 |
 | 15 | [Déploiement, CI et chaîne d'approvisionnement](#15-déploiement-ci-et-chaîne-dapprovisionnement) | 16 |
-| 16 | [Agents distribués](#16-agents-distribués) | 9 |
+| 16 | [Agents distribués](#16-agents-distribués) | 10 |
 | 17 | [Posture de sécurité](#17-posture-de-sécurité) | 3 |
 | 18 | [Alignement UI, contrats et roadmap](#18-alignement-ui-contrats-et-roadmap) | 22 |
 | 19 | [Gouvernance et workflows](#19-gouvernance-et-workflows) | 1 |
@@ -365,6 +365,7 @@ Identité, transport, autorisations locales, durcissement, télémétrie, mise �
 | 7 | [ADR-0110](0110-les-evenements-agent-sont-attribues-et-separes-de-la-preuve-daudit-pam.md) | Les événements agent sont attribués et séparés de la preuve d'audit PAM | Proposé |
 | 8 | [ADR-0108](0108-les-binaires-et-politiques-agent-sont-signes-et-anti-retour.md) | Les binaires et politiques agent sont signés et protégés contre le retour arrière | Proposé |
 | 9 | [ADR-0109](0109-la-haute-disponibilite-des-agents-ne-reprend-pas-une-session-a-l-aveugle.md) | La haute disponibilité des agents ne reprend pas une session à l'aveugle | Proposé |
+| 10 | [ADR-0250](0250-un-agent-installe-dans-un-site-isole-ouvre-les-connexions-vers-ses-cibles.md) | Un agent installé dans un site isolé ouvre les connexions vers ses cibles, sans rien voir des secrets | Proposé |
 
 ### 17. Posture de sécurité
 
@@ -677,3 +678,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0247](0247-l-explorateur-de-fichiers-du-portail-attend-le-retour-de-l-audit.md) | L'explorateur de fichiers du portail attend le retour de l'audit, et l'Audit Service reconnaît un événement renvoyé | Accepté | Enregistrement et relecture |
 | [ADR-0248](0248-l-enregistrement-ne-reverifie-plus-toute-la-chaine-d-audit-a-chaque-ligne.md) | L'enregistrement ne revérifie plus toute la chaîne d'audit à chaque ligne | Accepté | Enregistrement et relecture |
 | [ADR-0249](0249-les-lectures-de-l-audit-ne-verifient-que-ce-qu-elles-servent.md) | Une lecture de l'audit ne vérifie plus toute la chaîne, seulement ce qu'elle sert | Accepté | Lectures auditées |
+| [ADR-0250](0250-un-agent-installe-dans-un-site-isole-ouvre-les-connexions-vers-ses-cibles.md) | Un agent installé dans un site isolé ouvre les connexions vers ses cibles, sans rien voir des secrets | Proposé | Agents distribués |
