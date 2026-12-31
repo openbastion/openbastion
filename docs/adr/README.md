@@ -24,7 +24,7 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 | 10 | [Proxy base de données](#10-proxy-base-de-données) | 4 |
 | 11 | [Chaîne d'audit](#11-chaîne-daudit) | 16 |
 | 12 | [Lectures auditées](#12-lectures-auditées) | 6 |
-| 13 | [Enregistrement et relecture](#13-enregistrement-et-relecture) | 12 |
+| 13 | [Enregistrement et relecture](#13-enregistrement-et-relecture) | 13 |
 | 14 | [Interfaces et notifications](#14-interfaces-et-notifications) | 19 |
 | 15 | [Déploiement, CI et chaîne d'approvisionnement](#15-déploiement-ci-et-chaîne-dapprovisionnement) | 16 |
 | 16 | [Agents distribués](#16-agents-distribués) | 9 |
@@ -297,6 +297,7 @@ Le stockage des sessions enregistrées, leur relecture et leur recherche.
 | 10 | [ADR-0220](0220-les-segments-video-sont-prepares-par-une-intention-durable-avant-ecriture-s3.md) | Les segments vidéo sont préparés par une intention durable avant écriture S3 | Accepté |
 | 11 | [ADR-0221](0221-la-restauration-video-verifie-la-coherence-postgresql-et-des-versions-s3.md) | La restauration vidéo vérifie la cohérence PostgreSQL et des versions S3 | Accepté |
 | 12 | [ADR-0245](0245-une-commande-attend-le-retour-de-l-audit-et-ne-s-enregistre-qu-une-fois.md) | Une commande attend le retour de l'audit au lieu de couper la session, et ne s'enregistre qu'une fois | Accepté |
+| 13 | [ADR-0246](0246-un-transfert-de-fichiers-ssh-attend-le-retour-de-l-audit.md) | Un transfert de fichiers SSH attend le retour de l'audit au lieu de couper la session | Accepté |
 
 ### 14. Interfaces et notifications
 
@@ -669,3 +670,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0243](0243-une-connexion-saml-commence-ici-et-seule-l-assertion-signee-dit-qui-se-connecte.md) | Une connexion SAML commence chez OpenBastion, et seule l'assertion signée dit qui se connecte | Accepté | Identité et authentification |
 | [ADR-0244](0244-un-fournisseur-pousse-les-departs-par-scim-et-ne-donne-jamais-un-acces.md) | Un fournisseur pousse les départs par SCIM, et ne donne jamais un accès | Accepté | Identité et authentification |
 | [ADR-0245](0245-une-commande-attend-le-retour-de-l-audit-et-ne-s-enregistre-qu-une-fois.md) | Une commande attend le retour de l'audit au lieu de couper la session, et ne s'enregistre qu'une fois | Accepté | Enregistrement et relecture |
+| [ADR-0246](0246-un-transfert-de-fichiers-ssh-attend-le-retour-de-l-audit.md) | Un transfert de fichiers SSH attend le retour de l'audit au lieu de couper la session | Accepté | Enregistrement et relecture |
