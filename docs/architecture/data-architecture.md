@@ -966,6 +966,20 @@ CREATE TABLE IF NOT EXISTS alert_outbox (
 CREATE INDEX IF NOT EXISTS idx_alert_outbox_due ON alert_outbox (due_at);
 ```
 
+### Événements renvoyés (ADR-0247)
+
+`services/recording-audit/audit-service/migrations/009_audit_event_requests.sql` : quel événement a écrit chaque envoi identifié, une ligne par envoi, écrite dans la transaction de l'événement. Sans l'identifiant, un émetteur n'y laisse rien. La table n'est pas signée et n'acquitte rien seule : un renvoi n'est accepté que si l'événement signé porte le même identifiant, le même émetteur et le même contenu. Les lignes ne sont pas effacées.
+
+```sql
+CREATE TABLE IF NOT EXISTS audit_event_requests (
+    emitter        TEXT NOT NULL,        -- le service du certificat (ADR-0027)
+    request_id     TEXT NOT NULL,        -- 32 chiffres hexadécimaux, tirés par l'émetteur
+    audit_event_id TEXT NOT NULL,        -- absent d'audit_events une fois l'événement archivé (ADR-0032)
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (emitter, request_id)
+);
+```
+
 ### Curseur de l'export vers un SIEM (ADR-0227)
 
 `services/recording-audit/audit-service/migrations/008_audit_export_cursor.sql` : jusqu'où chaque série est allée, une ligne par série. Les événements ne sont pas recopiés : `audit_events` est la file. La ligne n'avance que si elle porte encore le numéro que le service y a laissé.

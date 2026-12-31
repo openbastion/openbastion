@@ -204,6 +204,11 @@ func (s *AuditService) EmitEventAs(ctx context.Context, emitter, actorID, action
 
 // EmitEventAsWithDetails is EmitEventAs with bounded metadata covered by hash v4.
 func (s *AuditService) EmitEventAsWithDetails(ctx context.Context, emitter, actorID, action, resourceType, resourceID string, details map[string]string, success bool) (*domain.Event, error) {
+	return s.emit(ctx, "", emitter, actorID, action, resourceType, resourceID, details, success)
+}
+
+// emit writes one event; with a requestID, only if that request did not already (ADR-0247).
+func (s *AuditService) emit(ctx context.Context, requestID, emitter, actorID, action, resourceType, resourceID string, details map[string]string, success bool) (*domain.Event, error) {
 	if err := validate(actorID, action, resourceType, resourceID); err != nil {
 		return nil, err
 	}
@@ -216,8 +221,18 @@ func (s *AuditService) EmitEventAsWithDetails(ctx context.Context, emitter, acto
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	e, err := s.extendChain(ctx, emitter, actorID, action, resourceType, resourceID, details, success, func(e *domain.Event) error {
-		if _, alert := MatchSessionAlert(e); alert {
+	var earlier *domain.Event
+	e, err := s.extendChain(ctx, emitter, actorID, action, resourceType, resourceID, details, success, func(e *domain.Event) (err error) {
+		_, alert := MatchSessionAlert(e)
+		if requestID != "" {
+			var detection *domain.Detection
+			if alert {
+				detection = &domain.Detection{CatalogVersion: SessionAlertCatalogVersion, MaxPending: MaxPendingSessionAlertDetections}
+			}
+			earlier, err = s.appendOnce(ctx, e, requestID, detection)
+			return err
+		}
+		if alert {
 			appender, ok := s.store.(DetectionAppender)
 			if !ok {
 				return ErrSessionAlertDetectionUnavailable
@@ -228,6 +243,9 @@ func (s *AuditService) EmitEventAsWithDetails(ctx context.Context, emitter, acto
 	})
 	if err != nil {
 		return nil, err
+	}
+	if earlier != nil {
+		return earlier, nil
 	}
 	tip := *e
 	s.tip = &tip

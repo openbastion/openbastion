@@ -21,6 +21,7 @@ type InMemoryStore struct {
 	sessionAlerts        map[string]domain.SessionAlert
 	recordingCheckpoints map[string]recordingCheckpointReceipt
 	exports              []domain.ExportCursor // ADR-0227
+	requests             map[[2]string]string  // emitter and request id → event id (ADR-0247)
 }
 
 func NewInMemoryStore() *InMemoryStore { return &InMemoryStore{} }
@@ -251,6 +252,34 @@ func (s *InMemoryStore) SessionAlerts() []domain.SessionAlert {
 		out = append(out, alert)
 	}
 	return out
+}
+
+// AppendOnce is application.EventRequestStore.AppendOnce, under the store's lock.
+func (s *InMemoryStore) AppendOnce(ctx context.Context, e *domain.Event, requestID string, detection *domain.Detection) (bool, string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := [2]string{e.Emitter, requestID}
+	if id, known := s.requests[key]; known {
+		return false, id, nil
+	}
+	if detection != nil && len(s.detectionOutbox) >= detection.MaxPending {
+		return false, "", domain.ErrSessionAlertOutboxFull
+	}
+	if err := s.checkHead(e); err != nil {
+		return false, "", err
+	}
+	s.events = append(s.events, e)
+	if detection != nil {
+		if s.detectionOutbox == nil {
+			s.detectionOutbox = make(map[string]domain.AlertDetectionItem)
+		}
+		s.detectionOutbox[e.ID] = domain.AlertDetectionItem{SourceEventID: e.ID, CatalogVersion: detection.CatalogVersion}
+	}
+	if s.requests == nil {
+		s.requests = make(map[[2]string]string)
+	}
+	s.requests[key] = e.ID
+	return true, "", nil
 }
 
 type recordingCheckpointReceipt struct {

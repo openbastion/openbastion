@@ -649,6 +649,10 @@ message EmitEventRequest {
   // 16 clés max; clés a-z/0-9/_. (1-64 octets), valeurs UTF-8 sans contrôle
   // (1-256 octets); protégées par le hash v4 (ADR-0068).
   map<string, string> details = 7;
+  // Facultatif : 32 chiffres hexadécimaux minuscules, tirés au hasard par l'émetteur et gardés
+  // d'un essai à l'autre. Un même émetteur et un même identifiant n'écrivent qu'un événement ;
+  // avec un autre contenu : ALREADY_EXISTS (409). Compte pour un des 16 détails (ADR-0247).
+  string request_id = 8;
 }
 
 message EmitEventResponse {
@@ -658,6 +662,8 @@ message EmitEventResponse {
 ```
 
 Les détails sont des métadonnées bornées (clé `a-z`, chiffres, `_` et `.` ; valeur UTF-8 sans contrôle, 256 octets au plus ; 16 entrées). Ils sont persistés et archivés avec l'événement. Leur première émission fait passer la chaîne au hash v4 ; les événements suivants restent en v4, tandis que les anciens hashes v1 à v3 restent vérifiables. Pour ADR-0067, le Broker y place la référence `ticket`, jamais un secret.
+
+**Un événement renvoyé ne s'écrit qu'une fois (ADR-0247).** `POST /audit/v1/emit-event` accepte un `request_id` facultatif : 32 chiffres hexadécimaux minuscules, tirés au hasard par l'émetteur et gardés d'un essai à l'autre. Pour un émetteur (celui du certificat) et un identifiant déjà connus, l'Audit Service n'écrit rien et rend l'`event_id` déjà écrit, après avoir vérifié la signature de l'événement et son contenu ; aucune alerte ne part une deuxième fois. Le même identifiant avec un autre contenu, ou un événement absent de la base ou altéré, répond `409`, à ne pas réessayer ; un identifiant mal formé, `400`. L'identifiant est signé avec l'événement, dans le détail `request_id` : il compte pour un des 16 détails, et un émetteur ne peut pas fournir lui-même un détail de ce nom à côté. Sans identifiant, chaque envoi s'écrit. L'Audit Service annonce qu'il les connaît par l'en-tête `Openbastion-Request-Ids: 1` de `/healthz`, ouvert à tous les services. Aucun émetteur ne s'en sert encore : l'explorateur de fichiers du portail sera le premier.
 
 **Alertes poussées (ADR-0045).** Le contrat d'`EmitEvent` ne change pas. Après l'écriture, un événement dont le couple (action, émetteur du certificat) est une alerte déclarée — aujourd'hui `vault.rotation_overdue` et `vault.database_account_stuck` écrits par `password-vault`, `session.reevaluation_unavailable` écrit par `session-broker`, `auth.directory_resync_failed`, `auth.scim_token_expiring` et `auth.scim_departures_held` écrits par `authentication` et `audit.export_failing` écrit par l'Audit Service lui-même — est poussé par l'Audit Service vers `ALERT_NOTIFY_URL`, hors de la requête : la réponse n'attend pas le canal et n'en dit rien. Le même événement écrit par un autre émetteur est enregistré et n'est pas poussé. Le message sortant est décrit dans `docs/administration/notifications.md` ; ce n'est pas un contrat gRPC.
 
