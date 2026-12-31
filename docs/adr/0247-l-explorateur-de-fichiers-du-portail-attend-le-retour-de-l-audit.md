@@ -1,6 +1,6 @@
 # ADR-0247 — L'explorateur de fichiers du portail attend le retour de l'audit, et l'Audit Service reconnaît un événement renvoyé
 
-**Statut** `Proposé` · 31 décembre 2026
+**Statut** `Accepté` · proposé et accepté le 31 décembre 2026 par le propriétaire du projet (« Accepter ADR-0247 »), avec les trois propositions de fin de document
 
 **Contexte** — Dans un shell, un atelier de base de données ou un client `sftp`, une opération attend jusqu'à 30 secondes le retour de l'Audit Service (ADR-0245, ADR-0246). L'explorateur de fichiers du portail (ADR-0202) coupe encore sa session. Il écrit chaque début et chaque fin de transfert à deux endroits : d'abord **directement dans l'Audit Service**, en un seul essai, puis dans l'enregistrement de la session. Le premier ne reconnaît pas un événement renvoyé.
 
@@ -83,7 +83,7 @@ Il faut donc trois choses : attendre, reconnaître un renvoi, et abandonner au d
 - **Rouvrir la session toute seule après la coupure** : ouvrir une session est refusé pendant l'absence, et l'envoi en cours serait perdu quand même.
 - **Garder la règle d'aujourd'hui** : une mise à jour coupe les transferts en cours, et un fichier arrivé entier peut être dit « incomplet ».
 
-**À confirmer à l'acceptation**
+**Confirmé à l'acceptation**
 
 | Question | Proposition |
 |---|---|
