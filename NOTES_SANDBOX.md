@@ -9026,3 +9026,4 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : voir l'additif (b) d'ADR-0248.
 - **Limites** : après un redémarrage, la relecture attend la première vérification complète, environ 9 secondes par million d'événements ; la mémoire des preuves ne se purge pas.
 - **Non joué** : k3s ; des archives dans la mesure.
+- **Banc du chart corrigé au passage** : la CI de cette PR a échoué une fois parce que le laboratoire k3s rendait la main avant que le DNS du cluster (CoreDNS) existe (`lookup authentication: i/o timeout`, reproduit en retirant CoreDNS). Il l'attend désormais. Le défaut précédait la PR.
