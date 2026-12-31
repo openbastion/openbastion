@@ -38,7 +38,8 @@ type Outcome struct {
 	Code  string
 }
 
-// Recorder returns once the entry is stored, or with an error when it may not be.
+// Recorder returns once the entry is stored, or with an error when it may not be. It bounds how long it waits
+// for that (ADR-0245).
 type Recorder interface {
 	Record(ctx context.Context, entry Entry) error
 }
@@ -76,9 +77,14 @@ type Workbench struct {
 
 const (
 	// resultMemory is what one statement may hold: the values as read, then as written.
-	resultMemory  = 2 * workbench.MaxResponseBytes
-	recordTimeout = 8 * time.Second
-	writeTimeout  = 15 * time.Second
+	resultMemory = 2 * workbench.MaxResponseBytes
+	writeTimeout = 15 * time.Second
+
+	// How long an entry still has once its connection is over. A statement that waits will not run: a second
+	// is for the one that is being recorded, so that what follows it says so. An outcome says what the target
+	// did, and is worth more; the end of the session waits for it.
+	statementGrace = time.Second
+	outcomeGrace   = 8 * time.Second
 )
 
 // The codes of what was not sent to the target. None of it is recorded: nothing happened.
@@ -163,12 +169,13 @@ func (w *Workbench) Serve(ctx context.Context, stream Stream, conn engine.Connec
 	defer idle.Stop()
 	start := func(id, text string, timeout time.Duration) {
 		idle.Stop()
-		statementCtx, cancel := context.WithTimeout(loopCtx, timeout)
+		stopped, cancel := context.WithCancel(loopCtx)
 		current = &running{id: id, cancel: cancel}
-		go func() { finished <- w.statement(statementCtx, conn, sessionID, id, text) }()
+		go func() { finished <- w.statement(loopCtx, stopped, conn, sessionID, id, text, timeout) }()
 	}
 	// leave stops what runs, and waits for its outcome to be recorded.
 	leave := func(err error) error {
+		stop() // the connection is over: a statement that waits for its recording does not hold it
 		if current != nil {
 			current.cancel()
 			d := <-finished
@@ -241,8 +248,9 @@ func (w *Workbench) Serve(ctx context.Context, stream Stream, conn engine.Connec
 	}
 }
 
-// statement records text, runs it, records how it ended, and only then gives an answer.
-func (w *Workbench) statement(ctx context.Context, conn engine.Connection, sessionID, id, text string) done {
+// statement records text, runs it for timeout at most, records how it ended, and only then gives an answer.
+// stopped, of ctx, is done once the person gave it up: it is recorded all the same, and does not run.
+func (w *Workbench) statement(ctx, stopped context.Context, conn engine.Connection, sessionID, id, text string, timeout time.Duration) done {
 	answer := func(r *workbench.Result, release func()) done {
 		data, err := encode(r)
 		return done{data: data, transaction: conn.Transaction(), lost: conn.Lost(), release: release, err: err}
@@ -256,7 +264,7 @@ func (w *Workbench) statement(ctx context.Context, conn engine.Connection, sessi
 	if !recordable(text) {
 		return refused(codeNotText)
 	}
-	waitCtx, cancel := context.WithTimeout(ctx, w.Settings.MemoryWait)
+	waitCtx, cancel := context.WithTimeout(stopped, w.Settings.MemoryWait)
 	release, err := w.Memory.Acquire(waitCtx, resultMemory)
 	cancel()
 	if err != nil {
@@ -273,18 +281,29 @@ func (w *Workbench) statement(ctx context.Context, conn engine.Connection, sessi
 	if err := w.record(ctx, Entry{SessionID: sessionID, At: time.Now().UTC(), Number: number, Statement: text}); err != nil {
 		return done{release: release, err: err}
 	}
-	a := conn.Execute(ctx, text, engine.Limits{Rows: w.Settings.Rows, Bytes: workbench.MaxResultBytes, CellBytes: w.Settings.CellBytes})
+	runCtx, cancel := context.WithTimeout(stopped, timeout)
+	a := conn.Execute(runCtx, text, engine.Limits{Rows: w.Settings.Rows, Bytes: workbench.MaxResultBytes, CellBytes: w.Settings.CellBytes})
+	cancel()
 	if err := w.record(ctx, Entry{SessionID: sessionID, At: time.Now().UTC(), Number: number, Outcome: &Outcome{State: a.State, Took: a.Took, Rows: a.Affected, Code: a.Code}}); err != nil {
 		return done{release: release, err: err}
 	}
 	return answer(present(id, a, conn.Transaction()), release)
 }
 
-// record gives the recorder a time of its own: a session that ends still says how its statement did.
+// record waits for the recorder, and ctx is the connection: once it is over, an entry has the time of its
+// grace. A statement not recorded by then is why nothing ran, not why the connection ends.
 func (w *Workbench) record(ctx context.Context, entry Entry) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
+	grace := statementGrace
+	if entry.Outcome != nil {
+		grace = outcomeGrace
+	}
+	recordCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
-	if err := w.Recorder.Record(ctx, entry); err != nil {
+	defer context.AfterFunc(ctx, func() { time.AfterFunc(grace, cancel) })()
+	if err := w.Recorder.Record(recordCtx, entry); err != nil {
+		if cause := context.Cause(ctx); cause != nil && entry.Outcome == nil {
+			return cause
+		}
 		return fmt.Errorf("%w: %w", proxycore.ErrRecordingUnavailable, err)
 	}
 	return nil

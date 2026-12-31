@@ -39,11 +39,21 @@ type recorder struct {
 	mu      sync.Mutex
 	entries []Entry
 	fail    func(Entry) error
+	hold    chan struct{} // an entry waits until it is closed, or is given up
+	ending  bool          // hold is for an outcome only
 }
 
 func (r *recorder) Record(ctx context.Context, e Entry) error {
 	if ctx.Err() != nil { // as a request that never leaves
 		return ctx.Err()
+	}
+	if r.hold != nil && (!r.ending || e.Outcome != nil) {
+		r.add("waits")
+		select {
+		case <-r.hold:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 	if r.fail != nil {
 		if err := r.fail(e); err != nil {
@@ -73,6 +83,9 @@ type target struct {
 func (c *target) Execute(ctx context.Context, statement string, _ engine.Limits) engine.Answer {
 	if until, ok := ctx.Deadline(); ok {
 		c.left = time.Until(until)
+	}
+	if ctx.Err() != nil { // as every engine
+		return engine.Answer{State: engine.StateRefused, Code: engine.CodeNotSent}
 	}
 	c.add("run:" + statement)
 	switch statement {
@@ -411,5 +424,92 @@ func TestServe_TheTimeAskedIsWithinTheInstallations(t *testing.T) {
 func TestEncode_WritesOneByteForOne(t *testing.T) {
 	if got, err := encode("<&>"); err != nil || string(got) != `"<&>"` {
 		t.Fatalf("%s, %v", got, err)
+	}
+}
+
+// ADR-0245: a statement waits for its recording. The wait takes nothing of the time it is given to run.
+func TestServe_AStatementWaitsForItsRecording(t *testing.T) {
+	b := open(t, func(b *bench) {
+		b.recorder.hold = make(chan struct{})
+		b.work.Settings.Timeout = 200 * time.Millisecond
+	})
+	b.query("q1", "SELECT 1")
+	b.waitFor(t, "waits")
+	time.Sleep(300 * time.Millisecond)
+	if strings.Contains(b.String(), "run:") {
+		t.Fatalf("it ran before it was recorded: %s", b)
+	}
+	close(b.recorder.hold)
+	if r := b.result(t); r.State != engine.StateOK || b.target.left < 100*time.Millisecond {
+		t.Errorf("%+v, with %v left; %s", r, b.target.left, b)
+	}
+}
+
+// Stopped meanwhile, it never runs, the record says so, and the connection goes on.
+func TestServe_AStatementStoppedWhileItWaitsNeverRuns(t *testing.T) {
+	b := open(t, func(b *bench) { b.recorder.hold = make(chan struct{}) })
+	b.query("q1", "DELETE FROM t")
+	b.waitFor(t, "waits")
+	b.browser.in <- `{"type":"cancel","id":"q1"}`
+	b.query("q2", "SELECT 1") // read after the request to stop: that one has taken effect
+	if r := b.result(t); r.ID != "q2" || r.Code != codeBusy {
+		t.Fatalf("%+v", r)
+	}
+	close(b.recorder.hold)
+	if r := b.result(t); r.ID != "q1" || r.State != engine.StateRefused || r.Code != engine.CodeNotSent {
+		t.Fatalf("%+v", r)
+	}
+	b.query("q3", "SELECT 2")
+	if r := b.result(t); r.State != engine.StateOK || strings.Contains(b.String(), "run:DELETE") || !strings.Contains(b.String(), "statement:DELETE FROM t | waits | outcome:refused") {
+		t.Fatalf("%+v; %s", r, b)
+	}
+}
+
+// The session ends meanwhile: it does not wait for the recorder, nothing runs, and the reason is its own.
+func TestServe_ASessionThatEndsDoesNotWaitForTheRecorder(t *testing.T) {
+	for name, end := range map[string]func(*bench) error{
+		"revoked":          func(b *bench) error { b.cancel(proxycore.ErrSessionRevoked); return proxycore.ErrSessionRevoked },
+		"the browser left": func(b *bench) error { close(b.browser.in); return nil },
+	} {
+		b := open(t, func(b *bench) { b.recorder.hold = make(chan struct{}) })
+		b.query("q1", "DELETE FROM t")
+		b.waitFor(t, "waits")
+		started := time.Now()
+		want := end(b)
+		if err := b.end(t); !errors.Is(err, want) || time.Since(started) > 3*time.Second || strings.Contains(b.String(), "run:") {
+			t.Errorf("%s: %v after %v; %s", name, err, time.Since(started), b)
+		}
+	}
+}
+
+// What ran is worth more than what waits: how it ended still has a few seconds, and that it could not be
+// recorded is said, even of a session that ends for another reason.
+func TestServe_ASessionThatEndsWaitsForTheOutcomeOfWhatRan(t *testing.T) {
+	for name, recorded := range map[string]bool{"recorded late": true, "never recorded": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b := open(t, func(b *bench) {
+				b.recorder.hold, b.recorder.ending = make(chan struct{}), true
+				b.recorder.fail = func(e Entry) error {
+					if e.Outcome != nil && !recorded {
+						return errors.New("recorder down")
+					}
+					return nil
+				}
+			})
+			b.query("q1", "wait")
+			b.waitFor(t, "run:wait")
+			b.cancel(proxycore.ErrSessionRevoked)
+			b.waitFor(t, "waits")
+			time.Sleep(statementGrace + 500*time.Millisecond)
+			close(b.recorder.hold)
+			want := proxycore.ErrSessionRevoked
+			if !recorded {
+				want = proxycore.ErrRecordingUnavailable
+			}
+			if err := b.end(t); !errors.Is(err, want) || strings.Contains(b.String(), "outcome:cancelled") != recorded {
+				t.Errorf("%v; %s", err, b)
+			}
+		})
 	}
 }

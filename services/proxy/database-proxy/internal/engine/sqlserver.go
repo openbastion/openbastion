@@ -223,6 +223,8 @@ func describeSQLServer(statement, batch string, r *tdsclient.Result, err error) 
 		}
 	case errors.Is(err, tdsclient.ErrCancelled):
 		answer = Answer{State: StateCancelled}
+	case errors.Is(err, tdsclient.ErrStatement) && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)):
+		return Answer{State: StateRefused, Code: CodeNotSent}
 	case errors.Is(err, tdsclient.ErrStatement), errors.Is(err, tdsclient.ErrClosed):
 		return Answer{State: StateRefused, Code: codeStatementNotOK}
 	default:

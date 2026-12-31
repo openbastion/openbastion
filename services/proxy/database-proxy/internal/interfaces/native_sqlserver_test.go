@@ -601,6 +601,32 @@ func TestNativeSQLServer_AClientStopsWhatItRuns(t *testing.T) {
 	})
 }
 
+// Stopped while it waits for its recording, a text never reaches the target (ADR-0245).
+func TestNativeSQLServer_AClientStopsWhatWaitsForItsRecording(t *testing.T) {
+	eachSQLServer(t, func(t *testing.T, s *mssqltest.Server) {
+		r := newSQLServerRig(t, s, "read_write")
+		c := r.msOpen("s1")
+		for range 5 { // it is a race that is lost: once could be luck
+			waiting, release := r.heldRecorder()
+			c.say(1, 0, msText("INSERT INTO t VALUES (70)"))
+			waiting()
+			c.write(msStop)
+			time.Sleep(100 * time.Millisecond)
+			release()
+			if got := c.message(); !strings.HasSuffix(got, "\xfd\x02") {
+				t.Errorf("what waited: %q", got)
+			}
+			if got := c.message(); got != "\xfd\x20" || !strings.HasSuffix(r.entries(), "(70) | outcome refused") {
+				t.Errorf("the request to stop: %q; %s", got, r.entries())
+			}
+		}
+		if n := s.Shop(t, "SELECT COUNT(*) FROM t WHERE a = 70"); n != "0" {
+			t.Errorf("%s ran", n)
+		}
+		contains(t, "it goes on", c.batch("SELECT 'still here'"), "still here")
+	})
+}
+
 func TestNativeSQLServer_TheEndOfTheSessionOrOfTheClientStopsWhatRuns(t *testing.T) {
 	eachSQLServer(t, func(t *testing.T, s *mssqltest.Server) {
 		r := newSQLServerRig(t, s, "read_write")

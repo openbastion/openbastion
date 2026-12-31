@@ -428,7 +428,7 @@ func TestHelm_EveryFailureOfTheTableOnThreeNodes(t *testing.T) {
 		upgrade := func(more ...object) chan error {
 			done := make(chan error, 1)
 			go func() {
-				out, err := l.helm(t, "upgrade", l.values(2, append([]object{several, {"proxies": object{"drainSeconds": 21}}}, more...)...))
+				out, err := l.helm(t, "upgrade", l.values(2, append([]object{several, {"proxies": object{"drainSeconds": 45}}}, more...)...))
 				if err != nil {
 					err = fmt.Errorf("%w: %s", err, out)
 				}
@@ -454,13 +454,33 @@ func TestHelm_EveryFailureOfTheTableOnThreeNodes(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		// Every service. The Audit Service is alone: a command typed before each node reaches it again is refused
-		// and cuts its session, as in a crash. One at rest goes on.
+		// Every service. The Audit Service is alone: a command typed before each node reaches it again waits
+		// for it (ADR-0245). One session types each second, and one that rests goes on.
+		var typing []*shell
+		for range 12 {
+			_, _, sh := l.open(t, j)
+			typing = append(typing, sh)
+		}
 		shells, _ = onEach(t)
 		p := l.probe(j)
 		start := time.Now()
 		done = upgrade(object{"gateway": object{"service": object{"annotations": object{"x": "y"}}}, "nodeSelector": object{"kubernetes.io/os": "linux"}})
+		took := make([]time.Duration, len(typing))
+		var answered sync.WaitGroup
+		for i, sh := range typing {
+			answered.Go(func() {
+				time.Sleep(time.Duration(i) * time.Second)
+				typed := time.Now()
+				if err := sh.answersWithin("typed-during-the-update", 35*time.Second); err != nil {
+					t.Errorf("the session that typed %d s after the start: %v", i, err)
+				}
+				took[i] = time.Since(typed).Round(100 * time.Millisecond)
+			})
+		}
 		l.kube(t, "rollout", "status", "statefulset/audit-service", "--timeout=60s")
+		answered.Wait()
+		t.Logf("each second, a command waited %v", took)
+		report("an update of every service: the longest wait of a command", slices.Max(took), nil)
 		for instance, sh := range shells {
 			select {
 			case <-sh.closed:
@@ -474,7 +494,7 @@ func TestHelm_EveryFailureOfTheTableOnThreeNodes(t *testing.T) {
 		if err := <-done; err != nil {
 			t.Fatal(err)
 		}
-		report("an update of every service, 20 s of drain", time.Since(start), nil)
+		report("an update of every service, 45 s of drain", time.Since(start), nil)
 		longest, failures := p.steady(t, 25, 2*time.Minute)
 		report("an update of every service: no new session", longest, failures)
 		l.verifyChain(t)

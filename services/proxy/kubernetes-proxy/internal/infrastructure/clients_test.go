@@ -134,7 +134,9 @@ func TestRecorder_WaitsForARecorderThatKnowsRequestIDs(t *testing.T) {
 			panic(http.ErrAbortHandler)
 		}))
 		c := &RecorderClient{BaseURL: p.URL, Client: &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}, Wait: 20 * time.Second}
-		_ = c.Ready(context.Background())
+		if !tc.asked {
+			_ = c.Ready(context.Background())
+		}
 		began = true
 		_, err := c.RecordPatiently(context.Background(), entries)
 		p.Close()

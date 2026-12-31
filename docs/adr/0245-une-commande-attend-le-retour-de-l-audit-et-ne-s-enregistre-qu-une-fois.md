@@ -101,3 +101,14 @@ Réessayer plus longtemps sans rien d'autre remplirait l'enregistrement de comma
 - Sans politique de commande, Ctrl-C part aussi vers la cible, pour effacer le début de la ligne.
 - Fermer son terminal abandonne la ligne. La seule fin de l'entrée ne le fait pas : `echo id | ssh …` attend sa réponse.
 - Tous ces choix sont renversables.
+
+**Mise en œuvre de (c), 31 décembre 2026**
+
+- Fait : une requête de base de données attend 30 secondes au plus que sa ligne soit enregistrée, dans l'atelier et avec un client natif, pour les cinq moteurs. Son issue attend autant avant que le résultat soit montré. ADR-0245 est complet.
+- **Arrêtée pendant l'attente, la requête ne part jamais.** « Arrêter » dans l'atelier, une demande d'annulation de PostgreSQL ou de SQL Server suffisent. La réponse ne vient qu'au retour de l'enregistrement, avec l'issue « non envoyée », et la session continue. Précise le point 7.
+- Un client MySQL, Redis ou MongoDB ne peut renoncer qu'en se déconnectant : chez eux, arrêter passe par une autre commande, qui serait elle aussi enregistrée.
+- **La session qui se termine n'attend pas** : la requête est abandonnée en une seconde. L'issue de ce qui a tourné garde huit secondes, comme avant.
+- L'attente ne compte pas dans le temps accordé à la requête.
+- **Pas d'avis après 2 secondes** : l'atelier affiche déjà depuis quand la requête est en cours et le bouton « Arrêter ». Une page ouverte avant la mise à jour ne connaîtrait pas ce nouveau message et fermerait sa connexion.
+- Tous ces choix sont renversables.
+- Rejoué sur un k3s à trois nœuds, une commande de shell tapée chaque seconde pendant une mise à jour de tous les services : aucune des douze sessions n'est coupée, l'attente la plus longue est de 8,7 secondes.

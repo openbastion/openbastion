@@ -370,6 +370,9 @@ func (n *nativeSQLServer) recorded(ctx context.Context, kind byte, text string, 
 	answer, _, late, err := n.through(ctx, n.sessionID, text, func(ctx context.Context) (answer engine.Answer, _ []byte) {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
+		if n.asking.Err() != nil { // while it was being recorded: AfterFunc would say it too late
+			cancel()
+		}
 		defer context.AfterFunc(n.asking, cancel)()
 		answer, reply = n.target.Run(ctx, q, as)
 		return answer, nil

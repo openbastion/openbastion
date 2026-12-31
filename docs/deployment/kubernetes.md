@@ -109,7 +109,7 @@ helm upgrade openbastion deploy/helm/openbastion -n acme -f acme.yaml --wait --t
 
 Sauvegardez d'abord ([mises à jour](upgrades.md)). Un proxy qui part refuse les nouvelles sessions et laisse finir les ouvertes pendant `proxies.drainSeconds`, 300 par défaut. Prévoyez ce temps **par instance** dans `--timeout`. Pendant ce délai, une nouvelle session attribuée à ce proxy est refusée ; redemandez-en une. Un shell ou un écran resté ouvert au-delà est coupé, et le motif est dit à la personne.
 
-**Faites-la à une heure calme.** Elle redémarre aussi l'Audit Service, qui est seul. Une commande tapée dans un shell pendant ce temps attend son retour, 30 secondes au plus, puis s'exécute (ADR-0245). Une requête vers une base de données ou un transfert de fichiers coupe encore sa session : environ cinq secondes mesurées, et jusqu'à ce que chaque nœud le joigne de nouveau. Une session au repos continue.
+**Faites-la à une heure calme.** Elle redémarre aussi l'Audit Service, qui est seul. Une commande tapée dans un shell ou une requête vers une base de données attend son retour, 30 secondes au plus, puis s'exécute (ADR-0245) : 8,7 secondes au plus dans l'essai. Un transfert de fichiers coupe encore sa session. Une session au repos continue.
 
 ## 7. Ce que fait chaque panne
 
@@ -120,11 +120,11 @@ Mesuré le 30 décembre 2026 sur un k3s à trois nœuds, tous sur une même mach
 | Un exemplaire de `api-gateway` s'arrête net | Celles du navigateur qu'il relayait se ferment ; les autres continuent | Refusées 0,3 s au plus |
 | … de `authentication`, `authorization`, `session-broker`, `password-vault`, `command-recorder` | Continuent | Refusées 0,2 à 0,5 s au plus |
 | … d'un proxy SSH | **Les siennes sont coupées**, celles de l'autre continuent | Refusées 0,6 s ; les terminaisons de la famille reviennent en 0,8 s. Une session confiée à l'instance qui redémarre n'ouvre son port qu'après 3 à 7 s : le client `ssh` réessaie |
-| `audit-service` s'arrête net | Continuent **au repos** ; une commande de shell attend son retour, 5,7 s mesurées le 31 décembre 2026 (ADR-0245) ; une requête de base ou un transfert de fichiers coupe sa session | Refusées 6,8 s |
+| `audit-service` s'arrête net | Continuent **au repos** ; une commande de shell attend son retour, 5,7 s mesurées le 31 décembre 2026, une requête de base aussi (ADR-0245) ; un transfert de fichiers coupe sa session | Refusées 6,8 s |
 | PostgreSQL absent | Non rejoué : une commande que personne n'enregistre n'est pas exécutée (ADR-0008) | Refusées jusqu'à son retour, plus 0,7 s |
 | Redis absent | Non rejoué : les terminaux du navigateur se ferment (ADR-0215) | SSH natif s'ouvre ; écrans et ateliers refusés jusqu'à son retour, plus 0,8 s |
 | Stockage objet absent | Non rejoué : un écran qui ne s'enregistre plus est coupé | SSH s'ouvre ; écrans refusés jusqu'à son retour, plus 29,6 s, dues surtout au redémarrage du SeaweedFS de l'essai |
-| Mise à jour de tous les services | **Continuent au repos** pendant `drainSeconds` ; une commande de shell tapée pendant le redémarrage de l'Audit Service attend ; une requête de base ou un transfert de fichiers coupe sa session | Trou le plus long : 7,8 s, avec 20 s d'attente |
+| Mise à jour de tous les services | **Continuent** pendant `drainSeconds` ; une commande de shell attend le retour de l'Audit Service, 8,7 s au plus (12 sessions, une commande chaque seconde), une requête de base aussi ; un transfert de fichiers coupe sa session | Trou le plus long : 8,6 s, avec 45 s d'attente (31 décembre 2026) |
 | Un nœud vidé (`kubectl drain`) qui portait l'Audit Service | Même arrêt progressif, non rejoué avec des sessions ouvertes | Trou le plus long : 5,9 s |
 | Un nœud perdu, avec l'Audit Service | Celles du nœud sont perdues ; ailleurs, elles continuent au repos | **Aucune, jusqu'à ce qu'une personne agisse** (§8) |
 

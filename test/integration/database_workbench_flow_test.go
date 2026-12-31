@@ -103,7 +103,7 @@ func (w *workbenchTab) send(message map[string]any) {
 
 func (w *workbenchTab) read() map[string]any {
 	w.t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second) // a statement waits 30 for its recording
 	defer cancel()
 	_, data, err := w.conn.Read(ctx)
 	if err != nil {
@@ -141,8 +141,9 @@ type workbenchRig struct {
 	ask                                                  map[string]any
 	session                                              func(account string) string
 	audit, authorization, vault, recorder, proxy, broker *mtlsProc
-	startRecorder                                        func() *mtlsProc
-	native, nativeRedis, nativeMySQL, nativeMongoDB      string // where native clients connect
+	startRecorder, startAudit                            func() *mtlsProc
+	toAudit, toRecorder                                  *tcpGate // of the recorder, and of the proxy
+	native, nativeRedis, nativeMySQL, nativeMongoDB      string   // where native clients connect
 	nativeSQLServer                                      string
 	nativeAuthority                                      string // the file of the authority they check
 }
@@ -186,8 +187,13 @@ func startWorkbenchRig(t *testing.T, base int, adminUI, portal string, others ..
 
 	truncateAuditEvents(t, db)
 	t.Cleanup(func() { truncateAuditEvents(t, db) })
-	audit := startMTLSService(t, root, bin("./services/recording-audit/audit-service/cmd/audit-service", "audit"), port(1), p, mtls.AuditService,
-		"DATABASE_URL="+dsn, "AUDIT_CHAIN_KEY_HEX="+testKMSKeyHex(t), "AUDIT_ANCHOR_FILE="+t.TempDir()+"/anchors.jsonl")
+	auditBin := bin("./services/recording-audit/audit-service/cmd/audit-service", "audit")
+	auditKey, anchors := testKMSKeyHex(t), t.TempDir()+"/anchors.jsonl"
+	startAudit := func() *mtlsProc {
+		return startMTLSService(t, root, auditBin, port(1), p, mtls.AuditService, "DATABASE_URL="+dsn, "AUDIT_CHAIN_KEY_HEX="+auditKey, "AUDIT_ANCHOR_FILE="+anchors)
+	}
+	audit := startAudit()
+	toAudit, toRecorder := startGate(t, at(1)), startGate(t, at(5))
 	authorization := startMTLSService(t, root, bin("./services/access/authorization/cmd/authorization", "authorization"), port(2), p, mtls.Authorization,
 		"DATABASE_URL="+dsn, "AUDIT_URL="+at(1), "AUTHENTICATION_URL="+at(3))
 	startMTLSService(t, root, bin("./services/access/authentication/cmd/authentication", "authentication"), port(3), p, mtls.Authentication,
@@ -199,7 +205,7 @@ func startWorkbenchRig(t *testing.T, base int, adminUI, portal string, others ..
 	recorderKey := testKMSKeyHex(t)
 	startRecorder := func() *mtlsProc {
 		return startMTLSService(t, root, recorderBin, port(5), p, mtls.CommandRecorder,
-			"DATABASE_URL="+dsn, "KMS_KEY_HEX="+recorderKey, "AUTHORIZATION_URL="+at(2), "AUDIT_URL="+at(1))
+			"DATABASE_URL="+dsn, "KMS_KEY_HEX="+recorderKey, "AUTHORIZATION_URL="+at(2), "AUDIT_URL="+toAudit.url)
 	}
 	recorder := startRecorder()
 	// The certificate of the native listener is one that people's software checks: not the internal one.
@@ -214,7 +220,7 @@ func startWorkbenchRig(t *testing.T, base int, adminUI, portal string, others ..
 		}
 	}
 	proxy := host.start(t, bin("./services/proxy/database-proxy/cmd/database-proxy", "database-proxy"), mtls.DatabaseProxy,
-		"VAULT_URL="+at(4), "AUDIT_URL="+at(1), "COMMAND_RECORDER_URL="+at(5), "DATABASE_ENGINES=postgresql,mysql,redis,mongodb,sqlserver", "PROXY_DRAIN_SECONDS=600",
+		"VAULT_URL="+at(4), "AUDIT_URL="+at(1), "COMMAND_RECORDER_URL="+toRecorder.url, "DATABASE_ENGINES=postgresql,mysql,redis,mongodb,sqlserver", "PROXY_DRAIN_SECONDS=600",
 		"TARGET_TLS_ROOTS_FILE="+authority, "TARGET_ALLOWED_CIDRS=127.0.0.0/8",
 		"DATABASE_NATIVE_LISTEN=postgresql=127.0.0.1:"+port(7)+",mysql=127.0.0.1:"+port(10)+",redis=127.0.0.1:"+port(6)+",mongodb=127.0.0.1:"+port(11)+",sqlserver=127.0.0.1:"+port(12),
 		"DATABASE_NATIVE_PUBLIC_ENDPOINT=postgresql="+pgtest.ServerName+":"+port(7)+",mysql="+pgtest.ServerName+":"+port(10)+",redis="+pgtest.ServerName+":"+port(6)+",mongodb="+pgtest.ServerName+":"+port(11)+",sqlserver="+pgtest.ServerName+":"+port(12),
@@ -255,7 +261,7 @@ func startWorkbenchRig(t *testing.T, base int, adminUI, portal string, others ..
 		return jsonField(t, gateway.must(alice, http.MethodPost, "/sessions", ask, http.StatusCreated), "id")
 	}
 	return &workbenchRig{db: db, target: target, gateway: gateway, admin: admin, alice: alice, auditor: auditor, run: run, good: good, stranger: stranger, ask: ask, session: session,
-		audit: audit, authorization: authorization, vault: vault, recorder: recorder, proxy: proxy, broker: broker, startRecorder: startRecorder,
+		audit: audit, authorization: authorization, vault: vault, recorder: recorder, proxy: proxy, broker: broker, startRecorder: startRecorder, startAudit: startAudit, toAudit: toAudit, toRecorder: toRecorder,
 		native: "127.0.0.1:" + port(7), nativeRedis: "127.0.0.1:" + port(6), nativeMySQL: "127.0.0.1:" + port(10), nativeMongoDB: "127.0.0.1:" + port(11), nativeSQLServer: "127.0.0.1:" + port(12), nativeAuthority: filepath.Join(files, "native-ca.pem")}
 }
 
