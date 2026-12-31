@@ -33,6 +33,9 @@ type Store interface {
 	// DeleteThrough removes the events from the first one through lastID, in one transaction,
 	// and only if they are exactly `expected` events — otherwise nothing (ADR-0032).
 	DeleteThrough(ctx context.Context, lastID string, expected int) error
+	// ChainReader reads the chain as it is now; Snapshot, as it was at one instant (ADR-0248).
+	domain.ChainReader
+	Snapshot(ctx context.Context, read func(domain.ChainReader) error) error
 }
 
 // DetectionAppender atomically appends a source event and its detection outbox reference.
@@ -63,6 +66,9 @@ type AuditService struct {
 	// what an anchor names, rather than what the store says at the time of the anchor.
 	tip *domain.Event
 
+	// watch lets a line be recorded without the whole chain being verified again (ADR-0248).
+	watch *chainWatch
+
 	// remote publishes signed heads of the chain off this host (ADR-0230); nil = none.
 	remote *remotePoints
 
@@ -85,7 +91,7 @@ type AuditService struct {
 }
 
 func NewAuditService(store Store) *AuditService {
-	return &AuditService{store: store, keys: RandomChainKeys(), now: time.Now}
+	return &AuditService{store: store, keys: RandomChainKeys(), now: time.Now, watch: newChainWatch()}
 }
 
 // WithChainKeys sets the keys of the chain (ADR-0027).
@@ -323,10 +329,25 @@ func (s *AuditService) verifiedRetained(ctx context.Context) (*verifiedRetainedC
 	if err := s.verifyEvents(events, start.LastHash, start.LastVersion); err != nil {
 		return nil, err
 	}
-	if err := s.checkpointsAgree(events, checkpoints); err != nil {
+	position := make(map[string]int, len(events))
+	for i, e := range events {
+		position[e.ID] = i
+	}
+	if err := s.checkpointsAgree(checkpoints, func(id string) ([]byte, error) {
+		if at, there := position[id]; there {
+			return events[at].Hash, nil
+		}
+		return nil, nil
+	}); err != nil {
 		return nil, err
 	}
-	if err := s.verifyAnchors(ctx, events, anchors, start.AnchorsCovered); err != nil {
+	if err := s.verifyAnchors(anchors, start.AnchorsCovered, func(id string) (int, []byte, bool) {
+		at, there := position[id]
+		if !there {
+			return 0, nil, false
+		}
+		return at, events[at].Hash, true
+	}); err != nil {
 		return nil, err
 	}
 	return &verifiedRetainedChain{events: events, anchors: anchors, checkpoints: checkpoints}, nil
@@ -359,50 +380,62 @@ func (s *AuditService) verifiedHistory(ctx context.Context) (all []*domain.Event
 // verifyEvents checks event hashes, key ownership, version monotonicity and prev_hash linkage
 // starting from a previously verified checkpoint.
 func (s *AuditService) verifyEvents(events []*domain.Event, previousHash []byte, previousVersion int) error {
-	prevHash := previousHash
-	version := domain.HashV1
-	if previousVersion > version {
-		version = previousVersion
+	walk := chainWalk{previous: previousHash, version: previousVersion}
+	for _, e := range events {
+		if err := s.verifyNext(&walk, e); err != nil {
+			return err
+		}
 	}
-	for i, e := range events {
-		if e.HashVersion < domain.HashV1 || e.HashVersion > domain.HashV4 {
-			return fmt.Errorf("event %d (%s): unknown hash version %d — tampered", i, e.ID, e.HashVersion)
+	return nil
+}
+
+// chainWalk is how far a read of the chain has been verified: the zero value is before its first event.
+type chainWalk struct {
+	previous []byte
+	version  int
+	count    int
+}
+
+// verifyNext verifies the event that follows walk.
+func (s *AuditService) verifyNext(walk *chainWalk, e *domain.Event) error {
+	i := walk.count
+	if e.HashVersion < domain.HashV1 || e.HashVersion > domain.HashV4 {
+		return fmt.Errorf("event %d (%s): unknown hash version %d — tampered", i, e.ID, e.HashVersion)
+	}
+	if e.HashVersion < walk.version {
+		return fmt.Errorf("event %d (%s): hash version %d after version %d — tampered", i, e.ID, e.HashVersion, walk.version)
+	}
+	var want []byte
+	if e.HashVersion == domain.HashV3 || e.HashVersion == domain.HashV4 {
+		key, held := s.keys.keys[e.KeyID]
+		if !held {
+			return fmt.Errorf("event %d (%s): signed with chain key %q, which this service does not hold — it cannot vouch for it", i, e.ID, e.KeyID)
 		}
-		if e.HashVersion < version {
-			return fmt.Errorf("event %d (%s): hash version %d after version %d — tampered", i, e.ID, e.HashVersion, version)
-		}
-		version = e.HashVersion
-		var want []byte
-		if e.HashVersion == domain.HashV3 || e.HashVersion == domain.HashV4 {
-			key, held := s.keys.keys[e.KeyID]
-			if !held {
-				return fmt.Errorf("event %d (%s): signed with chain key %q, which this service does not hold — it cannot vouch for it", i, e.ID, e.KeyID)
+		if e.HashVersion == domain.HashV4 {
+			if err := validateDetails(e.Details); err != nil {
+				return fmt.Errorf("event %d (%s): details are invalid — tampered", i, e.ID)
 			}
-			if e.HashVersion == domain.HashV4 {
-				if err := validateDetails(e.Details); err != nil {
-					return fmt.Errorf("event %d (%s): details are invalid — tampered", i, e.ID)
-				}
-				want = computeHashV4(key, e)
-			} else {
-				if len(e.Details) != 0 {
-					return fmt.Errorf("event %d (%s): details in a version 3 event — tampered", i, e.ID)
-				}
-				want = computeHashV3(key, e)
-			}
+			want = computeHashV4(key, e)
 		} else {
-			if e.Emitter != "" || e.KeyID != "" || len(e.Details) != 0 {
-				return fmt.Errorf("event %d (%s): an emitter or a key in a version %d event, which covers neither — tampered", i, e.ID, e.HashVersion)
+			if len(e.Details) != 0 {
+				return fmt.Errorf("event %d (%s): details in a version 3 event — tampered", i, e.ID)
 			}
-			want = computeHash(e)
+			want = computeHashV3(key, e)
 		}
-		if !hmac.Equal(want, e.Hash) || len(want) == 0 {
-			return fmt.Errorf("event %d (%s): hash does not match its own fields — tampered", i, e.ID)
+	} else {
+		if e.Emitter != "" || e.KeyID != "" || len(e.Details) != 0 {
+			return fmt.Errorf("event %d (%s): an emitter or a key in a version %d event, which covers neither — tampered", i, e.ID, e.HashVersion)
 		}
-		if !hmac.Equal(e.PrevHash, prevHash) {
-			return fmt.Errorf("event %d (%s): prev_hash does not match the preceding event — chain broken", i, e.ID)
-		}
-		prevHash = e.Hash
+		want = computeHash(e)
 	}
+	if !hmac.Equal(want, e.Hash) || len(want) == 0 {
+		return fmt.Errorf("event %d (%s): hash does not match its own fields — tampered", i, e.ID)
+	}
+	if !hmac.Equal(e.PrevHash, walk.previous) {
+		return fmt.Errorf("event %d (%s): prev_hash does not match the preceding event — chain broken", i, e.ID)
+	}
+	walk.previous, walk.version = e.Hash, e.HashVersion
+	walk.count++
 	return nil
 }
 

@@ -108,7 +108,7 @@ func TestAuditCheckpointIsNotAcknowledgedOnCorruptAuditHistory(t *testing.T) {
 		t.Fatalf("checkpoint on corrupt audit chain: %v", err)
 	}
 	after, err := store.All(context.Background())
-	if err != nil || len(after) != 1 {
-		t.Fatalf("corrupt history received a checkpoint event: count=%d err=%v", len(after), err)
+	if err != nil || len(after) != 2 || after[1].Action != application.ActionChainUnverified {
+		t.Fatalf("corrupt history received something else than the alert: count=%d err=%v", len(after), err)
 	}
 }

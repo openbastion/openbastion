@@ -301,6 +301,9 @@ func TestVerifyChain_TheStartCutWithoutACheckpointIsFound(t *testing.T) {
 		if err := svc.VerifyChain(ctx); err == nil || !strings.Contains(err.Error(), "start of the chain was cut") {
 			t.Fatalf("got %v, want the cut start found", err)
 		}
+		if err := svc.checkWholeChain(ctx); err == nil || !strings.Contains(err.Error(), "start of the chain was cut") {
+			t.Fatalf("got %v, want the cut start found", err)
+		}
 	})
 	t.Run("past the last checkpoint", func(t *testing.T) {
 		svc, store, _, _, _ := archivingService(t)
@@ -309,6 +312,9 @@ func TestVerifyChain_TheStartCutWithoutACheckpointIsFound(t *testing.T) {
 		}
 		_ = store.InMemoryStore.DeleteThrough(ctx, firstID(t, store), 1)
 		if err := svc.VerifyChain(ctx); err == nil || !strings.Contains(err.Error(), "start of the chain was cut") {
+			t.Fatalf("got %v, want the cut start found", err)
+		}
+		if err := svc.checkWholeChain(ctx); err == nil || !strings.Contains(err.Error(), "start of the chain was cut") {
 			t.Fatalf("got %v, want the cut start found", err)
 		}
 	})

@@ -341,6 +341,7 @@ func TestSignedArchives_WhoWritesTheDatabaseAndTheAnchorsIsStillFound(t *testing
 			a.attack(t, c)
 			for i := 0; i < 2; i++ {
 				mustRefuse(t, "verify-chain", c.svc.VerifyChain(ctx), domain.ErrRemotePointsDisagree, a.want)
+				mustRefuse(t, "the full check", c.svc.checkWholeChain(ctx), domain.ErrRemotePointsDisagree, a.want)
 				_, err := c.svc.PublishRemotePoint(ctx)
 				mustRefuse(t, "publishing", err, domain.ErrRemotePointsDisagree, a.want)
 				c.restart(t, true)
@@ -358,6 +359,7 @@ func TestSignedArchives_WhoWritesTheDatabaseAndTheAnchorsIsStillFound(t *testing
 		}
 		drop(t, c, 2)
 		mustRefuse(t, "verify-chain", c.svc.VerifyChain(ctx), domain.ErrRemotePointsDisagree, "not in the chain")
+		mustRefuse(t, "the full check", c.svc.checkWholeChain(ctx), domain.ErrRemotePointsDisagree, "not in the chain")
 	})
 
 	t.Run("an event rewritten before it was archived again", func(t *testing.T) {
@@ -375,6 +377,9 @@ func TestSignedArchives_WhoWritesTheDatabaseAndTheAnchorsIsStillFound(t *testing
 		}
 		c.sink.list, c.arch.files = nil, map[string][]byte{}
 		mustRefuse(t, "verify-chain", c.svc.VerifyChain(ctx), domain.ErrRemotePointsDisagree, "was rewritten")
+		if c.svc.checkWholeChain(ctx) == nil { // it reads the events before the points
+			t.Error("the full check verified a chain that was rewritten")
+		}
 		_, err := c.svc.ArchiveDue(ctx)
 		mustRefuse(t, "archiving", err, domain.ErrArchiveRefused, "was rewritten")
 		if len(c.left(t)) != 7 || c.points.copies != 1 {

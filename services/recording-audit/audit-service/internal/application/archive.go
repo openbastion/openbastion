@@ -263,9 +263,13 @@ func (s *AuditService) startOfChain(events []*domain.Event, checkpoints []domain
 
 // checkpointsAgree: an archived event that is still in the database (not yet deleted) is the
 // one its checkpoint names.
-func (s *AuditService) checkpointsAgree(events []*domain.Event, checkpoints []domain.Checkpoint) error {
+func (s *AuditService) checkpointsAgree(checkpoints []domain.Checkpoint, hashOf func(id string) ([]byte, error)) error {
 	for i, c := range checkpoints {
-		if at := indexOf(events, c.LastID); at >= 0 && !hmac.Equal(events[at].Hash, c.LastHash) {
+		hash, err := hashOf(c.LastID)
+		if err != nil {
+			return err
+		}
+		if hash != nil && !hmac.Equal(hash, c.LastHash) {
 			return fmt.Errorf("checkpoint %d (%s): event %s does not have the hash it was archived with — the chain was rewritten", i, c.Archive, c.LastID)
 		}
 	}
@@ -277,22 +281,33 @@ func (s *AuditService) checkpointsAgree(events []*domain.Event, checkpoints []do
 // chain, key ownership, month, and the anchors it covers. It is read-only: neither archives nor
 // checkpoints are repaired or rewritten.
 func (s *AuditService) readVerifiedArchives(ctx context.Context, checkpoints []domain.Checkpoint, anchors []domain.Anchor) ([]*domain.Event, int, error) {
+	var archivedEvents []*domain.Event
+	err := s.eachVerifiedArchive(ctx, checkpoints, anchors, func(events []*domain.Event) {
+		archivedEvents = append(archivedEvents, events...)
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	return archivedEvents, len(archivedEvents), nil
+}
+
+// eachVerifiedArchive visits the events of every archive, one archive in memory at a time.
+func (s *AuditService) eachVerifiedArchive(ctx context.Context, checkpoints []domain.Checkpoint, anchors []domain.Anchor, visit func([]*domain.Event)) error {
 	if len(checkpoints) == 0 {
-		return nil, 0, nil
+		return nil
 	}
 	if s.archive == nil || s.archive.to == nil {
-		return nil, 0, refused("%d archived checkpoint(s) exist but no archive reader is configured", len(checkpoints))
+		return refused("%d archived checkpoint(s) exist but no archive reader is configured", len(checkpoints))
 	}
 	if _, err := s.startOfChain(nil, checkpoints); err != nil {
-		return nil, 0, refused("archive checkpoints cannot be verified: %v", err)
+		return refused("archive checkpoints cannot be verified: %v", err)
 	}
-	var archivedEvents []*domain.Event
 	for i := range checkpoints {
 		events, err := s.verifyArchive(ctx, s.archive.to, checkpoints, i, anchors)
 		if err != nil {
-			return nil, 0, err
+			return err
 		}
-		archivedEvents = append(archivedEvents, events...)
+		visit(events)
 	}
-	return archivedEvents, len(archivedEvents), nil
+	return nil
 }

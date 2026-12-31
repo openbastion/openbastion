@@ -36,6 +36,7 @@ Réponse HTTP 200 :
 - Même `operation_id`, digest différent : HTTP 409, sans mutation.
 - Validation invalide : HTTP 400, sans mutation.
 - Audit Service ou stockage indisponible : HTTP 503, sans acquittement.
+- La chaîne d'audit ne se vérifie plus, ou n'a pas pu être vérifiée depuis trop longtemps (ADR-0248) : HTTP 503, sans acquittement. L'enregistrement s'arrête et une alerte part.
 - Identité mTLS absente ou incorrecte : refus par la couche transport ; aucun émetteur fourni dans le JSON n'est accepté.
 
 Le digest SHA-256 couvre la version, le type d'enregistrement, l'identifiant d'opération, la session, la séquence terminale et la tête, chacun encadré par sa longueur. L'association `operation_id → payload_digest, audit_event_id` est persistée atomiquement avec l'événement signé. Lors d'un retry, l'association n'est pas considérée comme une racine de confiance : l'Audit Service retrouve et vérifie l'événement signé correspondant avant de retourner son identifiant.

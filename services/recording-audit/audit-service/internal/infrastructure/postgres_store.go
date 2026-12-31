@@ -239,6 +239,68 @@ func hashOf(ctx context.Context, q interface {
 	return hash, err
 }
 
+func unavailable(err error) error {
+	return fmt.Errorf("%w: %w", domain.ErrAuditStoreUnavailable, err)
+}
+
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// chainReader is domain.ChainReader, on the database or within one transaction.
+type chainReader struct{ q querier }
+
+func (r chainReader) HashOf(ctx context.Context, id string) ([]byte, error) {
+	hash, err := hashOf(ctx, r.q, id)
+	if err != nil {
+		return nil, unavailable(err)
+	}
+	return hash, nil
+}
+
+func (r chainReader) EventsFrom(ctx context.Context, id string, visit func(*domain.Event) error) error {
+	from, args := "", []any(nil)
+	if id != "" {
+		from, args = `WHERE seq >= (SELECT seq FROM audit_events WHERE id = $1)`, []any{id}
+	}
+	rows, err := r.q.QueryContext(ctx, `
+		SELECT id, ts, actor_id, action, resource_type, resource_id, details, success, prev_hash, hash, hash_version, emitter, chain_key_id
+		FROM audit_events `+from+` ORDER BY seq ASC`, args...)
+	if err != nil {
+		return unavailable(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		e, err := scanEvent(rows)
+		if err != nil {
+			return fmt.Errorf("an event of the chain cannot be decoded: %w", err)
+		}
+		if err := visit(e); err != nil {
+			return err
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return unavailable(err)
+	}
+	return nil
+}
+
+// EventsFrom is domain.ChainReader.EventsFrom.
+func (s *PostgresStore) EventsFrom(ctx context.Context, id string, visit func(*domain.Event) error) error {
+	return chainReader{s.db}.EventsFrom(ctx, id, visit)
+}
+
+// Snapshot is application.Store.Snapshot: one read-only transaction, which blocks no writer.
+func (s *PostgresStore) Snapshot(ctx context.Context, read func(domain.ChainReader) error) error {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return unavailable(err)
+	}
+	defer tx.Rollback()
+	return read(chainReader{tx})
+}
+
 // EventReader reads the hashes of the chain in one read-only transaction, for the offline verifier
 // (ADR-0230): it applies no migration, and a role that only has SELECT on audit_events is enough.
 type EventReader struct {
