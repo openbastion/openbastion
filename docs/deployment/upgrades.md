@@ -12,7 +12,9 @@
 ## ADR-0249 — une lecture de l'audit ne vérifie plus que ce qu'elle sert
 
 - Rien à faire : pas de migration, pas de réglage.
-- **Après le démarrage, le journal et « Mon activité » attendent la première vérification complète**, environ 8 secondes par million d'événements. Au-delà de 30 secondes, la Gateway répond une erreur : réessayez.
+- `scanned_events` et `archived_events` comptent les événements lus pour la réponse, et non plus toute l'histoire. Un script qui s'en sert pour compter les événements d'audit doit changer.
+- Prévoyez environ 12 Mio de mémoire de plus pour l'Audit Service par 100 000 injections, archivées comprises.
+- **Après le démarrage, le journal, « Mon activité », le relevé et la liste des injections attendent la première vérification complète**, environ 8 secondes par million d'événements. Au-delà de 30 secondes, la Gateway répond une erreur : réessayez.
 
 ## ADR-0248 — une ligne enregistrée ne revérifie plus toute la chaîne d'audit
 

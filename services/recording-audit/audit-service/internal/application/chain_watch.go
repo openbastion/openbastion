@@ -208,7 +208,7 @@ func (s *AuditService) reportUnverified(ctx context.Context) {
 	w.mu.Unlock()
 }
 
-// checkWholeChain verifies all that verifiedHistory does, event by event and without the lock of the
+// checkWholeChain verifies the chain and every archive, event by event and without the lock of the
 // chain, and that the event verified last is still there. The mark then moves to the end of the chain.
 func (s *AuditService) checkWholeChain(ctx context.Context) error {
 	for attempt := 1; ; attempt++ {
@@ -226,7 +226,7 @@ func (s *AuditService) readWholeChain(ctx context.Context) error {
 	collect := s.watch.heads == nil
 	s.mu.Unlock()
 	heads, archived, index := recordingHeads{}, recordingHeads{}, &chainIndex{}
-	first := ""
+	first, since := "", false
 
 	markThere := before == nil || before.id == ""
 	read, err := s.readRetained(ctx, func(e *domain.Event) {
@@ -251,6 +251,10 @@ func (s *AuditService) readWholeChain(ctx context.Context) error {
 			if collect {
 				for _, e := range events {
 					archived.add(e)
+					// A month archived since the chain was read is in both.
+					if since = since || e.ID == first; !since {
+						index.injections.add(e)
+					}
 				}
 			}
 			if markThere {

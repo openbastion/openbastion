@@ -28,14 +28,13 @@ type chainBlock struct {
 	min, max        time.Time // a clock may go back: neither is the time of an end
 }
 
-// touches says whether the block may hold an event of [from, to).
-func (b *chainBlock) touches(from, to time.Time) bool { return !b.max.Before(from) && b.min.Before(to) }
-
 // chainIndex is the blocks of the verified chain in the database, up to the mark. It is kept in memory
 // only: whoever alters the chain must not be able to alter it.
 type chainIndex struct {
 	closed []chainBlock // never changed once there: a copy of the slice is enough to read them
 	open   chainBlock
+
+	injections injectionIndex
 }
 
 // add takes the next event of the verified chain; the last one, taken again, changes nothing.
@@ -58,6 +57,7 @@ func (x *chainIndex) add(e *domain.Event) {
 	if e.Timestamp.After(b.max) {
 		b.max = e.Timestamp
 	}
+	x.injections.add(e)
 }
 
 // startAt forgets the blocks before the one that starts with event id: they were archived.
@@ -77,20 +77,46 @@ func (x *chainIndex) blocks() []chainBlock {
 	return out
 }
 
-// verifiedBlocks is the index once what came since is verified too. A chain that the last full check
-// refused gives none.
-func (s *AuditService) verifiedBlocks(ctx context.Context) (blocks []chainBlock, err error) {
-	err = s.onVerifiedChain(ctx, func() error {
+// onIndex calls look on the index once what came since is verified too, with s.mu held. A chain that the
+// last full check refused gives none.
+func (s *AuditService) onIndex(ctx context.Context, look func(*chainIndex)) error {
+	return s.onVerifiedChain(ctx, func() error {
 		if s.watch.index == nil {
 			return errHeadsUnread
 		}
 		if err := s.catchUp(ctx); err != nil {
 			return err
 		}
-		blocks = s.watch.index.blocks()
+		look(s.watch.index)
 		return nil
 	})
+}
+
+func (s *AuditService) verifiedBlocks(ctx context.Context) (blocks []chainBlock, err error) {
+	err = s.onIndex(ctx, func(x *chainIndex) { blocks = x.blocks() })
 	return blocks, err
+}
+
+func (s *AuditService) verifiedInjections(ctx context.Context) (blocks []chainBlock, places []injectionPlace, err error) {
+	err = s.onIndex(ctx, func(x *chainIndex) { blocks, places = x.blocks(), slices.Clone(x.injections.places) })
+	return blocks, places, err
+}
+
+// touching says whether what goes from first to last, both included, may hold what is looked for.
+type touching func(first, last time.Time) bool
+
+func inPeriod(from, to time.Time) touching {
+	return func(first, last time.Time) bool { return !last.Before(from) && first.Before(to) }
+}
+
+// chainRead counts the events that a read verified and visited.
+type chainRead struct{ retained, archived int }
+
+func (r chainRead) coverage() string {
+	if r.archived > 0 {
+		return "verified_archives_and_retained_chain"
+	}
+	return "retained_audit_chain"
 }
 
 // readPeriod visits, in the order of the chain, every event of each block and of each archive that may
@@ -100,7 +126,12 @@ func (s *AuditService) readPeriod(ctx context.Context, from, to time.Time, visit
 	if err != nil {
 		return err
 	}
-	return s.store.Snapshot(ctx, func(chain domain.ChainReader) error {
+	_, err = s.readTouching(ctx, blocks, inPeriod(from, to), visit)
+	return err
+}
+
+func (s *AuditService) readTouching(ctx context.Context, blocks []chainBlock, touches touching, visit func(*domain.Event)) (read chainRead, err error) {
+	err = s.store.Snapshot(ctx, func(chain domain.ChainReader) error {
 		left, err := s.archivedSince(ctx, chain, blocks)
 		if err != nil {
 			return err
@@ -110,32 +141,37 @@ func (s *AuditService) readPeriod(ctx context.Context, from, to time.Time, visit
 			if err != nil {
 				return err
 			}
-			if !month.Before(to) || !month.AddDate(0, 1, 0).After(from) {
+			if !touches(month, month.AddDate(0, 1, 0).Add(-1)) {
 				continue
 			}
 			events, err := s.readArchive(ctx, left, i)
 			if err != nil {
 				return err
 			}
+			read.archived += len(events)
 			for _, e := range events {
 				visit(e)
 			}
 		}
 		for i := left.blocks; i < len(blocks); i++ {
-			if !blocks[i].touches(from, to) {
+			if !touches(blocks[i].min, blocks[i].max) {
 				continue
 			}
 			end := i + 1
-			for end < len(blocks) && blocks[end].touches(from, to) {
+			for end < len(blocks) && touches(blocks[end].min, blocks[end].max) {
 				end++
 			}
-			if err := s.readBlocks(ctx, chain, blocks, left.blocks, i, end, visit); err != nil {
+			if err := s.readBlocks(ctx, chain, blocks, left.blocks, i, end, func(e *domain.Event) {
+				read.retained++
+				visit(e)
+			}); err != nil {
 				return err
 			}
 			i = end
 		}
 		return nil
 	})
+	return read, err
 }
 
 // readEvent finds one event, whatever its age, and verifies what holds it; nil when the chain, verified

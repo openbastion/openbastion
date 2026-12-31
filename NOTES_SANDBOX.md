@@ -9060,3 +9060,12 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : voir l'additif d'ADR-0249.
 - **Reste** : (c) injections et relevé, encore environ 8 s à un million d'événements.
 - **Non joué** : k3s ; une vraie Gateway au-delà d'un million d'événements.
+
+## 31 décembre 2026 — Le relevé et les injections ne lisent plus que leur part (ADR-0249 c, ADR complet)
+
+- **Livré** : le relevé d'activité lit sa période et les preuves de ses injections, même finies plus tard. La liste des injections lit les blocs de sa page. Plus aucune lecture ne charge toute la chaîne.
+- **Mesuré** sur PostgreSQL 16, à un million d'événements : relevé de 31 jours 2,0 s contre 6,1 s ; relevé de 7 jours 0,44 s contre 6,4 s ; cent injections 71 ms contre 6,5 s. Index : 12 Mio pour 100 000 injections.
+- **Prouvé** : même empreinte que l'ancien calcul pour 120 relevés sur 120, mêmes listes ; sur PostgreSQL, huit altérations qui touchent une preuve ou son bloc hors de la période font refuser le relevé et la liste ; un mois archivé pendant la vérification, le relevé ou la liste ne compte qu'une fois.
+- **Contre-épreuves** : 19 protections retirées une à une, un test échoue pour chacune. Deux manquaient au premier passage, tests ajoutés.
+- **Changement accepté dans l'ADR** : `scanned_events` compte ce qui a été lu ; un test existant passe de 4 à 3.
+- **Non joué** : k3s ; une vraie Gateway à un million d'événements ; les listes de plus d'un million d'injections.

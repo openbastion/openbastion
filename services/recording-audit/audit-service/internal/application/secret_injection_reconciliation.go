@@ -5,7 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"sort"
+	"slices"
 	"time"
 
 	"github.com/openbastion/openbastion/services/recording-audit/audit-service/internal/domain"
@@ -36,8 +36,8 @@ type SecretInjectionOutcome struct {
 	ResultEvent string     `json:"result_event_id,omitempty"`
 }
 
-// SecretInjectionReconciliation is explicit about its coverage. Archived months are included
-// only after every referenced archive, checkpoint, event hash and covered anchor is verified.
+// SecretInjectionReconciliation is explicit about its coverage. ScannedEvents and ArchivedEvents count
+// what was read, and verified, for this answer (ADR-0249): no more than what holds its evidence.
 type SecretInjectionReconciliation struct {
 	Outcomes                []SecretInjectionOutcome `json:"outcomes"`
 	Coverage                string                   `json:"coverage"`
@@ -54,13 +54,12 @@ var (
 )
 
 type injectionEvidence struct {
-	outcome   SecretInjectionOutcome
-	starts    []*domain.Event
-	results   []*domain.Event
-	firstSeen time.Time
+	outcome SecretInjectionOutcome
+	starts  []*domain.Event
+	results []*domain.Event
 }
 
-// ReconcileSecretInjections derives outcomes from the retained chain and every verified archive.
+// ReconcileSecretInjections derives outcomes from all the evidence of each injection, archived or not.
 // It performs no writes, never repairs history and never retries an injection.
 func (s *AuditService) ReconcileSecretInjections(ctx context.Context, limit int, before string) (*SecretInjectionReconciliation, error) {
 	if limit <= 0 {
@@ -69,53 +68,37 @@ func (s *AuditService) ReconcileSecretInjections(ctx context.Context, limit int,
 	if limit > MaxSecretInjectionReconciliationLimit {
 		return nil, fmt.Errorf("limit must not exceed %d", MaxSecretInjectionReconciliationLimit)
 	}
-	allEvents, retained, archivedEventCount, err := s.verifiedHistory(ctx)
+	if before != "" && !validInjectionID(before) {
+		return nil, ErrInvalidReconciliationCursor
+	}
+	blocks, places, err := s.verifiedInjections(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("before reconciliation: %w", err)
 	}
-	outcomes, _ := classifyInjections(allEvents)
-	sort.Slice(outcomes, func(i, j int) bool {
-		if outcomes[i].StartedAt == nil && outcomes[j].StartedAt == nil {
-			return outcomes[i].InjectionID > outcomes[j].InjectionID
-		}
-		if outcomes[i].StartedAt == nil {
-			return false
-		}
-		if outcomes[j].StartedAt == nil {
-			return true
-		}
-		if outcomes[i].StartedAt.Equal(*outcomes[j].StartedAt) {
-			return outcomes[i].InjectionID > outcomes[j].InjectionID
-		}
-		return outcomes[i].StartedAt.After(*outcomes[j].StartedAt)
-	})
+	slices.SortFunc(places, newestFirst)
 	if before != "" {
-		if !validInjectionID(before) {
-			return nil, ErrInvalidReconciliationCursor
-		}
-		cursor := -1
-		for i := range outcomes {
-			if outcomes[i].InjectionID == before {
-				cursor = i
-				break
-			}
-		}
-		if cursor < 0 {
+		i := slices.IndexFunc(places, func(p injectionPlace) bool { return hex.EncodeToString(p.id[:]) == before })
+		if i < 0 {
 			return nil, ErrReconciliationCursorNotFound
 		}
-		outcomes = outcomes[cursor+1:]
+		places = places[i+1:]
 	}
-	hasMore := len(outcomes) > limit
+	hasMore := len(places) > limit
 	if hasMore {
-		outcomes = outcomes[:limit]
+		places = places[:limit]
 	}
-	coverage := "retained_audit_chain"
-	if archivedEventCount > 0 {
-		coverage = "verified_archives_and_retained_chain"
+	injections := newInjectionRead(places)
+	read, err := s.readTouching(ctx, blocks, injections.touches, injections.add)
+	if err != nil {
+		return nil, fmt.Errorf("before reconciliation: %w", err)
+	}
+	outcomes, err := injections.outcomes()
+	if err != nil {
+		return nil, fmt.Errorf("before reconciliation: %w", err)
 	}
 	result := &SecretInjectionReconciliation{
-		Outcomes: outcomes, Coverage: coverage,
-		ArchivedHistoryExcluded: false, ScannedEvents: retained + archivedEventCount, ArchivedEvents: archivedEventCount, HasMore: hasMore,
+		Outcomes: outcomes, Coverage: read.coverage(),
+		ArchivedHistoryExcluded: false, ScannedEvents: read.retained + read.archived, ArchivedEvents: read.archived, HasMore: hasMore,
 	}
 	if hasMore && len(outcomes) > 0 {
 		result.NextBefore = outcomes[len(outcomes)-1].InjectionID
@@ -124,25 +107,18 @@ func (s *AuditService) ReconcileSecretInjections(ctx context.Context, limit int,
 }
 
 // classifyInjections groups the injection evidence of a history by injection_id and classifies
-// each injection (ADR-0112 §2). firstSeen[i] is the time of the earliest evidence of outcomes[i],
-// what a report over a period attributes the injection by (ADR-0160).
-func classifyInjections(allEvents []*domain.Event) (outcomes []SecretInjectionOutcome, firstSeen []time.Time) {
+// each injection (ADR-0112 §2). The events hold all the evidence of the injections they hold any of.
+func classifyInjections(events []*domain.Event) map[string]SecretInjectionOutcome {
 	byID := make(map[string]*injectionEvidence)
-	for _, event := range allEvents {
-		if event.ResourceType != "session" || (event.Action != secretInjectionStarted && event.Action != secretInjectionDone && event.Action != secretInjectionFailed) {
+	for _, event := range events {
+		if _, ok := injectionOf(event); !ok {
 			continue
 		}
 		id := event.Details["injection_id"]
-		if !validInjectionID(id) {
-			continue
-		}
 		evidence := byID[id]
 		if evidence == nil {
 			evidence = &injectionEvidence{outcome: SecretInjectionOutcome{InjectionID: id, Status: "outcome_unknown"}}
 			byID[id] = evidence
-		}
-		if evidence.firstSeen.IsZero() || event.Timestamp.Before(evidence.firstSeen) {
-			evidence.firstSeen = event.Timestamp
 		}
 		switch event.Action {
 		case secretInjectionStarted:
@@ -152,9 +128,8 @@ func classifyInjections(allEvents []*domain.Event) (outcomes []SecretInjectionOu
 		}
 	}
 
-	outcomes = make([]SecretInjectionOutcome, 0, len(byID))
-	firstSeen = make([]time.Time, 0, len(byID))
-	for _, evidence := range byID {
+	outcomes := make(map[string]SecretInjectionOutcome, len(byID))
+	for id, evidence := range byID {
 		outcome := evidence.outcome
 		switch {
 		case len(evidence.starts) == 0:
@@ -195,11 +170,9 @@ func classifyInjections(allEvents []*domain.Event) (outcomes []SecretInjectionOu
 				}
 			}
 		}
-		outcomes = append(outcomes, outcome)
-		firstSeen = append(firstSeen, evidence.firstSeen)
+		outcomes[id] = outcome
 	}
-	return outcomes, firstSeen
-
+	return outcomes
 }
 
 func validInjectionID(id string) bool {

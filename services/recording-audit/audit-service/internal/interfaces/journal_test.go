@@ -87,16 +87,7 @@ func TestJournalRoutes_ATamperedChainIs503_WithoutItsReason(t *testing.T) {
 }
 
 func TestJournalRoutes_OneReadOverTheBoundIs429(t *testing.T) {
-	held := heldChain{infrastructure.NewInMemoryStore(), make(chan struct{}), make(chan struct{})}
-	svc := application.NewAuditService(held)
-	// The first read waits for a full check, which the others would share.
-	checked := make(chan error, 1)
-	go func() { _, err := svc.CheckWholeChain(context.Background()); checked <- err }()
-	<-held.entered
-	held.release <- struct{}{}
-	if err := <-checked; err != nil {
-		t.Fatal(err)
-	}
+	held, svc := heldService(t)
 	done := make(chan int, application.MaxConcurrentJournalReads)
 	for range application.MaxConcurrentJournalReads {
 		go func() { done <- askJournal(svc, http.MethodPost, "search", journalBody).Code }()

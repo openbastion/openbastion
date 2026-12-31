@@ -339,7 +339,8 @@ Si l'Audit Service écoute sur un port (`PORT`), retirer `--unix-socket` et donn
 - **Chaque lecture est écrite dans la chaîne** avant d'être servie (`audit.activity_report.served`, avec l'empreinte du rapport). Lire un relevé laisse donc une trace, au nom de `admin-cli` ou de l'utilisateur que la Gateway a vérifié.
 - **Vérifier un relevé reçu** : la même période redonne la même empreinte (`report_digest`), même après archivage des mois qu'elle couvre. Une empreinte différente pour la même période signifie qu'un événement de la période a changé, été ajouté ou été retiré : vérifier alors la chaîne avec `verify-chain`.
 - **Ce que le relevé ne fait pas** : pas de score de risque, pas de verdict de conformité ni d'intégrité. `503` n'est pas un verdict de falsification : seul `verify-chain` en donne un.
-- **Coût** : chaque relevé relit et vérifie toute la chaîne retenue et toutes les archives. Les durées mesurées sont dans ADR-0160.
+- **Ce qui est vérifié** (ADR-0249) : tout ce que la période fait lire, et toutes les preuves de ses injections, même après elle. Une altération là fait refuser le relevé aussitôt. Ailleurs, la vérification de fond la voit en 5 minutes environ ; tout est alors refusé.
+- **Coût** : il suit la période, pas l'âge de l'installation. Les durées mesurées sont dans ADR-0249. Une période qui touche un mois archivé lit tout ce mois. Après un redémarrage, le premier relevé attend la vérification complète, environ 8 secondes par million d'événements.
 
 ## File de détection des alertes de session (ADR-0117/0122)
 

@@ -184,3 +184,34 @@ Ce que l'écriture a précisé :
 - Tous ces choix sont renversables.
 
 Limites : une archive est lue pendant qu'une transaction de lecture reste ouverte dans la base ; après un redémarrage, la première lecture attend la vérification complète, et la Gateway abandonne au bout de 30 secondes, soit vers quatre millions d'événements.
+
+## Additif du 31 décembre 2026 — incrément (c) livré, ADR complet
+
+Le relevé et la liste des injections ne lisent et ne vérifient plus que ce qu'ils servent. Plus aucune lecture ne charge toute la chaîne.
+
+Un million d'événements sur 100 jours, PostgreSQL 16, 4 cœurs, avant et après, puis après archivage de septembre et octobre :
+
+| Lecture | Avant | Après | Avant, avec archives | Après, avec archives |
+|---|---|---|---|---|
+| Relevé, 1 jour | 6,7 s | **74 ms** | 7,7 s | **69 ms** |
+| Relevé, 7 jours | 6,4 s | **0,44 s** | 8,0 s | **0,52 s** |
+| Relevé, 31 jours | 6,1 s | **2,0 s** | 7,8 s | **2,0 s** |
+| Relevé, un jour il y a 80 jours | 6,8 s | **70 ms** | 8,1 s | 3,3 s (tout le mois archivé est lu) |
+| 100 injections, les plus récentes | 6,5 s | **71 ms** | 7,6 s | **76 ms** |
+
+- La mémoire allouée par un relevé de 7 jours passe de 3,2 Gio à 225 Mio.
+- **La place des injections occupe 12 Mio** pour 100 000 injections de deux événements, 133 Mio pour un million.
+
+Ce que l'écriture a précisé :
+
+- **L'index retient les heures des preuves**, et non des numéros de blocs : une heure désigne aussi bien un bloc qu'un mois archivé, et reste juste quand le mois est archivé.
+- **Une injection commencée avant la période ne doit pas être comptée d'après sa seule fin.** Seul l'index le sait, puisque le début n'est pas lu.
+- **Le nombre de preuves relues est comparé à celui de l'index** : un écart est un refus, jamais un autre classement.
+- **Un mois archivé pendant la vérification complète est vu deux fois**, dans la base et dans l'archive : ses preuves ne comptent qu'une fois.
+- **Le reçu d'une ligne enregistrée dont le mois est archivé** se cherche comme le détail d'un événement. Avant, toute l'histoire était chargée.
+- **Un curseur mal formé est refusé avant toute lecture.**
+- Tous ces choix sont renversables.
+
+Comparé à l'ancien calcul sur six chaînes tirées au hasard, dont l'horloge recule et dont les mois sont archivés, avec des preuves manquantes ou en double : 120 relevés sur 120 ont la même empreinte, et les listes d'injections sont identiques.
+
+Limites : le relevé d'une période qui contient une injection finie bien plus tard lit aussi le bloc ou le mois archivé de cette fin ; une page d'injections très dispersées peut lire beaucoup de blocs.

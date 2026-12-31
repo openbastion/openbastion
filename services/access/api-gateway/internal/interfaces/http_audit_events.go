@@ -31,7 +31,8 @@ const (
 	// maxAuditEventsBytes bounds what the Gateway reads: 100 events of six strings of at most
 	// 256 bytes, each byte escaped in up to six.
 	maxAuditEventsBytes = 1 << 20
-	// auditEventsTimeout bounds the wait: each read verifies the whole history.
+	// auditEventsTimeout bounds the wait: each read verifies its period, and the first one after a
+	// restart waits for the whole chain (ADR-0249).
 	auditEventsTimeout = 30 * time.Second
 	// auditJournalVersion is the allowlist of fields this Gateway knows (ADR-0212).
 	auditJournalVersion = 3

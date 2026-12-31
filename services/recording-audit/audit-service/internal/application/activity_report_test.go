@@ -184,11 +184,14 @@ func TestActivityReport_RefusesAPeriodThatIsNotClosedPastAndBounded(t *testing.T
 }
 
 func TestActivityReport_RefusesMoreEventsThanTheBound(t *testing.T) {
-	events := []*domain.Event{{ID: "a", Timestamp: at(1), Action: "x", Success: true}, {ID: "b", Timestamp: at(1), Action: "x", Success: true}}
-	if _, err := countActivity(events, at(0), at(2), 1); !errors.Is(err, ErrActivityReportTooLarge) {
+	svc, _, c := reportService(t)
+	emitAt(t, svc, c, 1, "session-broker", "session.create", "s1", nil, true)
+	emitAt(t, svc, c, 1, "session-broker", "session.create", "s2", nil, true)
+	emitAt(t, svc, c, 2, "session-broker", "session.create", "s3", nil, true) // read, and not of the period
+	if _, _, err := svc.countActivity(context.Background(), at(0), at(2), 1); !errors.Is(err, ErrActivityReportTooLarge) {
 		t.Fatalf("err %v, want ErrActivityReportTooLarge", err)
 	}
-	if _, err := countActivity(events, at(0), at(2), 2); err != nil {
+	if _, _, err := svc.countActivity(context.Background(), at(0), at(2), 2); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -202,8 +205,11 @@ func TestActivityReport_ATamperedChainGivesNoReport_AndWritesNothing(t *testing.
 	if _, err := svc.PrivilegedActivityReport(context.Background(), at(1), at(4), "auditor"); err == nil {
 		t.Fatal("a report was computed on a tampered chain")
 	}
-	if after, _ := store.All(context.Background()); len(after) != 1 {
-		t.Fatalf("a refused report wrote %d events", len(after)-1)
+	after, _ := store.All(context.Background())
+	for _, e := range after[1:] {
+		if e.Action != ActionChainUnverified {
+			t.Fatalf("a refused report wrote %s", e.Action)
+		}
 	}
 }
 
@@ -273,6 +279,9 @@ func TestActivityReport_AtMostTheBoundAtOnce_OneMoreIsRefusedNotQueued(t *testin
 	emitAt(t, svc, c, 2, "session-broker", "session.create", "s1", nil, true)
 	c.t = at(5)
 
+	if _, err := svc.CheckWholeChain(context.Background()); err != nil { // one for all, and not held below
+		t.Fatal(err)
+	}
 	held := heldRead{inner, make(chan struct{}), make(chan struct{})}
 	svc.store = held
 	errs := make(chan error, MaxConcurrentActivityReports)

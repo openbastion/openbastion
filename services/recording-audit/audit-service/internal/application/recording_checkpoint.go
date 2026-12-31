@@ -115,29 +115,25 @@ func (s *AuditService) verifyCheckpointReceipt(ctx context.Context, eventID, emi
 	if err != nil {
 		return unavailable
 	}
-	events := []*domain.Event{event}
 	if event != nil {
 		// Its own signature, as for an event sent again (ADR-0247): only the key makes one.
-		if err := s.verifyEvents(events, event.PrevHash, event.HashVersion); err != nil {
+		if err := s.verifyEvents([]*domain.Event{event}, event.PrevHash, event.HashVersion); err != nil {
 			return domain.ErrRecordingCheckpointConflict
 		}
-	} else if events, _, _, err = s.verifiedHistory(ctx); err != nil { // it left with its month
+	} else if event, err = s.readEvent(ctx, eventID); err != nil { // it left with its month
 		return unavailable
 	}
-	for _, event := range events {
-		if event.ID != eventID {
-			continue
-		}
-		details := event.Details
-		if event.Action != "recording.checkpoint" || event.ResourceType != "session" || event.ResourceID != checkpoint.SessionID ||
-			event.Emitter != emitter || details["checkpoint_version"] != "1" || details["recording_kind"] != checkpoint.RecordingKind ||
-			details["operation_id"] != checkpoint.OperationID || details["last_sequence"] != fmt.Sprint(checkpoint.LastSequence) ||
-			details["head_mac"] != hex.EncodeToString(checkpoint.HeadMAC) || details["payload_digest"] != hex.EncodeToString(digest) {
-			return domain.ErrRecordingCheckpointConflict
-		}
-		return nil
+	if event == nil {
+		return domain.ErrRecordingCheckpointConflict
 	}
-	return domain.ErrRecordingCheckpointConflict
+	details := event.Details
+	if event.Action != "recording.checkpoint" || event.ResourceType != "session" || event.ResourceID != checkpoint.SessionID ||
+		event.Emitter != emitter || details["checkpoint_version"] != "1" || details["recording_kind"] != checkpoint.RecordingKind ||
+		details["operation_id"] != checkpoint.OperationID || details["last_sequence"] != fmt.Sprint(checkpoint.LastSequence) ||
+		details["head_mac"] != hex.EncodeToString(checkpoint.HeadMAC) || details["payload_digest"] != hex.EncodeToString(digest) {
+		return domain.ErrRecordingCheckpointConflict
+	}
+	return nil
 }
 
 // VerifyRecordingCheckpoint refuses replay unless the supplied local chain head matches the

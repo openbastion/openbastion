@@ -21,7 +21,7 @@ const (
 	// nanoseconds and an offset is 35 bytes.
 	maxActivityReportParamBytes = 64
 	// activityReportTimeout bounds the wait for the Audit Service, which reads and verifies the
-	// whole history for each report (ADR-0160 measures: 1.42 s for 100 000 events).
+	// whole period for each report (measures: ADR-0249).
 	activityReportTimeout = 60 * time.Second
 )
 
