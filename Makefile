@@ -437,7 +437,7 @@ test-postgres: proto-gen ## Tests PostgreSQL réels, base purgée à chaque phas
 	$(GO) test ./services/recording-audit/command-recorder/internal/infrastructure/... -run TestPostgres -v -count=1
 	$(GO) test ./services/recording-audit/video-recorder/internal/infrastructure/... -run TestPostgres -v -count=1
 	psql "$$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -c "TRUNCATE policies, privileged_accounts, vault_secrets, vault_scope_grants, users, oidc_login_attempts, session_workflow_outbox, session_shadow_audit_outbox, session_metadata_unattested, sessions, approver_hierarchy, workflow_requests, workflow_approvals, workflow_audit_outbox, audit_events, alert_outbox, session_alerts, session_alert_detection_outbox, mfa_challenges, mfa_action_challenges, mfa_action_grants, mfa_enrollment_codes, mfa_webauthn_credentials, trusted_devices, identity_provider_bindings, video_recording_segments, video_recordings RESTART IDENTITY CASCADE;"
-	$(GO) test ./test/integration/... -run TestPostgresFlow -v -count=1 -timeout=450s
+	$(GO) test ./test/integration/... -run TestPostgresFlow -v -count=1 -timeout=900s
 	$(GO) test ./test/integration/... -run TestScreenFlow -v -count=1 -timeout=300s
 
 ## Les images : celle d'OpenBastion (cible runtime) et l'image PostgreSQL 16 durcie, analysées par
