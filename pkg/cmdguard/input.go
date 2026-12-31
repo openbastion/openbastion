@@ -2,6 +2,7 @@ package cmdguard
 
 import (
 	"context"
+	"errors"
 	"io"
 	"sync"
 	"unicode/utf8"
@@ -41,6 +42,14 @@ func (w *Input) Write(p []byte) (int, error) {
 	}
 	if w.recorder != nil {
 		n, err := w.recorder.Write(p)
+		if errors.Is(err, proxycore.ErrLineGivenUp) {
+			// The target has the beginning of the line: it is given the Ctrl-C, recorded like any other.
+			interrupt := []byte{ctrlC}
+			if _, err = w.recorder.Write(interrupt); err == nil {
+				_, err = w.writer.Write(interrupt)
+			}
+			return len(p), err
+		}
 		if err != nil {
 			return 0, err
 		}

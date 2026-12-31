@@ -2,6 +2,7 @@ package proxycore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
@@ -122,7 +123,16 @@ type RecordingTap struct {
 	capture *SubmittedLine // where Keystroke wants the line a byte submits; nil otherwise
 	seen    bool           // a byte submitted a line since capture was set
 	failed  error          // required mode: the recorder refused; the tap is finished
+
+	session context.Context         // of the session; nil until Follow
+	since   time.Time               // when the line being recorded was handed over; zero if none is
+	giveUp  context.CancelCauseFunc // of that line
+	owed    []CommandEntry          // what the recording must say before any other line: which ones were given up
 }
+
+// ErrLineGivenUp is what Write and Keystroke return for a line that was given up while it waited for its
+// recording: it must not reach the target, and the session goes on.
+var ErrLineGivenUp = errors.New("the line was given up before it was recorded")
 
 // NewRecordingTap returns the best-effort tap: it never fails the relay.
 func NewRecordingTap(recorder Recorder, sessionID string) *RecordingTap {
@@ -203,6 +213,9 @@ func withoutLastWord(line []byte) int {
 // target, and the error ends the copy and with it the session. A command the
 // recorder never acknowledged is therefore never executed.
 //
+// A recorder that does not answer is waited for (ADR-0245), and the line may be given up meanwhile:
+// Write then returns ErrLineGivenUp, and the tap goes on. See Follow and GiveUp.
+//
 // Only chunks that complete a line wait for the recorder; ordinary
 // keystrokes cost nothing, so typing stays as responsive as before and only
 // pressing Enter pays one round trip.
@@ -231,16 +244,9 @@ func (t *RecordingTap) Write(p []byte) (int, error) {
 		// arrives as one chunk): all recorded or none, so the recording
 		// never shows commands that were then not run. Outside the lock for
 		// the same reason as below — the output observer shares it.
-		entries := make([]CommandEntry, 0, len(completed))
-		for _, command := range completed {
-			entries = append(entries, CommandEntry{SessionID: t.sessionID, Timestamp: now, Command: command})
-		}
-		var last map[string]int64
-		var err error
-		if sequenced, ok := t.strict.(SequencedRecorder); ok {
-			last, err = sequenced.RecordSequencedBatch(context.Background(), entries)
-		} else {
-			err = t.strict.RecordBatch(context.Background(), entries)
+		last, err := t.recordLines(now, completed)
+		if errors.Is(err, ErrLineGivenUp) {
+			return 0, err
 		}
 		if err != nil {
 			err = fmt.Errorf("%w: %v", ErrRecordingUnavailable, err)
@@ -267,6 +273,113 @@ func (t *RecordingTap) Write(p []byte) (int, error) {
 		})
 	}
 	return len(p), nil
+}
+
+// recordLines waits for the recorder to acknowledge the lines of a chunk, until they are given up or the
+// session is over (ADR-0245).
+func (t *RecordingTap) recordLines(now time.Time, completed []string) (last map[string]int64, err error) {
+	t.mu.Lock()
+	session := t.session
+	if session == nil {
+		session = context.Background()
+	}
+	ctx, cancel := context.WithCancelCause(session)
+	defer cancel(nil)
+	t.since, t.giveUp = time.Now(), cancel
+	owed := len(t.owed)
+	entries := append(make([]CommandEntry, 0, owed+len(completed)), t.owed...)
+	t.mu.Unlock()
+	for _, command := range completed {
+		entries = append(entries, CommandEntry{SessionID: t.sessionID, Timestamp: now, Command: command})
+	}
+	switch strict := t.strict.(type) {
+	case PatientRecorder:
+		last, err = strict.RecordPatiently(ctx, entries)
+	case SequencedRecorder:
+		last, err = strict.RecordSequencedBatch(ctx, entries)
+	default:
+		err = strict.RecordBatch(ctx, entries)
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.since, t.giveUp = time.Time{}, nil
+	if err == nil {
+		t.owed = t.owed[owed:]
+	}
+	cause := context.Cause(ctx)
+	if errors.Is(cause, ErrLineGivenUp) { // even acknowledged meanwhile: who gave it up must not see it run
+		t.owed = append(t.owed, CommandEntry{SessionID: t.sessionID, Timestamp: time.Now().UTC(), Command: givenUpMark(completed)})
+		// What followed the line in its chunk does not leave either. Without a guard to erase it, the
+		// beginning of the line is at the target, which may ignore the Ctrl-C that comes next.
+		t.line, t.truncated, t.unfollowed = t.line[:0], false, false
+		t.leftover = t.capture == nil
+		return nil, ErrLineGivenUp
+	}
+	if err == nil {
+		err = cause // the session was cut: acknowledged or not, nothing more leaves
+	}
+	return last, err
+}
+
+// maxMarkedLine bounds what the mark of a line given up repeats of it.
+const maxMarkedLine = 1024
+
+// givenUpMark is what the recording says of lines that were given up. It repeats the first one: nobody
+// knows whether the recorder has the lines themselves.
+func givenUpMark(lines []string) string {
+	line, more := lines[0], ""
+	if len(line) > maxMarkedLine {
+		line = strings.ToValidUTF8(line[:maxMarkedLine], "") + "..."
+	}
+	if n := len(lines) - 1; n > 0 {
+		more = fmt.Sprintf(" and the %d line(s) sent with it", n)
+	}
+	return "[given up before it was recorded, and not run: " + line + more + "]"
+}
+
+// Follow ends the wait of a line with the session: ctx is that of the session, and nothing is sent to the
+// target once it is over.
+func (t *RecordingTap) Follow(ctx context.Context) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.session = ctx
+}
+
+// WaitingSince says when the line that waits for its recording was submitted, if there is one.
+func (t *RecordingTap) WaitingSince() (time.Time, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.since, !t.since.IsZero()
+}
+
+// GiveUp gives up the line submitted at since, unless it is no longer waiting. Write then returns
+// ErrLineGivenUp.
+func (t *RecordingTap) GiveUp(since time.Time) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.giveUp == nil || !t.since.Equal(since) {
+		return false
+	}
+	t.giveUp(ErrLineGivenUp)
+	t.since, t.giveUp = time.Time{}, nil
+	return true
+}
+
+// Settle records which lines were given up since the last one that was recorded. It is called when the
+// operator's input is over: until then, the next line does it.
+func (t *RecordingTap) Settle(ctx context.Context) error {
+	t.mu.Lock()
+	owed := t.owed
+	t.owed = nil
+	t.mu.Unlock()
+	if len(owed) == 0 {
+		return nil
+	}
+	if patient, ok := t.strict.(PatientRecorder); ok {
+		_, err := patient.RecordPatiently(ctx, owed)
+		return err
+	}
+	return t.strict.RecordBatch(ctx, owed)
 }
 
 // consume handles one input byte. It reports a finished command line, if

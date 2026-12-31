@@ -90,3 +90,14 @@ Réessayer plus longtemps sans rien d'autre remplirait l'enregistrement de comma
 - Le Command Recorder dit connaître les identifiants par un en-tête de `/readyz`, `Openbastion-Request-Ids: 1`, présent aussi quand il répond `503` : c'est justement là que le proxy en a besoin. Choix renversable.
 - Sans base de données, le Command Recorder de développement ne reconnaît rien et ne l'annonce pas.
 - Docker Compose laisse maintenant 30 secondes à ces deux services pour s'arrêter ; il les tuait après 10. Le chart en laissait déjà 30.
+
+**Mise en œuvre de (b), 31 décembre 2026**
+
+- Fait : une ligne tapée dans un shell SSH ou Kubernetes attend, avec ou sans politique de commande. L'attente et la lecture du clavier sont dans le code partagé (`pkg/proxycore`, `pkg/cmdguard`).
+- **Seule une ligne tapée attend.** Un transfert SFTP, SCP ou rsync, un secret injecté et les marques écrites par le proxy gardent deux essais : personne ne peut y renoncer par Ctrl-C.
+- **Les touches tapées avant l'avis de 2 secondes sont gardées**, dans l'ordre : c'est la frappe ordinaire. Quand l'avis paraît, elles sont oubliées avec les suivantes. Précise le point 8.
+- **Ctrl-C n'abandonne la ligne qu'après une demi-seconde d'attente.** Avant, il part après elle : il est destiné au programme qu'elle lance.
+- La marque d'abandon répète la commande (1 024 octets au plus), car personne ne sait si le Command Recorder a la ligne elle-même. Elle s'écrit avec la ligne suivante, ou à la fin de la session.
+- Sans politique de commande, Ctrl-C part aussi vers la cible, pour effacer le début de la ligne.
+- Fermer son terminal abandonne la ligne. La seule fin de l'entrée ne le fait pas : `echo id | ssh …` attend sa réponse.
+- Tous ces choix sont renversables.

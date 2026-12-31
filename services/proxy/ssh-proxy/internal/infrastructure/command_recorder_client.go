@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net"
 	"net/http"
 	"sync"
 	"sync/atomic"
@@ -27,27 +26,7 @@ type BatchSender interface {
 }
 
 // SendError is a failed delivery, and says whether to send the SAME batch again.
-// A recorder that knows request ids (ADR-0245) records it once however often it is
-// sent; an earlier one appends each time, so Retryable stays narrow:
-//
-//   - the connection could not be established (nothing was sent);
-//   - the recorder answered 500, not stored, or 503: stored, perhaps, but not
-//     confirmed by the Audit Service. 502 and 504 are NOT in the list — those come
-//     from something in front of the recorder, which may have given up while the
-//     recorder went on to commit.
-//
-// Everything else (a timeout after the request was sent, a dropped
-// connection, a 4xx) is ambiguous or permanent and is not retried. An
-// ambiguous failure can therefore leave a command recorded that the caller
-// believes was not — the safe direction for an audit trail — but never the
-// other way round.
-type SendError struct {
-	Err       error
-	Retryable bool
-}
-
-func (e *SendError) Error() string { return e.Err.Error() }
-func (e *SendError) Unwrap() error { return e.Err }
+type SendError = proxycore.RecordFailure
 
 func retryable(err error) bool {
 	var se *SendError
@@ -60,6 +39,8 @@ func retryable(err error) bool {
 type CommandRecorderHTTPClient struct {
 	BaseURL string
 	Client  *http.Client // nil means http.DefaultClient
+
+	requestIDs proxycore.RequestIDSupport
 }
 
 func (c *CommandRecorderHTTPClient) SendBatch(ctx context.Context, requestID string, entries []proxycore.CommandEntry) error {
@@ -105,18 +86,12 @@ func (c *CommandRecorderHTTPClient) SendSequencedBatch(ctx context.Context, requ
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		// A failed dial means the request never left; any other transport
-		// error may have happened after the recorder received it.
-		var op *net.OpError
-		return nil, &SendError{Err: err, Retryable: errors.As(err, &op) && op.Op == "dial"}
+		return nil, proxycore.RecordNotAnswered(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusAccepted {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return nil, &SendError{
-			Err:       fmt.Errorf("command-recorder: status %d: %s", resp.StatusCode, bytes.TrimSpace(msg)),
-			Retryable: resp.StatusCode == http.StatusInternalServerError || resp.StatusCode == http.StatusServiceUnavailable,
-		}
+		return nil, proxycore.RecordNotAccepted(resp.StatusCode, bytes.TrimSpace(msg))
 	}
 	var answer commandEntriesAck
 	if json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&answer) != nil {
@@ -142,11 +117,21 @@ func (c *CommandRecorderHTTPClient) Ready(ctx context.Context) error {
 		return err
 	}
 	defer resp.Body.Close()
+	c.requestIDs.Learn(resp.Header)
 	if resp.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
 		return fmt.Errorf("command-recorder not ready: status %d: %s", resp.StatusCode, bytes.TrimSpace(msg))
 	}
 	return nil
+}
+
+// KnowsRequestIDs asks the Command Recorder whether a batch may be sent it again however the first attempt
+// failed (ADR-0245 § 12). One that does not answer is taken at its last word.
+func (c *CommandRecorderHTTPClient) KnowsRequestIDs(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	_ = c.Ready(ctx) // not ready is why it is asked: only what it knows matters
+	return c.requestIDs.Known()
 }
 
 // SyncRecorder is the proxycore.BatchRecorder for RecordingRequired: it
@@ -156,14 +141,18 @@ func (c *CommandRecorderHTTPClient) Ready(ctx context.Context) error {
 //
 // Two things keep that from being fragile. Each attempt has its own timeout,
 // so an unresponsive recorder ends a session in seconds instead of freezing
-// it. And a failed attempt is repeated, under the same request id, only when
-// SendError.Retryable says so: a blip of the recorder's connection costs a
+// it. And a failed attempt is repeated, under the same request id, when
+// proxycore.RecordRetry says so: a blip of the recorder's connection costs a
 // retry, not a session, and not a command recorded twice.
+//
+// RecordPatiently goes on for longer, for a line that its operator can give up
+// (ADR-0245), if the Sender says that the recorder knows request ids.
 type SyncRecorder struct {
 	Sender   BatchSender
 	Attempts int           // zero means 2
 	Backoff  time.Duration // between attempts; zero means 100ms
 	Timeout  time.Duration // per attempt; zero means 3s
+	Wait     time.Duration // of RecordPatiently; zero means proxycore.RecordingWait
 }
 
 func (r *SyncRecorder) RecordBatch(ctx context.Context, entries []proxycore.CommandEntry) error {
@@ -173,42 +162,38 @@ func (r *SyncRecorder) RecordBatch(ctx context.Context, entries []proxycore.Comm
 
 // RecordSequencedBatch implements proxycore.SequencedRecorder.
 func (r *SyncRecorder) RecordSequencedBatch(ctx context.Context, entries []proxycore.CommandEntry) (last map[string]int64, err error) {
-	sequenced, _ := r.Sender.(interface {
-		SendSequencedBatch(context.Context, string, []proxycore.CommandEntry) (map[string]int64, error)
-	})
-	attempts, backoff, timeout := r.Attempts, r.Backoff, r.Timeout
-	if attempts <= 0 {
-		attempts = 2
-	}
-	if backoff <= 0 {
-		backoff = 100 * time.Millisecond
-	}
-	if timeout <= 0 {
-		timeout = 3 * time.Second
-	}
-	requestID := proxycore.NewRequestID()
-	for attempt := 1; attempt <= attempts; attempt++ {
-		attemptCtx, cancel := context.WithTimeout(ctx, timeout)
-		if sequenced != nil {
-			last, err = sequenced.SendSequencedBatch(attemptCtx, requestID, entries)
-		} else {
-			err = r.Sender.SendBatch(attemptCtx, requestID, entries)
-		}
-		cancel()
-		if err == nil {
-			return last, nil
-		}
-		if !retryable(err) || attempt == attempts {
-			break
-		}
-		select {
-		case <-time.After(backoff):
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-	}
-	return nil, err
+	return r.record(ctx, entries, proxycore.RecordRetry{})
 }
+
+// RecordPatiently implements proxycore.PatientRecorder.
+func (r *SyncRecorder) RecordPatiently(ctx context.Context, entries []proxycore.CommandEntry) (map[string]int64, error) {
+	retry := proxycore.RecordRetry{Wait: r.Wait}
+	if retry.Wait <= 0 {
+		retry.Wait = proxycore.RecordingWait
+	}
+	if asked, ok := r.Sender.(interface{ KnowsRequestIDs(context.Context) bool }); ok {
+		retry.KnowsIDs = asked.KnowsRequestIDs
+	}
+	return r.record(ctx, entries, retry)
+}
+
+func (r *SyncRecorder) record(ctx context.Context, entries []proxycore.CommandEntry, retry proxycore.RecordRetry) (map[string]int64, error) {
+	retry.Attempts, retry.Backoff, retry.Timeout = r.Attempts, r.Backoff, r.Timeout
+	requestID := proxycore.NewRequestID()
+	return retry.Do(ctx, func(ctx context.Context) (map[string]int64, error) {
+		if sequenced, ok := r.Sender.(interface {
+			SendSequencedBatch(context.Context, string, []proxycore.CommandEntry) (map[string]int64, error)
+		}); ok {
+			return sequenced.SendSequencedBatch(ctx, requestID, entries)
+		}
+		return nil, r.Sender.SendBatch(ctx, requestID, entries)
+	})
+}
+
+var _ interface {
+	proxycore.SequencedRecorder
+	proxycore.PatientRecorder
+} = (*SyncRecorder)(nil)
 
 // AsyncRecorder is the proxycore.Recorder the proxy hands to each session's
 // Recording Tap. It decouples the relay from the Command Recorder: Record
