@@ -149,3 +149,7 @@ Relire un enregistrement ne revérifie plus toute la chaîne. **ADR-0248 est com
 - **Une exception** : si le dernier événement vérifié est parti aux archives avec son mois, le service relit tout une fois de plus. Cela n'arrive qu'à une installation restée sans événement depuis des mois, ou après l'archivage par un autre Audit Service.
 - Une relecture demandée avant la fin de la première vérification l'attend. Le Recorder abandonne au bout de 5 ou 10 secondes : la relecture est alors refusée, et il faut la redemander.
 - Tous ces choix sont renversables.
+
+## Note du 31 décembre 2026 — les alertes de session bloquent encore
+
+« N'arrête plus les connexions » ne vaut que pour l'enregistrement. Une alerte de session (commande refusée ou signalée, injection échouée, break-glass) revérifie toujours toute la chaîne en tenant son verrou : 8,1 s à un million d'événements, pendant lesquelles tout attend. Trouvé en mesurant [ADR-0249](0249-les-lectures-de-l-audit-ne-verifient-que-ce-qu-elles-servent.md), qui propose de le corriger.
