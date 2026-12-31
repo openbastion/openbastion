@@ -125,7 +125,7 @@ type kubernetesRig struct {
 	admin, alice, auditor, oncall                       string // tokens
 	run, token                                          string
 	audit, vault, recorder, proxy, broker, gw, workflow *mtlsProc
-	startRecorder                                       func() *mtlsProc
+	startRecorder, startAudit                           func() *mtlsProc
 	account                                             func(name string, change func(body, kubernetes map[string]any)) string
 	session                                             func(account string) string
 }
@@ -152,8 +152,12 @@ func startKubernetesRig(t *testing.T, base int, adminUI, portal string) *kuberne
 
 	truncateAuditEvents(t, db)
 	t.Cleanup(func() { truncateAuditEvents(t, db) })
-	audit := startMTLSService(t, root, bin("./services/recording-audit/audit-service/cmd/audit-service", "audit"), port(1), p, mtls.AuditService,
-		"DATABASE_URL="+dsn, "AUDIT_CHAIN_KEY_HEX="+testKMSKeyHex(t), "AUDIT_ANCHOR_FILE="+t.TempDir()+"/anchors.jsonl")
+	auditBin := bin("./services/recording-audit/audit-service/cmd/audit-service", "audit")
+	auditEnv := []string{"DATABASE_URL=" + dsn, "AUDIT_CHAIN_KEY_HEX=" + testKMSKeyHex(t), "AUDIT_ANCHOR_FILE=" + t.TempDir() + "/anchors.jsonl"}
+	startAudit := func() *mtlsProc {
+		return startMTLSService(t, root, auditBin, port(1), p, mtls.AuditService, auditEnv...)
+	}
+	audit := startAudit()
 	startMTLSService(t, root, bin("./services/access/authorization/cmd/authorization", "authorization"), port(2), p, mtls.Authorization,
 		"DATABASE_URL="+dsn, "AUDIT_URL="+at(1), "AUTHENTICATION_URL="+at(3))
 	startMTLSService(t, root, bin("./services/access/authentication/cmd/authentication", "authentication"), port(3), p, mtls.Authentication,
@@ -196,7 +200,7 @@ func startKubernetesRig(t *testing.T, base int, adminUI, portal string) *kuberne
 		}
 	}
 	rig := &kubernetesRig{db: db, cluster: cluster, gateway: gateway, admin: admin, alice: alice, auditor: auditor, oncall: oncall, run: run, token: cluster.token(t, "openbastion"),
-		audit: audit, vault: vault, recorder: recorder, proxy: proxy, broker: broker, workflow: workflow, startRecorder: startRecorder}
+		audit: audit, vault: vault, recorder: recorder, proxy: proxy, broker: broker, workflow: workflow, startRecorder: startRecorder, startAudit: startAudit}
 	rig.account = func(name string, change func(body, kubernetes map[string]any)) string {
 		t.Helper()
 		id := "acc_k8s_" + name + "_" + run

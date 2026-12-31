@@ -109,7 +109,7 @@ helm upgrade openbastion deploy/helm/openbastion -n acme -f acme.yaml --wait --t
 
 Sauvegardez d'abord ([mises à jour](upgrades.md)). Un proxy qui part refuse les nouvelles sessions et laisse finir les ouvertes pendant `proxies.drainSeconds`, 300 par défaut. Prévoyez ce temps **par instance** dans `--timeout`. Pendant ce délai, une nouvelle session attribuée à ce proxy est refusée ; redemandez-en une. Un shell ou un écran resté ouvert au-delà est coupé, et le motif est dit à la personne.
 
-**Faites-la à une heure calme.** Elle redémarre aussi l'Audit Service, qui est seul. Une commande tapée dans un shell pendant ce temps n'est pas exécutée et coupe sa session, comme lors d'une panne (§7) : environ cinq secondes mesurées, et jusqu'à ce que chaque nœud le joigne de nouveau. Une session au repos continue.
+**Faites-la à une heure calme.** Elle redémarre aussi l'Audit Service, qui est seul. Une commande tapée dans un shell pendant ce temps attend son retour, 30 secondes au plus, puis s'exécute (ADR-0245). Une requête vers une base de données ou un transfert de fichiers coupe encore sa session : environ cinq secondes mesurées, et jusqu'à ce que chaque nœud le joigne de nouveau. Une session au repos continue.
 
 ## 7. Ce que fait chaque panne
 
@@ -120,11 +120,11 @@ Mesuré le 30 décembre 2026 sur un k3s à trois nœuds, tous sur une même mach
 | Un exemplaire de `api-gateway` s'arrête net | Celles du navigateur qu'il relayait se ferment ; les autres continuent | Refusées 0,3 s au plus |
 | … de `authentication`, `authorization`, `session-broker`, `password-vault`, `command-recorder` | Continuent | Refusées 0,2 à 0,5 s au plus |
 | … d'un proxy SSH | **Les siennes sont coupées**, celles de l'autre continuent | Refusées 0,6 s ; les terminaisons de la famille reviennent en 0,8 s. Une session confiée à l'instance qui redémarre n'ouvre son port qu'après 3 à 7 s : le client `ssh` réessaie |
-| `audit-service` s'arrête net | Continuent **au repos** ; une commande tapée n'est pas exécutée et coupe sa session | Refusées 6,8 s |
+| `audit-service` s'arrête net | Continuent **au repos** ; une commande de shell attend son retour, 5,7 s mesurées le 31 décembre 2026 (ADR-0245) ; une requête de base ou un transfert de fichiers coupe sa session | Refusées 6,8 s |
 | PostgreSQL absent | Non rejoué : une commande que personne n'enregistre n'est pas exécutée (ADR-0008) | Refusées jusqu'à son retour, plus 0,7 s |
 | Redis absent | Non rejoué : les terminaux du navigateur se ferment (ADR-0215) | SSH natif s'ouvre ; écrans et ateliers refusés jusqu'à son retour, plus 0,8 s |
 | Stockage objet absent | Non rejoué : un écran qui ne s'enregistre plus est coupé | SSH s'ouvre ; écrans refusés jusqu'à son retour, plus 29,6 s, dues surtout au redémarrage du SeaweedFS de l'essai |
-| Mise à jour de tous les services | **Continuent au repos** pendant `drainSeconds` ; une commande tapée pendant le redémarrage de l'Audit Service coupe sa session | Trou le plus long : 7,8 s, avec 20 s d'attente |
+| Mise à jour de tous les services | **Continuent au repos** pendant `drainSeconds` ; une commande de shell tapée pendant le redémarrage de l'Audit Service attend ; une requête de base ou un transfert de fichiers coupe sa session | Trou le plus long : 7,8 s, avec 20 s d'attente |
 | Un nœud vidé (`kubectl drain`) qui portait l'Audit Service | Même arrêt progressif, non rejoué avec des sessions ouvertes | Trou le plus long : 5,9 s |
 | Un nœud perdu, avec l'Audit Service | Celles du nœud sont perdues ; ailleurs, elles continuent au repos | **Aucune, jusqu'à ce qu'une personne agisse** (§8) |
 
@@ -235,7 +235,7 @@ Un nom de fichier est en minuscules, avec chiffres, `.`, `-` et `_`.
 
 ## 11. Limites
 
-- **L'Audit Service est un point unique** : pendant son absence, aucune session ne s'ouvre, et une commande tapée n'est pas exécutée et coupe sa session.
+- **L'Audit Service est un point unique** : pendant son absence, aucune session ne s'ouvre. Une commande de shell attend 30 secondes, puis sa session est coupée ; une requête de base ou un transfert de fichiers la coupe tout de suite.
 - **Un nœud perdu peut couper une session d'un autre nœud.** Si une commande y est validée avant que le cluster ait retiré le nœud perdu, et que le Command Recorder joint était dessus, la commande n'est pas exécutée et la session est coupée. Une session laissée au repos continue.
 - **Un proxy absent bloque les terminaisons de sa famille.**
 - **La clé d'hôte du proxy SSH est tirée à chaque démarrage** : après un redémarrage, un client `ssh` signale une clé changée.

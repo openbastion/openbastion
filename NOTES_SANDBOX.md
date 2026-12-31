@@ -8949,3 +8949,12 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Contre-épreuves** : 18, toutes détectées. Une avait d'abord survécu : le vrai client du proxy SSH n'avait pas de test sur l'identifiant gardé.
 - **Choix renversables** : l'en-tête `Openbastion-Request-Ids` de `/readyz` ; l'identifiant et l'empreinte sur la ligne du point de contrôle, plutôt que dans une table à part.
 - **Non joué** : un arrêt propre dans Docker Compose ou k3s.
+
+## 31 décembre 2026 — Une commande de shell attend le retour de l'audit (ADR-0245 b)
+
+- **Livré** : dans un shell SSH ou Kubernetes, une ligne tapée pendant l'absence de l'enregistrement attend 30 s au plus au lieu de couper la session. Avis après 2 s, Ctrl-C l'abandonne et garde la session.
+- **Prouvé** sur de vrais processus sous mTLS et PostgreSQL 16, avec un vrai bash : l'Audit Service arrêté puis relancé, la commande s'exécute une fois et n'a qu'une entrée ; réponse perdue, pareil ; abandonnée, session révoquée, terminal fermé ou 30 s passées, elle n'atteint jamais la cible. Rejoué dans un pod d'un vrai k3s : redémarrage, Ctrl-C, terminal fermé.
+- **Contre-épreuves** : 29, toutes détectées.
+- **Choix renversables** : voir la fin d'ADR-0245.
+- **Reste (c)** : les bases de données coupent encore ; la mise à jour complète n'est pas rejouée sur k3s à trois nœuds. Un transfert de fichiers SSH coupe encore aussi, et ADR-0245 ne prévoit pas de le changer.
+- **Non joué** : l'avis dans un éditeur en plein écran ; le terminal SSH du navigateur (même code, vérifié par les tests unitaires seulement).

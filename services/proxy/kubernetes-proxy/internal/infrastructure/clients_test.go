@@ -97,6 +97,58 @@ func TestRecorder_SendsAgainOnlyWhatWasNotStored(t *testing.T) {
 	}
 }
 
+// ADR-0245: a line waits for a recorder that knows request ids, and for no other.
+func TestRecorder_WaitsForARecorderThatKnowsRequestIDs(t *testing.T) {
+	entries := []proxycore.CommandEntry{{SessionID: "s1", Command: "id"}}
+	for name, tc := range map[string]struct {
+		header  string
+		asked   bool // the recorder answers when it is asked, and not only when the session began
+		answers []int
+		calls   int
+		ok      bool
+	}{
+		"back at the fourth attempt": {"1", true, []int{503, 0, 502, 202}, 4, true},
+		"known since the session":    {"1", false, []int{503, 0, 502, 202}, 4, true},
+		"refused":                    {"1", true, []int{503, 409, 202}, 2, false},
+		"an earlier recorder":        {"", true, []int{503, 503, 202}, 2, false},
+	} {
+		var bodies []string
+		began := false
+		p := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/readyz" {
+				if began && !tc.asked {
+					panic(http.ErrAbortHandler)
+				}
+				if tc.header != "" {
+					w.Header().Set(proxycore.RequestIDsHeader, tc.header)
+				}
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			body, _ := io.ReadAll(r.Body)
+			bodies = append(bodies, string(body))
+			if status := tc.answers[len(bodies)-1]; status != 0 {
+				w.WriteHeader(status)
+				return
+			}
+			panic(http.ErrAbortHandler)
+		}))
+		c := &RecorderClient{BaseURL: p.URL, Client: &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}, Wait: 20 * time.Second}
+		_ = c.Ready(context.Background())
+		began = true
+		_, err := c.RecordPatiently(context.Background(), entries)
+		p.Close()
+		if (err == nil) != tc.ok || len(bodies) != tc.calls {
+			t.Errorf("%s: %v after %d call(s)", name, err, len(bodies))
+		}
+		for _, body := range bodies {
+			if body != bodies[0] {
+				t.Errorf("%s: another request was sent: %s", name, body)
+			}
+		}
+	}
+}
+
 func TestVault_TakesAWholeCredentialOrNone(t *testing.T) {
 	const whole = `{"credential_type":"kubernetes-token","credential_material":"czNjcjN0","target_host":"k:6443","kubernetes":{"pod":"web-0"}}`
 	p := answers(t, []int{200}, whole)

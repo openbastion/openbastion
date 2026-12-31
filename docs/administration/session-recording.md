@@ -11,6 +11,8 @@ En mode `required`, `RECORDER_URL` (adresse du Command Recorder) est obligatoire
 
 **Lire un enregistrement SSH** : le proxy enregistre ce que l'opérateur tape, pas ce que le shell exécute. L'entrée `[keys the proxy cannot follow were used: the command run may differ]` signale une ligne passée par l'historique, la complétion ou un déplacement du curseur : le texte qui la précède, s'il y en a un, peut différer de la commande exécutée. Elle apparaît aussi pendant l'usage de `vi` ou `less`, sans rien d'anormal. Avant le 25 décembre 2026, une commande rappelée sans rien taper ne laissait aucune entrée.
 
+`[given up before it was recorded, and not run: …]` : l'enregistrement ne répondait pas, et l'opérateur a abandonné la commande (ADR-0245). Elle n'a pas été exécutée, que la commande elle-même figure ou non juste avant. Vaut aussi pour un shell Kubernetes.
+
 ## Sessions de base de données (ADR-0237)
 
 Chaque requête est enregistrée **mot pour mot**, chiffrée, avant de partir vers la base ; son issue l'est avant que le résultat soit montré. Celles de l'explorateur aussi.

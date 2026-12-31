@@ -880,6 +880,12 @@ func TestDrain_NewShellsAreRefused_TheOpenOneGoesOn(t *testing.T) {
 	if got := late.end(); got != codeStopping {
 		t.Fatalf("the browser is told %q", got)
 	}
+	// It is told before its place is given back, and there are two.
+	b.eventually("the refused shell to leave its place", func() bool {
+		b.shells.mu.Lock()
+		defer b.shells.mu.Unlock()
+		return len(b.shells.open) == 1
+	})
 	b.open("open")
 	term.typeIn("echo still-here\r")
 	term.see("still-here")

@@ -144,7 +144,7 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 
 	sessionChannels, tunnelChannels := dispatchClientChannels(chans)
 	go s.serveTunnelChannels(connCtx, resolved, tunnelChannels)
-	clientChannel, cleanup, shellRequested, starts, err := acceptSessionChannel(sessionChannels)
+	clientChannel, cleanup, shellRequested, starts, left, err := acceptSessionChannel(sessionChannels)
 	if err != nil {
 		if !errors.Is(err, errClientClosedBeforeSession) {
 			log.Printf("ssh-proxy: %v", err)
@@ -235,7 +235,8 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 		Rsync:  started.rsync,
 		Events: recordingTap,
 		// What the operator types, judged before it runs (ADR-0228).
-		Commands: s.commandPolicy(resolved),
+		Commands:     s.commandPolicy(resolved),
+		OperatorLeft: left,
 	}
 
 	defer s.Listener.Live.Hold()() // until the operator is told why it ended
@@ -322,12 +323,12 @@ func dispatchClientChannels(channels <-chan ssh.NewChannel) (<-chan ssh.NewChann
 // before ADR-0038.
 //
 // The returned start channel delivers what was asked, once; shellRequested is closed then too
-// (tell waits on it).
-func acceptSessionChannel(chans <-chan ssh.NewChannel) (ssh.Channel, func(), <-chan struct{}, <-chan sessionStart, error) {
+// (tell waits on it). The last channel is closed once the client's channel is.
+func acceptSessionChannel(chans <-chan ssh.NewChannel) (ssh.Channel, func(), <-chan struct{}, <-chan sessionStart, <-chan struct{}, error) {
 	for newCh := range chans {
 		ch, requests, err := newCh.Accept()
 		if err != nil {
-			return nil, nil, nil, nil, fmt.Errorf("accepting session channel: %w", err)
+			return nil, nil, nil, nil, nil, fmt.Errorf("accepting session channel: %w", err)
 		}
 		shellRequested := make(chan struct{})
 		start := make(chan sessionStart, 1)
@@ -340,7 +341,9 @@ func acceptSessionChannel(chans <-chan ssh.NewChannel) (ssh.Channel, func(), <-c
 			})
 			return started
 		}
+		closed := make(chan struct{})
 		go func() {
+			defer close(closed) // the requests of a channel end with it
 			for req := range requests {
 				ok := false
 				started := false
@@ -378,7 +381,7 @@ func acceptSessionChannel(chans <-chan ssh.NewChannel) (ssh.Channel, func(), <-c
 				}
 			}
 		}()
-		return ch, func() { _ = ch.Close() }, shellRequested, start, nil
+		return ch, func() { _ = ch.Close() }, shellRequested, start, closed, nil
 	}
-	return nil, nil, nil, nil, errClientClosedBeforeSession
+	return nil, nil, nil, nil, nil, errClientClosedBeforeSession
 }

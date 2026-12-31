@@ -55,7 +55,7 @@ Si le bouton n'apparaît pas, le compte ou le déploiement n'autorise pas encore
 
 ## Pendant la session
 
-- Chaque commande que vous tapez est enregistrée avec son horodatage.
+- Chaque commande que vous tapez est enregistrée avec son horodatage, avant d'être envoyée. Si l'enregistrement tarde plus de 2 secondes, le terminal le dit : la commande attend, et **Ctrl-C l'abandonne** ([Questions fréquentes](troubleshooting.md)).
 - La session s'arrête automatiquement à l'expiration que vous avez demandée ([Demander une session](requesting-access.md)).
 - Rien de tout cela n'est caché ni annoncé en cours de session — c'est le comportement normal du système, cohérent du premier au dernier jour d'utilisation.
 

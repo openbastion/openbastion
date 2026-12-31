@@ -306,6 +306,7 @@ type shell struct {
 	mu     sync.Mutex
 	out    strings.Builder
 	closed chan struct{}
+	close  func() error // the operator closes their terminal
 }
 
 func openShell(t *testing.T, proxyAddr, ticket string) *shell {
@@ -328,7 +329,7 @@ func openShell(t *testing.T, proxyAddr, ticket string) *shell {
 	}
 	stdin, _ := session.StdinPipe()
 	stdout, _ := session.StdoutPipe()
-	sh := &shell{t: t, stdin: stdin, closed: make(chan struct{})}
+	sh := &shell{t: t, stdin: stdin, closed: make(chan struct{}), close: client.Close}
 	// Start draining stdout before requesting the shell: a strict recording
 	// refusal writes its explanation and closes the channel without accepting
 	// the shell request, so ssh.Session.Shell may return io.EOF after the text.

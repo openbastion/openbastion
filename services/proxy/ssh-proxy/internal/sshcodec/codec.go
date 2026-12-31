@@ -62,6 +62,10 @@ type Codec struct {
 	// captured — the relay itself never depends on it.
 	Recorder io.Writer
 
+	// OperatorLeft is closed once the operator's channel is: a line that still waits for its recording
+	// is then given up (ADR-0245). Nil when the end of the client's stream says so by itself.
+	OperatorLeft <-chan struct{}
+
 	// Commands is the command policy of the account (ADR-0228), applied to an interactive shell; the
 	// zero value changes nothing. With a policy, Recorder must be the Recording Tap: a line is judged
 	// once it is recorded.
@@ -312,8 +316,7 @@ func (c *Codec) Relay(ctx context.Context, client, target io.ReadWriter, credent
 	fromClient := make(chan error, 1)
 	toClient := make(chan error, 1)
 	go func() {
-		_, err := relayOperatorInput(input, client)
-		fromClient <- err
+		fromClient <- input.Relay(ctx, client, toOperator, c.OperatorLeft)
 	}()
 	go func() {
 		if guard.Blocking() {
@@ -526,22 +529,4 @@ func pinnedTrust(credential *proxycore.Credential) (hostkey.Trust, error) {
 		return hostkey.Trust{}, fmt.Errorf("%w: the pinned host key does not read: %v", ErrHostKeyMismatch, err)
 	}
 	return t, nil
-}
-
-func relayOperatorInput(input *cmdguard.Input, source io.Reader) (int64, error) {
-	buffer := make([]byte, 32*1024)
-	var total int64
-	for {
-		n, readErr := source.Read(buffer)
-		if n > 0 {
-			written, writeErr := input.Write(buffer[:n])
-			total += int64(written)
-			if writeErr != nil {
-				return total, writeErr
-			}
-		}
-		if readErr != nil {
-			return total, readErr
-		}
-	}
 }

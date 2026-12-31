@@ -379,7 +379,7 @@ func (s *Shells) carry(ctx, connCtx context.Context, conn *websocket.Conn, strea
 	o.output.open(screen, tap.Output())
 
 	typed, resized := make(chan error, 1), make(chan error, 1)
-	go func() { typed <- typeInto(ctx, input, operator) }()
+	go func() { typed <- input.Relay(ctx, operator, screen, nil) }()
 	go func() { resized <- resizeWith(ctx, input, stream, o.shell) }() // it may wait for a line
 	for {
 		select {
@@ -440,26 +440,6 @@ func resizeWith(ctx context.Context, input *cmdguard.Input, stream *terminalstre
 			if err := input.Resize(func() error { return shell.Resize(size) }); err != nil {
 				return err
 			}
-		}
-	}
-}
-
-// typeInto sends what the operator types: a line is recorded, and judged if the account has a command
-// policy, before its Enter leaves.
-func typeInto(ctx context.Context, input io.Writer, operator io.Reader) error {
-	buffer := make([]byte, 32<<10)
-	for {
-		n, err := operator.Read(buffer)
-		if n > 0 {
-			if ctx.Err() != nil {
-				return context.Cause(ctx)
-			}
-			if _, err := input.Write(buffer[:n]); err != nil {
-				return err
-			}
-		}
-		if err != nil {
-			return err
 		}
 	}
 }

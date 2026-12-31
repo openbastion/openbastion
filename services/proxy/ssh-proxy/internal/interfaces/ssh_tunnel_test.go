@@ -385,7 +385,7 @@ func TestSSHLocalTunnel_RevokedSessionCannotOpenANewChannelOnAnAuthenticatedConn
 func TestAcceptSessionChannelAllowsTunnelOnlyConnectionToCloseQuietly(t *testing.T) {
 	channels := make(chan ssh.NewChannel)
 	close(channels)
-	_, _, _, _, err := acceptSessionChannel(channels)
+	_, _, _, _, _, err := acceptSessionChannel(channels)
 	if !errors.Is(err, errClientClosedBeforeSession) {
 		t.Fatalf("closed tunnel-only connection error = %v", err)
 	}
