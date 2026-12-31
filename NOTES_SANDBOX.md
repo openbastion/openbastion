@@ -9037,3 +9037,14 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Mesuré** sur PostgreSQL 16, 10 000 événements par jour : à un million d'événements, 7,3 à 7,8 s pour le journal, le détail, l'activité, le relevé ou les injections ; 8,1 s pour une alerte, et autant pour un événement ordinaire derrière elle. 3,2 Gio alloués par lecture.
 - **Sonde de la solution** (jetée, non commitée) : lire et vérifier les seuls blocs de la période prend 91 ms pour 1 jour, 0,63 s pour 7, 2,8 s pour 31.
 - **Non joué** : la commande refusée en boucle ; des archives dans la mesure ; la mémoire de l'index.
+
+## 31 décembre 2026 — Une alerte de session ne bloque plus l'installation (ADR-0249 a)
+
+- **Livré** : une alerte vérifie les événements récents et la signature de l'événement qui la déclenche, et non plus toute la chaîne. `verify-chain` et l'archivage lisent au fil de l'eau.
+- **Mesuré** sur PostgreSQL 16, à un million d'événements : **une alerte 2,9 ms contre 6,7 s**, un événement ordinaire derrière elle 1,8 ms contre 6,7 s, `verify-chain` 7 Mio contre 1 505. Une commande refusée en boucle pendant 20 s laisse passer 746 connexions et 746 lignes d'une autre personne, contre 11 de chaque.
+- **Prouvé** sur PostgreSQL 16 : événement source modifié, attribué à une autre session, réécrit sans clé ou supprimé, événement suivant ou ancien modifié ; aucune alerte n'en sort, et elle n'est pas perdue une fois la chaîne rétablie.
+- **Contre-épreuves** : 20, toutes détectées. Une avait d'abord survécu : un événement réécrit sans clé aurait fait jeter l'alerte ; le test joue maintenant cette attaque.
+- **Trouvé en route, corrigé** : `verify-chain` répondait `409`, « altérée », quand la base ne répondait pas ; c'est `503`. L'archivage pouvait archiver une altération survenue entre la vérification et la lecture.
+- **Choix renversables** : voir l'additif d'ADR-0249.
+- **Reste** : (b) l'index, le journal et « Mon activité » ; (c) injections et relevé. Tous prennent encore 7 à 8 s à un million d'événements.
+- **Non joué** : k3s ; des archives dans la mesure.

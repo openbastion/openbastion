@@ -553,3 +553,38 @@ func TestReconcileSecretInjections_LeavesAuditAndArchivesUnchanged(t *testing.T)
 		}
 	}
 }
+
+// swappingStore hands out an altered event to the reads that follow the verification of the chain.
+type swappingStore struct {
+	*flakyStore
+	verified bool
+}
+
+func (s *swappingStore) Snapshot(ctx context.Context, read func(domain.ChainReader) error) error {
+	err := s.flakyStore.Snapshot(ctx, read)
+	s.verified = err == nil
+	return err
+}
+
+func (s *swappingStore) EventsFrom(ctx context.Context, id string, visit func(*domain.Event) error) error {
+	return s.flakyStore.EventsFrom(ctx, id, func(e *domain.Event) error {
+		if s.verified && e.Timestamp.Day() == 2 {
+			altered := *e
+			altered.ActorID = "mallory"
+			e = &altered
+		}
+		return visit(e)
+	})
+}
+
+// ADR-0249 §11: what is archived is verified as it is read, not only a moment before.
+func TestArchive_AnEventAlteredAfterTheVerificationIsNotArchived(t *testing.T) {
+	svc, store, sink, arch, _ := archivingService(t)
+	svc.store = &swappingStore{flakyStore: store}
+	if _, err := svc.ArchiveDue(context.Background()); !errors.Is(err, domain.ErrArchiveRefused) || !strings.Contains(err.Error(), "tampered") {
+		t.Fatalf("got %v, want ErrArchiveRefused", err)
+	}
+	if len(sink.checkpoints) != 0 || len(arch.files) != 0 {
+		t.Fatalf("%d checkpoints, %d archives", len(sink.checkpoints), len(arch.files))
+	}
+}

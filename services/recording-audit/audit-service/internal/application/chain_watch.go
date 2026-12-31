@@ -40,6 +40,8 @@ var (
 	// Replay waits for the first full check: only the whole chain says which proof is the last.
 	errHeadsUnread = errors.New("the whole chain was not read yet")
 	errChainLate   = errors.New("the whole chain was not verified for too long")
+
+	errChainUnverified = errors.New("audit history cannot be verified")
 )
 
 type chainWatch struct {
@@ -224,100 +226,22 @@ func (s *AuditService) readWholeChain(ctx context.Context) error {
 	s.mu.Unlock()
 	heads, archived := recordingHeads{}, recordingHeads{}
 
-	// The order of the reads is what keeps what is written meanwhile from reading as a cut. The anchors
-	// and the signed head that must hold are read before the events: one written since names an event
-	// they may not have. The checkpoints are read after: one is written before its events leave.
-	var signed *domain.RemotePoint
-	var err error
-	if s.remote != nil {
-		if signed, _, err = s.remote.heads(); err != nil {
-			return err
-		}
-	}
-	var held []domain.Anchor
-	if s.anchors != nil {
-		if held, err = s.anchors.All(ctx); err != nil {
-			return fmt.Errorf("%w: %v", domain.ErrAnchorsUnavailable, err)
-		}
-	}
-	anchored := make(map[string]bool, len(held))
-	for _, a := range held {
-		anchored[a.EventID] = true
-	}
-
-	var anchors []domain.Anchor
-	var checkpoints []domain.Checkpoint
-	last := &chainMark{}
 	markThere := before == nil || before.id == ""
-	err = s.store.Snapshot(ctx, func(chain domain.ChainReader) error {
-		type place struct {
-			at   int
-			hash []byte
+	read, err := s.readRetained(ctx, func(e *domain.Event) {
+		if before != nil && e.ID == before.id {
+			markThere = hmac.Equal(e.Hash, before.hash)
 		}
-		places := make(map[string]place, len(held))
-		var first *domain.Event
-		var walk chainWalk
-		if err := chain.EventsFrom(ctx, "", func(e *domain.Event) error {
-			if first == nil {
-				first = e
-				walk.previous = e.PrevHash // startOfChain says below whether it may start there
-			}
-			if err := s.verifyNext(&walk, e); err != nil {
-				return err
-			}
-			if anchored[e.ID] {
-				places[e.ID] = place{walk.count, e.Hash}
-			}
-			if before != nil && e.ID == before.id {
-				markThere = hmac.Equal(e.Hash, before.hash)
-			}
-			last.id, last.hash = e.ID, e.Hash
-			if collect {
-				heads.add(e)
-			}
-			return nil
-		}); err != nil {
-			return err
+		if collect {
+			heads.add(e)
 		}
-		if s.remote != nil {
-			if err := s.agreesWith(ctx, signed, func(id string) ([]byte, error) { return chain.HashOf(ctx, id) }); err != nil {
-				return err
-			}
-		}
-		if s.anchors != nil {
-			if checkpoints, err = s.anchors.Checkpoints(ctx); err != nil {
-				return fmt.Errorf("%w: %v", domain.ErrAnchorsUnavailable, err)
-			}
-			if anchors, err = s.anchors.All(ctx); err != nil {
-				return fmt.Errorf("%w: %v", domain.ErrAnchorsUnavailable, err)
-			}
-			if len(anchors) < len(held) {
-				return fmt.Errorf("%d anchors, and %d a moment ago — the anchors were cut", len(anchors), len(held))
-			}
-		}
-		var start domain.Checkpoint
-		if first == nil {
-			start, err = s.startOfChain(nil, checkpoints)
-		} else if start, err = s.startOfChain([]*domain.Event{first}, checkpoints); err == nil && first.HashVersion < start.LastVersion {
-			err = fmt.Errorf("event %s: hash version %d after version %d — tampered", first.ID, first.HashVersion, start.LastVersion)
-		}
-		if err != nil {
-			return err
-		}
-		if err := s.checkpointsAgree(checkpoints, func(id string) ([]byte, error) { return chain.HashOf(ctx, id) }); err != nil {
-			return err
-		}
-		return s.verifyAnchors(anchors[:len(held)], start.AnchorsCovered, func(id string) (int, []byte, bool) {
-			p, there := places[id]
-			return p.at, p.hash, there
-		})
 	})
 	if err != nil {
 		return err
 	}
+	last := read.last
 	markLive := markThere
 	if s.anchors != nil {
-		if err := s.eachVerifiedArchive(ctx, checkpoints, anchors, func(events []*domain.Event) {
+		if err := s.eachVerifiedArchive(ctx, read.checkpoints, read.anchors, func(events []*domain.Event) {
 			if collect {
 				for _, e := range events {
 					archived.add(e)
@@ -370,6 +294,113 @@ func (s *AuditService) readWholeChain(ctx context.Context) error {
 		s.watch.heads = nil
 		return errMarkLost
 	}
+}
+
+// retainedChain is what is left of a read of the chain in the database, once verified.
+type retainedChain struct {
+	last        *chainMark // the last event; with no id, there was none
+	anchors     []domain.Anchor
+	checkpoints []domain.Checkpoint
+}
+
+// readRetained verifies the chain in the database, as it was at one instant and event by event, against
+// the anchors, the checkpoints and the signed points. visit gets each event once verified, but only the
+// end of the read says that the chain is whole.
+func (s *AuditService) readRetained(ctx context.Context, visit func(*domain.Event)) (*retainedChain, error) {
+	// The order of the reads is what keeps what is written meanwhile from reading as a cut. The anchors
+	// and the signed head that must hold are read before the events: one written since names an event
+	// they may not have. The checkpoints are read after: one is written before its events leave.
+	var signed *domain.RemotePoint
+	var err error
+	if s.remote != nil {
+		if signed, _, err = s.remote.heads(); err != nil {
+			return nil, err
+		}
+	}
+	var held []domain.Anchor
+	if s.anchors != nil {
+		if held, err = s.anchors.All(ctx); err != nil {
+			return nil, fmt.Errorf("%w: %v", domain.ErrAnchorsUnavailable, err)
+		}
+	}
+	anchored := make(map[string]bool, len(held))
+	for _, a := range held {
+		anchored[a.EventID] = true
+	}
+
+	var anchors []domain.Anchor
+	var checkpoints []domain.Checkpoint
+	last := &chainMark{}
+	err = s.store.Snapshot(ctx, func(chain domain.ChainReader) error {
+		type place struct {
+			at   int
+			hash []byte
+		}
+		places := make(map[string]place, len(held))
+		var first *domain.Event
+		var walk chainWalk
+		altered := chain.EventsFrom(ctx, "", func(e *domain.Event) error {
+			if first == nil {
+				first = e
+				walk.previous = e.PrevHash // startOfChain says below whether it may start there
+			}
+			if err := s.verifyNext(&walk, e); err != nil {
+				return err
+			}
+			if anchored[e.ID] {
+				places[e.ID] = place{walk.count, e.Hash}
+			}
+			last.id, last.hash = e.ID, e.Hash
+			visit(e)
+			return nil
+		})
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if errors.Is(altered, domain.ErrAuditStoreUnavailable) {
+			return altered
+		}
+		// What the signed points and the checkpoints say of an altered chain says more: it comes first.
+		if s.remote != nil {
+			if err := s.agreesWith(ctx, signed, func(id string) ([]byte, error) { return chain.HashOf(ctx, id) }); err != nil {
+				return err
+			}
+		}
+		if s.anchors != nil {
+			if checkpoints, err = s.anchors.Checkpoints(ctx); err != nil {
+				return fmt.Errorf("%w: %v", domain.ErrAnchorsUnavailable, err)
+			}
+			if anchors, err = s.anchors.All(ctx); err != nil {
+				return fmt.Errorf("%w: %v", domain.ErrAnchorsUnavailable, err)
+			}
+			if len(anchors) < len(held) {
+				return fmt.Errorf("%d anchors, and %d a moment ago — the anchors were cut", len(anchors), len(held))
+			}
+		}
+		var start domain.Checkpoint
+		if first == nil {
+			start, err = s.startOfChain(nil, checkpoints)
+		} else if start, err = s.startOfChain([]*domain.Event{first}, checkpoints); err == nil && first.HashVersion < start.LastVersion {
+			err = fmt.Errorf("event %s: hash version %d after version %d — tampered", first.ID, first.HashVersion, start.LastVersion)
+		}
+		if err != nil {
+			return err
+		}
+		if altered != nil {
+			return altered
+		}
+		if err := s.checkpointsAgree(checkpoints, func(id string) ([]byte, error) { return chain.HashOf(ctx, id) }); err != nil {
+			return err
+		}
+		return s.verifyAnchors(anchors[:len(held)], start.AnchorsCovered, func(id string) (int, []byte, bool) {
+			p, there := places[id]
+			return p.at, p.hash, there
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &retainedChain{last: last, anchors: anchors, checkpoints: checkpoints}, nil
 }
 
 // markFromAnchor starts from the last anchor (ADR-0028): signed, and kept where the database does not
@@ -450,30 +481,36 @@ func (s *AuditService) follow(ctx context.Context, mark *chainMark) (*chainMark,
 	return &reached, proofs, nil
 }
 
-// provenHead calls prove while the head of the chain is verified, once a full check says what became
-// of a mark that is gone: archived with its month, or cut. prove is called with s.mu held.
+// provenHead is onVerifiedChain for a recording: what stops it says that no proof may be given.
 func (s *AuditService) provenHead(ctx context.Context, prove func() error) error {
-	unavailable := func(err error) error {
-		return fmt.Errorf("%w: audit history cannot be verified: %v", domain.ErrRecordingCheckpointUnavailable, err)
+	err := s.onVerifiedChain(ctx, prove)
+	if errors.Is(err, errChainUnverified) {
+		return fmt.Errorf("%w: %v", domain.ErrRecordingCheckpointUnavailable, err)
 	}
+	return err
+}
+
+// onVerifiedChain calls act while the head of the chain is verified, once a full check says what became
+// of a mark that is gone: archived with its month, or cut. act is called with s.mu held.
+func (s *AuditService) onVerifiedChain(ctx context.Context, act func() error) error {
 	for attempt := 1; ; attempt++ {
 		if err := s.watch.refusal(); err != nil {
-			return unavailable(err)
+			return fmt.Errorf("%w: %v", errChainUnverified, err)
 		}
 		err := func() error {
 			s.mu.Lock()
 			defer s.mu.Unlock()
-			return prove()
+			return act()
 		}()
 		if !errors.Is(err, errMarkLost) && !errors.Is(err, errHeadsUnread) {
 			return err
 		}
-		// The check that runs may have read the chain before what this line met: the second did not.
+		// The check that runs may have read the chain before what this call met: the second did not.
 		if attempt == 3 {
-			return unavailable(err)
+			return fmt.Errorf("%w: %v", errChainUnverified, err)
 		}
 		if _, err := s.CheckWholeChain(ctx); err != nil {
-			return unavailable(err)
+			return fmt.Errorf("%w: %v", errChainUnverified, err)
 		}
 	}
 }

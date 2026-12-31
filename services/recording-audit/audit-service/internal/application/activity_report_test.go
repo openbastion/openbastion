@@ -259,10 +259,10 @@ type heldRead struct {
 	release chan struct{}
 }
 
-func (h heldRead) All(ctx context.Context) ([]*domain.Event, error) {
+func (h heldRead) Snapshot(ctx context.Context, read func(domain.ChainReader) error) error {
 	h.entered <- struct{}{}
 	<-h.release
-	return h.InMemoryStore.All(ctx)
+	return h.InMemoryStore.Snapshot(ctx, read)
 }
 
 func TestActivityReport_AtMostTheBoundAtOnce_OneMoreIsRefusedNotQueued(t *testing.T) {

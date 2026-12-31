@@ -152,4 +152,4 @@ Relire un enregistrement ne revérifie plus toute la chaîne. **ADR-0248 est com
 
 ## Note du 31 décembre 2026 — les alertes de session bloquent encore
 
-« N'arrête plus les connexions » ne vaut que pour l'enregistrement. Une alerte de session (commande refusée ou signalée, injection échouée, break-glass) revérifie toujours toute la chaîne en tenant son verrou : 8,1 s à un million d'événements, pendant lesquelles tout attend. Trouvé en mesurant [ADR-0249](0249-les-lectures-de-l-audit-ne-verifient-que-ce-qu-elles-servent.md), qui propose de le corriger.
+« N'arrête plus les connexions » ne vaut que pour l'enregistrement. Une alerte de session (commande refusée ou signalée, injection échouée, break-glass) revérifie toujours toute la chaîne en tenant son verrou : 8,1 s à un million d'événements, pendant lesquelles tout attend. Trouvé en mesurant [ADR-0249](0249-les-lectures-de-l-audit-ne-verifient-que-ce-qu-elles-servent.md), qui propose de le corriger. Corrigé le même jour par son incrément (a).

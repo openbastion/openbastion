@@ -276,7 +276,7 @@ func (s *AuditService) VerifyChain(ctx context.Context) error {
 			return err
 		}
 	}
-	_, err := s.verifiedRetained(ctx)
+	_, err := s.readRetained(ctx, func(*domain.Event) {})
 	return err
 }
 
@@ -289,68 +289,12 @@ type verifiedRetainedChain struct {
 }
 
 func (s *AuditService) verifiedRetained(ctx context.Context) (*verifiedRetainedChain, error) {
-	var head *domain.RemotePoint
-	var forked error
-	if s.remote != nil {
-		// Not read yet is not an error here: the checkpoint of a recording is an event written after
-		// this verification, and storage that does not answer stops no event (ADR-0230 §5).
-		if head, _, forked = s.remote.heads(); forked != nil {
-			return nil, forked
-		}
-	}
-	events, err := s.store.All(ctx)
+	var events []*domain.Event
+	read, err := s.readRetained(ctx, func(e *domain.Event) { events = append(events, e) })
 	if err != nil {
 		return nil, err
 	}
-	if s.remote != nil {
-		if err := s.agreesWith(ctx, head, func(id string) ([]byte, error) {
-			if at := indexOf(events, id); at >= 0 {
-				return events[at].Hash, nil
-			}
-			return nil, nil
-		}); err != nil {
-			return nil, err
-		}
-	}
-	var anchors []domain.Anchor
-	var checkpoints []domain.Checkpoint
-	if s.anchors != nil {
-		if anchors, err = s.anchors.All(ctx); err != nil {
-			return nil, fmt.Errorf("%w: %v", domain.ErrAnchorsUnavailable, err)
-		}
-		if checkpoints, err = s.anchors.Checkpoints(ctx); err != nil {
-			return nil, fmt.Errorf("%w: %v", domain.ErrAnchorsUnavailable, err)
-		}
-	}
-	start, err := s.startOfChain(events, checkpoints)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.verifyEvents(events, start.LastHash, start.LastVersion); err != nil {
-		return nil, err
-	}
-	position := make(map[string]int, len(events))
-	for i, e := range events {
-		position[e.ID] = i
-	}
-	if err := s.checkpointsAgree(checkpoints, func(id string) ([]byte, error) {
-		if at, there := position[id]; there {
-			return events[at].Hash, nil
-		}
-		return nil, nil
-	}); err != nil {
-		return nil, err
-	}
-	if err := s.verifyAnchors(anchors, start.AnchorsCovered, func(id string) (int, []byte, bool) {
-		at, there := position[id]
-		if !there {
-			return 0, nil, false
-		}
-		return at, events[at].Hash, true
-	}); err != nil {
-		return nil, err
-	}
-	return &verifiedRetainedChain{events: events, anchors: anchors, checkpoints: checkpoints}, nil
+	return &verifiedRetainedChain{events: events, anchors: read.anchors, checkpoints: read.checkpoints}, nil
 }
 
 // verifiedHistory is the whole history a projection may count: every archived event, read back

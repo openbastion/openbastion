@@ -449,9 +449,9 @@ func (s *AuditService) ExportStatus() ExportStatus {
 	return x.status
 }
 
-// exportedThrough refuses to let events[:k] leave the database before they are delivered
+// exportedThrough refuses to let segment, the oldest events, leave the database before they are delivered
 // (ADR-0227 §8): the export reads them there, and nowhere else.
-func (s *AuditService) exportedThrough(ctx context.Context, events []*domain.Event, k int) error {
+func (s *AuditService) exportedThrough(ctx context.Context, segment []*domain.Event) error {
 	if s.export == nil {
 		return nil
 	}
@@ -460,8 +460,21 @@ func (s *AuditService) exportedThrough(ctx context.Context, events []*domain.Eve
 		return err
 	}
 	for _, c := range cursors {
-		if c.Active && indexOf(events, c.EventID) < k-1 {
-			return refused("event %s is not yet delivered to the export %q", events[k-1].ID, c.Name)
+		if !c.Active {
+			continue
+		}
+		at := indexOf(segment, c.EventID)
+		if at < 0 { // past the segment, if it is still in the chain
+			hash, err := s.store.HashOf(ctx, c.EventID)
+			if err != nil {
+				return err
+			}
+			if hash != nil {
+				continue
+			}
+		}
+		if at < len(segment)-1 {
+			return refused("event %s is not yet delivered to the export %q", segment[len(segment)-1].ID, c.Name)
 		}
 	}
 	return nil

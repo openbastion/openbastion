@@ -28,8 +28,9 @@ type SessionAlertDetectionStore interface {
 	RetryDetection(context.Context, domain.AlertDetectionItem, string, time.Time) error
 }
 
-// ProcessSessionAlertDetections verifies the source chain before interpreting it. Each
-// completion is a single store transaction, so a crash cannot leave half an alert.
+// ProcessSessionAlertDetections turns waiting source events into alerts, each one once the end of the
+// chain and the event itself are verified; the full check answers for the rest (ADR-0249 §10). What
+// cannot be verified stays in the outbox.
 func (s *AuditService) ProcessSessionAlertDetections(ctx context.Context, limit int) (int, error) {
 	store, ok := s.store.(SessionAlertDetectionStore)
 	if !ok {
@@ -43,26 +44,14 @@ func (s *AuditService) ProcessSessionAlertDetections(ctx context.Context, limit 
 		return 0, err
 	}
 
-	// Verify the full chain once per bounded batch while holding the local append lock.
-	// CompleteDetection separately checks the database head under its cross-replica lock.
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.VerifyChain(ctx); err != nil {
-		for _, item := range items {
-			if retryErr := s.deferDetection(ctx, store, item); retryErr != nil {
-				return 0, fmt.Errorf("verify audit chain: %v; persist detection retry: %w", err, retryErr)
-			}
-		}
-		return 0, fmt.Errorf("verify audit chain before session alert detection: %w", err)
-	}
-
 	processed := 0
 	var deferredErr error
 	for _, item := range items {
 		if err := ctx.Err(); err != nil {
 			return processed, err
 		}
-		if err := s.processDetection(ctx, store, item); err != nil {
+		// The chain is given back between two alerts: whoever waits for it goes first (ADR-0249).
+		if err := s.onVerifiedChain(ctx, func() error { return s.processDetection(ctx, store, item) }); err != nil {
 			if retryErr := s.deferDetection(ctx, store, item); retryErr != nil {
 				return processed, fmt.Errorf("process session alert detection: %v; persist retry: %w", err, retryErr)
 			}
@@ -85,13 +74,23 @@ func (s *AuditService) deferDetection(ctx context.Context, store SessionAlertDet
 	return store.RetryDetection(ctx, item, "processing_failed", s.now().Add(delay))
 }
 
+// processDetection is called with s.mu held.
 func (s *AuditService) processDetection(ctx context.Context, store SessionAlertDetectionStore, item domain.AlertDetectionItem) error {
+	if err := s.catchUp(ctx); err != nil {
+		return err
+	}
 	source, err := store.DetectionSource(ctx, item.SourceEventID)
 	if err != nil {
 		return err
 	}
 	if source == nil || source.ID != item.SourceEventID {
 		return fmt.Errorf("detection source event is unavailable")
+	}
+	// It may be before the mark: its own signature says that nobody changed it since. Versions 1 and 2
+	// have none, and no alert ever came from them.
+	walk := chainWalk{previous: source.PrevHash, version: domain.HashV3}
+	if err := s.verifyNext(&walk, source); err != nil {
+		return fmt.Errorf("detection source event: %w", err)
 	}
 	rule, matched, err := MatchSessionAlertForVersion(source, item.CatalogVersion)
 	if err != nil {
