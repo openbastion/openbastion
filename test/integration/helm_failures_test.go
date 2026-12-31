@@ -416,26 +416,55 @@ func TestHelm_EveryFailureOfTheTableOnThreeNodes(t *testing.T) {
 	}
 
 	t.Run("an update lets the open sessions go on", func(t *testing.T) {
-		shells, _ := onEach(t)
-		p := l.probe(j)
-		start := time.Now()
-		done := make(chan error, 1)
-		go func() {
-			out, err := l.helm(t, "upgrade", l.values(2, several, object{"proxies": object{"drainSeconds": 21}, "gateway": object{"service": object{"annotations": object{"x": "y"}}},
-				"nodeSelector": object{"kubernetes.io/os": "linux"}}))
-			if err != nil {
-				err = fmt.Errorf("%w: %s", err, out)
-			}
-			done <- err
-		}()
-		time.Sleep(12 * time.Second) // the first proxy is leaving, and waits for its session
-		if phase := l.kube(t, "get", "pod", "ssh-proxy-1", "-o", "jsonpath={.metadata.deletionTimestamp}"); phase == "" {
-			t.Error("ssh-proxy-1 is not leaving: this proves nothing")
+		// upgrade returns once the first proxy is leaving, and waits for its session.
+		leaving := func() bool {
+			return l.kube(t, "get", "pod", "ssh-proxy-1", "--ignore-not-found", "-o", "jsonpath={.metadata.deletionTimestamp}") != ""
 		}
+		upgrade := func(more ...object) chan error {
+			done := make(chan error, 1)
+			go func() {
+				out, err := l.helm(t, "upgrade", l.values(2, append([]object{several, {"proxies": object{"drainSeconds": 21}}}, more...)...))
+				if err != nil {
+					err = fmt.Errorf("%w: %s", err, out)
+				}
+				done <- err
+			}()
+			waitUntil(t, time.Minute, "ssh-proxy-1 to be leaving", leaving)
+			return done
+		}
+
+		// The proxies alone: whoever is working goes on working.
+		shells, _ := onEach(t)
+		done := upgrade()
+		time.Sleep(12 * time.Second) // well into the drain: a proxy that does not wait has left by now
 		for instance, sh := range shells {
 			if err := sh.answers("during-the-update"); err != nil {
 				t.Errorf("the session of %s: %v", instance, err)
 			}
+		}
+		if !leaving() {
+			t.Error("ssh-proxy-1 is no longer leaving: this proves nothing")
+		}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+
+		// Every service. The Audit Service is alone: a command typed before each node reaches it again is refused
+		// and cuts its session, as in a crash. One at rest goes on.
+		shells, _ = onEach(t)
+		p := l.probe(j)
+		start := time.Now()
+		done = upgrade(object{"gateway": object{"service": object{"annotations": object{"x": "y"}}}, "nodeSelector": object{"kubernetes.io/os": "linux"}})
+		l.kube(t, "rollout", "status", "statefulset/audit-service", "--timeout=60s")
+		for instance, sh := range shells {
+			select {
+			case <-sh.closed:
+				t.Errorf("the session of %s, at rest, is closed", instance)
+			default:
+			}
+		}
+		if !leaving() {
+			t.Error("ssh-proxy-1 is no longer leaving: this proves nothing")
 		}
 		if err := <-done; err != nil {
 			t.Fatal(err)

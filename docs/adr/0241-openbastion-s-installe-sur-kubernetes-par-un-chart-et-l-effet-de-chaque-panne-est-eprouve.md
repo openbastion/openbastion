@@ -206,3 +206,4 @@ La règle 6 disait qu'aucun pod n'en reçoit. **`target-discovery`, éteint par 
 - **Écarté** : que le chart lise le JSON pour en déduire les noms. Il faudrait l'écrire dans les valeurs, et le chart ne crée ni `ConfigMap` ni `Secret`.
 - **Limites** : le chart ne redémarre pas le service quand le contenu change ; aucune connexion SAML n'a été menée au bout dans le cluster, faute d'un fournisseur sur ce banc.
 - **Choix renversables** : le nom du réglage, `/files` et `/keys`, les minuscules.
+- **Précision sur l'effet d'une mise à jour complète** : une session SSH continue **au repos**. Une commande tapée pendant que l'Audit Service redémarre coupe sa session, comme lors d'une panne : environ cinq secondes mesurées. Le banc joue désormais la mise à jour des seuls proxys, où une commande doit passer, puis la complète.
