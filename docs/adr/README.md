@@ -27,7 +27,7 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 | 13 | [Enregistrement et relecture](#13-enregistrement-et-relecture) | 15 |
 | 14 | [Interfaces et notifications](#14-interfaces-et-notifications) | 19 |
 | 15 | [Déploiement, CI et chaîne d'approvisionnement](#15-déploiement-ci-et-chaîne-dapprovisionnement) | 16 |
-| 16 | [Agents distribués](#16-agents-distribués) | 9 |
+| 16 | [Agents distribués](#16-agents-distribués) | 10 |
 | 17 | [Posture de sécurité](#17-posture-de-sécurité) | 3 |
 | 18 | [Alignement UI, contrats et roadmap](#18-alignement-ui-contrats-et-roadmap) | 22 |
 | 19 | [Gouvernance et workflows](#19-gouvernance-et-workflows) | 1 |
@@ -356,15 +356,16 @@ Identité, transport, autorisations locales, durcissement, télémétrie, mise �
 
 | Ordre | ID | Titre | Statut |
 |---|---|---|---|
-| 1 | [ADR-0102](0102-framework-d-agents-distribues-a-deux-plans-de-capacites.md) | Le framework d'agents sépare le transport réseau de la télémétrie de sécurité | Proposé |
-| 2 | [ADR-0104](0104-chaque-agent-possede-une-identite-pki-individuelle.md) | Chaque agent possède une identité PKI individuelle et enrôlée une seule fois | Proposé |
-| 3 | [ADR-0103](0103-le-network-agent-etablit-un-tunnel-sortant-multiplexe.md) | Le Network Agent établit un tunnel sortant multiplexé sans terminer le protocole PAM | Proposé |
-| 4 | [ADR-0105](0105-les-tunnels-exigent-des-capacites-signees-ephemeres.md) | Chaque tunnel exige une capacité signée, éphémère et bornée | Proposé |
-| 5 | [ADR-0106](0106-les-agents-sont-isoles-et-fonctionnent-avec-des-privileges-minimaux.md) | Les agents sont isolés et fonctionnent avec des privilèges minimaux | Proposé |
+| 1 | [ADR-0102](0102-framework-d-agents-distribues-a-deux-plans-de-capacites.md) | Le framework d'agents sépare le transport réseau de la télémétrie de sécurité | Accepté pour l'agent réseau |
+| 2 | [ADR-0104](0104-chaque-agent-possede-une-identite-pki-individuelle.md) | Chaque agent possède une identité PKI individuelle et enrôlée une seule fois | Remplacé par ADR-0250 |
+| 3 | [ADR-0103](0103-le-network-agent-etablit-un-tunnel-sortant-multiplexe.md) | Le Network Agent établit un tunnel sortant multiplexé sans terminer le protocole PAM | Remplacé par ADR-0250 |
+| 4 | [ADR-0105](0105-les-tunnels-exigent-des-capacites-signees-ephemeres.md) | Chaque tunnel exige une capacité signée, éphémère et bornée | Remplacé par ADR-0250 |
+| 5 | [ADR-0106](0106-les-agents-sont-isoles-et-fonctionnent-avec-des-privileges-minimaux.md) | Les agents sont isolés et fonctionnent avec des privilèges minimaux | Accepté pour l'agent réseau |
 | 6 | [ADR-0107](0107-le-security-agent-collecte-une-telemetrie-structuree.md) | Le Security Agent collecte une télémétrie structurée en lecture seule | Proposé |
 | 7 | [ADR-0110](0110-les-evenements-agent-sont-attribues-et-separes-de-la-preuve-daudit-pam.md) | Les événements agent sont attribués et séparés de la preuve d'audit PAM | Proposé |
-| 8 | [ADR-0108](0108-les-binaires-et-politiques-agent-sont-signes-et-anti-retour.md) | Les binaires et politiques agent sont signés et protégés contre le retour arrière | Proposé |
-| 9 | [ADR-0109](0109-la-haute-disponibilite-des-agents-ne-reprend-pas-une-session-a-l-aveugle.md) | La haute disponibilité des agents ne reprend pas une session à l'aveugle | Proposé |
+| 8 | [ADR-0108](0108-les-binaires-et-politiques-agent-sont-signes-et-anti-retour.md) | Les binaires et politiques agent sont signés et protégés contre le retour arrière | Accepté en partie |
+| 9 | [ADR-0109](0109-la-haute-disponibilite-des-agents-ne-reprend-pas-une-session-a-l-aveugle.md) | La haute disponibilité des agents ne reprend pas une session à l'aveugle | Accepté |
+| 10 | [ADR-0250](0250-un-agent-installe-dans-un-site-isole-ouvre-les-connexions-vers-ses-cibles.md) | Un agent installé dans un site isolé ouvre les connexions vers ses cibles, sans rien voir des secrets | Accepté |
 
 ### 17. Posture de sécurité
 
@@ -529,14 +530,14 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0099](0099-la-licence-rds-complete-est-geree-sans-consommer-une-cal-par-connexion.md) | Le client RDP gère la licence RDS complète, sans consommer une licence d'accès par connexion | Accepté | Proxy écran RDP et VNC |
 | [ADR-0100](0100-credssp-accepte-kerberos-a-cote-de-ntlmv2-pour-les-domaines-sans-ntlm.md) | CredSSP accepte Kerberos à côté de NTLMv2, pour les domaines qui ferment NTLM | Accepté | Proxy écran RDP et VNC |
 | [ADR-0101](0101-le-proxy-rdp-annonce-le-pipeline-graphique-avec-des-codecs-sans-perte.md) | Le proxy RDP annonce le pipeline graphique (RDPGFX) avec des codecs sans perte seulement | Accepté | Proxy écran RDP et VNC |
-| [ADR-0102](0102-framework-d-agents-distribues-a-deux-plans-de-capacites.md) | Le framework d'agents sépare le transport réseau de la télémétrie de sécurité | Proposé | Agents distribués |
-| [ADR-0103](0103-le-network-agent-etablit-un-tunnel-sortant-multiplexe.md) | Le Network Agent établit un tunnel sortant multiplexé sans terminer le protocole PAM | Proposé | Agents distribués |
-| [ADR-0104](0104-chaque-agent-possede-une-identite-pki-individuelle.md) | Chaque agent possède une identité PKI individuelle et enrôlée une seule fois | Proposé | Agents distribués |
-| [ADR-0105](0105-les-tunnels-exigent-des-capacites-signees-ephemeres.md) | Chaque tunnel exige une capacité signée, éphémère et bornée | Proposé | Agents distribués |
-| [ADR-0106](0106-les-agents-sont-isoles-et-fonctionnent-avec-des-privileges-minimaux.md) | Les agents sont isolés et fonctionnent avec des privilèges minimaux | Proposé | Agents distribués |
+| [ADR-0102](0102-framework-d-agents-distribues-a-deux-plans-de-capacites.md) | Le framework d'agents sépare le transport réseau de la télémétrie de sécurité | Accepté pour l'agent réseau | Agents distribués |
+| [ADR-0103](0103-le-network-agent-etablit-un-tunnel-sortant-multiplexe.md) | Le Network Agent établit un tunnel sortant multiplexé sans terminer le protocole PAM | Remplacé par ADR-0250 | Agents distribués |
+| [ADR-0104](0104-chaque-agent-possede-une-identite-pki-individuelle.md) | Chaque agent possède une identité PKI individuelle et enrôlée une seule fois | Remplacé par ADR-0250 | Agents distribués |
+| [ADR-0105](0105-les-tunnels-exigent-des-capacites-signees-ephemeres.md) | Chaque tunnel exige une capacité signée, éphémère et bornée | Remplacé par ADR-0250 | Agents distribués |
+| [ADR-0106](0106-les-agents-sont-isoles-et-fonctionnent-avec-des-privileges-minimaux.md) | Les agents sont isolés et fonctionnent avec des privilèges minimaux | Accepté pour l'agent réseau | Agents distribués |
 | [ADR-0107](0107-le-security-agent-collecte-une-telemetrie-structuree.md) | Le Security Agent collecte une télémétrie structurée en lecture seule | Proposé | Agents distribués |
-| [ADR-0108](0108-les-binaires-et-politiques-agent-sont-signes-et-anti-retour.md) | Les binaires et politiques agent sont signés et protégés contre le retour arrière | Proposé | Agents distribués |
-| [ADR-0109](0109-la-haute-disponibilite-des-agents-ne-reprend-pas-une-session-a-l-aveugle.md) | La haute disponibilité des agents ne reprend pas une session à l'aveugle | Proposé | Agents distribués |
+| [ADR-0108](0108-les-binaires-et-politiques-agent-sont-signes-et-anti-retour.md) | Les binaires et politiques agent sont signés et protégés contre le retour arrière | Accepté en partie | Agents distribués |
+| [ADR-0109](0109-la-haute-disponibilite-des-agents-ne-reprend-pas-une-session-a-l-aveugle.md) | La haute disponibilité des agents ne reprend pas une session à l'aveugle | Accepté | Agents distribués |
 | [ADR-0110](0110-les-evenements-agent-sont-attribues-et-separes-de-la-preuve-daudit-pam.md) | Les événements agent sont attribués et séparés de la preuve d'audit PAM | Proposé | Agents distribués |
 | [ADR-0111](0111-les-marqueurs-de-relecture-video-sont-des-evenements-lateraux.md) | Les marqueurs de relecture vidéo sont des événements latéraux, indépendants des images | Accepté | Enregistrement et relecture |
 | [ADR-0112](0112-rapprocher-les-injections-de-secrets-depuis-la-chaine-d-audit-sans-la-modifier.md) | Rapprocher les injections de secrets depuis la chaîne d’audit, sans la modifier | Accepté | Chaîne d'audit |
@@ -677,3 +678,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0247](0247-l-explorateur-de-fichiers-du-portail-attend-le-retour-de-l-audit.md) | L'explorateur de fichiers du portail attend le retour de l'audit, et l'Audit Service reconnaît un événement renvoyé | Accepté | Enregistrement et relecture |
 | [ADR-0248](0248-l-enregistrement-ne-reverifie-plus-toute-la-chaine-d-audit-a-chaque-ligne.md) | L'enregistrement ne revérifie plus toute la chaîne d'audit à chaque ligne | Accepté | Enregistrement et relecture |
 | [ADR-0249](0249-les-lectures-de-l-audit-ne-verifient-que-ce-qu-elles-servent.md) | Une lecture de l'audit ne vérifie plus toute la chaîne, seulement ce qu'elle sert | Accepté | Lectures auditées |
+| [ADR-0250](0250-un-agent-installe-dans-un-site-isole-ouvre-les-connexions-vers-ses-cibles.md) | Un agent installé dans un site isolé ouvre les connexions vers ses cibles, sans rien voir des secrets | Accepté | Agents distribués |

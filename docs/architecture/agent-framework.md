@@ -2,6 +2,8 @@
 
 **Jalon** : v0.0.3 · **Statut** : architecture proposée, liée aux ADR-0102 à ADR-0110.
 
+> **31 décembre 2026** : [ADR-0250](../adr/0250-un-agent-installe-dans-un-site-isole-ouvre-les-connexions-vers-ses-cibles.md), accepté, remplace la partie réseau de cette page : une connexion TLS par tunnel au lieu de gRPC, des clés enregistrées au lieu d'une autorité, une liste locale au lieu d'une capacité signée. Là où cette page le contredit, l'ADR fait foi ; elle sera reprise avec l'incrément (a).
+
 Cette page décrit la cible d'architecture. Elle ne signifie pas que les agents ou les services de contrôle sont déjà implémentés.
 
 ## 1. Principes

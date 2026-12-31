@@ -1,6 +1,6 @@
 # ADR-0106 — Les agents sont isolés et fonctionnent avec des privilèges minimaux
 
-**Statut** Proposé · 14 novembre 2026
+**Statut** `Accepté pour l'agent réseau` · 14 novembre 2026 · accepté le 31 décembre 2026 avec [ADR-0250](0250-un-agent-installe-dans-un-site-isole-ouvre-les-connexions-vers-ses-cibles.md) pour le Network Agent sous Linux seulement ; Windows et le Security Agent restent proposés.
 
 **Contexte**
 

@@ -1,6 +1,6 @@
 # ADR-0104 — Chaque agent possède une identité PKI individuelle et enrôlée une seule fois
 
-**Statut** Proposé · 14 novembre 2026
+**Statut** `Remplacé par ADR-0250` · 14 novembre 2026 · remplacé le 31 décembre 2026 par [ADR-0250](0250-un-agent-installe-dans-un-site-isole-ouvre-les-connexions-vers-ses-cibles.md) : l'identité individuelle et le jeton à usage unique sont gardés, l'autorité dédiée et les certificats de 24 h ne le sont pas.
 
 **Contexte**
 

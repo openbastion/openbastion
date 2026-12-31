@@ -1,6 +1,6 @@
 # ADR-0103 — Le Network Agent établit un tunnel sortant multiplexé sans terminer le protocole PAM
 
-**Statut** Proposé · 14 novembre 2026
+**Statut** `Remplacé par ADR-0250` · 14 novembre 2026 · remplacé le 31 décembre 2026 par [ADR-0250](0250-un-agent-installe-dans-un-site-isole-ouvre-les-connexions-vers-ses-cibles.md) : le tunnel sortant est gardé, le flux gRPC multiplexé et la règle « IP littérale seulement » ne le sont pas.
 
 **Contexte**
 
