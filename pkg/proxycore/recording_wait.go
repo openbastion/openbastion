@@ -15,7 +15,8 @@ import (
 
 // PatientRecorder is a BatchRecorder that can also wait for a recorder that does not answer, for
 // RecordingWait at most. The Recording Tap uses it for the lines the operator submits, because Relay lets
-// them give the line up meanwhile; everything else keeps the short attempts of RecordBatch.
+// them give the line up meanwhile, and for the events of a file transfer, given up by the client that leaves
+// (ADR-0246); everything else keeps the short attempts of RecordBatch.
 type PatientRecorder interface {
 	RecordPatiently(ctx context.Context, entries []CommandEntry) (lastSequences map[string]int64, err error)
 }

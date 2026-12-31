@@ -35,6 +35,11 @@ import (
 // filesystem. An exec is run as an sshd runs it, by `sh -c`, and its real exit status is sent.
 func startTransferTarget(t *testing.T, user, password string, roots ...string) string {
 	t.Helper()
+	return startTransferTargetOn(t, "127.0.0.1:0", user, password, roots...)
+}
+
+func startTransferTargetOn(t *testing.T, address, user, password string, roots ...string) string {
+	t.Helper()
 	root := ""
 	if len(roots) > 0 {
 		root = roots[0]
@@ -47,7 +52,7 @@ func startTransferTarget(t *testing.T, user, password string, roots ...string) s
 		return nil, fmt.Errorf("denied")
 	}}
 	cfg.AddHostKey(signer)
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := net.Listen("tcp", address)
 	if err != nil {
 		t.Fatal(err)
 	}

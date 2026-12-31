@@ -8969,3 +8969,15 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : voir la fin d'ADR-0245.
 - **Reste** : un transfert de fichiers SSH (SFTP, SCP, rsync) coupe encore sa session ; ADR-0245 ne prévoit pas de le changer.
 - **Non joué** : une base de données pendant la mise à jour sur k3s (shells SSH seulement) ; l'arrêt d'une requête SQL Server pendant l'attente, sur cette machine (pas d'image), laissé à la CI.
+
+## 31 décembre 2026 — Un transfert de fichiers SSH attend le retour de l'audit (ADR-0246)
+
+- **Livré** : chaque événement d'un transfert SFTP, SCP ou rsync attend son enregistrement 30 s au plus au lieu de couper la session. Fermer le client abandonne ce qui attend ; avis après 2 s sur la sortie d'erreur. **ADR-0246 est complet.**
+- **Prouvé** sur de vrais processus sous mTLS et PostgreSQL 16, avec les vrais `sftp`, `scp -O` (deux sens) et `rsync` : l'Audit Service arrêté puis relancé, 150 fichiers par client arrivent intacts, une entrée par événement. Client parti, session révoquée ou 30 s passées : suppression, renommage, écriture et envoi `scp` n'atteignent jamais la cible, demandes envoyées d'avance comprises.
+- **Rouge avant** : avec le code précédent, `sftp` s'arrête après 23 fichiers et `scp -O` après 21.
+- **Contre-épreuves** : 17, toutes détectées.
+- **Mesuré sur un k3s à trois nœuds**, mise à jour de tous les services : 273 fichiers déposés par quatre clients SFTP, aucun coupé, 9,1 s au plus pour un fichier. Une commande de shell a attendu 7,7 s au plus.
+- **Corrigé en l'écrivant** : un `scp -O` en téléchargement dont l'enregistrement échoue laissait la session ouverte ; les messages du proxy partaient dans le flux du transfert.
+- **Choix renversables** : voir la fin d'ADR-0246.
+- **Reste** : l'explorateur de fichiers du portail coupe encore. L'enregistrement ralentit à mesure que la base se remplit (backlog).
+- **Non joué** : d'autres clients SFTP qu'OpenSSH et la bibliothèque Go ; `scp` et `rsync` pendant la mise à jour sur k3s.

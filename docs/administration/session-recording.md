@@ -13,6 +13,8 @@ En mode `required`, `RECORDER_URL` (adresse du Command Recorder) est obligatoire
 
 `[given up before it was recorded, and not run: …]` : l'enregistrement ne répondait pas, et l'opérateur a abandonné la commande (ADR-0245). Elle n'a pas été exécutée, que la commande elle-même figure ou non juste avant. Vaut aussi pour un shell Kubernetes.
 
+`[the client left before this was recorded, and it did not reach the target: …]` : la même chose pour un transfert SFTP, SCP ou rsync, dont le client s'est fermé pendant l'attente (ADR-0246). `… and its content went through, its end did not: …` : le contenu du fichier était déjà passé, seule sa fermeture n'a pas été transmise.
+
 ## Sessions de base de données (ADR-0237)
 
 Chaque requête est enregistrée **mot pour mot**, chiffrée, avant de partir vers la base ; son issue l'est avant que le résultat soit montré. Celles de l'explorateur aussi.

@@ -834,7 +834,7 @@ func (w *sftpWatch) request(ctx context.Context, p []byte) error {
 		delete(w.files, handle)
 		w.mu.Unlock()
 		if f.writes || f.up.used {
-			if err := w.events.RecordEvent(ctx, fmt.Sprintf("sftp upload %s (%s)", q(f.path), f.up.summary())); err != nil {
+			if err := recordFileEnd(ctx, w.events, fmt.Sprintf("sftp upload %s (%s)", q(f.path), f.up.summary())); err != nil {
 				return err
 			}
 		}
@@ -936,10 +936,13 @@ func (w *sftpWatch) request(ctx context.Context, p []byte) error {
 		return nil
 	}
 	var recordErr error
-	if w.browser && typ == fxpOpen {
+	switch {
+	case w.browser && typ == fxpOpen:
 		recordErr = w.recordBrowserTransfer(ctx, browserTransferFile, "intent", "")
-	} else {
-		recordErr = w.events.RecordEvent(ctx, event)
+	case typ == fxpClose:
+		recordErr = recordFileEnd(ctx, w.events, event)
+	default:
+		recordErr = recordBefore(ctx, w.events, event)
 	}
 	if recordErr != nil {
 		if w.browser && typ == fxpOpen {

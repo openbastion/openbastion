@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -62,9 +63,14 @@ type Codec struct {
 	// captured — the relay itself never depends on it.
 	Recorder io.Writer
 
-	// OperatorLeft is closed once the operator's channel is: a line that still waits for its recording
-	// is then given up (ADR-0245). Nil when the end of the client's stream says so by itself.
+	// OperatorLeft is closed once the operator's channel is: a line (ADR-0245), or an event of a transfer
+	// (ADR-0246), that still waits for its recording is then given up. Nil when the end of the client's
+	// stream says so by itself.
 	OperatorLeft <-chan struct{}
+
+	// Explain says to a transfer's client why it ended, on its standard error; "" says nothing. A shell is
+	// told by the connection handler, once Relay is over. May be nil.
+	Explain func(error) string
 
 	// Commands is the command policy of the account (ADR-0228), applied to an interactive shell; the
 	// zero value changes nothing. With a policy, Recorder must be the Recording Tap: a line is judged
@@ -392,6 +398,13 @@ func (c *Codec) relayTransfer(ctx context.Context, client io.ReadWriter, session
 	if c.Events == nil {
 		return fmt.Errorf("sshcodec: a transfer session needs an event recorder")
 	}
+	events := c.transferEvents(client)
+	defer func() {
+		if errors.Is(retErr, proxycore.ErrTransferGivenUp) {
+			retErr = nil // the client left: that is no failure of the session
+		}
+		retErr = errors.Join(retErr, settle(ctx, events))
+	}()
 	stdin, err := session.StdinPipe()
 	if err != nil {
 		return err
@@ -411,9 +424,9 @@ func (c *Codec) relayTransfer(ctx context.Context, client io.ReadWriter, session
 		if c.OnReady != nil {
 			c.OnReady()
 		}
-		w := newSFTPWatch(c.Events)
+		w := newSFTPWatch(events)
 		if c.BrowserSFTP {
-			w = newBrowserSFTPWatch(c.Events, c.BrowserSFTPUploadEnabled, c.BrowserSFTPDownloadEnabled)
+			w = newBrowserSFTPWatch(events, c.BrowserSFTPUploadEnabled, c.BrowserSFTPDownloadEnabled)
 			defer func() {
 				if err := w.finishIncomplete(ctx); err != nil {
 					retErr = errors.Join(retErr, err)
@@ -423,22 +436,22 @@ func (c *Codec) relayTransfer(ctx context.Context, client io.ReadWriter, session
 		up = func() error { return w.clientToTarget(ctx, client, stdin) }
 		down = func() error { return w.targetToClient(ctx, stdout, client) }
 	case ModeSCP:
-		if err := c.Events.RecordEvent(ctx, fmt.Sprintf("scp %s %s", map[bool]string{true: "upload to", false: "download from"}[c.SCP.Upload], q(c.SCP.Path))); err != nil {
+		if err := recordBefore(ctx, events, fmt.Sprintf("scp %s %s", map[bool]string{true: "upload to", false: "download from"}[c.SCP.Upload], q(c.SCP.Path))); err != nil {
 			return err
 		}
 		if err := session.Start(c.SCP.Line); err != nil {
 			return fmt.Errorf("target scp: %w", err)
 		}
 		if c.SCP.Upload {
-			up = func() error { return scpStream(ctx, c.Events, c.SCP, client, stdin) }
+			up = func() error { return scpStream(ctx, events, c.SCP, client, stdin) }
 			down = func() error { _, err := io.Copy(client, stdout); return err }
 		} else {
 			up = func() error { _, err := io.Copy(stdin, client); return err }
-			down = func() error { return scpStream(ctx, c.Events, c.SCP, stdout, client) }
+			down = func() error { return scpStream(ctx, events, c.SCP, stdout, client) }
 		}
 	case ModeRsync:
 		// Recorded first: not acknowledged, the target does not start, and no byte is relayed.
-		if err := recordRsyncStart(ctx, c.Events, c.Rsync); err != nil {
+		if err := recordRsyncStart(ctx, events, c.Rsync); err != nil {
 			return err
 		}
 		// What the target's rsync says on its standard error goes to the client's, as an sshd
@@ -457,14 +470,21 @@ func (c *Codec) relayTransfer(ctx context.Context, client io.ReadWriter, session
 		return fmt.Errorf("sshcodec: no transfer in mode %d", c.Mode)
 	}
 	upDone := make(chan error, 1)
+	var upErr atomic.Value // before the target, and so down, can end of it
 	go func() {
 		err := up()
+		if err != nil {
+			upErr.Store(err)
+		}
 		_ = stdin.Close() // the client is done: the target sees the end of its input
 		upDone <- err
 	}()
 	downErr := down()
 	exit := 0
 	if c.Mode == ModeSCP {
+		if downErr != nil && downErr != io.EOF {
+			_ = session.Close() // the target waits for an answer that will not come
+		}
 		if err := session.Wait(); err != nil {
 			exit = 1
 			var ee *ssh.ExitError
@@ -478,7 +498,7 @@ func (c *Codec) relayTransfer(ctx context.Context, client io.ReadWriter, session
 		exit = exitStatusOf(session.Wait())
 		// The end is recorded before the client hears it: a transfer whose end cannot be
 		// recorded is reported to the client as failed (ADR-0082 § 6).
-		recordCtx, end := ctx, rsyncEnd(c.Rsync, exit, time.Since(rsyncStarted), rsyncUp.n.Load(), rsyncDown.n.Load())
+		record, recordCtx, end := recordTransferEnd, ctx, rsyncEnd(c.Rsync, exit, time.Since(rsyncStarted), rsyncUp.n.Load(), rsyncDown.n.Load())
 		if ctx.Err() != nil {
 			// Cut (revoked, expired, ADR-0018): the session's context is over, but what went
 			// through before the cut is still said, on a short context of its own, so that the
@@ -486,13 +506,25 @@ func (c *Codec) relayTransfer(ctx context.Context, client io.ReadWriter, session
 			var cancel context.CancelFunc
 			recordCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), rsyncCutRecordTimeout)
 			defer cancel()
+			record = func(ctx context.Context, events EventRecorder, line string) error {
+				return events.RecordEvent(ctx, line)
+			}
 			end = rsyncCutEnd(c.Rsync, time.Since(rsyncStarted), rsyncUp.n.Load(), rsyncDown.n.Load())
 		}
-		if err := c.Events.RecordEvent(recordCtx, end); err != nil {
+		if err := record(recordCtx, events, end); err != nil {
 			endErr = fmt.Errorf("rsync: the end of the transfer was not recorded: %w", err)
 			if exit == 0 {
 				exit = 255
 			}
+		}
+	}
+	failedUp, _ := upErr.Load().(error)
+	if why := whyEnded(ctx, failedUp, downErr, endErr); why != nil {
+		if exit == 0 && (ctx.Err() != nil || errors.Is(why, proxycore.ErrRecordingUnavailable)) {
+			exit = 255 // cut short: the client must not take it for a success
+		}
+		if c.Explain != nil {
+			say(client, c.Explain(why))
 		}
 	}
 	// As an sshd does: the exit status, then the channel closed — which also ends the copy

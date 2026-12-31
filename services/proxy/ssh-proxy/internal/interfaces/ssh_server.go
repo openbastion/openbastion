@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"sync"
@@ -163,6 +164,11 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 		return
 	}
 
+	var toClient io.Writer = clientChannel
+	if started.mode != sshcodec.ModeShell {
+		toClient = clientChannel.Stderr() // the standard output of a transfer carries its protocol (ADR-0246)
+	}
+
 	// A client that leaves does not leave a connection being opened behind it.
 	go func() {
 		_ = sshConn.Wait()
@@ -170,7 +176,7 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 	}()
 	targetConn, err := s.dialTarget(connCtx, resolved)
 	if err != nil {
-		tell(clientChannel, shellRequested, targetUnreachableMessage)
+		tell(toClient, shellRequested, targetUnreachableMessage)
 		return
 	}
 	defer targetConn.Close()
@@ -184,7 +190,7 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 	admission, err := s.Listener.AdmitSession(ctx, resolved.SessionID, resolved.BreakGlass)
 	if err != nil {
 		log.Printf("ssh-proxy: session %s refused: %v", resolved.SessionID, err)
-		tell(clientChannel, shellRequested, recordingRefusedMessage)
+		tell(toClient, shellRequested, recordingRefusedMessage)
 		return
 	}
 	if admission.Waived() {
@@ -193,7 +199,7 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 	recordingTap, err := s.Listener.Recording.NewTapFor(admission)
 	if err != nil {
 		log.Printf("ssh-proxy: session %s refused: %v", resolved.SessionID, err)
-		tell(clientChannel, shellRequested, recordingRefusedMessage)
+		tell(toClient, shellRequested, recordingRefusedMessage)
 		return
 	}
 
@@ -237,24 +243,35 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 		// What the operator types, judged before it runs (ADR-0228).
 		Commands:     s.commandPolicy(resolved),
 		OperatorLeft: left,
+		Explain:      explain,
 	}
 
 	defer s.Listener.Live.Hold()() // until the operator is told why it ended
 	if err := s.Listener.Serve(ctx, meta, codec, clientChannel, targetConn); err != nil {
 		log.Printf("ssh-proxy: session %s: %v", meta.SessionID, err)
-		switch {
-		case errors.Is(err, proxycore.ErrRecordingUnavailable):
-			tell(clientChannel, shellRequested, recordingRefusedMessage)
-		case errors.Is(err, proxycore.ErrSessionExpired):
-			tell(clientChannel, shellRequested, sessionExpiredMessage)
-		case errors.Is(err, proxycore.ErrSessionRevoked):
-			tell(clientChannel, shellRequested, sessionRevokedMessage)
-		case errors.Is(err, proxycore.ErrProxyStopping):
-			tell(clientChannel, shellRequested, proxyStoppingMessage)
-		case errors.Is(err, proxycore.ErrHostKeyMismatch):
-			tell(clientChannel, shellRequested, hostKeyMismatchMessage)
+		if message := explain(err); message != "" {
+			tell(toClient, shellRequested, message)
 		}
 	}
+}
+
+// explain is what the person at the client reads of what ended the session; "" when there is nothing to say.
+func explain(err error) string {
+	for _, known := range []struct {
+		err     error
+		message string
+	}{
+		{proxycore.ErrRecordingUnavailable, recordingRefusedMessage},
+		{proxycore.ErrSessionExpired, sessionExpiredMessage},
+		{proxycore.ErrSessionRevoked, sessionRevokedMessage},
+		{proxycore.ErrProxyStopping, proxyStoppingMessage},
+		{proxycore.ErrHostKeyMismatch, hostKeyMismatchMessage},
+	} {
+		if errors.Is(err, known.err) {
+			return known.message
+		}
+	}
+	return ""
 }
 
 // commandPolicy is the command policy of a session, as its ticket froze it (ADR-0228).
@@ -268,7 +285,7 @@ func (s *SSHServer) commandPolicy(pending *infrastructure.PendingSession) cmdgua
 // is closed sees "connection closed" and never the reason. So wait (briefly:
 // a client that never asks for a shell is not owed the wait) for the shell
 // request, then write.
-func tell(ch ssh.Channel, shellRequested <-chan struct{}, msg string) {
+func tell(ch io.Writer, shellRequested <-chan struct{}, msg string) {
 	select {
 	case <-shellRequested:
 	case <-time.After(2 * time.Second):

@@ -120,11 +120,11 @@ Mesuré le 30 décembre 2026 sur un k3s à trois nœuds, tous sur une même mach
 | Un exemplaire de `api-gateway` s'arrête net | Celles du navigateur qu'il relayait se ferment ; les autres continuent | Refusées 0,3 s au plus |
 | … de `authentication`, `authorization`, `session-broker`, `password-vault`, `command-recorder` | Continuent | Refusées 0,2 à 0,5 s au plus |
 | … d'un proxy SSH | **Les siennes sont coupées**, celles de l'autre continuent | Refusées 0,6 s ; les terminaisons de la famille reviennent en 0,8 s. Une session confiée à l'instance qui redémarre n'ouvre son port qu'après 3 à 7 s : le client `ssh` réessaie |
-| `audit-service` s'arrête net | Continuent **au repos** ; une commande de shell attend son retour, 5,7 s mesurées le 31 décembre 2026, une requête de base aussi (ADR-0245) ; un transfert de fichiers coupe sa session | Refusées 6,8 s |
+| `audit-service` s'arrête net | Continuent **au repos** ; une commande de shell attend son retour, 5,7 s mesurées le 31 décembre 2026, une requête de base et un transfert de fichiers aussi (ADR-0245, ADR-0246) | Refusées 6,8 s |
 | PostgreSQL absent | Non rejoué : une commande que personne n'enregistre n'est pas exécutée (ADR-0008) | Refusées jusqu'à son retour, plus 0,7 s |
 | Redis absent | Non rejoué : les terminaux du navigateur se ferment (ADR-0215) | SSH natif s'ouvre ; écrans et ateliers refusés jusqu'à son retour, plus 0,8 s |
 | Stockage objet absent | Non rejoué : un écran qui ne s'enregistre plus est coupé | SSH s'ouvre ; écrans refusés jusqu'à son retour, plus 29,6 s, dues surtout au redémarrage du SeaweedFS de l'essai |
-| Mise à jour de tous les services | **Continuent** pendant `drainSeconds` ; une commande de shell attend le retour de l'Audit Service, 8,7 s au plus (12 sessions, une commande chaque seconde), une requête de base aussi ; un transfert de fichiers coupe sa session | Trou le plus long : 8,6 s, avec 45 s d'attente (31 décembre 2026) |
+| Mise à jour de tous les services | **Continuent** pendant `drainSeconds` ; une commande de shell attend le retour de l'Audit Service, 8,7 s au plus (12 sessions, une commande chaque seconde), une requête de base aussi ; un transfert de fichiers également, 9,1 s au plus (4 clients SFTP, 273 fichiers, aucun coupé) | Trou le plus long : 8,6 s, avec 45 s d'attente (31 décembre 2026) |
 | Un nœud vidé (`kubectl drain`) qui portait l'Audit Service | Même arrêt progressif, non rejoué avec des sessions ouvertes | Trou le plus long : 5,9 s |
 | Un nœud perdu, avec l'Audit Service | Celles du nœud sont perdues ; ailleurs, elles continuent au repos | **Aucune, jusqu'à ce qu'une personne agisse** (§8) |
 
@@ -235,7 +235,7 @@ Un nom de fichier est en minuscules, avec chiffres, `.`, `-` et `_`.
 
 ## 11. Limites
 
-- **L'Audit Service est un point unique** : pendant son absence, aucune session ne s'ouvre. Une commande de shell attend 30 secondes, puis sa session est coupée ; une requête de base ou un transfert de fichiers la coupe tout de suite.
+- **L'Audit Service est un point unique** : pendant son absence, aucune session ne s'ouvre. Une commande de shell, une requête de base ou un transfert de fichiers attend 30 secondes, puis sa session est coupée ; l'explorateur de fichiers du portail la coupe tout de suite.
 - **Un nœud perdu peut couper une session d'un autre nœud.** Si une commande y est validée avant que le cluster ait retiré le nœud perdu, et que le Command Recorder joint était dessus, la commande n'est pas exécutée et la session est coupée. Une session laissée au repos continue.
 - **Un proxy absent bloque les terminaisons de sa famille.**
 - **La clé d'hôte du proxy SSH est tirée à chaque démarrage** : après un redémarrage, un client `ssh` signale une clé changée.

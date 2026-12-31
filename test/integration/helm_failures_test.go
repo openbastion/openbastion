@@ -12,13 +12,17 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/pkg/sftp"
 
 	"github.com/openbastion/openbastion/pkg/mtls"
 )
@@ -462,8 +466,41 @@ func TestHelm_EveryFailureOfTheTableOnThreeNodes(t *testing.T) {
 			typing = append(typing, sh)
 		}
 		shells, _ = onEach(t)
+		// Transfers too (ADR-0246): each client puts small files one after the other, until the update is past.
+		files := t.TempDir()
+		_, port, _ := net.SplitHostPort(startTransferTargetOn(t, "0.0.0.0:0", "root", "the-secret-of-the-files"))
+		if got := gatewayOnboardAccount(t, j.gateway, j.admin, "acc_files", "acc_files", "root", net.JoinHostPort(l.ip(1), port), "the-secret-of-the-files"); got != http.StatusCreated {
+			t.Fatalf("onboarding the files: %d", got)
+		}
+		const clients = 4
+		var past atomic.Bool
+		var transfers sync.WaitGroup
+		slowest, moved := make([]time.Duration, clients), make([]int, clients)
+		var putters []*sftp.Client
+		for range clients {
+			_, _, address, ticket := l.connect(t, j, "acc_files")
+			putters = append(putters, openTransfer(t, address, ticket, "").sftp(t))
+		}
 		p := l.probe(j)
 		start := time.Now()
+		for i, client := range putters {
+			transfers.Go(func() {
+				for ; !past.Load(); moved[i]++ {
+					path := filepath.Join(files, fmt.Sprintf("%d-%d", i, moved[i]))
+					begun := time.Now()
+					f, err := client.Create(path)
+					if err == nil {
+						_, err = io.WriteString(f, path)
+						err = errors.Join(err, f.Close())
+					}
+					if got, _ := os.ReadFile(path); err != nil || string(got) != path {
+						t.Errorf("transfer %d, file %d, %s after the start: %v, %q", i, moved[i], time.Since(start), err, got)
+						return
+					}
+					slowest[i] = max(slowest[i], time.Since(begun).Round(100*time.Millisecond))
+				}
+			})
+		}
 		done = upgrade(object{"gateway": object{"service": object{"annotations": object{"x": "y"}}}, "nodeSelector": object{"kubernetes.io/os": "linux"}})
 		took := make([]time.Duration, len(typing))
 		var answered sync.WaitGroup
@@ -481,6 +518,11 @@ func TestHelm_EveryFailureOfTheTableOnThreeNodes(t *testing.T) {
 		answered.Wait()
 		t.Logf("each second, a command waited %v", took)
 		report("an update of every service: the longest wait of a command", slices.Max(took), nil)
+		time.Sleep(5 * time.Second)
+		past.Store(true)
+		transfers.Wait()
+		t.Logf("%v files were put, the slowest of each client in %v", moved, slowest)
+		report("an update of every service: the longest wait of a transfer", slices.Max(slowest), nil)
 		for instance, sh := range shells {
 			select {
 			case <-sh.closed:

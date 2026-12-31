@@ -90,3 +90,16 @@ La dernière ligne interdit de se contenter d'allonger l'attente. Dans un shell,
 | Que faire quand la personne ferme son client pendant l'attente ? | tout ce qui attend est abandonné, et l'enregistrement le dit |
 | Faut-il un avis pendant l'attente ? | oui, après 2 secondes, sur la sortie d'erreur |
 | L'explorateur de fichiers du portail aussi ? | non, pas dans cet ADR : il coupe encore, et reste au backlog |
+
+**Mise en œuvre, 31 décembre 2026**
+
+- Fait, en un seul incrément : l'attente dans le Recording Tap (`RecordTransfer`), son usage par SFTP, SCP et rsync, l'avis et les messages sur la sortie d'erreur.
+- **Le départ n'abandonne qu'une opération qui attend depuis une demi-seconde.** Un client peut envoyer sa dernière demande et se fermer aussitôt : ce n'est pas y renoncer. Précise le point 4.
+- **La fin d'un rsync n'est pas abandonnée par le départ du client** : tout est déjà passé, et l'enregistrement doit le dire. Elle attend 30 secondes au plus. Précise le point 7.
+- La marque d'une fermeture abandonnée dit que le contenu est passé et que seule sa fin ne l'a pas été.
+- Une session révoquée ou expirée pendant l'attente ne laisse pas de marque, comme pour une commande (ADR-0245).
+- **Un transfert coupé se termine par un échec** (code 255). SFTP annonçait un succès au niveau du canal.
+- Corrigé au passage : un téléchargement `scp -O` dont l'enregistrement échoue ferme aussi la commande de la cible. Elle attendait une réponse qui ne venait jamais, et la session restait ouverte.
+- Un départ qui coïncide avec l'acquittement, à la milliseconde près, laisse partir l'opération, enregistrée.
+- Tous ces choix sont renversables.
+- Mesuré sur k3s à trois nœuds, pendant une mise à jour de tous les services : quatre clients SFTP ont déposé 273 fichiers à la suite, aucun n'est coupé, le dépôt le plus lent a pris 9,1 secondes.
