@@ -183,7 +183,18 @@ func TestPostgresFlow_ThePortalsFilesWaitForTheAudit(t *testing.T) {
 			}
 		}
 	}
-	// In the recording, the limit of the throughput comes first (ADR-0172).
+	// recorded waits: the proxy writes an end to the audit first, then to the recording, which confirms it.
+	// The limit of the throughput comes first in it (ADR-0172).
+	recorded := func(what string, f *portalFiles, want int) {
+		t.Helper()
+		var n, unconfirmed int
+		for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+			if n, unconfirmed = rig.recorded(f.session); n == 1+want && unconfirmed == 0 {
+				return
+			}
+		}
+		t.Errorf("%s: %d entries, want %d, %d unconfirmed", what, n, 1+want, unconfirmed)
+	}
 	const never = "incomplete:not_transmitted"
 
 	t.Run("the Audit Service restarts during transfers", func(t *testing.T) {
@@ -220,9 +231,7 @@ func TestPostgresFlow_ThePortalsFilesWaitForTheAudit(t *testing.T) {
 					time.Sleep(25 * time.Millisecond)
 				}
 				says(what, f, slices.Repeat([]string{"started", "completed"}, files)...)
-				if n, unconfirmed := rig.recorded(f.session); n != 1+2*files || unconfirmed != 0 {
-					t.Errorf("%s: %d entries, %d unconfirmed", what, n, unconfirmed)
-				}
+				recorded(what, f, 2*files)
 			})
 		}
 		time.Sleep(500 * time.Millisecond)
@@ -288,9 +297,7 @@ func TestPostgresFlow_ThePortalsFilesWaitForTheAudit(t *testing.T) {
 				t.Errorf("%s: it reached the target, which has %q", name, got)
 			}
 		}
-		if n, unconfirmed := rig.recorded(endsAlone.session); n != 1+2 || unconfirmed != 0 {
-			t.Errorf("ends alone: %d entries, %d unconfirmed", n, unconfirmed)
-		}
+		recorded("ends alone", endsAlone, 2)
 	})
 
 	t.Run("the recorder is away once the start is audited", func(t *testing.T) {
