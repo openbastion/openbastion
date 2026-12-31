@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -102,6 +103,30 @@ func (s *InMemoryStore) HashOf(ctx context.Context, id string) ([]byte, error) {
 		}
 	}
 	return nil, nil
+}
+
+// EventsFrom is domain.ChainReader.EventsFrom.
+func (s *InMemoryStore) EventsFrom(ctx context.Context, id string, visit func(*domain.Event) error) error {
+	events, _ := s.All(ctx)
+	at := 0
+	if id != "" {
+		at = slices.IndexFunc(events, func(e *domain.Event) bool { return e.ID == id })
+	}
+	if at < 0 {
+		return nil
+	}
+	for _, e := range events[at:] {
+		if err := visit(e); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Snapshot is application.Store.Snapshot.
+func (s *InMemoryStore) Snapshot(ctx context.Context, read func(domain.ChainReader) error) error {
+	events, _ := s.All(ctx)
+	return read(NewInMemoryStoreHolding(events))
 }
 
 // DeleteThrough removes the events from the first through lastID, if they are exactly expected.

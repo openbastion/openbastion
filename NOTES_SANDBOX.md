@@ -9004,3 +9004,15 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Limites** : la Gateway n'attend pas ses relais à l'arrêt ; après plus de 30 s d'absence, un début peut rester sans fin ; un proxy qui s'arrête n'a que 5 s pour les dernières écritures.
 - **Choix renversables** : voir l'additif (b) d'ADR-0247.
 - **Non joué** : `scp` et `rsync` pendant la mise à jour sur k3s ; l'explorateur avec un vrai `sshd`.
+
+## 31 décembre 2026 — Une ligne enregistrée ne revérifie plus toute la chaîne d'audit (ADR-0248 a)
+
+- **Livré** : l'Audit Service part du dernier événement vérifié, gardé en mémoire, et ne vérifie que la suite. Une vérification complète tourne au démarrage puis toutes les 5 minutes (`AUDIT_FULL_CHECK_SECONDS`, 60 à 3600), même sans session. Si elle échoue, l'enregistrement s'arrête et l'alerte `audit.chain_unverified` part une fois ; il reprend seul quand la chaîne se vérifie.
+- **Mesuré** sur PostgreSQL 16 : **une ligne coûte 2 ms à toutes les tailles, contre 7,7 s à un million d'événements** ; un événement ordinaire derrière elle 3,5 ms, contre 7,8 s. Vérification complète d'un million d'événements : 7,8 s, 15 Mio de mémoire.
+- **Prouvé** sur PostgreSQL 16 : événement récent ou ancien modifié, supprimé, déplacé ou illisible, fin coupée ou réécrite, ancre forgée, mois archivé pendant une vérification, deux Audit Services, redémarrage. Sur un vrai service sous mTLS : arrêt, une seule alerte reçue, reprise sans redémarrage.
+- **Contre-épreuves** : 22, toutes détectées. Deux avaient d'abord survécu : le hash du repère pendant une vérification complète, et la signature d'une preuve renvoyée. Une vingt-troisième ne change que le nombre de vérifications.
+- **Accepté avec l'ADR** : un ancien événement modifié se voit en 5 minutes environ, 15 au pire, et non plus à la ligne suivante.
+- **Choix renversables** : voir l'additif d'ADR-0248.
+- **Limites** : base d'audit entièrement injoignable, l'alerte ne peut pas s'écrire, donc pas partir ; les archives n'étaient pas dans la mesure.
+- **Reste (b)** : relire un enregistrement revérifie toujours toute la chaîne, 8,2 s à un million d'événements.
+- **Non joué** : le délai réel d'une minute ou plus sur un vrai processus (les tests l'abrègent) ; un k3s.

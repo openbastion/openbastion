@@ -106,3 +106,28 @@ Pendant ce délai, des preuves peuvent être signées après l'altération. Elle
 | Accepter qu'un ancien événement altéré soit vu en environ 5 minutes, et non à la ligne suivante ? | oui : c'est le prix d'un coût constant |
 | Que faire quand la vérification complète échoue ? | plus d'enregistrement, donc les sessions se coupent, comme aujourd'hui, avec une alerte en plus |
 | Après un redémarrage, écrire avant la première vérification complète ? | oui, depuis la dernière ancre signée ; la relecture, elle, attend |
+
+## Additif du 31 décembre 2026 — incrément (a) livré
+
+Une ligne enregistrée ne revérifie plus toute la chaîne. La relecture, elle, le fait encore : c'est (b).
+
+Mêmes tailles et même machine qu'avant (PostgreSQL 16, 4 cœurs), 200 essais par case :
+
+| Événements | Une ligne, avant | Une ligne, après | Événement ordinaire derrière une ligne, avant | après | Vérification complète | Mémoire réservée |
+|---|---|---|---|---|---|---|
+| 1 000 | 17 ms | 2,0 ms | 10 ms | 3,4 ms | 9 ms | 11 Mio |
+| 40 000 | 329 ms | 2,2 ms | 301 ms | 3,5 ms | 357 ms | 11 Mio |
+| 100 000 | 754 ms | 1,8 ms | 788 ms | 3,9 ms | 864 ms | 15 Mio |
+| 300 000 | 2,1 s | 2,5 ms | 2,0 s | 3,5 ms | 2,5 s | 15 Mio |
+| 1 000 000 | 7,7 s | 2,0 ms | 7,8 s | 3,5 ms | 7,8 s | 15 Mio |
+
+Pendant une vérification complète, une ligne coûte 3,0 ms au plus en moyenne, et 11,9 ms au pire. Les archives n'étaient pas dans la mesure : elles sont lues un mois à la fois, en mémoire.
+
+Ce que l'écriture a précisé :
+
+- **Un repère disparu sans archive qui l'explique est une coupure**, et arrête l'enregistrement. C'est plus strict qu'avant : une fin coupée puis poursuivie reste refusée jusqu'à la restauration de la base, ou jusqu'à un redémarrage, où seules les ancres et les points signés en témoignent encore.
+- **Une base illisible n'est pas un verdict.** Seule, elle n'arrête l'enregistrement qu'au bout de trois délais. Tout autre échec l'arrête aussitôt, fichier d'ancres illisible compris.
+- **La limite de trois délais suit le délai réel** : sur un très grand journal, où il s'allonge, la limite s'allonge aussi.
+- L'alerte part aussi dans ce second cas, avec le motif `late` au lieu d'`altered`. Une base entièrement injoignable ne la laisse pas partir : une alerte s'écrit d'abord dans la chaîne.
+- Les événements ordinaires s'écrivent toujours sur une chaîne altérée, comme avant : seul l'enregistrement s'arrête.
+- Tous ces choix sont renversables.

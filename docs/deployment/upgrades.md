@@ -9,6 +9,13 @@
 - **Ne jamais modifier une ligne de `schema_migrations` ni un fichier de migration publié** : le service refuserait de démarrer (voir §10).
 - **Mise à jour vers l'attestation des métadonnées de session (ADR-0116, migration `007_metadata_attestation.sql` du Session Broker)** : elle exige une **fenêtre de maintenance**. La migration refuse de s'appliquer, et le Broker de démarrer, tant qu'une session est en attente ou active, qu'une expiration reste à auditer, ou qu'une fin de session reste à dire au Vault : terminer les sessions, laisser le Broker de la version précédente finir ses balayages, puis mettre à jour. Le Broker exige aussi `SESSION_METADATA_HMAC_KEY_FILE` (voir `configuration.md`). L'historique existant est marqué `legacy_unverified` : visible en lecture seule, jamais reconnecté, décidé, terminé ni signé après coup.
 
+## ADR-0248 — une ligne enregistrée ne revérifie plus toute la chaîne d'audit
+
+- Rien à faire : pas de migration, pas de réglage obligatoire. `AUDIT_FULL_CHECK_SECONDS` vaut 300.
+- **Déclarez l'alerte** si ce n'est pas fait (`ALERT_NOTIFY_URL`) : `audit.chain_unverified` dit que les sessions ne s'enregistrent plus.
+- Au démarrage, l'Audit Service relit toute la chaîne une fois, en arrière-plan : environ 8 secondes par million d'événements. L'enregistrement n'attend pas la fin s'il y a une ancre.
+- **Relire un enregistrement reste lent** sur un grand journal, jusqu'à l'incrément (b).
+
 ## ADR-0247 — l'Audit Service reconnaît un événement renvoyé
 
 - La migration `009_audit_event_requests.sql` ajoute une petite table à l'Audit Service, sans fenêtre de maintenance. Rien d'autre à faire.

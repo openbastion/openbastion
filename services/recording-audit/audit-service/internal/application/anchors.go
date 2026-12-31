@@ -88,11 +88,9 @@ func anchorMAC(key []byte, a domain.Anchor) []byte {
 //
 // The first `archived` anchors name events that a checkpoint says were archived (ADR-0032):
 // they may be absent from the chain; when present (not yet deleted) they are checked as any.
-func (s *AuditService) verifyAnchors(ctx context.Context, events []*domain.Event, anchors []domain.Anchor, archived int) error {
-	position := make(map[string]int, len(events))
-	for i, e := range events {
-		position[e.ID] = i
-	}
+//
+// find says where an event is in the chain, and its hash there.
+func (s *AuditService) verifyAnchors(anchors []domain.Anchor, archived int, find func(id string) (at int, hash []byte, present bool)) error {
 	last := -1
 	for i, a := range anchors {
 		key, held := s.keys.keys[a.KeyID]
@@ -102,14 +100,14 @@ func (s *AuditService) verifyAnchors(ctx context.Context, events []*domain.Event
 		if !hmac.Equal(anchorMAC(key, a), a.MAC) {
 			return fmt.Errorf("anchor %d: its MAC does not match — the anchor was tampered with", i)
 		}
-		at, present := position[a.EventID]
+		at, hash, present := find(a.EventID)
 		if !present && i < archived {
 			continue
 		}
 		if !present {
 			return fmt.Errorf("anchor %d names event %s, which is not in the chain — the chain was cut or rewritten", i, a.EventID)
 		}
-		if !hmac.Equal(events[at].Hash, a.Hash) {
+		if !hmac.Equal(hash, a.Hash) {
 			return fmt.Errorf("anchor %d: event %s does not have the hash it was anchored with — the chain was rewritten", i, a.EventID)
 		}
 		if at < last {

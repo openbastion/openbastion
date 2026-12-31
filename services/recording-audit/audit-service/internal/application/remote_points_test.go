@@ -179,6 +179,7 @@ func TestSignedPoints_BetrayAChainCutWithItsAnchors_BeforeAndAfterARestart(t *te
 	puts := c.points.puts
 	for _, when := range []string{"before a restart", "after a restart"} {
 		mustRefuse(t, when, c.svc.VerifyChain(ctx), domain.ErrRemotePointsDisagree, "not in the chain")
+		mustRefuse(t, when+", the full check", c.svc.checkWholeChain(ctx), domain.ErrRemotePointsDisagree, "not in the chain")
 		_, err := c.svc.PublishRemotePoint(ctx)
 		mustRefuse(t, when+", publishing", err, domain.ErrRemotePointsDisagree, "not in the chain")
 		c.restart(t)
@@ -206,6 +207,9 @@ func TestSignedPoints_BetrayAChainRewrittenWithTheRealKey(t *testing.T) {
 	}
 	c.restart(t)
 	mustRefuse(t, "verify-chain", c.svc.VerifyChain(ctx), domain.ErrRemotePointsDisagree, "was rewritten")
+	if c.svc.checkWholeChain(ctx) == nil { // it reads the events before the points
+		t.Error("the full check verified a chain that was rewritten")
+	}
 	_, err := c.svc.PublishRemotePoint(ctx)
 	mustRefuse(t, "publishing", err, domain.ErrRemotePointsDisagree, "was rewritten")
 	if _, err := VerifyRemotePoints(ctx, c.points, nil, c.ring.public(), nil); err != nil {
@@ -340,6 +344,7 @@ func TestSignedPoints_TwoSignedUnderOneNumber_IsForGood(t *testing.T) {
 		_, err := c.svc.PublishRemotePoint(ctx)
 		mustRefuse(t, "publishing over another's point", err, domain.ErrRemotePointsDisagree, "both signed")
 		mustRefuse(t, "verify-chain", c.svc.VerifyChain(ctx), domain.ErrRemotePointsDisagree, "both signed")
+		mustRefuse(t, "the full check", c.svc.checkWholeChain(ctx), domain.ErrRemotePointsDisagree, "both signed")
 	}
 	c = newSignedChain(t)
 	emitN(t, c.svc, 1)
