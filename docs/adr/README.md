@@ -296,7 +296,7 @@ Le stockage des sessions enregistrées, leur relecture et leur recherche.
 | 9 | [ADR-0219](0219-le-video-recorder-ecrit-dans-un-bucket-s3-verrouille-en-compliance.md) | Le Video Recorder écrit dans un bucket S3 verrouillé en mode Compliance | Accepté |
 | 10 | [ADR-0220](0220-les-segments-video-sont-prepares-par-une-intention-durable-avant-ecriture-s3.md) | Les segments vidéo sont préparés par une intention durable avant écriture S3 | Accepté |
 | 11 | [ADR-0221](0221-la-restauration-video-verifie-la-coherence-postgresql-et-des-versions-s3.md) | La restauration vidéo vérifie la cohérence PostgreSQL et des versions S3 | Accepté |
-| 12 | [ADR-0245](0245-une-commande-attend-le-retour-de-l-audit-et-ne-s-enregistre-qu-une-fois.md) | Une commande attend le retour de l'audit au lieu de couper la session, et ne s'enregistre qu'une fois | Proposé |
+| 12 | [ADR-0245](0245-une-commande-attend-le-retour-de-l-audit-et-ne-s-enregistre-qu-une-fois.md) | Une commande attend le retour de l'audit au lieu de couper la session, et ne s'enregistre qu'une fois | Accepté |
 
 ### 14. Interfaces et notifications
 
@@ -668,4 +668,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0242](0242-une-cible-se-declare-dans-kubernetes-et-un-administrateur-l-adopte.md) | Une cible se déclare dans Kubernetes, et n'ouvre aucun accès tant qu'un administrateur ne l'a pas adoptée | Accepté | Coffre, secrets et confiance dans les cibles |
 | [ADR-0243](0243-une-connexion-saml-commence-ici-et-seule-l-assertion-signee-dit-qui-se-connecte.md) | Une connexion SAML commence chez OpenBastion, et seule l'assertion signée dit qui se connecte | Accepté | Identité et authentification |
 | [ADR-0244](0244-un-fournisseur-pousse-les-departs-par-scim-et-ne-donne-jamais-un-acces.md) | Un fournisseur pousse les départs par SCIM, et ne donne jamais un accès | Accepté | Identité et authentification |
-| [ADR-0245](0245-une-commande-attend-le-retour-de-l-audit-et-ne-s-enregistre-qu-une-fois.md) | Une commande attend le retour de l'audit au lieu de couper la session, et ne s'enregistre qu'une fois | Proposé | Enregistrement et relecture |
+| [ADR-0245](0245-une-commande-attend-le-retour-de-l-audit-et-ne-s-enregistre-qu-une-fois.md) | Une commande attend le retour de l'audit au lieu de couper la session, et ne s'enregistre qu'une fois | Accepté | Enregistrement et relecture |

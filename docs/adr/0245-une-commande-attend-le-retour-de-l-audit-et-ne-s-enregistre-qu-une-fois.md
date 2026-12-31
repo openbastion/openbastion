@@ -1,6 +1,6 @@
 # ADR-0245 — Une commande attend le retour de l'audit au lieu de couper la session, et ne s'enregistre qu'une fois
 
-**Statut** `Proposé` · 31 décembre 2026
+**Statut** `Accepté` · proposé et accepté le 31 décembre 2026 par le propriétaire du projet (« Accepter ADR-0245 »), avec les trois propositions de fin de document
 
 **Contexte** — Une commande n'est envoyée à la cible qu'une fois enregistrée (ADR-0008), et l'enregistrement n'est acquitté que si l'Audit Service confirme son point de contrôle (ADR-0218). L'Audit Service est seul (ADR-0241). Quand il redémarre, qui tape une commande perd sa session.
 
@@ -76,9 +76,9 @@ Réessayer plus longtemps sans rien d'autre remplirait l'enregistrement de comma
 - **Mettre l'Audit Service à jour en dernier ou à part** : déplace la coupure, ne la retire pas.
 - **Garder la règle d'aujourd'hui et prévenir** : c'est ce que dit le guide depuis la PR 770.
 
-**À confirmer à l'acceptation**
+**Confirmé à l'acceptation**
 
-| Question | Proposition |
+| Question | Décision |
 |---|---|
 | Combien de temps attendre ? | 30 secondes, fixes : l'absence mesurée est de 5 à 7 secondes, plus sur une machine lente |
 | Ctrl-C pendant l'attente ? | abandonne la ligne et garde la session |
