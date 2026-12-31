@@ -357,8 +357,8 @@ ui-build-takeover: ## Interfaces avec la prise en main visible, pour son test na
 ## The User Portal with the web terminal shown (ADR-0201), for its browser test alone: the shipped build
 ## hides it. After ui-build, which installs the dependencies.
 TERMINAL_UI_DIR ?= $(CURDIR)/bin/terminal-ui
-ui-build-terminal: ## User Portal avec le terminal web visible, pour son test navigateur (après ui-build ; ADR-0201)
-	cd web/user-portal && VITE_OPENBASTION_WEB_TERMINAL=true npx vite build --outDir $(TERMINAL_UI_DIR) --emptyOutDir
+ui-build-terminal: ## User Portal avec le terminal web et l'explorateur de fichiers visibles, pour leurs tests navigateur (après ui-build ; ADR-0201, ADR-0247)
+	cd web/user-portal && VITE_OPENBASTION_WEB_TERMINAL=true VITE_OPENBASTION_WEB_SFTP=true npx vite build --outDir $(TERMINAL_UI_DIR) --emptyOutDir
 
 ## Les vulnérabilités connues (ADR-0052) : govulncheck, épinglé, sur chaque module du go.work
 ## (une vulnérabilité dont le code est appelé fait échouer), puis audit npm strict sur les lockfiles (Admin UI, User Portal, icônes).

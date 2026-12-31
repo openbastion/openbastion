@@ -12,7 +12,10 @@
 ## ADR-0247 — l'Audit Service reconnaît un événement renvoyé
 
 - La migration `009_audit_event_requests.sql` ajoute une petite table à l'Audit Service, sans fenêtre de maintenance. Rien d'autre à faire.
-- Aucun service n'envoie encore d'identifiant : le comportement ne change pas, et l'explorateur de fichiers du portail coupe encore sa session quand l'Audit Service redémarre.
+- L'explorateur de fichiers du portail attend le retour de l'Audit Service, 30 secondes au plus, une fois l'Audit Service **et** le SSH Proxy à jour. L'ordre est libre : devant un Audit Service plus ancien, le proxy coupe comme avant.
+- Reconstruisez aussi le User Portal : l'ancien écran abandonne après 15 secondes et n'affiche pas l'avis d'attente. **Il n'envoyait aucun fichier** : le proxy refusait sa demande. Si l'explorateur vous est utile, cette mise à jour est nécessaire.
+- La mise à jour remplace aussi la Gateway, par laquelle passe l'explorateur : il se ferme alors, et la personne le rouvre.
+- **Mettez aussi la Gateway à jour.** Avec Redis pour registre, l'ancienne coupait les terminaux et les explorateurs du navigateur au bout d'une à deux secondes sans révocation : elle prenait ce silence pour une panne de Redis.
 
 ## ADR-0203 — base dédiée à l'API Gateway
 

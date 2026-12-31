@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/sshcodec"
@@ -36,6 +37,26 @@ type AuditHTTPClient struct {
 	// Client is the HTTP client to use; nil means http.DefaultClient. Under
 	// INTERNAL_TLS it is the mutual-TLS client pinned to this peer (ADR-0010).
 	Client *http.Client
+
+	requestIDs proxycore.RequestIDSupport
+}
+
+// KnowsRequestIDs asks the Audit Service whether an event may be sent it again however the first attempt
+// failed (ADR-0247). One that does not answer is taken at its last word.
+func (c *AuditHTTPClient) KnowsRequestIDs(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/healthz", nil)
+	if err != nil {
+		return false
+	}
+	if resp, err := orDefault(c.Client).Do(req); err == nil {
+		_ = resp.Body.Close()
+		if resp.StatusCode == http.StatusOK {
+			c.requestIDs.Learn(resp.Header)
+		}
+	}
+	return c.requestIDs.Known()
 }
 
 func (c *AuditHTTPClient) EmitEvent(ctx context.Context, action, resourceType, resourceID string, success bool) error {
@@ -67,6 +88,7 @@ func (c *AuditHTTPClient) AuditTargetPolicy(ctx context.Context, details map[str
 	return c.emit(ctx, emitEventRequestBody{Action: "proxy.target_policy_loaded", ResourceType: "service", ResourceID: "ssh-proxy", Details: details, Success: true})
 }
 
+// emit returns a *proxycore.RecordFailure when the event was sent and not acknowledged.
 func (c *AuditHTTPClient) emit(ctx context.Context, body emitEventRequestBody) error {
 	payload, err := json.Marshal(body)
 	if err != nil {
@@ -79,11 +101,11 @@ func (c *AuditHTTPClient) emit(ctx context.Context, body emitEventRequestBody) e
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := orDefault(c.Client).Do(req)
 	if err != nil {
-		return err
+		return proxycore.RecordNotAnswered(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("emit-event: status %d", resp.StatusCode)
+		return &proxycore.RecordFailure{Err: fmt.Errorf("emit-event: status %d", resp.StatusCode), Refused: resp.StatusCode < 500}
 	}
 	return nil
 }
@@ -151,7 +173,7 @@ func (c *AuditHTTPClient) RecordBrowserSFTPTransfer(ctx context.Context, event s
 	default:
 		return fmt.Errorf("invalid browser SFTP transfer phase")
 	}
-	return c.emit(ctx, emitEventRequestBody{Action: action, ResourceType: "session", ResourceID: event.SessionID, Details: details, Success: success})
+	return c.emit(ctx, emitEventRequestBody{Action: action, ResourceType: "session", ResourceID: event.SessionID, Details: details, Success: success, RequestID: event.RequestID})
 }
 
 // The body of the Audit Service's emit-event, with the field names of AuditIngestion's message
@@ -163,6 +185,7 @@ type emitEventRequestBody struct {
 	ResourceID   string            `json:"resource_id"`
 	Details      map[string]string `json:"details,omitempty"`
 	Success      bool              `json:"success"`
+	RequestID    string            `json:"request_id,omitempty"`
 }
 
 // AuditSecretInput writes only the safe evidence required by ADR-0097. The

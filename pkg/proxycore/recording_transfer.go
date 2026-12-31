@@ -38,23 +38,8 @@ func (t *RecordingTap) RecordTransfer(ctx context.Context, event TransferEvent, 
 		return nil
 	}
 
-	begun := time.Now()
-	waiting, stop := context.WithCancelCause(ctx)
-	defer stop(nil)
-	go func() {
-		select {
-		case <-left:
-		case <-waiting.Done():
-			return
-		}
-		pause := time.NewTimer(transferGiveUpAfter - time.Since(begun))
-		defer pause.Stop()
-		select {
-		case <-pause.C:
-			stop(ErrTransferGivenUp)
-		case <-waiting.Done():
-		}
-	}()
+	waiting, stop := GivenUpWhenLeft(ctx, left)
+	defer stop()
 
 	var err error
 	if patient, ok := t.strict.(PatientRecorder); ok {
@@ -77,6 +62,28 @@ func (t *RecordingTap) RecordTransfer(ctx context.Context, event TransferEvent, 
 		t.failed = fmt.Errorf("%w: %v", ErrRecordingUnavailable, err)
 	}
 	return t.failed
+}
+
+// GivenUpWhenLeft is ctx, cancelled with ErrTransferGivenUp once left is closed, and no sooner than half a
+// second from now.
+func GivenUpWhenLeft(ctx context.Context, left <-chan struct{}) (context.Context, context.CancelFunc) {
+	begun := time.Now()
+	waiting, stop := context.WithCancelCause(ctx)
+	go func() {
+		select {
+		case <-left:
+		case <-waiting.Done():
+			return
+		}
+		pause := time.NewTimer(transferGiveUpAfter - time.Since(begun))
+		defer pause.Stop()
+		select {
+		case <-pause.C:
+			stop(ErrTransferGivenUp)
+		case <-waiting.Done():
+		}
+	}()
+	return waiting, func() { stop(nil) }
 }
 
 // transferGivenUpMark repeats the event: nobody knows whether the recorder has it.
