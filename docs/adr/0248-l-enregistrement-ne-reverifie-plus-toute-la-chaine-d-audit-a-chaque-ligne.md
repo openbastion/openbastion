@@ -1,6 +1,6 @@
 # ADR-0248 — L'enregistrement ne revérifie plus toute la chaîne d'audit à chaque ligne
 
-**Statut** `Proposé` · 31 décembre 2026
+**Statut** `Accepté` · 31 décembre 2026
 
 **Contexte** — Chaque ligne enregistrée reçoit une preuve signée dans la chaîne d'audit (ADR-0218). Avant de la signer, l'Audit Service relit et revérifie **toute** la chaîne, archives comprises. Le coût d'une commande grandit donc avec l'âge de l'installation.
 
@@ -99,9 +99,9 @@ Pendant ce délai, des preuves peuvent être signées après l'altération. Elle
 - **Garder le repère dans la base** : celui qui altère la base le déplacerait.
 - **Archiver plus tôt** : les archives sont relues à chaque ligne, et la relecture en a besoin.
 
-**À confirmer à l'acceptation**
+**Confirmé à l'acceptation**
 
-| Question | Proposition |
+| Question | Décision |
 |---|---|
 | Accepter qu'un ancien événement altéré soit vu en environ 5 minutes, et non à la ligne suivante ? | oui : c'est le prix d'un coût constant |
 | Que faire quand la vérification complète échoue ? | plus d'enregistrement, donc les sessions se coupent, comme aujourd'hui, avec une alerte en plus |

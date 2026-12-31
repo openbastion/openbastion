@@ -299,7 +299,7 @@ Le stockage des sessions enregistrées, leur relecture et leur recherche.
 | 12 | [ADR-0245](0245-une-commande-attend-le-retour-de-l-audit-et-ne-s-enregistre-qu-une-fois.md) | Une commande attend le retour de l'audit au lieu de couper la session, et ne s'enregistre qu'une fois | Accepté |
 | 13 | [ADR-0246](0246-un-transfert-de-fichiers-ssh-attend-le-retour-de-l-audit.md) | Un transfert de fichiers SSH attend le retour de l'audit au lieu de couper la session | Accepté |
 | 14 | [ADR-0247](0247-l-explorateur-de-fichiers-du-portail-attend-le-retour-de-l-audit.md) | L'explorateur de fichiers du portail attend le retour de l'audit, et l'Audit Service reconnaît un événement renvoyé | Accepté |
-| 15 | [ADR-0248](0248-l-enregistrement-ne-reverifie-plus-toute-la-chaine-d-audit-a-chaque-ligne.md) | L'enregistrement ne revérifie plus toute la chaîne d'audit à chaque ligne | Proposé |
+| 15 | [ADR-0248](0248-l-enregistrement-ne-reverifie-plus-toute-la-chaine-d-audit-a-chaque-ligne.md) | L'enregistrement ne revérifie plus toute la chaîne d'audit à chaque ligne | Accepté |
 
 ### 14. Interfaces et notifications
 
@@ -674,4 +674,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0245](0245-une-commande-attend-le-retour-de-l-audit-et-ne-s-enregistre-qu-une-fois.md) | Une commande attend le retour de l'audit au lieu de couper la session, et ne s'enregistre qu'une fois | Accepté | Enregistrement et relecture |
 | [ADR-0246](0246-un-transfert-de-fichiers-ssh-attend-le-retour-de-l-audit.md) | Un transfert de fichiers SSH attend le retour de l'audit au lieu de couper la session | Accepté | Enregistrement et relecture |
 | [ADR-0247](0247-l-explorateur-de-fichiers-du-portail-attend-le-retour-de-l-audit.md) | L'explorateur de fichiers du portail attend le retour de l'audit, et l'Audit Service reconnaît un événement renvoyé | Accepté | Enregistrement et relecture |
-| [ADR-0248](0248-l-enregistrement-ne-reverifie-plus-toute-la-chaine-d-audit-a-chaque-ligne.md) | L'enregistrement ne revérifie plus toute la chaîne d'audit à chaque ligne | Proposé | Enregistrement et relecture |
+| [ADR-0248](0248-l-enregistrement-ne-reverifie-plus-toute-la-chaine-d-audit-a-chaque-ligne.md) | L'enregistrement ne revérifie plus toute la chaîne d'audit à chaque ligne | Accepté | Enregistrement et relecture |
