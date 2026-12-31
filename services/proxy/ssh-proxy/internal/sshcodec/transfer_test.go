@@ -704,3 +704,32 @@ func TestBrowserSFTPInterruptedTransferIsHandedOverAndACompleteOneIsNot(t *testi
 		t.Fatalf("owed %+v", j.owed)
 	}
 }
+
+// hastyExplorer asks for the next block as soon as it has one, before the write to it returns.
+type hastyExplorer struct {
+	bytes.Buffer
+	ask func() error
+}
+
+func (h *hastyExplorer) Write(p []byte) (int, error) {
+	n, _ := h.Buffer.Write(p)
+	return n, h.ask()
+}
+
+func TestBrowserSFTPAnExplorerMayAskForTheNextBlockAtOnce(t *testing.T) {
+	ctx := context.Background()
+	w := newBrowserSFTPWatch(&journal{}, true, true)
+	if err := w.request(ctx, pkt(fxpOpen, 1, "report.txt", uint32(fxfRead), uint32(0))); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.answer(pkt(fxpHandle, 1, "h")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.request(ctx, pkt(fxpRead, 2, "h", uint64(0), uint32(16))); err != nil {
+		t.Fatal(err)
+	}
+	explorer := &hastyExplorer{ask: func() error { return w.request(ctx, pkt(fxpRead, 3, "h", uint64(5), uint32(16))) }}
+	if err := w.targetToClient(ctx, bytes.NewReader(pkt(fxpData, 2, []byte("block"))), explorer); err != nil {
+		t.Fatalf("the next block, asked at once: %v", err)
+	}
+}

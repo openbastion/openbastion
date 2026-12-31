@@ -11,6 +11,7 @@ Le chart n'installe que les services d'OpenBastion. Il vous revient de fournir, 
 | Élément | Exigence |
 |---|---|
 | Cluster | Kubernetes 1.30 ou plus, au moins **deux nœuds** pour les services et un réseau qui applique les `NetworkPolicy` (§5) |
+| Version de k3s | **1.34.13 est la version éprouvée. N'utilisez pas la 1.34.2** : sous charge, elle peut continuer à donner aux pods d'anciens `Secret`, sans jamais se rétablir. Un secret remplacé n'est alors pas repris. Pour comparer : `kubectl get --raw '/api/v1/secrets?limit=1'` et `'/api/v1/secrets?resourceVersion=0&limit=1'` doivent donner des `resourceVersion` proches |
 | **DNS du cluster** | **Au moins deux instances, sur des nœuds différents.** Avec une seule, la perte de son nœud arrête toute l'installation, même les services en deux exemplaires. k3s n'en a qu'une par défaut : `kubectl -n kube-system scale deployment/coredns --replicas=2` |
 | PostgreSQL 16 | Une base et un rôle par service, en TLS vérifié. `deploy/docker-compose/postgres-init.sh` montre lesquels |
 | Stockage pour l'Audit | Un volume **attachable à un autre nœud**. Avec un disque local, l'Audit Service ne repart pas ailleurs si son nœud est perdu |

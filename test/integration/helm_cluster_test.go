@@ -31,7 +31,7 @@ import (
 )
 
 const (
-	coreDNSImage  = "rancher/mirrored-coredns-coredns:1.13.1"
+	coreDNSImage  = "rancher/mirrored-coredns-coredns:1.14.7"
 	postgresImage = "postgres:16-alpine"
 	redisImage    = "redis:8.12-alpine"
 
@@ -271,6 +271,12 @@ func startHelmLab(t *testing.T, nodes int, ingress ...string) *helmLab {
 		l.kubeconfig = l.write(t, "kubeconfig", []byte(strings.ReplaceAll(string(config), "127.0.0.1", l.ip(10))))
 		ready, err = l.try("", l.kubectl, "get", "nodes", "--no-headers")
 		return err == nil && len(regexp.MustCompile(`(?m) Ready `).FindAllString(ready, -1)) == nodes
+	})
+	// Without the DNS of the cluster no service finds another. k3s deploys it after the nodes are Ready, and
+	// nothing the chart waits for depends on it.
+	waitUntil(t, 2*time.Minute, "the DNS of the cluster", func() bool {
+		out, _ := l.try("", l.kubectl, "-n", "kube-system", "get", "deployment", "coredns", "-o", "jsonpath={.status.readyReplicas}")
+		return out == "1"
 	})
 	// The image by its digest, as a registry would have given it.
 	for _, node := range l.nodes {

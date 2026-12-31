@@ -131,3 +131,21 @@ Ce que l'écriture a précisé :
 - L'alerte part aussi dans ce second cas, avec le motif `late` au lieu d'`altered`. Une base entièrement injoignable ne la laisse pas partir : une alerte s'écrit d'abord dans la chaîne.
 - Les événements ordinaires s'écrivent toujours sur une chaîne altérée, comme avant : seul l'enregistrement s'arrête.
 - Tous ces choix sont renversables.
+
+## Additif du 31 décembre 2026 — incrément (b) livré
+
+Relire un enregistrement ne revérifie plus toute la chaîne. **ADR-0248 est complet.**
+
+| Événements | Relecture, avant | Relecture, après | Première vérification complète |
+|---|---|---|---|
+| 1 000 | 9 ms | 0,3 ms | 13 ms |
+| 40 000 | 312 ms | 0,2 ms | 379 ms |
+| 100 000 | 751 ms | 0,2 ms | 1,1 s |
+| 300 000 | 2,4 s | 0,2 ms | 2,9 s |
+| 1 000 000 | 8,2 s | 0,2 ms | 8,8 s |
+
+- **Mémoire mesurée : 200 Mio pour un million d'enregistrements**, et non 159 comme estimé plus haut.
+- **La première vérification complète construit cette mémoire**, archives comprises. Les suivantes ne la reconstruisent pas : elle suit les événements au fil de leur vérification.
+- **Une exception** : si le dernier événement vérifié est parti aux archives avec son mois, le service relit tout une fois de plus. Cela n'arrive qu'à une installation restée sans événement depuis des mois, ou après l'archivage par un autre Audit Service.
+- Une relecture demandée avant la fin de la première vérification l'attend. Le Recorder abandonne au bout de 5 ou 10 secondes : la relecture est alors refusée, et il faut la redemander.
+- Tous ces choix sont renversables.

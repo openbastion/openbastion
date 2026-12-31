@@ -36,12 +36,17 @@ type chainMark struct {
 }
 
 var (
-	errMarkLost  = errors.New("the last verified event of the chain is gone or changed")
-	errChainLate = errors.New("the whole chain was not verified for too long")
+	errMarkLost = errors.New("the last verified event of the chain is gone or changed")
+	// Replay waits for the first full check: only the whole chain says which proof is the last.
+	errHeadsUnread = errors.New("the whole chain was not read yet")
+	errChainLate   = errors.New("the whole chain was not verified for too long")
 )
 
 type chainWatch struct {
 	mark *chainMark // guarded by AuditService.mu; nil = nothing verified yet
+	// heads is what the chain says up to the mark, whose own proof the next catch-up may add; guarded by
+	// AuditService.mu, nil until the whole chain was read once.
+	heads recordingHeads
 
 	mu       sync.Mutex // guards what follows; never held during a call
 	every    time.Duration
@@ -201,11 +206,23 @@ func (s *AuditService) reportUnverified(ctx context.Context) {
 }
 
 // checkWholeChain verifies all that verifiedHistory does, event by event and without the lock of the
-// chain, and that the event verified last is still there. The mark then moves to the last event read.
+// chain, and that the event verified last is still there. The mark then moves to the end of the chain.
 func (s *AuditService) checkWholeChain(ctx context.Context) error {
+	for attempt := 1; ; attempt++ {
+		err := s.readWholeChain(ctx)
+		// What the mark met while the chain was read is settled by reading it again.
+		if attempt == 3 || !errors.Is(err, errMarkLost) {
+			return err
+		}
+	}
+}
+
+func (s *AuditService) readWholeChain(ctx context.Context) error {
 	s.mu.Lock()
 	before := s.watch.mark
+	collect := s.watch.heads == nil
 	s.mu.Unlock()
+	heads, archived := recordingHeads{}, recordingHeads{}
 
 	// The order of the reads is what keeps what is written meanwhile from reading as a cut. The anchors
 	// and the signed head that must hold are read before the events: one written since names an event
@@ -255,6 +272,9 @@ func (s *AuditService) checkWholeChain(ctx context.Context) error {
 				markThere = hmac.Equal(e.Hash, before.hash)
 			}
 			last.id, last.hash = e.ID, e.Hash
+			if collect {
+				heads.add(e)
+			}
 			return nil
 		}); err != nil {
 			return err
@@ -295,8 +315,14 @@ func (s *AuditService) checkWholeChain(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	markLive := markThere
 	if s.anchors != nil {
 		if err := s.eachVerifiedArchive(ctx, checkpoints, anchors, func(events []*domain.Event) {
+			if collect {
+				for _, e := range events {
+					archived.add(e)
+				}
+			}
 			if markThere {
 				return
 			}
@@ -314,10 +340,36 @@ func (s *AuditService) checkWholeChain(ctx context.Context) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.watch.mark == before { // otherwise a line moved it meanwhile, further than this
-		s.watch.mark = last
+	switch {
+	case collect:
+		for id, head := range archived {
+			heads.merge(id, head)
+		}
+		if s.watch.mark == before {
+			s.watch.mark, s.watch.heads = last, heads
+			return nil
+		}
+		// Lines were recorded meanwhile: what they left must still be there, and heads lacks what came
+		// after the last event read.
+		if err := s.catchUp(ctx); err != nil {
+			return err
+		}
+		reached, proofs, err := s.follow(ctx, last)
+		if err != nil {
+			return err
+		}
+		for _, e := range proofs {
+			heads.add(e)
+		}
+		s.watch.mark, s.watch.heads = reached, heads
+		return nil
+	case markLive || s.watch.mark != before:
+		return s.catchUp(ctx)
+	default:
+		// The mark left with its month: what followed it may have left too, and heads would miss it.
+		s.watch.heads = nil
+		return errMarkLost
 	}
-	return nil
 }
 
 // markFromAnchor starts from the last anchor (ADR-0028): signed, and kept where the database does not
@@ -352,8 +404,24 @@ func (s *AuditService) catchUp(ctx context.Context) error {
 			return err
 		}
 	}
-	mark := s.watch.mark
+	reached, proofs, err := s.follow(ctx, s.watch.mark)
+	if err != nil {
+		return err
+	}
+	s.watch.mark = reached
+	if s.watch.heads != nil {
+		for _, e := range proofs {
+			s.watch.heads.add(e)
+		}
+	}
+	return nil
+}
+
+// follow verifies that mark is in the chain as it was, and every event after it. It returns the last
+// one, and the proofs of recordings met on the way.
+func (s *AuditService) follow(ctx context.Context, mark *chainMark) (*chainMark, []*domain.Event, error) {
 	var walk chainWalk
+	var proofs []*domain.Event
 	reached := *mark
 	if err := s.store.EventsFrom(ctx, mark.id, func(e *domain.Event) error {
 		if walk.count == 0 && mark.id != "" {
@@ -365,21 +433,21 @@ func (s *AuditService) catchUp(ctx context.Context) error {
 		if err := s.verifyNext(&walk, e); err != nil {
 			return fmt.Errorf("%w: %v", errMarkLost, err)
 		}
+		if _, proof := recordingProof(e); proof {
+			proofs = append(proofs, e)
+		}
 		reached = chainMark{id: e.ID, hash: e.Hash}
 		return nil
 	}); err != nil {
 		if errors.Is(err, domain.ErrAuditStoreUnavailable) || ctx.Err() != nil {
-			return err
+			return nil, nil, err
 		}
-		return fmt.Errorf("%w: %v", errMarkLost, err)
+		return nil, nil, fmt.Errorf("%w: %v", errMarkLost, err)
 	}
 	if walk.count == 0 && mark.id != "" {
-		return errMarkLost
+		return nil, nil, errMarkLost
 	}
-	if walk.count > 0 {
-		s.watch.mark = &reached
-	}
-	return nil
+	return &reached, proofs, nil
 }
 
 // provenHead calls prove while the head of the chain is verified, once a full check says what became
@@ -397,7 +465,7 @@ func (s *AuditService) provenHead(ctx context.Context, prove func() error) error
 			defer s.mu.Unlock()
 			return prove()
 		}()
-		if !errors.Is(err, errMarkLost) {
+		if !errors.Is(err, errMarkLost) && !errors.Is(err, errHeadsUnread) {
 			return err
 		}
 		// The check that runs may have read the chain before what this line met: the second did not.

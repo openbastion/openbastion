@@ -9016,3 +9016,16 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Limites** : base d'audit entièrement injoignable, l'alerte ne peut pas s'écrire, donc pas partir ; les archives n'étaient pas dans la mesure.
 - **Reste (b)** : relire un enregistrement revérifie toujours toute la chaîne, 8,2 s à un million d'événements.
 - **Non joué** : le délai réel d'une minute ou plus sur un vrai processus (les tests l'abrègent) ; un k3s.
+
+## 31 décembre 2026 — Relire un enregistrement ne revérifie plus toute la chaîne d'audit (ADR-0248 b)
+
+- **Livré** : l'Audit Service garde en mémoire la dernière preuve de chaque enregistrement, archivés compris, et la compare à ce que présente le Recorder après avoir vérifié les derniers événements. **ADR-0248 est complet.**
+- **Mesuré** sur PostgreSQL 16 : **une relecture coûte 0,2 ms, contre 8,2 s à un million d'événements**. Mémoire : 200 Mio par million d'enregistrements.
+- **Prouvé** sur PostgreSQL 16 : la dernière preuve supprimée, modifiée ou attribuée à une autre session ne fait jamais servir un enregistrement raccourci ; ligne écrite pendant la première vérification ou par un autre Audit Service ; preuve partie aux archives ; redémarrage. Sur un vrai service sous mTLS : relecture servie, raccourcie refusée, arrêtée sur une chaîne altérée, reprise.
+- **Contre-épreuves** : 19, toutes détectées. Une vingtième avait survécu : elle retirait une ligne inutile, supprimée depuis.
+- **Choix renversables** : voir l'additif (b) d'ADR-0248.
+- **Limites** : après un redémarrage, la relecture attend la première vérification complète, environ 9 secondes par million d'événements ; la mémoire des preuves ne se purge pas.
+- **Non joué** : k3s ; des archives dans la mesure.
+- **Banc du chart corrigé au passage** : la CI de cette PR a échoué une fois parce que le laboratoire k3s rendait la main avant que le DNS du cluster (CoreDNS) existe (`lookup authentication: i/o timeout`, reproduit en retirant CoreDNS). Il l'attend désormais. Le défaut précédait la PR.
+- **Défaut du SSH Proxy corrigé au passage** : dans l'explorateur de fichiers du portail, une session pouvait être coupée au milieu d'un téléchargement. Le proxy envoyait un bloc avant de l'avoir compté ; le navigateur qui demandait la suite aussitôt était refusé (`browser download limit or handle policy exceeded`). Trouvé par la CI, sans lien avec l'audit. Reproduit deux fois sur trois avec 600 fichiers de chaque sens ; cinq essais sans échec depuis. Un téléchargement interrompu peut maintenant compter un dernier bloc envoyé mais non reçu.
+- **k3s des bancs passé de 1.34.2 à 1.34.13** (avec CoreDNS 1.14.7, Traefik 3.7.15 et les images klipper que cette version attend) : la CI a échoué une troisième fois, k3s n'appliquant pas la configuration de Traefik. Cause mesurée : dans k3s 1.34.2, le cache des `Secret` de l'API se fige quand plusieurs gros `Secret` arrivent ensemble (révision 900 servie, 1567 en base) ; le kubelet monte alors l'ancienne copie, encore après 3 min 20, et supprimer le pod n'y change rien. Avec dix installations simultanées de Traefik, reconfigurées aussitôt : des poses figées dans quatre essais sur quatre en 1.34.2, dix sur dix appliquées en 1.34.13 (un essai). Le correctif exact de k3s n'a pas été identifié. `docs/deployment/kubernetes.md` §1 déconseille la 1.34.2.

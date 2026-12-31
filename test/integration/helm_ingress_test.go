@@ -15,7 +15,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-var traefikImages = []string{"rancher/klipper-helm:v0.9.10-build20251111", "rancher/klipper-lb:v0.4.13", "rancher/mirrored-library-traefik:3.5.1"}
+var traefikImages = []string{"rancher/klipper-helm:v0.13.3-build20261021", "rancher/klipper-lb:v0.4.17", "rancher/mirrored-library-traefik:3.7.15"}
 
 func TestHelmIngress_TraefikStandsBeforeTheGateway(t *testing.T) {
 	l := startHelmLab(t, 1, traefikImages...)

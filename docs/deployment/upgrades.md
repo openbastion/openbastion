@@ -14,7 +14,8 @@
 - Rien à faire : pas de migration, pas de réglage obligatoire. `AUDIT_FULL_CHECK_SECONDS` vaut 300.
 - **Déclarez l'alerte** si ce n'est pas fait (`ALERT_NOTIFY_URL`) : `audit.chain_unverified` dit que les sessions ne s'enregistrent plus.
 - Au démarrage, l'Audit Service relit toute la chaîne une fois, en arrière-plan : environ 8 secondes par million d'événements. L'enregistrement n'attend pas la fin s'il y a une ancre.
-- **Relire un enregistrement reste lent** sur un grand journal, jusqu'à l'incrément (b).
+- **Relire un enregistrement, en revanche, l'attend** : pendant ce temps, la relecture peut répondre `503`. Réessayez.
+- Prévoyez environ 200 Mio de mémoire pour l'Audit Service par million d'enregistrements, archivés compris.
 
 ## ADR-0247 — l'Audit Service reconnaît un événement renvoyé
 

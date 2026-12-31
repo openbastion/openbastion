@@ -1069,15 +1069,8 @@ func (w *sftpWatch) targetToClient(ctx context.Context, from io.Reader, to io.Wr
 				w.mu.Unlock()
 			}
 		}
-		if w.browser && p[4] == fxpData {
-			if _, err := to.Write(p); err != nil {
-				return err
-			}
-			if err := w.answer(p); err != nil {
-				return err
-			}
-			continue
-		}
+		// Known here before the client has it: it may ask for the next block at once. A block that then does
+		// not arrive is counted all the same, in the end of an interrupted transfer.
 		if err := w.answer(p); err != nil {
 			return err
 		}
