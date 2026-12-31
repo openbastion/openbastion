@@ -155,7 +155,13 @@ curl -X PUT https://bastion.example.com/api/v1/vault/accounts/{accountId}/browse
   -d '{"browserSftpPolicy":{"uploadEnabled":true,"downloadEnabled":false}}'
 ```
 
-La politique est appliquée une seconde fois dans le SSH Proxy : masquer un bouton dans le portail n'est jamais une autorisation. Chaque transfert utilise le ticket à usage unique de la session, passe par le proxy et produit des événements signés `session.sftp_transfer_started` puis `session.sftp_transfer_completed`, `session.sftp_transfer_failed` ou `session.sftp_transfer_incomplete`. L'intention est acquittée avant l'ouverture du fichier cible ; le résultat avant l'acquittement de fermeture au navigateur. Une panne de l'Audit Service bloque le début du transfert ou ferme le canal.
+La politique est appliquée une seconde fois dans le SSH Proxy : masquer un bouton dans le portail n'est jamais une autorisation. Chaque transfert utilise le ticket à usage unique de la session, passe par le proxy et produit des événements signés `session.sftp_transfer_started` puis `session.sftp_transfer_completed`, `session.sftp_transfer_failed` ou `session.sftp_transfer_incomplete`. L'intention est acquittée avant l'ouverture du fichier cible ; le résultat avant l'acquittement de fermeture au navigateur. Pendant une absence de l'Audit Service ou du Command Recorder, le début et la fin d'un transfert attendent, **30 secondes au plus** (ADR-0247) :
+
+- rien ne part vers la cible tant que le début attend. Si la personne ferme l'explorateur, ou si la session est révoquée ou expire, le transfert est abandonné et le fichier de la cible garde son contenu ;
+- un transfert abandonné dont le début est dans l'audit y reçoit `session.sftp_transfer_incomplete` avec le motif `not_transmitted` : rien n'a été transmis. Cet événement peut suivre la fin de la session ;
+- après 30 secondes, la session est coupée.
+
+Cette attente demande un Audit Service qui reconnaît un événement renvoyé. Devant une version plus ancienne, le proxy n'essaie qu'une fois et coupe tout de suite.
 
 Limites par défaut : 100 Mio par fichier, 1 000 entrées par répertoire, 4 handles ouverts, 16 lectures en attente, 15 minutes par transfert, 30 minutes par rattachement, 256 octets par chemin et 1 Mio/s par direction (`SSH_WEB_SFTP_MAX_BYTES_PER_SECOND`). Les limites de handles, de lectures en attente, de taille, de durée et de chemin sont imposées par le SSH Proxy ; elles ne sont pas négociables par le navigateur. Le proxy ne conserve pas le contenu. Il ne propose ni suppression, ni renommage, ni création de répertoire, ni changement de permissions. Le SHA-256 intégral n'est publié que si le transfert est complet ; un transfert échoué ou interrompu garde son statut et le nombre d'octets confirmés sans hash intégral trompeur.
 

@@ -100,6 +100,7 @@ export const en: Record<string, string> = {
   "La Gateway a renvoyé un rattachement SFTP invalide.": "The Gateway returned an invalid SFTP attach response.",
   "Le ticket SFTP est invalide ou expiré.": "The SFTP attach ticket is invalid or expired.",
   "La Gateway a refusé le rattachement SFTP.": "The Gateway refused the SFTP attach.",
+  "En attente de réponse. L’enregistrement ou la cible ne répond pas encore. Fermer l’explorateur abandonne un envoi qui n’a pas commencé.": "Waiting for an answer. The recording or the target does not answer yet. Closing the explorer gives up an upload that has not started.",
   "L’explorateur SFTP n’est pas disponible pour cette session.": "The SFTP explorer is unavailable for this session.",
   "Le transfert a échoué. Vérifiez l’état de la session avant de réessayer.": "The transfer failed. Check the session status before trying again.",
   "Le fichier dépasse la limite de 100 Mio.": "The file exceeds the 100 MiB limit.",

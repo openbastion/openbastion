@@ -101,3 +101,17 @@ L'Audit Service reconnaît un événement renvoyé. **L'explorateur coupe encore
 - La vérification porte sur l'événement lui-même, pas sur toute la chaîne : un renvoi ne coûte pas plus cher quand le journal grandit.
 - Un événement archivé entre-temps répond `409`. Un renvoi suit de quelques secondes, l'archivage de plusieurs mois.
 - Tous ces choix sont renversables.
+
+## Additif du 31 décembre 2026 — incrément (b) livré
+
+L'explorateur attend, abandonne et prévient comme décidé.
+
+- **La fin due est écrite après la session.** Le proxy ferme d'abord la connexion à la cible et l'écran, puis renvoie ce qui n'a pas eu de réponse. Une révocation n'attend donc pas l'audit. Dans le journal, cette fin peut suivre celle de la session.
+- **Le motif est `not_transmitted`** pour un transfert dont rien n'est parti vers la cible, avec le statut « incomplet ».
+- Si un événement a déjà consommé ses 30 secondes, le proxy n'attend plus que 3 secondes à la fin de la session. **Après une absence plus longue, un début peut donc rester sans fin** : c'est la limite de cette règle.
+- Un proxy qui s'arrête n'a que 5 secondes pour ces dernières écritures.
+- Le proxy lit d'avance jusqu'à 8 messages de l'écran, pour voir son départ pendant l'attente. Un client qui remplit cette avance retarde la détection de son propre départ. L'écran du portail attend chaque réponse et n'est pas concerné.
+- Une ligne d'enregistrement dont la réponse s'est perdue pendant une révocation peut paraître deux fois, sous le même identifiant de transfert. L'audit, lui, n'a jamais de doublon.
+- **La Gateway n'attend pas.** Une mise à jour complète la remplace aussi, et ferme alors l'explorateur : la personne le rouvre. Cet ADR ne couvrait que l'absence de l'audit.
+- **Deux défauts de l'écran, trouvés par l'essai dans un navigateur.** L'écran demandait à lire le fichier qu'il voulait envoyer, et le proxy le refusait : **aucun envoi depuis le portail n'aboutissait**, depuis ADR-0202. Et « Envoi terminé. » s'effaçait aussitôt. Les tests d'avant ne le voyaient pas : ceux de l'écran simulaient le serveur, ceux du proxy simulaient l'écran.
+- Tous ces choix sont renversables.

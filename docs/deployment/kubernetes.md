@@ -235,7 +235,7 @@ Un nom de fichier est en minuscules, avec chiffres, `.`, `-` et `_`.
 
 ## 11. Limites
 
-- **L'Audit Service est un point unique** : pendant son absence, aucune session ne s'ouvre. Une commande de shell, une requête de base ou un transfert de fichiers attend 30 secondes, puis sa session est coupée ; l'explorateur de fichiers du portail la coupe tout de suite.
+- **L'Audit Service est un point unique** : pendant son absence, aucune session ne s'ouvre. Une commande de shell, une requête de base ou un transfert de fichiers attend 30 secondes, puis sa session est coupée.
 - **Un nœud perdu peut couper une session d'un autre nœud.** Si une commande y est validée avant que le cluster ait retiré le nœud perdu, et que le Command Recorder joint était dessus, la commande n'est pas exécutée et la session est coupée. Une session laissée au repos continue.
 - **Un proxy absent bloque les terminaisons de sa famille.**
 - **La clé d'hôte du proxy SSH est tirée à chaque démarrage** : après un redémarrage, un client `ssh` signale une clé changée.

@@ -311,6 +311,7 @@ const fr = {
     invalidTicket: "Le ticket SFTP est invalide ou expiré.",
     attachRejected: "La Gateway a refusé le rattachement SFTP.",
     unavailable: "L’explorateur SFTP n’est pas disponible pour cette session.",
+    waiting: "En attente de réponse. L’enregistrement ou la cible ne répond pas encore. Fermer l’explorateur abandonne un envoi qui n’a pas commencé.",
     transferFailed: "Le transfert a échoué. Vérifiez l’état de la session avant de réessayer.",
     fileTooLarge: "Le fichier dépasse la limite de 100 Mio.",
     invalidEntry: "Le serveur a renvoyé une entrée de fichier invalide.",

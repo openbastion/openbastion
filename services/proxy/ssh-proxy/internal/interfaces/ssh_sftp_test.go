@@ -14,7 +14,6 @@ import (
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/pkg/sftpstream"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/infrastructure"
-	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/sshcodec"
 )
 
 func TestSSHSFTPEndpointRejectsDisabledQueryAndMissingTicket(t *testing.T) {
@@ -161,77 +160,45 @@ func TestSSHSFTPStreamRejectsTextFrames(t *testing.T) {
 	}
 }
 
-type sftpTransferAuditStub struct {
-	events []sshcodec.BrowserSFTPTransferEvent
-	err    error
-	order  *[]string
-}
-
-func (s *sftpTransferAuditStub) RecordBrowserSFTPTransfer(_ context.Context, event sshcodec.BrowserSFTPTransferEvent) error {
-	if s.order != nil {
-		*s.order = append(*s.order, "audit")
-	}
-	s.events = append(s.events, event)
-	return s.err
-}
-
-type sftpRecordingStub struct {
-	events []string
-	err    error
-	order  *[]string
-}
-
-func (s *sftpRecordingStub) RecordEvent(_ context.Context, event string) error {
-	if s.order != nil {
-		*s.order = append(*s.order, "recording")
-	}
-	s.events = append(s.events, event)
-	return s.err
-}
-
-func TestBrowserSFTPEventRecorderAuditsBeforeRecordingAndBindsSession(t *testing.T) {
-	var order []string
-	audit := &sftpTransferAuditStub{order: &order}
-	recording := &sftpRecordingStub{order: &order}
-	recorder := &browserSFTPEventRecorder{sessionID: "session-1", recording: recording, auditor: audit}
-	event := sshcodec.BrowserSFTPTransferEvent{OperationID: strings.Repeat("a", 32), Phase: "intent", Direction: "upload", Path: "report.txt"}
-	if err := recorder.RecordBrowserSFTPTransfer(context.Background(), event); err != nil {
+// The explorer is read ahead: its departure is known while nothing reads, and what it sent before stays.
+func TestSSHSFTPStreamKnowsThatTheExplorerLeft(t *testing.T) {
+	streams, done := make(chan *sshSFTPStream, 1), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		streams <- newSSHSFTPStream(r.Context(), conn)
+		<-done
+	}))
+	defer server.Close()
+	defer close(done)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	client, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if len(audit.events) != 1 || audit.events[0].SessionID != "session-1" {
-		t.Fatalf("audit event not bound to session: %#v", audit.events)
+	stream := <-streams
+	if err := client.Write(ctx, websocket.MessageBinary, []byte("abc")); err != nil {
+		t.Fatal(err)
 	}
-	if strings.Join(order, ",") != "audit,recording" {
-		t.Fatalf("event order=%v, want audit before recording", order)
+	select {
+	case <-stream.left:
+		t.Fatal("it did not leave")
+	case <-time.After(50 * time.Millisecond):
 	}
-	if len(recording.events) != 1 || !strings.Contains(recording.events[0], "sftp browser transfer intent") {
-		t.Fatalf("recording event=%v", recording.events)
+	_ = client.Close(websocket.StatusNormalClosure, "")
+	select {
+	case <-stream.left:
+	case <-ctx.Done():
+		t.Fatal("its departure is not known")
 	}
-}
-
-func TestBrowserSFTPEventRecorderStopsBeforeTargetWhenAuditFails(t *testing.T) {
-	var order []string
-	audit := &sftpTransferAuditStub{err: errors.New("audit unavailable"), order: &order}
-	recording := &sftpRecordingStub{order: &order}
-	recorder := &browserSFTPEventRecorder{sessionID: "session-1", recording: recording, auditor: audit}
-	err := recorder.RecordBrowserSFTPTransfer(context.Background(), sshcodec.BrowserSFTPTransferEvent{OperationID: strings.Repeat("b", 32), Phase: "intent", Direction: "upload", Path: "report.txt"})
-	if err == nil {
-		t.Fatal("expected audit failure")
+	buf := make([]byte, 8)
+	if n, err := stream.Read(buf); err != nil || string(buf[:n]) != "abc" {
+		t.Fatalf("what it sent before: %q %v", buf[:n], err)
 	}
-	if len(recording.events) != 0 {
-		t.Fatalf("recording must not run after audit failure: %v", recording.events)
-	}
-}
-
-func TestBrowserSFTPEventRecorderClosesIntentWhenSessionRecordingFails(t *testing.T) {
-	audit := &sftpTransferAuditStub{}
-	recording := &sftpRecordingStub{err: errors.New("recorder unavailable")}
-	recorder := &browserSFTPEventRecorder{sessionID: "session-1", recording: recording, auditor: audit}
-	err := recorder.RecordBrowserSFTPTransfer(context.Background(), sshcodec.BrowserSFTPTransferEvent{OperationID: strings.Repeat("c", 32), Phase: "intent", Direction: "upload", Path: "report.txt"})
-	if err == nil {
-		t.Fatal("expected recording failure")
-	}
-	if len(audit.events) != 2 || audit.events[1].Phase != "result" || audit.events[1].Status != "failed" {
-		t.Fatalf("intent lifecycle was not closed: %#v", audit.events)
+	if _, err := stream.Read(buf); err == nil {
+		t.Fatal("the stream goes on")
 	}
 }

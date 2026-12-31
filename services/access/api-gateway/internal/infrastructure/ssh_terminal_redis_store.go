@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"strconv"
 	"strings"
 	"time"
@@ -582,8 +583,9 @@ func (s *SSHTerminalRedisStore) WatchRevocations(ctx context.Context, onRevocati
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			if errors.Is(err, redis.Nil) {
-				continue
+			var quiet net.Error
+			if errors.As(err, &quiet) && quiet.Timeout() {
+				continue // no message within the second: that is not an outage
 			}
 			return redisOperationError(err)
 		}

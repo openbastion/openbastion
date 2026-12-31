@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Api } from "../../shared/api";
 
 const mocks = vi.hoisted(() => ({
@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   download: vi.fn(async () => new Uint8Array([115, 101, 99, 114, 101, 116])),
   close: vi.fn(async () => undefined),
   downloadAttachment: vi.fn(),
+  onWaiting: (_waiting: boolean) => undefined as void,
 }));
 
 vi.mock("./sftp", async (importOriginal) => {
@@ -21,7 +22,7 @@ vi.mock("./sftp", async (importOriginal) => {
       upload = mocks.upload;
       download = mocks.download;
       close = mocks.close;
-      constructor(_socket: WebSocket) {}
+      constructor(_socket: WebSocket, onWaiting: (waiting: boolean) => void) { mocks.onWaiting = onWaiting; }
     },
     downloadAttachment: mocks.downloadAttachment,
   };
@@ -83,6 +84,27 @@ describe("ADR-0202 SFTP explorer UI", () => {
     fireEvent.click(screen.getByRole("button", { name: "Télécharger" }));
     await waitFor(() => expect(mocks.download).toHaveBeenCalledWith("private.txt", 14));
     await waitFor(() => expect(mocks.downloadAttachment).toHaveBeenCalledWith("private.txt", new Uint8Array([115, 101, 99, 114, 101, 116])));
+    view.unmount();
+  });
+
+  it("says that an answer is awaited, and what closing does", async () => {
+    const view = render(<SFTPExplorer api={apiFor({ uploadEnabled: true, downloadEnabled: true })} sessionId="s-1" onClose={vi.fn()} />);
+    await screen.findByText("private.txt");
+    expect(screen.queryByText(/En attente de réponse/)).toBeNull();
+    act(() => mocks.onWaiting(true));
+    expect(screen.getByText(/En attente de réponse/).closest('[role="status"]')?.textContent).toContain("Fermer l’explorateur abandonne un envoi qui n’a pas commencé.");
+    act(() => mocks.onWaiting(false));
+    expect(screen.queryByText(/En attente de réponse/)).toBeNull();
+    view.unmount();
+  });
+
+  it("says that a file was sent once the directory is read again", async () => {
+    mocks.upload.mockResolvedValue(undefined);
+    const view = render(<SFTPExplorer api={apiFor({ uploadEnabled: true, downloadEnabled: true })} sessionId="s-1" onClose={vi.fn()} />);
+    await screen.findByText("private.txt");
+    fireEvent.change(screen.getByLabelText("Envoyer un fichier"), { target: { files: [new File(["x"], "sent.txt")] } });
+    await screen.findByText("Envoi terminé.");
+    expect(mocks.upload).toHaveBeenCalledWith("sent.txt", expect.anything());
     view.unmount();
   });
 });
