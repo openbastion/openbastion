@@ -479,7 +479,7 @@ func TestReconcileSecretInjections_IncludesCryptographicallyVerifiedArchivedHist
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Coverage != "verified_archives_and_retained_chain" || got.ArchivedHistoryExcluded || got.ArchivedEvents != 3 || got.ScannedEvents != 4 {
+	if got.Coverage != "verified_archives_and_retained_chain" || got.ArchivedHistoryExcluded || got.ArchivedEvents != 3 || got.ScannedEvents != 3 { // what was read for this answer (ADR-0249)
 		t.Fatalf("archive coverage was not complete: %+v", got)
 	}
 	if len(got.Outcomes) != 1 || got.Outcomes[0].InjectionID != "0123456789abcdef0123456789abcdef" || got.Outcomes[0].Status != "completed" {

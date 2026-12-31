@@ -223,17 +223,21 @@ func TestPostgresFlow_OldMonthsAreArchivedOutOfTheDatabase_AndArchivedInjections
 		assertArchivedInjections(t, reconcile(t))
 	})
 
-	t.Run("the privileged-activity report counts the archived months, and none is served from a removed archive or a tampered chain (ADR-0160)", func(t *testing.T) {
-		post := func(t *testing.T) (int, []byte) {
+	t.Run("the privileged-activity report counts the archived months, and none is served from a removed archive or a tampered part of the chain (ADR-0160, ADR-0249)", func(t *testing.T) {
+		over := func(t *testing.T, from, to string) (int, []byte) {
 			t.Helper()
-			body := strings.NewReader(`{"from":"2025-01-01T00:00:00Z","to":"2025-03-01T00:00:00Z","actor_id":"auditor-e2e"}`)
-			resp, err := http.Post(audit.baseURL+"/audit/v1/reports/privileged-activity", "application/json", body)
+			body := fmt.Sprintf(`{"from":%q,"to":%q,"actor_id":"auditor-e2e"}`, from, to)
+			resp, err := http.Post(audit.baseURL+"/audit/v1/reports/privileged-activity", "application/json", strings.NewReader(body))
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer resp.Body.Close()
 			raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 			return resp.StatusCode, raw
+		}
+		post := func(t *testing.T) (int, []byte) {
+			t.Helper()
+			return over(t, "2025-01-01T00:00:00Z", "2025-03-01T00:00:00Z")
 		}
 		status, raw := post(t)
 		if status != http.StatusOK {
@@ -272,15 +276,21 @@ func TestPostgresFlow_OldMonthsAreArchivedOutOfTheDatabase_AndArchivedInjections
 			t.Fatalf("January's archive removed: %d %s, want 503 and no report", status, raw)
 		}
 
-		// A retained event changed: no report either.
+		// A retained event changed: no report of its period either. The one that reads nothing of it is
+		// served until the next full check (ADR-0249).
 		var seq int64
 		var resourceID string
 		if err := db.QueryRow(`SELECT seq, resource_id FROM audit_events ORDER BY seq LIMIT 1`).Scan(&seq, &resourceID); err != nil {
 			t.Fatal(err)
 		}
 		run(t, `UPDATE audit_events SET resource_id = 'tampered' WHERE seq = $1`, seq)
-		status, raw = post(t)
+		now := time.Now().UTC()
+		status, raw = over(t, now.Add(-24*time.Hour).Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
+		elsewhere, other := post(t)
 		run(t, `UPDATE audit_events SET resource_id = $1 WHERE seq = $2`, resourceID, seq)
+		if elsewhere != http.StatusOK || decodeActivityReport(t, other).ReportDigest != served.ReportDigest {
+			t.Fatalf("a retained event tampered, January and February: %d %s", elsewhere, other)
+		}
 		if status != http.StatusServiceUnavailable || strings.Contains(string(raw), "report_digest") {
 			t.Fatalf("a retained event tampered: %d %s, want 503 and no report", status, raw)
 		}

@@ -316,21 +316,6 @@ func (s *AuditService) checkpointsAgree(checkpoints []domain.Checkpoint, hashOf 
 	return nil
 }
 
-// readVerifiedArchives loads every checkpointed archive and verifies each one as
-// verifyArchive does (ADR-0032, ADR-0192): exact bytes, event count, boundary metadata, hash
-// chain, key ownership, month, and the anchors it covers. It is read-only: neither archives nor
-// checkpoints are repaired or rewritten.
-func (s *AuditService) readVerifiedArchives(ctx context.Context, checkpoints []domain.Checkpoint, anchors []domain.Anchor) ([]*domain.Event, int, error) {
-	var archivedEvents []*domain.Event
-	err := s.eachVerifiedArchive(ctx, checkpoints, anchors, func(events []*domain.Event) {
-		archivedEvents = append(archivedEvents, events...)
-	})
-	if err != nil {
-		return nil, 0, err
-	}
-	return archivedEvents, len(archivedEvents), nil
-}
-
 // eachVerifiedArchive visits the events of every archive, one archive in memory at a time.
 func (s *AuditService) eachVerifiedArchive(ctx context.Context, checkpoints []domain.Checkpoint, anchors []domain.Anchor, visit func([]*domain.Event)) error {
 	if len(checkpoints) == 0 {

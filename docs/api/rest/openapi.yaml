@@ -3956,8 +3956,8 @@ paths:
                         result_event_id: { type: string }
                   coverage: { type: string, enum: [retained_audit_chain, verified_archives_and_retained_chain] }
                   archived_history_excluded: { type: boolean, enum: [false] }
-                  scanned_events: { type: integer, minimum: 0 }
-                  archived_events: { type: integer, minimum: 0 }
+                  scanned_events: { type: integer, minimum: 0, description: "Événements relus et vérifiés pour cette réponse, archives comprises (ADR-0249)" }
+                  archived_events: { type: integer, minimum: 0, description: "Parmi eux, ceux relus dans une archive" }
                   has_more: { type: boolean }
                   next_before: { type: string, pattern: '^[0-9a-f]{32}$' }
         '400': { description: Paramètre de pagination invalide }
@@ -6435,8 +6435,8 @@ components:
         report_digest: { type: string, pattern: '^[0-9a-f]{64}$', description: SHA-256 de l'encodage JSON de report }
         as_of: { type: string, format: date-time }
         coverage: { type: string, enum: [retained_audit_chain, verified_archives_and_retained_chain] }
-        scanned_events: { type: integer, minimum: 0 }
-        archived_events: { type: integer, minimum: 0 }
+        scanned_events: { type: integer, minimum: 0, description: "Événements relus et vérifiés pour cette réponse, archives comprises (ADR-0249)" }
+        archived_events: { type: integer, minimum: 0, description: "Parmi eux, ceux relus dans une archive" }
         served_event_id: { type: string, description: L'événement audit.activity_report.served de cette lecture }
     PrivilegedActivityReport:
       type: object
