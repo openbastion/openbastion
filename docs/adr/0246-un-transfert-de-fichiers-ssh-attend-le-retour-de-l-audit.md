@@ -1,6 +1,6 @@
 # ADR-0246 — Un transfert de fichiers SSH attend le retour de l'audit au lieu de couper la session
 
-**Statut** `Proposé` · proposé le 31 décembre 2026 ; trois propositions à confirmer en fin de document
+**Statut** `Accepté` · proposé et accepté le 31 décembre 2026 par le propriétaire du projet (« Accepter ADR-0246 »), avec les trois propositions de fin de document
 
 **Contexte** — Chaque ouverture, modification et fermeture de fichier est enregistrée avant d'être transmise à la cible (ADR-0038), et rsync l'est à son début et à sa fin (ADR-0082). Une commande de shell et une requête de base attendent le retour de l'Audit Service jusqu'à 30 secondes (ADR-0245). Un transfert, lui, garde deux essais à 0,1 s d'écart : il coupe sa session à chaque redémarrage de l'Audit Service, environ 5 secondes.
 
@@ -83,9 +83,9 @@ La dernière ligne interdit de se contenter d'allonger l'attente. Dans un shell,
 - **Couvrir l'explorateur du portail dans le même ADR** : il faudrait un identifiant et une clé unique dans l'Audit Service, dont la chaîne de preuve est la partie la plus sensible. C'est une décision à part.
 - **Garder la règle d'aujourd'hui** : c'est ce que dit le guide Kubernetes. Un transfert long, justement celui qu'on ne veut pas reprendre, a le plus de chances de tomber sur une mise à jour.
 
-**À confirmer à l'acceptation**
+**Confirmé à l'acceptation**
 
-| Question | Proposition |
+| Question | Décision |
 |---|---|
 | Que faire quand la personne ferme son client pendant l'attente ? | tout ce qui attend est abandonné, et l'enregistrement le dit |
 | Faut-il un avis pendant l'attente ? | oui, après 2 secondes, sur la sortie d'erreur |
