@@ -104,6 +104,13 @@ jobs:
     secrets: inherit
     permissions:
       contents: read
+  agent:
+    name: Agent
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    uses: ./.github/workflows/agent.yml
+    permissions:
+      contents: read
   postgres:
     name: PostgreSQL
     needs: changes
@@ -136,7 +143,7 @@ jobs:
       contents: read
   required-checks:
     name: Required checks
-    needs: [changes, docs, go, integration, compose, helm, postgres, frontend, security, containers]
+    needs: [changes, docs, go, integration, compose, helm, agent, postgres, frontend, security, containers]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -155,6 +162,7 @@ jobs:
           INTEGRATION_RESULT: ${{ needs.integration.result }}
           COMPOSE_RESULT: ${{ needs.compose.result }}
           HELM_RESULT: ${{ needs.helm.result }}
+          AGENT_RESULT: ${{ needs.agent.result }}
           POSTGRES_RESULT: ${{ needs.postgres.result }}
           FRONTEND_RESULT: ${{ needs.frontend.result }}
           SECURITY_RESULT: ${{ needs.security.result }}

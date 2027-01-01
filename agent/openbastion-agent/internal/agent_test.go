@@ -9,7 +9,9 @@ import (
 	"encoding/pem"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -91,7 +93,12 @@ func TestLoad_RefusesAKeyOthersCanRead(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, keyFile), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := Load(dir); err == nil || !strings.Contains(err.Error(), "0600") {
+	if runtime.GOOS == "windows" { // where a mode says nothing: the group of the ordinary users
+		if out, err := exec.Command("icacls", filepath.Join(dir, keyFile), "/grant", "*S-1-5-32-545:R").CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	if _, _, err := Load(dir); err == nil || !strings.Contains(err.Error(), "can be read by others") {
 		t.Errorf("a key everybody can read: %v", err)
 	}
 }
