@@ -3,8 +3,6 @@
 name: Agent packages
 on:
   workflow_call:
-  push:
-    branches: [feat/adr-0250-d]
 permissions:
   contents: read
 env:
