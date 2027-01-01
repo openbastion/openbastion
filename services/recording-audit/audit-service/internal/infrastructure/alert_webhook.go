@@ -114,6 +114,17 @@ func alertText(e domain.Event) string {
 		return fmt.Sprintf("OpenBastion alert: the SCIM secret of identity provider %s ends within 30 days; once it has ended, a departure there is no longer seen here (audit event %s).", res, id)
 	case "auth.scim_departures_held":
 		return fmt.Sprintf("OpenBastion alert: identity provider %s announces so many departures that they wait for an administrator; until then its departures may have no effect here (audit event %s).", res, id)
+	case "auth.scim_provider_silent":
+		why := "has sent no SCIM request for a while; it may have nothing to say, or its departures no longer arrive"
+		switch e.Details["reason"] { // its words are never pushed, only ours
+		case "no_secret":
+			why = "has no SCIM secret in force any more; its departures no longer have any effect here"
+		case "secret_refused":
+			why = "still uses a SCIM secret that was revoked or has ended, or somebody else does; its departures have no effect here"
+		}
+		return fmt.Sprintf("OpenBastion alert: identity provider %s %s (audit event %s).", res, why, id)
+	case "auth.scim_provider_heard":
+		return fmt.Sprintf("OpenBastion: identity provider %s calls by SCIM again; check there that the departures of the time it did not have arrived (audit event %s).", res, id)
 	case "agent.site_down":
 		return fmt.Sprintf("OpenBastion alert: no agent of site %s is connected; none of its targets can be reached (audit event %s).", res, id)
 	case "agent.site_up":

@@ -181,6 +181,7 @@ type SCIMToken struct {
 	CreatedAt, ExpiresAt time.Time
 	RevokedAt            *time.Time
 	LastUsedAt           *time.Time // about: NoteSCIMTokenUsed
+	RefusedAt            *time.Time // about: NoteSCIMTokenRefused
 }
 
 // SCIMStatus is where a provider stands: a time that is nil never was, or is over.
@@ -190,6 +191,8 @@ type SCIMStatus struct {
 	SecretExpiresAt          *time.Time // of the last of its secrets in force
 	HeldSince                *time.Time // departures wait for an administrator
 	ConfirmedUntil           *time.Time // an administrator lets them all through
+	SilentReason             string     // one of SCIMNoRequest and the like, once told; "" otherwise
+	SilentSince              *time.Time // nil too for one that never called
 }
 
 // What a provider that declares SCIM says of the holder of an account.
@@ -255,6 +258,11 @@ type SCIMRepository interface {
 	SCIMAnnounced(ctx context.Context, provider, userID string) (SCIMAnnounced, error)
 	// NoteSCIMTokenUsed keeps that the secret id was used now, unless that was kept less than every ago.
 	NoteSCIMTokenUsed(ctx context.Context, id string, every time.Duration) error
+	// NoteSCIMTokenRefused is the same of a secret that is no longer in force.
+	NoteSCIMTokenRefused(ctx context.Context, id string, every time.Duration) error
+	// TellSCIMSilence keeps what SCIMCalls.Silence says of the provider of rule, and what owed gives
+	// when it is news: once, however many instances ask.
+	TellSCIMSilence(ctx context.Context, rule SCIMSilenceRule, owed func(SCIMSilence) AuditEvent) error
 
 	// SaveSCIMToken keeps t unless its provider has max in force already: ErrTooManySCIMTokens.
 	SaveSCIMToken(ctx context.Context, t SCIMToken, max int) error

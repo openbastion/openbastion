@@ -25,6 +25,8 @@ type scimProviderUpstream struct {
 	SecretExpiresAt    *time.Time `json:"secret_expires_at"`
 	HeldSince          *time.Time `json:"held_since"`
 	ConfirmedUntil     *time.Time `json:"confirmed_until"`
+	SilentReason       string     `json:"silent_reason"`
+	SilentSince        *time.Time `json:"silent_since"`
 }
 
 // SCIMStatusJSON is the body of GET /directory/scim.
@@ -45,6 +47,8 @@ type SCIMProviderJSON struct {
 	SecretExpiresAt    *time.Time `json:"secretExpiresAt,omitempty"`
 	HeldSince          *time.Time `json:"heldSince,omitempty"`
 	ConfirmedUntil     *time.Time `json:"confirmedUntil,omitempty"`
+	SilentReason       string     `json:"silentReason,omitempty"`
+	SilentSince        *time.Time `json:"silentSince,omitempty"`
 }
 
 func (g *GatewayServer) handleSCIMStatus(w http.ResponseWriter, r *http.Request, id identity) {
@@ -57,12 +61,13 @@ func (g *GatewayServer) handleSCIMStatus(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	var in scimStatusUpstream
-	if !g.askAuthentication(w, r, http.MethodGet, "/scim-status", nil, &in) {
+	if !g.askAuthentication(w, r, http.MethodGet, "/scim-status?silence=true", nil, &in) {
 		return
 	}
 	out := SCIMStatusJSON{Providers: make([]SCIMProviderJSON, 0, len(in.Providers))}
 	for _, p := range in.Providers {
-		if p.ID == "" || !slices.Contains([]string{"oidc", "saml"}, p.Source) || min(p.ActivePersons, p.InactivePersons, p.Groups) < 0 {
+		if p.ID == "" || !slices.Contains([]string{"oidc", "saml"}, p.Source) || min(p.ActivePersons, p.InactivePersons, p.Groups) < 0 ||
+			!slices.Contains([]string{"", "no_request", "secret_refused", "no_secret"}, p.SilentReason) {
 			usersUnavailable(w)
 			return
 		}

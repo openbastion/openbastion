@@ -47,7 +47,7 @@ Pour les groupes, gardez `externalId` lié à `objectId` : c'est l'identifiant �
 
 *Settings*, *Scope* : *Sync only assigned users and groups*. Affectez les groupes à l'application, puis *Start provisioning*. Entra ID n'annonce pas les membres d'un groupe placé dans un groupe affecté : affectez chaque groupe qui vaut un rôle.
 
-Entra ID synchronise par cycles, de l'ordre de 40 minutes. *Provision on demand* envoie une personne tout de suite : utile pour l'essai. Si la plupart de ses appels échouent, il se met en quarantaine : ses cycles ralentissent jusqu'à un par jour, et **il s'arrête au bout de quatre semaines**. Corrigez la cause, puis *Restart provisioning*.
+Entra ID synchronise par cycles, de l'ordre de 40 minutes. Si vous voyez « Dernière requête » avancer même sans changement, `"silence_alert_hours": 4` dit une panne bien plus tôt que les 7 jours par défaut. *Provision on demand* envoie une personne tout de suite : utile pour l'essai. Si la plupart de ses appels échouent, il se met en quarantaine : ses cycles ralentissent jusqu'à un par jour, et **il s'arrête au bout de quatre semaines**. Corrigez la cause, puis *Restart provisioning*.
 
 ## Okta
 
@@ -77,6 +77,8 @@ Changer `subject_attribute` change le compte de chacun : faites-le avant les pre
 
 Affectez les groupes à l'application, puis poussez-les dans *Push Groups*. Okta les annonce par leur nom : écrivez **le nom exact** dans la table des rôles. Renommer un groupe chez Okta retire alors les rôles qu'il valait.
 
+Okta n'appelle que lorsqu'une personne ou un groupe change. Si l'alerte `no_request` part à tort, relevez `silence_alert_hours`.
+
 Okta ne supprime pas une personne : il l'annonce inactive, ce qui suffit. **Il n'annonce pas une personne seulement suspendue** (*suspended*) : désactivez-la, retirez-la de l'application, ou coupez-la ici avec `openbastion-cli user disable`.
 
 ## Vérifier
@@ -88,6 +90,7 @@ Okta ne supprime pas une personne : il l'annonce inactive, ce qui suffit. **Il n
 
 | Ce que vous voyez | Cause probable |
 |---|---|
+| `SILENCIEUX` | [Un fournisseur qui n'appelle plus](identity-providers.md#un-fournisseur-qui-nappelle-plus) |
 | Dernière requête : aucune | L'adresse, le secret, ou un pare-feu. Une requête au mauvais secret ne compte pas |
 | **non annoncée**, alors que le nombre de personnes monte | L'`externalId` n'est pas la valeur signée. Avec Entra ID, aussi un compte plus ancien que SCIM : il se relie à sa prochaine connexion |
 | **non annoncée**, et le nombre de personnes ne bouge pas | La personne n'est pas affectée à l'application |

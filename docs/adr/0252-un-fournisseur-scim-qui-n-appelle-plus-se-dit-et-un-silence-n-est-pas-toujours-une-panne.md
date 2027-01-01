@@ -88,3 +88,17 @@ Invariants touchés : ADR-0017 (réduire un accès n'attend pas l'audit), ADR-00
 |---|---|
 | Alerte de silence allumée par défaut ? | oui, à 7 jours : au pire, une fausse alerte à faire taire par un réglage |
 | Dire aussi le retour du fournisseur ? | oui : c'est le moment de vérifier les départs manqués |
+
+## Additif — 1ᵉʳ janvier 2027, livré
+
+Tout est livré en un incrément. Ce que le code précise :
+
+- **§5** : l'heure d'attente après un démarrage ne vaut que pour `no_request`. Les deux certitudes n'ont rien à attendre : un nouvel essai du fournisseur ne les lèverait pas. Une base injoignable compte comme un démarrage.
+- **§4** : un soupçon disparaît sans un mot quand le seuil est relevé ou éteint. Une alerte peut donc compter jusqu'à trois messages dans un silence, si la cause se précise deux fois.
+- **§7** : un secret valable, refusé parce que son fournisseur ne déclare plus `scim`, n'est pas compté comme un secret périmé.
+- **Écran** : après `no_secret`, dès qu'un nouveau secret existe, la cause montrée devient `no_request` : c'est son premier usage qu'on attend.
+- **Contrat interne** : la Gateway demande `?silence=true`, pour que l'ordre de mise à jour soit libre.
+
+Vérifié sur PostgreSQL réel, dix appels à la fois : une alerte par cause et une par retour. Le parcours sur vrais processus, mTLS compris, dit le silence puis le retour. Dix mille secrets inconnus ne disent rien. 27 gardes retirées : chacune fait échouer un test ; deux ne se voyaient pas au premier passage, et une troisième n'était pas vérifiée côté Gateway ; les tests manquants ont été ajoutés.
+
+**Limite ajoutée** : un service qui redémarre plus d'une fois par heure ne soupçonne jamais personne.

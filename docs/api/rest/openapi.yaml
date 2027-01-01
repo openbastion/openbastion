@@ -6594,6 +6594,11 @@ components:
               secretExpiresAt: { type: string, format: date-time, description: "Fin du dernier secret en vigueur. Absent : aucun, les départs n'arrivent plus." }
               heldSince: { type: string, format: date-time, description: "Depuis quand des départs trop nombreux attendent un administrateur." }
               confirmedUntil: { type: string, format: date-time, description: "Jusqu'à quand un administrateur les laisse passer." }
+              silentReason:
+                type: string
+                enum: [no_request, secret_refused, no_secret]
+                description: "Le silence déjà dit par une alerte (ADR-0252) : aucune requête depuis le seuil du fournisseur, un soupçon ; un secret révoqué ou fini qui sert encore ; plus aucun secret en vigueur. Absent : rien à dire."
+              silentSince: { type: string, format: date-time, description: "La dernière requête avant ce silence. Absent avec `silentReason` : il n'a jamais appelé." }
     UserAccountsPage:
       type: object
       additionalProperties: false

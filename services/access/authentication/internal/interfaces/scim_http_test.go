@@ -21,6 +21,7 @@ import (
 )
 
 type switchedSCIM struct {
+	silent string // the reason given of every provider
 	domain.SCIMRepository
 	down  bool
 	noted int // calls of NoteSCIMTokenUsed

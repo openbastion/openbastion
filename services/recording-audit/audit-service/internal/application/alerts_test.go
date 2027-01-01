@@ -106,7 +106,7 @@ func TestAlerts_AStaleDirectoryIsPushed_OnAuthenticationsWordOnly(t *testing.T) 
 // ADR-0244: a SCIM secret about to end, and departures that wait, page the on-call, on Authentication's
 // word only.
 func TestAlerts_WhatStopsSCIMIsPushed_OnAuthenticationsWordOnly(t *testing.T) {
-	for _, action := range []string{"auth.scim_token_expiring", "auth.scim_departures_held"} {
+	for _, action := range []string{"auth.scim_token_expiring", "auth.scim_departures_held", "auth.scim_provider_silent", "auth.scim_provider_heard"} {
 		t.Run(action, func(t *testing.T) { pushedOnAuthenticationsWordOnly(t, action) })
 	}
 }

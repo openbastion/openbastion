@@ -56,6 +56,8 @@ type OIDCEntryConfig struct {
 type SCIMConfig struct {
 	// RequireProvisioned refuses the login of whoever was not announced.
 	RequireProvisioned bool `json:"require_provisioned"`
+	// SilenceAlertHours is how long the provider may say nothing before an alert (ADR-0252); 0: none.
+	SilenceAlertHours *int `json:"silence_alert_hours"`
 }
 
 // Options is what the declaration asks for; nil without one.
@@ -63,7 +65,21 @@ func (c *SCIMConfig) Options() *application.SCIMOptions {
 	if c == nil {
 		return nil
 	}
-	return &application.SCIMOptions{RequireProvisioned: c.RequireProvisioned}
+	hours := application.DefaultSCIMSilenceHours
+	if c.SilenceAlertHours != nil {
+		hours = *c.SilenceAlertHours
+	}
+	return &application.SCIMOptions{RequireProvisioned: c.RequireProvisioned, SilenceAlertHours: hours}
+}
+
+func (c *SCIMConfig) check() error {
+	if c == nil || c.SilenceAlertHours == nil || *c.SilenceAlertHours == 0 {
+		return nil
+	}
+	if h := *c.SilenceAlertHours; h < application.MinSCIMSilenceHours || h > application.MaxSCIMSilenceHours {
+		return fmt.Errorf("scim: silence_alert_hours is %d to %d, or 0 for no alert", application.MinSCIMSilenceHours, application.MaxSCIMSilenceHours)
+	}
+	return nil
 }
 
 // DirectoryEntryConfig is one directory: the fields of ADR-0061, its ID, label and role map.
@@ -144,6 +160,9 @@ func (f *ProvidersFile) check() error {
 				return fmt.Errorf("IDENTITY_PROVIDERS_FILE: oidc %q: %s is required", e.ID, field)
 			}
 		}
+		if err := e.SCIM.check(); err != nil {
+			return fmt.Errorf("IDENTITY_PROVIDERS_FILE: oidc %q: %v", e.ID, err)
+		}
 		switch e.Profile {
 		case "", ProfileOIDC:
 			if e.TenantID != "" {
@@ -180,6 +199,9 @@ func (f *ProvidersFile) check() error {
 			return err
 		}
 		if err := checkSAMLEntry(e); err != nil {
+			return fmt.Errorf("IDENTITY_PROVIDERS_FILE: saml %q: %v", e.ID, err)
+		}
+		if err := e.SCIM.check(); err != nil {
 			return fmt.Errorf("IDENTITY_PROVIDERS_FILE: saml %q: %v", e.ID, err)
 		}
 		// Two entries for one provider would be two accounts per person; so would its OIDC side.

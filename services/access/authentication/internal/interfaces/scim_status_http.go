@@ -25,6 +25,8 @@ type scimProviderResponse struct {
 	SecretExpiresAt    *time.Time `json:"secret_expires_at"`
 	HeldSince          *time.Time `json:"held_since"`
 	ConfirmedUntil     *time.Time `json:"confirmed_until"`
+	SilentReason       string     `json:"silent_reason,omitempty"`
+	SilentSince        *time.Time `json:"silent_since,omitempty"`
 }
 
 // accountSCIM is what the provider of an account announces of its holder.
@@ -33,7 +35,8 @@ type accountSCIM struct {
 	ChangedAt *time.Time `json:"changed_at"`
 }
 
-// GET /auth/v1/internal/scim-status: no person is named.
+// GET /auth/v1/internal/scim-status: no person is named. Its silence is said when the request asks for
+// it: a Gateway of before ADR-0252 would refuse a field it does not know.
 func (s *HTTPServer) handleSCIMStatus(w http.ResponseWriter, r *http.Request) {
 	found, err := s.svc.SCIMStatus(r.Context())
 	if err != nil {
@@ -41,10 +44,15 @@ func (s *HTTPServer) handleSCIMStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := scimStatusResponse{Providers: make([]scimProviderResponse, 0, len(found))}
+	silence := r.URL.Query().Get("silence") == "true"
 	for _, p := range found {
+		if !silence {
+			p.SilentReason, p.SilentSince = "", nil
+		}
 		out.Providers = append(out.Providers, scimProviderResponse{ID: p.ID, Label: p.Label, Source: p.Source, RequireProvisioned: p.RequireProvisioned,
 			LastRequestAt: p.LastRequestAt, ActivePersons: p.Active, InactivePersons: p.Inactive, Groups: p.Groups,
-			SecretExpiresAt: p.SecretExpiresAt, HeldSince: p.HeldSince, ConfirmedUntil: p.ConfirmedUntil})
+			SecretExpiresAt: p.SecretExpiresAt, HeldSince: p.HeldSince, ConfirmedUntil: p.ConfirmedUntil,
+			SilentReason: p.SilentReason, SilentSince: p.SilentSince})
 	}
 	writeUserAdmin(w, out)
 }

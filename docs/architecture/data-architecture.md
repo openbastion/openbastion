@@ -832,6 +832,19 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS scim_cut_at TIMESTAMPTZ; -- la derni�
 
 La migration `029` ajoute `scim_tokens.last_used_at TIMESTAMPTZ` : la dernière requête faite avec ce secret, écrite une fois par minute au plus (ADR-0244 c).
 
+La migration `030` ajoute `scim_tokens.refused_at TIMESTAMPTZ`, de même pour un secret révoqué ou fini qui sert encore, et le silence déjà dit d'un fournisseur (ADR-0252) :
+
+```sql
+CREATE TABLE IF NOT EXISTS scim_silences (
+    provider TEXT PRIMARY KEY,
+    reason TEXT NOT NULL,             -- no_request, secret_refused ou no_secret
+    since TIMESTAMPTZ,                -- sa dernière requête au secret valable ; vide : il n'a jamais appelé
+    told_at TIMESTAMPTZ NOT NULL
+);
+```
+
+La ligne disparaît à la requête valable suivante.
+
 Aucun rôle ne se lit dans ces tables : un groupe ne sert qu'à savoir ce que perd qui le quitte.
 
 Un compte OIDC a `password_hash` vide (la connexion locale le refuse) et s'appelle `oidc:<sub>`.
@@ -1109,7 +1122,7 @@ Les tables déjà livrées sont conservées ici comme référence du schéma ré
 | `policies_conditional` | Authorization | Politiques `allow` avec des conditions d'horaire, de réseau ou de second facteur (ADR-0236 §17) |
 | `policies_withdrawn` | Authorization | Politiques retirées, avec l'auteur, la date et le motif ; aucune décision ne la lit (ADR-0231 §8) |
 | `directory_resyncs` | Authentication | Échéance de la relecture de chaque annuaire, et échec déjà signalé (ADR-0229 §12) |
-| `scim_persons`, `scim_tokens`, `scim_groups`, `scim_members`, `scim_withheld_roles`, `scim_guards` | Authentication | Personnes et groupes annoncés par un fournisseur, empreinte de ses secrets SCIM, rôles retirés à l'instant, garde de masse (ADR-0244) |
+| `scim_persons`, `scim_tokens`, `scim_groups`, `scim_members`, `scim_withheld_roles`, `scim_guards`, `scim_silences` | Authentication | Personnes et groupes annoncés par un fournisseur, empreinte de ses secrets SCIM, rôles retirés à l'instant, garde de masse (ADR-0244) ; silence déjà dit (ADR-0252) |
 | `user_activation_codes` | Authentication | Empreinte du code d'activation d'un compte local, 24 h, une fois (ADR-0229 §8) |
 | `approval_hierarchy_state`, `approver_hierarchy`, `workflow_requests`, `workflow_approvals`, `workflow_audit_outbox` | Workflow Service | Hiérarchie N+1, snapshot immuable, décisions optimistes, expiration et outbox d'audit (ADR-0138) |
 | `notification_log` | Notification Service | Traçabilité des envois Slack/Teams/email |

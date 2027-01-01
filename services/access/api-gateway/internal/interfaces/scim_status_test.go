@@ -26,6 +26,14 @@ func TestSCIMStatus_IsForWhoReadsTheUsers(t *testing.T) {
 	if rec := w.do("POST", "/directory/scim", "{}"); rec.Code != 405 {
 		t.Errorf("POST: %d", rec.Code)
 	}
+	if last := w.read[len(w.read)-1]; last != "/auth/v1/internal/scim-status?silence=true" {
+		t.Errorf("asked %s", last)
+	}
+	silent := strings.Replace(scimStatusAnswer, `"confirmed_until":null`, `"confirmed_until":null,"silent_reason":"no_secret","silent_since":"2026-12-30T10:00:00Z"`, 1)
+	w.others = map[string]string{"/auth/v1/internal/scim-status": silent} // ADR-0252
+	if rec := w.do("GET", "/directory/scim", ""); !strings.Contains(rec.Body.String(), `"silentReason":"no_secret","silentSince":"2026-12-30T10:00:00Z"`) {
+		t.Errorf("silent: %s", rec.Body)
+	}
 	w.others = map[string]string{"/auth/v1/internal/scim-status": `{"providers":[]}`}
 	if rec := w.do("GET", "/directory/scim", ""); strings.TrimSpace(rec.Body.String()) != `{"providers":[]}` {
 		t.Errorf("none: %s", rec.Body)
@@ -33,6 +41,7 @@ func TestSCIMStatus_IsForWhoReadsTheUsers(t *testing.T) {
 	for _, bad := range []string{
 		strings.Replace(scimStatusAnswer, `"saml"`, `"ldap"`, 1), strings.Replace(scimStatusAnswer, `"corp"`, `""`, 1),
 		strings.Replace(scimStatusAnswer, `"groups":2`, `"groups":-1`, 1), strings.Replace(scimStatusAnswer, `"label"`, `"secret":"x","label"`, 1),
+		strings.Replace(silent, `"no_secret"`, `"gone"`, 1),
 	} {
 		w.others = map[string]string{"/auth/v1/internal/scim-status": bad}
 		w.want(t, w.do("GET", "/directory/scim", ""), 503, "users unavailable")
