@@ -119,6 +119,12 @@ func TestCompose_AServiceReachesOnlyTheSocketsOfThoseThatAdmitIt(t *testing.T) {
 	internal := map[string]bool{}
 	for _, path := range files {
 		service := filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(path))))
+		if service == notYetInstalled {
+			if services[service] != nil {
+				t.Errorf("the Compose file knows %s: compare it as the others", service)
+			}
+			continue
+		}
 		if services[service] == nil {
 			t.Errorf("%s has callers and is not in the Compose file", service)
 		}
