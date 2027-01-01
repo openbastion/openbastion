@@ -1,6 +1,6 @@
 # ADR-0252 — Un fournisseur SCIM qui n'appelle plus se dit, et un silence n'est pas toujours une panne
 
-**Statut** `Proposé` · 1ᵉʳ janvier 2027 · `Accepté` seulement avec le go du propriétaire du projet, cité avec sa date
+**Statut** `Accepté` · proposé et accepté le 1ᵉʳ janvier 2027 par le propriétaire du projet (« Accepter et commencer »), avec les deux propositions de la fin
 
 **Contexte** — ADR-0244 laisse un fournisseur d'identité annoncer les départs par SCIM. S'il cesse d'appeler, plus aucun départ n'arrive, et personne n'est prévenu : ADR-0244 (c) l'écrit, « cela se voit à l'écran seulement ». Lu dans le code, même l'écran le dit mal : un fournisseur qui a appelé une fois affiche `REÇOIT` pour toujours (`scimState`, `web/admin-ui/src/pages/settings/scimStatus.ts`).
 
@@ -82,9 +82,9 @@ Invariants touchés : ADR-0017 (réduire un accès n'attend pas l'audit), ADR-00
 - **Couper les comptes d'un fournisseur silencieux** : une panne réseau fermerait la porte à toute l'entreprise.
 - **Redire l'alerte chaque jour** : utile pour une panne certaine, du bruit pour un soupçon ; l'écran garde l'état.
 
-**À décider par le propriétaire**
+**Décidé par le propriétaire** le 1ᵉʳ janvier 2027
 
-| Question | Proposition |
+| Question | Décision |
 |---|---|
 | Alerte de silence allumée par défaut ? | oui, à 7 jours : au pire, une fausse alerte à faire taire par un réglage |
 | Dire aussi le retour du fournisseur ? | oui : c'est le moment de vérifier les départs manqués |
