@@ -73,6 +73,21 @@ func TestAdminUI_EveryScreenIsReadableInBothThemes(t *testing.T) {
 	if out, err := enrol.CombinedOutput(); err != nil {
 		t.Fatalf("enrol: %v %s", err, out)
 	}
+	// Agent Control says since when after its next round, and the page reads the sites once.
+	waitUntil(t, 30*time.Second, "the site whose agent never came to be unreachable", func() bool {
+		var listed struct {
+			Items []struct{ Name, UnreachableSince string }
+		}
+		if err := json.Unmarshal([]byte(rig.gateway.must(rig.admin, http.MethodGet, "/sites", nil, http.StatusOK)), &listed); err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range listed.Items {
+			if s.Name == gone {
+				return s.UnreachableSince != ""
+			}
+		}
+		return false
+	})
 
 	page := startHeadlessChrome(t, chrome)
 	page.dump = os.Getenv("WORKBENCH_BROWSER_DUMP")
