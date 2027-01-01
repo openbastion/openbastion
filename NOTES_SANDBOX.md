@@ -9119,3 +9119,10 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Contre-épreuves** : 20 protections retirées une à une, dix de l'arrêt progressif, dix du chart. Deux du chart avaient d'abord survécu (la règle réseau du port des agents) ; leur test est ajouté.
 - **Prévisualisation Base44** : inchangée, Agent Control n'y tourne pas.
 - **Limites** : `docs/security/known-limitations.md`, « Sites isolés ». Aucune signature Windows ni notarisation Apple.
+
+## 1ᵉʳ janvier 2027 — Ctrl-C juste après Entrée n'exécute plus une commande refusée (ADR-0228)
+
+- **Faille** : sous bash, une ligne permise (`xforbid`) suivie aussitôt d'un Ctrl-C pouvait s'exécuter sans sa première lettre (`forbid`, refusée). Trouvée en répétant les essais de la garde, présente avant ce jour.
+- **Corrigé** : un Ctrl-C attend que 100 ms soient passées depuis l'Entrée. C'est le seul effet visible, et seulement sous une politique qui refuse ou demande une revue.
+- **Mesuré avec un vrai bash**, sans délai entre les deux touches : 10 exécutions sur 2 340 avant, aucune sur 2 100 après. Cette mesure est hors de la suite, trop longue pour elle ; la suite vérifie l'attente, avec une horloge simulée.
+- **Limite** : un réseau qui retarde la ligne de 100 ms peut encore rapprocher les deux touches chez la cible (`docs/security/known-limitations.md`).
