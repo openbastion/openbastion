@@ -1,4 +1,4 @@
-package internal
+package agenthost
 
 import (
 	"crypto/sha1"
@@ -9,11 +9,8 @@ import (
 	"unicode/utf16"
 )
 
-// ServiceName is the agent's in the service manager of Windows. Its account, NT SERVICE\openbastion-agent,
-// is made by Windows with the service and has no password.
-const ServiceName = "openbastion-agent"
-
-// serviceSID is the identity Windows derives from the name of a service.
+// serviceSID is the identity of NT SERVICE\name, the account without a password that Windows makes with a
+// service.
 func serviceSID(name string) string {
 	var text []byte
 	for _, unit := range utf16.Encode([]rune(strings.ToUpper(name))) {
@@ -28,10 +25,10 @@ func serviceSID(name string) string {
 }
 
 // confined reads the owner and the access list of a file, as Windows writes them (SDDL), and refuses any
-// reader but the system, the administrators, the service and those of also. What it does not understand it
+// reader but the system, the administrators and those of also. What it does not understand it
 // refuses.
 func confined(sddl string, also ...string) error {
-	may := append([]string{"SY", "S-1-5-18", "BA", "S-1-5-32-544", serviceSID(ServiceName)}, also...)
+	may := append([]string{"SY", "S-1-5-18", "BA", "S-1-5-32-544"}, also...)
 	owner, list, ok := strings.Cut(strings.TrimPrefix(sddl, "O:"), "D:")
 	if !ok || !strings.HasPrefix(sddl, "O:") {
 		return fmt.Errorf("its access list cannot be read")

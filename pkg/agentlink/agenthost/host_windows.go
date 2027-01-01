@@ -1,11 +1,10 @@
-package internal
+package agenthost
 
 import (
 	"context"
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"syscall"
 	"unsafe"
 )
@@ -27,9 +26,6 @@ var (
 	registerHandler  = advapi32.NewProc("RegisterServiceCtrlHandlerExW")
 	setServiceStatus = advapi32.NewProc("SetServiceStatus")
 )
-
-// DefaultDir is where an installed agent has its files.
-func DefaultDir() string { return filepath.Join(os.Getenv("ProgramData"), "OpenBastion Agent") }
 
 const (
 	werNoHeap = 1
@@ -53,8 +49,8 @@ func Harden() error {
 	return nil
 }
 
-// private refuses a key that others than the administrators and this account can open.
-func private(path string) error {
+// Private refuses a key that others than the administrators, the account of service and this one can open.
+func Private(path, service string) error {
 	name, err := syscall.UTF16PtrFromString(path)
 	if err != nil {
 		return err
@@ -85,16 +81,16 @@ func private(path string) error {
 	if err != nil {
 		return err
 	}
-	if err := confined(syscall.UTF16ToString(unsafe.Slice(text, size)), me); err != nil {
+	if err := confined(syscall.UTF16ToString(unsafe.Slice(text, size)), serviceSID(service), me); err != nil {
 		return fmt.Errorf("%s can be read by others than the administrators and the agent: %w", path, err)
 	}
 	return nil
 }
 
-// own gives the file to the administrators. Windows may give it to the one who enrols: the owner of a file
+// Own gives the file to the administrators. Windows may give it to the one who enrols: the owner of a file
 // can always open it, and that person may not stay an administrator. Without the rights of one, the file
 // remains its author's, who is then the only one to run this agent.
-func own(path string) error {
+func Own(path string) error {
 	name, err := syscall.UTF16PtrFromString(path)
 	if err != nil {
 		return err
@@ -136,12 +132,12 @@ type serviceEntry struct {
 	main uintptr
 }
 
-// RunService runs work until ctx ends or, when the service manager started this process, until it is told
+// Run runs work until ctx ends or, when the service manager started this process, until it is told
 // to stop. Started by a person, in a console, work simply runs.
-func RunService(ctx context.Context, work func(context.Context) error) error {
+func Run(ctx context.Context, service string, work func(context.Context) error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	name, err := syscall.UTF16PtrFromString(ServiceName)
+	name, err := syscall.UTF16PtrFromString(service)
 	if err != nil {
 		return err
 	}

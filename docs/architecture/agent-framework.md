@@ -117,11 +117,13 @@ Un lien lointain avec pertes, des coupures et un répartiteur de charge sont mes
 
 ## Le Security Agent et Host Telemetry (ADR-0251)
 
-**Livré** : les incréments (a) à (d), sous Linux. **Mode d'emploi** : [`../administration/host-monitoring.md`](../administration/host-monitoring.md) · **Menaces** : [`../security/threat-model-security-agent.md`](../security/threat-model-security-agent.md)
+**Livré** : les incréments (a) à (e), sous Linux, Windows et macOS. **Mode d'emploi** : [`../administration/host-monitoring.md`](../administration/host-monitoring.md) · **Menaces** : [`../security/threat-model-security-agent.md`](../security/threat-model-security-agent.md)
 
 ```mermaid
 flowchart LR
-  J[journald] -->|journalctl| SA[openbastion-security-agent]
+  J[Linux : journald] -->|journalctl| SA[openbastion-security-agent]
+  W[Windows : Security, OpenSSH] -->|ses interfaces| SA
+  M[macOS : journal unifié] -->|assistant sous root| SA
   F[comptes, groupes, sshd_config, sudoers] -->|toutes les 10 s| SA
   K[assistant des clés, éteint par défaut] -->|empreintes, chaque minute| SA
   SA -->|lots HTTPS, TLS 1.3| HT[Host Telemetry]
@@ -137,9 +139,11 @@ Rien n'est partagé avec l'autre agent, sauf des bibliothèques. Aucun service d
 | Question | Réponse |
 |---|---|
 | Qui croit-on ? | Une ligne vaut ce que journald dit de son émetteur, pas ce qu'elle raconte. `sshd` : sous le compte 0. `sudo` : par son programme, et le nom qu'il écrit doit être celui du compte qui l'a lancé |
+| Et sous Windows ? | Le journal de sécurité n'est écrit que par Windows. Celui d'OpenSSH l'est par qui veut : une entrée n'y vaut que si le système l'a écrite |
+| Et sous macOS ? | Le journal dit le compte et le programme de l'émetteur. macOS ne le montre qu'à un administrateur : un assistant sous root lance donc le programme d'Apple qui le lit, et en passe la sortie, sans la lire, à un programme du compte de l'agent |
 | Et si `sudo` est déjà parti ? | Il se termine aussitôt qu'il a refusé : journald n'a plus son chemin, mais encore son nom et ses capacités, qui suffisent. Sur un hôte très chargé, même cela peut manquer : la ligne est comptée, pas crue |
 | Est-ce passé par OpenBastion ? | Le numéro qu'écrit `sshd` est celui du certificat éphémère : le Session Broker confirme l'hôte, le compte et l'heure. Sans numéro, seule l'adresse parle. Le reste est hors du bastion, et alerte |
-| Où est la file d'attente ? | C'est le journal du système. L'agent ne garde que sa place, avancée après l'accusé. Arrêté n'importe où, il ne perd ni ne répète rien |
+| Où est la file d'attente ? | C'est le journal du système (sous macOS, 64 Mio de ce que l'assistant y a lu). L'agent ne garde que sa place, avancée après l'accusé. Arrêté n'importe où, il ne perd ni ne répète rien |
 | Et si le journal a effacé la suite ? | La première entrée relue n'est pas celle attendue : `collection.lost` |
 | Comment un changement de compte ou de fichier est-il dit une fois ? | L'agent garde ce qu'il a vu, et ce que ce sera après le lot qu'il envoie. Au redémarrage, le numéro que tient le centre dit lequel des deux est vrai |
 | Comment le centre voit-il un clone ? | Les événements sont numérotés, et le dernier lot est connu par son empreinte |

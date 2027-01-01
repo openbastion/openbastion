@@ -359,7 +359,11 @@ func TestAgent_APositionThatCannotBeReadIsALoss(t *testing.T) {
 }
 
 func TestAlone(t *testing.T) {
-	dir := t.TempDir()
+	dir, err := os.MkdirTemp("", "alone-") // Windows does not remove what this process holds until it ends
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	if err := alone(dir); err != nil {
 		t.Fatal(err)
 	}

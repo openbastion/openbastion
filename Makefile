@@ -380,7 +380,7 @@ ui-build-terminal: ## User Portal avec le terminal web et l'explorateur de fichi
 ## scripts/npm-audit-gate.mjs refuse tout constat npm ; aucune exception n'est configurée.
 GOVULNCHECK ?= golang.org/x/vuln/cmd/govulncheck@v1.9.0
 AGENT_PACKAGES ?= $(CURDIR)/dist/agent
-agent-packages: ## Les paquets des agents : sites isolés (Linux, macOS, Windows) et Security Agent (Linux), dans AGENT_PACKAGES (ADR-0250, ADR-0251)
+agent-packages: ## Les paquets des agents : sites isolés et Security Agent (Linux, macOS, Windows), dans AGENT_PACKAGES (ADR-0250, ADR-0251)
 	bash agent/build-packages.sh "$(BUILD_VERSION)" "$(AGENT_PACKAGES)"
 
 ## Le Security Agent (ADR-0251) contre de vrais journald, sshd et sudo, dans un systemd à lui, sur une copie

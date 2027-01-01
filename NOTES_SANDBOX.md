@@ -9176,3 +9176,13 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : un seul `SHA256SUMS` pour les deux agents ; les sites isolés et les hôtes ont chacun leur adresse et leur port.
 - **Limites** : déclarer un hôte compte dans le budget des actions d'administration, 10 d'un coup puis une toutes les 10 secondes ; un parc se déclare donc lentement, ou avec `VAULT_ACCOUNT_ACTION_BURST`.
 - **Reste** : (e) Windows ; macOS.
+
+## 1ᵉʳ janvier 2027 — Le Security Agent lit aussi Windows et macOS (ADR-0251 e)
+
+- **Livré** : l'agent pour Windows et macOS, amd64 et arm64, avec leurs installations et quatre archives de plus ; connexions SSH et à distance, comptes, groupes, fichiers des accès ; `sudo` et clés autorisées sous macOS ; l'écran et l'API disent ces événements.
+- **Joué pour de vrai**, depuis les archives, par `TestRealWindows` et `TestRealMac` sur les machines de GitHub, et par `agent.yml` à chaque changement : Windows Server 2022 et 2025, Windows 11 (arm64), macOS 15 (arm64 et Intel). De vrais bureaux à distance, sur Windows Server 2022 seulement.
+- **Trouvé par ces essais** : n'importe quel utilisateur écrit dans le journal d'OpenSSH de Windows ; `log` refuse de tourner sous `sandbox-exec`, d'où un assistant macOS qui ne lit rien sous root ; le compte du service n'a pas le droit de regarder le fichier des clés des administrateurs, et toute la famille des fichiers s'arrêtait pour lui, sans dire pourquoi. La date de ce fichier vient désormais de son dossier, et un refus est écrit une fois dans le journal de l'agent.
+- **Contre-épreuves** : 32 protections retirées dans l'agent ; toutes vues. Deux autres changements ne se voient pas, parce qu'ils ne changent rien : une garde en double, et un arrêt retardé que l'attente qui suit couvre.
+- **Choix renversables** : l'entrée par le réseau d'un compte ordinaire n'est pas dite ; `--log-sudo` et `--watch-keys` éteints par défaut ; 64 Mio de lignes gardées par l'assistant macOS.
+- **Limites** : `docs/security/known-limitations.md`, « Hôtes surveillés ».
+- **Reste** : signer les archives, ce qui demande des certificats payants au nom du propriétaire.

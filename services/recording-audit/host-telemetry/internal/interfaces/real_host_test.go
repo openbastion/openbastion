@@ -1,11 +1,9 @@
 package interfaces
 
 import (
-	"encoding/json"
 	"net/http"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -57,58 +55,8 @@ func TestRealHost(t *testing.T) {
 		_, _ = try(`"$PKG/install.sh" --purge; kill $(cat sshd.pid own/sshd.pid); for u in alice bob; do userdel -r $u; done; rm -f /etc/sudoers.d/openbastion-real-host /run/systemd/system/real-host-flood.service; rm -rf "$W"`)
 	})
 
-	b := newBench(t)
-	w := b.call(t, "POST", "/host-telemetry/v1/hosts", map[string]any{"name": "web-1", "addresses": []string{"web-1.example"}, "actorId": "u1", "actorRoles": []string{"hosts"}})
-	var declared map[string]any
-	if err := json.Unmarshal(w.Body.Bytes(), &declared); err != nil || w.Code != http.StatusCreated {
-		t.Fatalf("%d %s %v", w.Code, w.Body, err)
-	}
-	enrollment := strings.ReplaceAll(w.Body.String(), "hosts.example:8444", b.address)
-	if err := os.WriteFile(filepath.Join(work, "enrollment"), []byte(enrollment), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	type event struct {
-		Kind, At, Until, Account, Target, Method, Address, Program, Reason, ClaimedSession, Key, Watch string
-		Port, Count                                                                                    int
-		Refused                                                                                        bool
-		UID                                                                                            *int64
-		File                                                                                           struct{ Path, State, Owner, Mode, SHA256, ModifiedAt string }
-	}
-	var everything string // as the API gives it
-	read := func(kind string) []event {
-		t.Helper()
-		var out []event
-		for cursor := ""; ; {
-			w := b.call(t, "POST", "/host-telemetry/v1/events/search", map[string]any{"host": "web-1", "kind": kind, "cursor": cursor, "actorId": "u1", "actorRoles": []string{"hosts"}})
-			var page struct {
-				Items      []event `json:"items"`
-				NextCursor string  `json:"nextCursor"`
-			}
-			if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || w.Code != http.StatusOK {
-				t.Fatalf("%d %s %v", w.Code, w.Body, err)
-			}
-			everything += w.Body.String()
-			out = append(out, page.Items...)
-			if cursor = page.NextCursor; cursor == "" {
-				slices.Reverse(out) // the oldest first
-				return out
-			}
-		}
-	}
-	// until waits for the events of a kind to be as is says, and gives them.
-	until := func(what, kind string, within time.Duration, is func([]event) bool) []event {
-		t.Helper()
-		for end := time.Now().Add(within); ; time.Sleep(200 * time.Millisecond) {
-			got := read(kind)
-			if is(got) {
-				return got
-			}
-			if time.Now().After(end) {
-				t.Fatalf("%s: %+v", what, got)
-			}
-		}
-	}
-	atLeast := func(n int) func([]event) bool { return func(e []event) bool { return len(e) >= n } }
+	b := newRealHost(t, work)
+	read, until := b.read, b.until
 
 	// The accounts, a server of their own port so that the one of this host keeps its settings, and the agent.
 	sh(`
@@ -148,15 +96,15 @@ as alice sudo -n /usr/bin/id --password="$SECRET" >/dev/null 2>&1 || true
 as alice sudo -n -u bob /usr/bin/true
 mkdir -p "/var/tmp/x ; USER=bob ; COMMAND=/usr/bin/true"; cd "/var/tmp/x ; USER=bob ; COMMAND=/usr/bin/true"; as alice sudo -n /usr/bin/true; rmdir "$PWD"`)
 	logins := until("three logins", hostevents.KindLogin, 15*time.Second, atLeast(3))
-	for i, want := range []event{{Method: "password"}, {Method: "publickey"}, {Method: "publickey", ClaimedSession: "session_0123456789abcdef"}} {
+	for i, want := range []hostEvent{{Method: "password"}, {Method: "publickey"}, {Method: "publickey", ClaimedSession: "session_0123456789abcdef"}} {
 		if got := logins[i]; len(logins) != 3 || got.Account != "alice" || got.Address != "127.0.0.1" || got.Port == 0 || got.Method != want.Method || got.ClaimedSession != want.ClaimedSession || (got.Key != "") != (want.Method == "publickey") {
 			t.Errorf("login %d: %+v, want %+v", i, got, want)
 		}
 	}
-	of := func(e []event, refused bool) []event {
-		return slices.DeleteFunc(slices.Clone(e), func(e event) bool { return e.Account != "alice" || e.Refused != refused }) // the test itself is root
+	of := func(e []hostEvent, refused bool) []hostEvent {
+		return slices.DeleteFunc(slices.Clone(e), func(e hostEvent) bool { return e.Account != "alice" || e.Refused != refused }) // the test itself is root
 	}
-	commands := of(until("the commands of alice", hostevents.KindSudo, 15*time.Second, func(e []event) bool { return len(of(e, false)) >= 2 }), false)
+	commands := of(until("the commands of alice", hostevents.KindSudo, 15*time.Second, func(e []hostEvent) bool { return len(of(e, false)) >= 2 }), false)
 	if len(commands) != 2 || commands[0].Target != "root" || commands[0].Program != "/usr/bin/id" || commands[1].Target != "bob" || commands[1].Program != "/usr/bin/true" {
 		t.Errorf("%+v", commands)
 	}
@@ -164,7 +112,7 @@ mkdir -p "/var/tmp/x ; USER=bob ; COMMAND=/usr/bin/true"; cd "/var/tmp/x ; USER=
 	// sudo, and the line is then counted, not believed. So, until one is.
 	for command, program := range map[string]string{"/usr/bin/ls /root": "/usr/bin/ls", `"$SECRET"`: ""} {
 		said := func() bool {
-			return slices.ContainsFunc(of(read(hostevents.KindSudo), true), func(e event) bool { return e.Target == "root" && e.Program == program })
+			return slices.ContainsFunc(of(read(hostevents.KindSudo), true), func(e hostEvent) bool { return e.Target == "root" && e.Program == program })
 		}
 		for range 10 {
 			sh("cd /tmp; echo real-password | as alice sudo -k -S " + command + " >/dev/null 2>&1 || true")
@@ -197,7 +145,7 @@ P
 as bob unshare -Urm bash -c 'mount --bind "$0/own/python" /usr/bin/sudo && exec /usr/bin/sudo -I "$0/own/forge.py"' "$W" || echo "no namespace for bob"`))
 
 	// The minute of the failures ends, then they are sent.
-	failures := until("the failures, grouped", hostevents.KindLoginFailed, 80*time.Second, func(e []event) bool {
+	failures := until("the failures, grouped", hostevents.KindLoginFailed, 80*time.Second, func(e []hostEvent) bool {
 		n := 0
 		for _, f := range e {
 			n += f.Count
@@ -221,14 +169,14 @@ as bob unshare -Urm bash -c 'mount --bind "$0/own/python" /usr/bin/sudo && exec 
 	if named != 1 || unnamed != 2 {
 		t.Errorf("%d failures of bob and %d of nobody, want 1 and 2: %+v", named, unnamed, failures)
 	}
-	until("what nobody vouches for is counted", hostevents.KindUnverified, 80*time.Second, func(e []event) bool {
+	until("what nobody vouches for is counted", hostevents.KindUnverified, 80*time.Second, func(e []hostEvent) bool {
 		programs := map[string]int{}
 		for _, u := range e {
 			programs[u.Program] += u.Count
 		}
 		return programs["sshd"] >= 2 && programs["sudo"] >= 1
 	})
-	until("a folder named like a command is counted", hostevents.KindUnparsed, 10*time.Second, func(e []event) bool { return len(e) == 1 && e[0].Program == "sudo" && e[0].Count == 1 })
+	until("a folder named like a command is counted", hostevents.KindUnparsed, 10*time.Second, func(e []hostEvent) bool { return len(e) == 1 && e[0].Program == "sudo" && e[0].Count == 1 })
 	if got := read(hostevents.KindLogin); len(got) != 3 {
 		t.Errorf("a forged login is believed: %+v", got)
 	}
@@ -257,9 +205,9 @@ as bob unshare -Urm bash -c 'mount --bind "$0/own/python" /usr/bin/sudo && exec 
 	}
 
 	// What is watched beside the journal: the keys once it is asked for, by a helper of its own.
-	watched := func(family string) func([]event) bool {
-		return func(e []event) bool {
-			return slices.ContainsFunc(e, func(e event) bool { return e.Watch == family })
+	watched := func(family string) func([]hostEvent) bool {
+		return func(e []hostEvent) bool {
+			return slices.ContainsFunc(e, func(e hostEvent) bool { return e.Watch == family })
 		}
 	}
 	until("the accounts", hostevents.KindWatchStarted, 15*time.Second, watched("accounts"))
@@ -281,18 +229,18 @@ touch -r /etc/sudoers before; printf '# nothing\n' >> /etc/sudoers; touch -r bef
 	if len(got) != 2 || got[0].Account != service+"-keys" || got[1].Account != "mallory" || got[1].UID == nil || *got[1].UID != 0 {
 		t.Errorf("%+v", got)
 	}
-	until("a member of sudo", hostevents.KindGroupJoined, 15*time.Second, func(e []event) bool {
-		return slices.ContainsFunc(e, func(e event) bool { return e.Account == "bob" && e.Target == "sudo" })
+	until("a member of sudo", hostevents.KindGroupJoined, 15*time.Second, func(e []hostEvent) bool {
+		return slices.ContainsFunc(e, func(e hostEvent) bool { return e.Account == "bob" && e.Target == "sudo" })
 	})
 	got = until("a key that opens bob", hostevents.KindKeyAdded, 90*time.Second, atLeast(1))
 	if print := strings.Fields(sh("ssh-keygen -lf user-host.pub"))[1]; len(got) != 1 || got[0].Account != "bob" || got[0].Key != print {
 		t.Errorf("%+v, want %s", got, print)
 	}
-	until("whose keys cannot all be read", hostevents.KindWatchStopped, 15*time.Second, func(e []event) bool {
+	until("whose keys cannot all be read", hostevents.KindWatchStopped, 15*time.Second, func(e []hostEvent) bool {
 		return len(e) == 1 && e[0].Watch == "keys" && e[0].Account == "bob"
 	})
-	got = until("sudoers, its date put back", hostevents.KindFileChanged, 15*time.Second, func(e []event) bool {
-		return slices.ContainsFunc(e, func(e event) bool { return e.File.Path == "/etc/sudoers" })
+	got = until("sudoers, its date put back", hostevents.KindFileChanged, 15*time.Second, func(e []hostEvent) bool {
+		return slices.ContainsFunc(e, func(e hostEvent) bool { return e.File.Path == "/etc/sudoers" })
 	})
 	for _, e := range got {
 		if e.File.Path == "/etc/sudoers" && (e.File.Owner != "root" || e.File.Mode != "0440" || e.File.SHA256 != "" || e.File.ModifiedAt >= e.At) {
@@ -324,8 +272,8 @@ systemctl daemon-reload; systemctl start real-host-probe || { journalctl --no-pa
 	t.Log(sh(`"$PKG/install.sh" --no-watch-keys`))
 	until("the keys are no longer watched", hostevents.KindWatchStopped, 30*time.Second, watched("keys"))
 	t.Log(sh(`"$PKG/install.sh" --watch-keys`))
-	until("the keys are watched again", hostevents.KindWatchStarted, 30*time.Second, func(e []event) bool {
-		return len(slices.DeleteFunc(slices.Clone(e), func(e event) bool { return e.Watch != "keys" })) == 2
+	until("the keys are watched again", hostevents.KindWatchStarted, 30*time.Second, func(e []hostEvent) bool {
+		return len(slices.DeleteFunc(slices.Clone(e), func(e hostEvent) bool { return e.Watch != "keys" })) == 2
 	})
 	pid = strings.TrimSpace(sh("systemctl show -p MainPID --value " + service))
 
@@ -333,7 +281,7 @@ systemctl daemon-reload; systemctl start real-host-probe || { journalctl --no-pa
 	before := len(read(hostevents.KindStarted))
 	sh("kill -KILL " + pid + `; cd /tmp; as alice sudo -n -u bob /usr/bin/id >/dev/null`)
 	until("the agent after it was killed", hostevents.KindStarted, 30*time.Second, atLeast(before+1))
-	until("what was done without it", hostevents.KindSudo, 15*time.Second, func(e []event) bool { return e[len(e)-1].Target == "bob" && e[len(e)-1].Program == "/usr/bin/id" })
+	until("what was done without it", hostevents.KindSudo, 15*time.Second, func(e []hostEvent) bool { return e[len(e)-1].Target == "bob" && e[len(e)-1].Program == "/usr/bin/id" })
 	if got := read(hostevents.KindLogin); len(got) != 3 {
 		t.Errorf("logins are said again: %+v", got)
 	}
@@ -361,10 +309,10 @@ P
 # A service of its own: journald counts by service, and allows more than is said here when its disk has room. Not systemd-run, which wants D-Bus.
 printf '[Service]\nType=oneshot\nLogRateLimitIntervalSec=5s\nLogRateLimitBurst=1000\nBindReadOnlyPaths=%s/flood:/usr/sbin/sshd\nExecStart=/usr/sbin/sshd -I %s/flood.py\n' "$W" "$W" > /run/systemd/system/real-host-flood.service
 systemctl daemon-reload; systemctl start real-host-flood`)
-	lost = until("what journald left out", hostevents.KindLost, 20*time.Second, func(e []event) bool { return len(e) >= 2 })
+	lost = until("what journald left out", hostevents.KindLost, 20*time.Second, func(e []hostEvent) bool { return len(e) >= 2 })
 	suppressed := lost[len(lost)-1]
-	flood := until("the flood, grouped", hostevents.KindLoginFailed, 80*time.Second, func(e []event) bool { return e[len(e)-1].Address == "203.0.113.9" })
-	flood = slices.DeleteFunc(flood, func(e event) bool { return !strings.HasPrefix(e.Address, "203.0.113.") })
+	flood := until("the flood, grouped", hostevents.KindLoginFailed, 80*time.Second, func(e []hostEvent) bool { return e[len(e)-1].Address == "203.0.113.9" })
+	flood = slices.DeleteFunc(flood, func(e hostEvent) bool { return !strings.HasPrefix(e.Address, "203.0.113.") })
 	n := 0
 	for _, f := range flood {
 		n += f.Count
@@ -377,7 +325,7 @@ systemctl daemon-reload; systemctl start real-host-flood`)
 	// I1, I2: what was typed by mistake is in the journal of this host, and nowhere else.
 	read("")
 	kept := sh("cat " + state + "/* " + dir + "/agent.json; journalctl --no-pager -u " + service)
-	for where, text := range map[string]string{"what the API gives": everything, "what the agent keeps and logs": kept} {
+	for where, text := range map[string]string{"what the API gives": b.everything, "what the agent keeps and logs": kept} {
 		if strings.Contains(text, secret) || strings.Contains(text, "10.0.0.1") {
 			t.Errorf("a password, or a name somebody typed, is in %s", where)
 		}
@@ -387,7 +335,7 @@ systemctl daemon-reload; systemctl start real-host-flood`)
 	before = len(read(hostevents.KindStarted))
 	t.Log(sh(`"$PKG/install.sh"`))
 	until("the agent after an update", hostevents.KindStarted, 15*time.Second, atLeast(before+1))
-	w = b.call(t, "POST", "/host-telemetry/v1/hosts/web-1/revocation", map[string]any{"actorId": "u1", "actorRoles": []string{"hosts"}})
+	w := b.call(t, "POST", "/host-telemetry/v1/hosts/web-1/revocation", map[string]any{"actorId": "u1", "actorRoles": []string{"hosts"}})
 	if w.Code != http.StatusNoContent && w.Code != http.StatusOK {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}

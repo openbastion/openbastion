@@ -28,8 +28,16 @@ func samples() map[string]Event {
 		KindKeyAdded:       {Kind: KindKeyAdded, At: at, Account: "bob", Key: "SHA256:" + strings.Repeat("a", 43)},
 		KindKeyRemoved:     {Kind: KindKeyRemoved, At: at, Account: "bob", Key: "SHA256:" + strings.Repeat("a", 43)},
 		KindFileChanged:    {Kind: KindFileChanged, At: at, File: &File{Path: "/etc/sudoers", State: FileChanged, Owner: "root", Mode: "0440", Size: 12, Modified: at, SHA256: strings.Repeat("a", 64)}},
-		KindWatchStarted:   {Kind: KindWatchStarted, At: at, Watch: WatchKeys},
-		KindWatchStopped:   {Kind: KindWatchStopped, At: at, Watch: WatchKeys},
+
+		KindRemote:          {Kind: KindRemote, At: at, Account: `CORP\Jean de la Tour`, Method: "rdp", Address: "192.0.2.7"},
+		KindRemoteFailed:    {Kind: KindRemoteFailed, At: at, Until: at, Account: "Administrator", Method: "network", Address: "192.0.2.7", Count: 2},
+		KindAccountEnabled:  {Kind: KindAccountEnabled, At: at, Account: "bob", UID: new(int64(1001))},
+		KindAccountDisabled: {Kind: KindAccountDisabled, At: at, Account: "bob", UID: new(int64(1001))},
+		KindPasswordReset:   {Kind: KindPasswordReset, At: at, Account: "bob", UID: new(int64(1001))},
+		KindAccountRenamed:  {Kind: KindAccountRenamed, At: at, Account: "bob", Target: "Old name", UID: new(int64(1001))},
+
+		KindWatchStarted: {Kind: KindWatchStarted, At: at, Watch: WatchKeys},
+		KindWatchStopped: {Kind: KindWatchStopped, At: at, Watch: WatchKeys},
 	}
 }
 
@@ -84,6 +92,12 @@ func TestEvent_WhatIsNotOneIsRefusedWithoutBeingRepeated(t *testing.T) {
 		"a mode that is none":             func(s map[string]Event) Event { e := s[KindFileChanged]; e.File.Mode = "rw-r"; return e },
 		"a file that became something":    func(s map[string]Event) Event { e := s[KindFileChanged]; e.File.State = "read"; return e },
 		"a removed file with an owner":    func(s map[string]Event) Event { e := s[KindFileChanged]; e.File.State = FileRemoved; return e },
+		"a Linux file without an owner":   func(s map[string]Event) Event { e := s[KindFileChanged]; e.File.Owner, e.File.Mode = "", ""; return e },
+		"a name of Windows too long":      func(s map[string]Event) Event { e := s[KindRemote]; e.Account = strings.Repeat("é", 129); return e },
+		"one that ends with a space":      func(s map[string]Event) Event { e := s[KindRemote]; e.Account = "hunter2 "; return e },
+		"one with a line feed":            func(s map[string]Event) Event { e := s[KindRemote]; e.Account = "a b\n"; return e },
+		"a desktop from nowhere":          func(s map[string]Event) Event { e := s[KindRemote]; e.Address = ""; return e },
+		"a password in place of a method": func(s map[string]Event) Event { e := s[KindRemote]; e.Method = secret; return e },
 		"no date":                         func(s map[string]Event) Event { e := s[KindLogin]; e.At = time.Time{}; return e },
 	} {
 		err := change(samples()).Validate()
@@ -119,6 +133,18 @@ func TestDecode_IsStrictAndBounded(t *testing.T) {
 	}
 }
 
+// Windows has files without a mode, and nothing else has.
+func TestFile_OfWindows(t *testing.T) {
+	e := Event{Kind: KindFileChanged, At: at, File: &File{Path: `C:\ProgramData\ssh\sshd_config`, State: FileChanged, Size: 12, Modified: at}}
+	if err := e.Validate(); err != nil {
+		t.Error(err)
+	}
+	e.File.Path = `C:\Users\hunter two\x`
+	if e.Validate() == nil {
+		t.Error("a path with a space")
+	}
+}
+
 func TestAddress(t *testing.T) {
 	for in, want := range map[string]string{"192.0.2.7": "192.0.2.7", "::ffff:192.0.2.7": "192.0.2.7", "fe80::1%eth0": "fe80::1", "2001:DB8::1": "2001:db8::1", "UNKNOWN": "", "host": "", "": ""} {
 		if got := Address(in); got != want {
@@ -149,9 +175,12 @@ func FuzzDecode(f *testing.F) {
 // The longest events that Validate admits are ones that Decode takes: otherwise whoever makes one on a
 // host, with a name it chose, would silence its agent.
 func TestEncode_WhateverIsValidIsTaken(t *testing.T) {
-	long := Event{Kind: KindSudo, At: time.Date(2027, 1, 1, 1, 1, 1, 123456789, time.UTC), Account: strings.Repeat("\U00020000", 64), Target: strings.Repeat("\\", 64), Refused: true}
-	for _, c := range []string{"&", "<", "\"", "\\", "a"} {
-		long.Program = "/" + strings.Repeat(c, 255)
+	now := time.Date(2027, 1, 1, 1, 1, 1, 123456789, time.UTC)
+	for _, c := range []string{"&", "<", "\"", "\\", "a", "windows"} {
+		long := Event{Kind: KindSudo, At: now, Account: strings.Repeat("\U00020000", 64), Target: strings.Repeat("\\", 64), Refused: true, Program: "/" + strings.Repeat(c, 255/len(c))}
+		if c == "windows" {
+			long = Event{Kind: KindGroupJoined, At: now, Account: strings.Repeat("\\", 256), Target: strings.Repeat("&", 256)}
+		}
 		b := Batch{First: 1, Version: strings.Repeat("v", 64), Arch: "amd64", Behind: 1 << 30}
 		for range MaxEvents + 10 {
 			b.Events = append(b.Events, long)

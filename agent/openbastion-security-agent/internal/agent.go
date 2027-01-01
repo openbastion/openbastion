@@ -34,6 +34,8 @@ type Agent struct {
 	post    func(ctx context.Context, body []byte) (reply, hostevents.Ack, error)
 	now     func() time.Time
 	sleep   func(ctx context.Context, d time.Duration)
+	// settle is how long an entry may take to be seen in the journal after its date.
+	settle time.Duration
 
 	at      position
 	collect *collector
@@ -52,7 +54,7 @@ func New(c Config, identity tls.Certificate, state string) (*Agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Agent{State: state, journal: systemJournal, names: hostNames, now: time.Now, watch: newWatcher(hostNames),
+	return &Agent{State: state, journal: hostJournal(state), settle: hostSettle, names: hostNames, now: time.Now, watch: newWatcher(hostNames),
 		sleep: func(ctx context.Context, d time.Duration) {
 			select {
 			case <-ctx.Done():
@@ -157,7 +159,7 @@ func (a *Agent) begin(ctx context.Context) error {
 	return nil
 }
 
-var errNoJournal = errors.New("the journal shows no entry: this account must be a member of systemd-journal")
+var errNoJournal = errors.New("the journal shows no entry: " + hostNoJournal)
 
 // same: what is sent does not come from the journal, and moves no mark.
 func (a *Agent) same(int) position {
@@ -195,7 +197,7 @@ func (a *Agent) round(ctx context.Context) error {
 		err = errNoJournal
 	}
 	if err == nil && !a.late {
-		a.collect.quiet(before)
+		a.collect.quiet(before.Add(-a.settle))
 	}
 	for len(a.collect.queue) > 0 && ctx.Err() == nil {
 		n, derr := a.deliver(ctx, a.collect.queue, a.after)

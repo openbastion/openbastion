@@ -6,12 +6,13 @@ import { useSignedIn } from "../../shared/session";
 import { referenceAddressClass, referenceCellNoteClass, referenceIdentifierClass, referencePanelClass, referencePillClass, referenceTableClass, referenceTableToolbarClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
 import { toolbarDateClass } from "../sessions/sessions-classes";
 
-const kinds = ["ssh.login", "ssh.login_failed", "sudo.command", "account.added", "account.changed", "account.removed", "group.joined", "group.left", "ssh_key.added", "ssh_key.removed", "file.changed", "watch.started", "watch.stopped", "collection.started", "collection.lost", "collection.unparsed", "collection.unverified"];
+const kinds = ["ssh.login", "ssh.login_failed", "remote.login", "remote.login_failed", "sudo.command", "account.added", "account.changed", "account.renamed", "account.enabled", "account.disabled", "account.password_reset", "account.removed", "group.joined", "group.left", "ssh_key.added", "ssh_key.removed", "file.changed", "watch.started", "watch.stopped", "collection.started", "collection.lost", "collection.unparsed", "collection.unverified"];
 const origins = ["outside", "bastion", "session", "pending"] as const;
 const originTones = { session: "success", bastion: "info", outside: "danger", pending: "warning" } as const;
 const claimRefusals = ["unknown_session", "not_open", "account_gone", "other_host", "other_account"];
-const lossReasons = ["journal_erased", "position_lost", "centre_went_back", "journal_rate_limit"];
-const watches = ["accounts", "files", "keys"];
+const lossReasons = ["journal_erased", "position_lost", "centre_went_back", "journal_rate_limit", "reader_stopped"];
+const watches = ["accounts", "files", "keys", "logins"];
+const methods = ["rdp", "network"];
 const fileStates = ["created", "changed", "removed"];
 // The label around it draws the frame.
 const filterSelectClass = "[border:0] [min-height:0] h-full bg-transparent";
@@ -80,7 +81,7 @@ export function HostEventsPanel({ now = () => Date.now() }: { now?: () => number
           <Select className={filterSelectClass} {...field("origin")}><option value="">{t("hostEvents.anyOrigin")}</option>{origins.map((o) => <option key={o} value={o}>{t(`hostEvents.origins.${o}`)}</option>)}</Select></Label>
         <Label className={toolbarDateClass}><span>{t("hostEvents.filters.kind")}</span>
           <Select className={filterSelectClass} {...field("kind")}><option value="">{t("hostEvents.any")}</option>{kinds.map((k) => <option key={k} value={k}>{t(`hostEvents.kinds.${k.replace(".", "_")}`)}</option>)}</Select></Label>
-        <Label className={toolbarDateClass}><span>{t("hostEvents.filters.account")}</span><Input maxLength={64} autoComplete="off" spellCheck={false} {...field("account")} /></Label>
+        <Label className={toolbarDateClass}><span>{t("hostEvents.filters.account")}</span><Input maxLength={256} autoComplete="off" spellCheck={false} {...field("account")} /></Label>
         <Label className={toolbarDateClass}><span>{t("hostEvents.filters.address")}</span><Input maxLength={45} autoComplete="off" spellCheck={false} {...field("address")} /></Label>
         <Label className={toolbarDateClass}><span>{t("hostEvents.filters.period")}</span>
           <Select className={filterSelectClass} {...field("days")}>{["1", "7", "30"].map((d) => <option key={d} value={d}>{t(`hostEvents.periods.${d}`)}</option>)}</Select></Label>
@@ -110,9 +111,10 @@ function EventRow({ event: e, date }: { event: HostEvent; date: (value: string) 
   const { t } = useAppTranslation();
   const kind = kinds.includes(e.kind) ? t(`hostEvents.kinds.${e.kind.replace(".", "_")}`) : t("hostEvents.kinds.other", { kind: e.kind });
   const notes = [
-    e.method,
+    e.method && methods.includes(e.method) ? t(`hostEvents.methods.${e.method}`) : e.method,
     e.program,
     e.target && e.kind === "sudo.command" ? t("hostEvents.asTarget", { target: e.target }) : undefined,
+    e.target && e.kind === "account.renamed" ? t("hostEvents.formerly", { name: e.target }) : undefined,
     e.target && e.kind.startsWith("group.") ? t("hostEvents.group", { group: e.target }) : undefined,
     e.uid === 0 ? t("hostEvents.allRights") : e.uid !== undefined ? t("hostEvents.uid", { uid: e.uid }) : undefined,
     e.kind.startsWith("ssh_key.") ? e.key : undefined,
@@ -129,7 +131,7 @@ function EventRow({ event: e, date }: { event: HostEvent; date: (value: string) 
       <td><time dateTime={e.at}>{date(e.at)}</time></td>
       <td><span className={cn(referenceIdentifierClass, "whitespace-nowrap")}>{e.host}</span></td>
       <td>{kind}{notes.length > 0 ? <span className={referenceCellNoteClass}>{notes.join(" · ")}</span> : null}</td>
-      <td>{e.account ? <code>{e.account}</code> : e.kind === "ssh.login_failed" ? <em>{t("hostEvents.unknownAccount")}</em> : "—"}</td>
+      <td>{e.account ? <code>{e.account}</code> : e.kind.endsWith(".login_failed") ? <em>{t("hostEvents.unknownAccount")}</em> : "—"}</td>
       <td>{e.address ? <code className={referenceAddressClass}>{e.address}</code> : "—"}</td>
       <td>{e.origin ? <Origin event={e} /> : "—"}</td>
     </tr>
