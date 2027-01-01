@@ -34,3 +34,8 @@ Les proxies enregistrent les sessions, mais ne voient pas nécessairement les ch
 
 - Aucun code n'existe. Un ADR d'incréments fixera le service de réception, le stockage, la rétention, l'accès et les données personnelles, puis une revue des menaces viendra avant le premier code.
 - L'identité de l'agent suivra [ADR-0250](0250-un-agent-installe-dans-un-site-isole-ouvre-les-connexions-vers-ses-cibles.md) (clé enregistrée à l'enrôlement), et non le certificat de 24 heures d'ADR-0104. Là où ce texte dit « certificat mTLS », lire cette clé.
+
+**Additif du 1ᵉʳ janvier 2027** — *ses incréments sont fixés par [ADR-0251](0251-le-security-agent-dit-qui-entre-sur-un-hote-sans-passer-par-le-bastion.md)*
+
+- **Point 4, remplacé** : pas de file locale chiffrée. Le journal du système en tient lieu, et l'agent garde seulement où il en est. Une file copierait des données personnelles déjà présentes sur l'hôte, sous une clé posée à côté. Une perte reste signalée, jamais silencieuse.
+- **Point 2, réduit** : processus, services et connexions réseau ne font pas partie des premières familles ; un autre ADR en décidera.

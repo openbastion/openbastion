@@ -1,6 +1,6 @@
 # Modèle de menace du Security Agent
 
-**Portée** : la conception d'[ADR-0251](../adr/0251-le-security-agent-dit-qui-entre-sur-un-hote-sans-passer-par-le-bastion.md), **proposée, sans code**, revue le 1ᵉʳ janvier 2027. Chaque incrément reprend ce document sur son code. L'agent des sites isolés a le sien : [`threat-model-agents.md`](threat-model-agents.md).
+**Portée** : la conception d'[ADR-0251](../adr/0251-le-security-agent-dit-qui-entre-sur-un-hote-sans-passer-par-le-bastion.md), **acceptée, sans code**, revue le 1ᵉʳ janvier 2027. Chaque incrément reprend ce document sur son code. L'agent des sites isolés a le sien : [`threat-model-agents.md`](threat-model-agents.md).
 
 ## Ce qui est protégé
 

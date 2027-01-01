@@ -1,6 +1,6 @@
 # ADR-0251 — Le Security Agent dit qui entre sur un hôte sans passer par le bastion, en lecture seule
 
-**Statut** `Proposé` · 1ᵉʳ janvier 2027 · rédigé à la demande du propriétaire du projet (« Rédiger cet ADR »). Trois choix lui reviennent, en fin de document. La revue des menaces l'accompagne : [`../security/threat-model-security-agent.md`](../security/threat-model-security-agent.md).
+**Statut** `Accepté` · 1ᵉʳ janvier 2027 · accepté par le propriétaire du projet le même jour (« Accepter ADR-0251 »), avec les trois choix recommandés en fin de document. Rien n'est codé. La revue des menaces l'accompagne : [`../security/threat-model-security-agent.md`](../security/threat-model-security-agent.md).
 
 **Contexte** — OpenBastion enregistre ce qui passe par ses proxys. Il ne voit pas une connexion directe à la cible, un `sudo`, un compte ajouté à la main. Or c'est par là qu'on contourne un bastion.
 
@@ -93,7 +93,7 @@ Le Security Agent est accepté depuis le 1ᵉʳ janvier 2027 (ADR-0102, ADR-0106
 - **(b)** Le lien avec les sessions, l'alerte hors du bastion, les écrans.
 - **(c)** Comptes, groupes, fichiers surveillés ; l'assistant des clés autorisées.
 - **(d)** Chart, Docker Compose, paquet Linux, pannes sur k3s, et volume réel mesuré.
-- **(e)** Windows, si la question 3 est tranchée ainsi.
+- **(e)** Windows.
 
 **Reporté, à décider par un autre ADR** : processus lancés, services, connexions réseau. ADR-0107 les met dans les premières familles. Les processus demandent des droits de plus (auditd ou eBPF), un volume sans commune mesure, et leurs arguments portent des secrets. Aucun ne répond à la première question.
 
@@ -123,8 +123,8 @@ Le Security Agent est accepté depuis le 1ᵉʳ janvier 2027 (ADR-0102, ADR-0106
 - **Envoyer les lignes brutes et trier au centre** : plus souple, mais des mots de passe partiraient (mesuré).
 - **Une clé d'agent partagée avec `openbastion-agent`** : interdit par ADR-0102.
 
-**À décider par le propriétaire**
+**Décidé par le propriétaire** le 1ᵉʳ janvier 2027 : la recommandation est retenue pour les trois questions.
 
-1. **Un nouveau service, Host Telemetry ?** *Recommandé : oui.* Un service, une base et un port public de plus, mais ce que disent les hôtes n'approche ni les tunnels, ni l'audit.
-2. **Le journal du système à la place d'une file chiffrée (point 13) ?** *Recommandé : oui.* Cela change un point d'ADR-0107, que vous avez accepté. La contrepartie : ce que le système efface avant l'envoi est perdu, et signalé.
-3. **Linux d'abord, puis Windows en (e) ?** *Recommandé : oui.* Les cibles RDP sont des Windows, donc il en faut un. Il demande d'accepter la partie Windows d'ADR-0106, et un essai de ce qu'un compte sans privilège lit dans le journal de sécurité de Windows. L'autre choix est de livrer les deux systèmes dès (a), plus lent à voir.
+1. **Un nouveau service, Host Telemetry ?** Oui. Un service, une base et un port public de plus, mais ce que disent les hôtes n'approche ni les tunnels, ni l'audit.
+2. **Le journal du système à la place d'une file chiffrée (point 13) ?** Oui. Cela change un point d'ADR-0107, qui reçoit un additif. La contrepartie : ce que le système efface avant l'envoi est perdu, et signalé.
+3. **Linux d'abord, puis Windows en (e) ?** Oui. Les cibles RDP sont des Windows, donc il en faut un. Avant (e), il reste à accepter la partie Windows d'ADR-0106, encore proposée, et à faire un essai de ce qu'un compte sans privilège lit dans le journal de sécurité de Windows. Écarté : livrer les deux systèmes dès (a), plus lent à voir.
