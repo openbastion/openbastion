@@ -23,5 +23,8 @@ func private(path string) error {
 	return nil
 }
 
+// own has nothing to add: the file belongs to the account the agent runs as, which enrolled it.
+func own(string) error { return nil }
+
 // RunService runs work until ctx ends: systemd and launchd ask for nothing more.
 func RunService(ctx context.Context, work func(context.Context) error) error { return work(ctx) }

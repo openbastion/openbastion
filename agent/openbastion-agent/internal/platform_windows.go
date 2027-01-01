@@ -20,6 +20,7 @@ var (
 	werGetFlags = kernel32.NewProc("WerGetFlags")
 
 	getNamedSecurityInfo = advapi32.NewProc("GetNamedSecurityInfoW")
+	setNamedSecurityInfo = advapi32.NewProc("SetNamedSecurityInfoW")
 	descriptorToString   = advapi32.NewProc("ConvertSecurityDescriptorToStringSecurityDescriptorW")
 
 	startDispatcher  = advapi32.NewProc("StartServiceCtrlDispatcherW")
@@ -86,6 +87,26 @@ func private(path string) error {
 	}
 	if err := confined(syscall.UTF16ToString(unsafe.Slice(text, size)), me); err != nil {
 		return fmt.Errorf("%s can be read by others than the administrators and the agent: %w", path, err)
+	}
+	return nil
+}
+
+// own gives the file to the administrators. Windows may give it to the one who enrols: the owner of a file
+// can always open it, and that person may not stay an administrator. Without the rights of one, the file
+// remains its author's, who is then the only one to run this agent.
+func own(path string) error {
+	name, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	administrators, err := syscall.StringToSid("S-1-5-32-544")
+	if err != nil {
+		return err
+	}
+	const file, owner, errorAccessDenied, errorInvalidOwner = 1, 1, 5, 1307
+	code, _, _ := setNamedSecurityInfo.Call(uintptr(unsafe.Pointer(name)), file, owner, uintptr(unsafe.Pointer(administrators)), 0, 0, 0)
+	if code != 0 && code != errorAccessDenied && code != errorInvalidOwner {
+		return &os.PathError{Op: "give to the administrators", Path: path, Err: syscall.Errno(code)}
 	}
 	return nil
 }
