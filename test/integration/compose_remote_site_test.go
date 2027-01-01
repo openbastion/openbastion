@@ -20,30 +20,9 @@ func TestCompose_ARemoteSiteAddedToAnInstallation(t *testing.T) {
 	if os.Getenv("COMPOSE_TEST") == "" {
 		t.Skip("COMPOSE_TEST not set — skipping the docker-compose test (it builds and starts the whole stack)")
 	}
-	root, dir := repoRoot(t), t.TempDir()
-	deploy := filepath.Join(root, "deploy/docker-compose")
-	script := func(name string, args ...string) {
-		t.Helper()
-		if out, err := exec.Command("sh", append([]string{filepath.Join(deploy, name)}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("%s: %v\n%s", name, err, out)
-		}
-	}
-	envFile := filepath.Join(dir, ".env")
-	script("init.sh", "--name", "compose-site", "--gateway-port", "18981", "--ssh-port", "18923", envFile)
-	raw, err := os.ReadFile(envFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var old []string // as it was drawn before the remote sites
-	for _, line := range strings.Split(string(raw), "\n") {
-		if !strings.HasPrefix(line, "PG_PASSWORD_AGENT_CONTROL=") {
-			old = append(old, line)
-		}
-	}
-	if err := os.WriteFile(envFile, []byte(strings.Join(old, "\n")), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
+	dir := t.TempDir()
+	s := newComposeStack(t, "obcompose-site", 18981, 18923, "remote-sites", "PG_PASSWORD_AGENT_CONTROL")
+	const site, volume, agentDir = "obcompose-remote", "obcompose-agent", "/var/lib/openbastion/agent"
 	docker := func(args ...string) string {
 		t.Helper()
 		out, err := dockerRun(args...)
@@ -52,49 +31,20 @@ func TestCompose_ARemoteSiteAddedToAnInstallation(t *testing.T) {
 		}
 		return strings.TrimSpace(out)
 	}
-	const project, site, volume, agentDir = "obcompose-site", "obcompose-remote", "obcompose-agent", "/var/lib/openbastion/agent"
-	sites := false
-	compose := func(args ...string) *exec.Cmd {
-		files := []string{"compose", "--env-file", envFile, "-p", project, "-f", filepath.Join(deploy, "docker-compose.yml")}
-		if sites {
-			files = append(files, "-f", filepath.Join(deploy, "docker-compose.remote-sites.yml"))
-		}
-		return exec.Command("docker", append(files, args...)...)
-	}
-	run := func(stdin string, args ...string) string {
-		t.Helper()
-		cmd := compose(args...)
-		cmd.Stdin = strings.NewReader(stdin)
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("docker compose %s: %v\n%s", strings.Join(args, " "), err, out)
-		}
-		return string(out)
-	}
-	up := func() {
-		t.Helper()
-		args := []string{"up", "-d", "--wait", "--wait-timeout", "180"}
-		if os.Getenv("COMPOSE_NO_BUILD") == "" {
-			args = append(args, "--build")
-		}
-		run("", args...)
-	}
 	t.Cleanup(func() {
 		if t.Failed() {
-			out, _ := compose("logs", "--no-color", "--tail", "30").CombinedOutput()
 			agent, _ := dockerRun("logs", "--tail", "30", volume)
-			t.Logf("stack logs:\n%s\nagent:\n%s", out, agent)
+			t.Logf("agent:\n%s", agent)
 		}
 		_, _ = dockerRun("rm", "-f", volume, site+"-target")
-		_, _ = compose("--profile", "cli", "down", "-v", "--remove-orphans").CombinedOutput()
 		_, _ = dockerRun("volume", "rm", volume)
 		_, _ = dockerRun("network", "rm", site)
 	})
 
-	up()
+	s.up()
 	const gatewayURL = "http://127.0.0.1:18981"
 	for _, u := range [][3]string{{"root-admin", "root-pw-123456", "platform-admin,vault-admin,site-admin"}, {"operator", "op-password-123", "dba"}} {
-		run(u[1]+"\n", "run", "--rm", "-T", "cli", "user", "create", "-authn", "unix:///run/openbastion/authentication/internal.sock", "-username", u[0], "-roles", u[2])
+		s.run(u[1]+"\n", "run", "--rm", "-T", "cli", "user", "create", "-authn", "unix:///run/openbastion/authentication/internal.sock", "-username", u[0], "-roles", u[2])
 	}
 	admin, _ := gatewayLogin(t, gatewayURL, "root-admin", "root-pw-123456")
 	operator, _ := gatewayLogin(t, gatewayURL, "operator", "op-password-123")
@@ -116,18 +66,7 @@ func TestCompose_ARemoteSiteAddedToAnInstallation(t *testing.T) {
 	gateway := docker("network", "inspect", "-f", "{{(index .IPAM.Config 0).Gateway}}", site)
 	docker("run", "-d", "--name", site+"-target", "--network", site, "--network-alias", "machine.remote.test", "-e", "DEMO_TARGET_PASSWORD=the-secret-of-the-site",
 		"--entrypoint", "/usr/local/bin/demo-ssh-target", "openbastion:dev")
-	script("init-remote-sites.sh", envFile)
-	script("init-remote-sites.sh", envFile) // twice changes nothing
-	f, err := os.OpenFile(envFile, os.O_APPEND|os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fmt.Fprintf(f, "AGENT_PUBLIC_ENDPOINT=%[1]s:18943\nOB_AGENTS_BIND=%[1]s\nOB_AGENTS_PORT=18943\n", gateway)
-	if err := f.Close(); err != nil {
-		t.Fatal(err)
-	}
-	sites = true
-	up()
+	s.add(fmt.Sprintf("AGENT_PUBLIC_ENDPOINT=%[1]s:18943\nOB_AGENTS_BIND=%[1]s\nOB_AGENTS_PORT=18943\n", gateway))
 
 	waitUntil(t, 30*time.Second, "the Gateway to know the sites", func() bool {
 		time.Sleep(time.Second) // each client has a budget of requests (ADR-0014)

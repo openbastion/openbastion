@@ -9164,3 +9164,15 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : un regard toutes les 10 secondes, une minute pour les clés ; ce qui était là au premier regard n'est pas dit ; aucune alerte pour ces changements.
 - **Limites** : `docs/security/known-limitations.md`, « Hôtes surveillés ».
 - **Reste** : (d) installation ; (e) Windows ; macOS.
+
+## 1ᵉʳ janvier 2027 — Host Telemetry s'installe par le chart et Docker Compose, son agent par une archive (ADR-0251 d)
+
+- **Livré** : `monitoredHosts` dans le chart ; `docker-compose.monitored-hosts.yml` et `init-monitored-hosts.sh` ; deux archives de plus dans `make agent-packages`, installées telles quelles par `TestRealHost` en CI ; l'exemple Traefik.
+- **Sur k3s à trois nœuds** (`TestHelmHosts_EveryFailureLosesNoLoginOnThreeNodes`) : vingt hôtes, cinq pannes, 4 931 connexions, aucune perdue ni doublée ; 25 sessions de suite s'ouvrent sans Host Telemetry.
+- **Mesuré** : 99 000 événements par seconde en paquets pleins, 2 300 un par un ; 397 octets par événement. Le programme de cette mesure n'est pas dans le dépôt.
+- **Docker Compose** (`TestCompose_AWatchedHostAddedToAnInstallation`) : ajouté à une installation d'avant, avec le Session Broker interrogé par son socket.
+- **Corrigé en passant** : l'OpenAPI ne disait pas le `502` que la Gateway rend quand Host Telemetry ne répond pas.
+- **Contre-épreuves** : 10 protections retirées dans le chart et Compose ; toutes vues.
+- **Choix renversables** : un seul `SHA256SUMS` pour les deux agents ; les sites isolés et les hôtes ont chacun leur adresse et leur port.
+- **Limites** : déclarer un hôte compte dans le budget des actions d'administration, 10 d'un coup puis une toutes les 10 secondes ; un parc se déclare donc lentement, ou avec `VAULT_ACCOUNT_ACTION_BURST`.
+- **Reste** : (e) Windows ; macOS.

@@ -1,6 +1,6 @@
 # ADR-0251 — Le Security Agent dit qui entre sur un hôte sans passer par le bastion, en lecture seule
 
-**Statut** `Accepté` · 1ᵉʳ janvier 2027 · accepté par le propriétaire du projet le même jour (« Accepter ADR-0251 »), avec les trois choix recommandés en fin de document. Mise en œuvre : incréments (a), (b) et (c) livrés, voir les additifs. La revue des menaces l'accompagne : [`../security/threat-model-security-agent.md`](../security/threat-model-security-agent.md).
+**Statut** `Accepté` · 1ᵉʳ janvier 2027 · accepté par le propriétaire du projet le même jour (« Accepter ADR-0251 »), avec les trois choix recommandés en fin de document. Mise en œuvre : incréments (a), (b), (c) et (d) livrés, voir les additifs. La revue des menaces l'accompagne : [`../security/threat-model-security-agent.md`](../security/threat-model-security-agent.md).
 
 **Contexte** — OpenBastion enregistre ce qui passe par ses proxys. Il ne voit pas une connexion directe à la cible, un `sudo`, un compte ajouté à la main. Or c'est par là qu'on contourne un bastion.
 
@@ -168,3 +168,11 @@ Les attaques T1, T2, T3, I1 et I2 sont rejouées par cet essai, à chaque change
 - **Une attaque de plus, T9** : un utilisateur pouvait cacher une clé en rendant un autre de ses fichiers illisible. Ce qui se lit est toujours dit, et le compte est nommé.
 - **Ces changements n'alertent pas.** Choix renversable : une mise à jour du système en produit, et une alerte que l'on apprend à ignorer ne sert plus.
 - **Limites trouvées** : là où `/etc/sudoers.d` est fermé aux autres comptes (il est ouvert sur Ubuntu 24.04), une règle modifiée sur place n'y est pas vue ; `AuthorizedKeysCommand` et le contenu de `TrustedUserCAKeys` ne sont pas suivis.
+
+**Additif du 1ᵉʳ janvier 2027 — incrément (d) livré**
+
+- **Installer Host Telemetry** : `monitoredHosts.enabled` dans le chart, ou un second fichier Docker Compose, qui s'ajoute à une installation existante. Éteint par défaut dans les deux cas. Le chart refuse de s'installer sans l'adresse donnée aux agents, ni les adresses autorisées à joindre ce port ; il rappelle celles d'OpenBastion si elles manquent.
+- **Installer l'agent** : une archive par architecture, `amd64` et `arm64`, avec les empreintes de toutes les archives dans un seul `SHA256SUMS`. L'essai sur vraie machine installe désormais ces archives.
+- **Pannes, sur un k3s à trois nœuds et vingt hôtes** : une instance tuée, plus aucune instance, une mise à jour, PostgreSQL tué, un nœud perdu. 4 931 connexions envoyées, chacune présente une fois. Les sessions s'ouvrent pendant l'absence de Host Telemetry. L'agent y est rejoué par son protocole, avec ses délais ; le vrai programme est éprouvé par `TestRealHost`.
+- **Débit mesuré** : 99 000 événements par seconde en paquets pleins, 2 300 un par un, sur une machine à 4 cœurs qui porte aussi la base. **Volume** : environ 400 octets par événement.
+- **Reste non mesuré** : le volume d'un vrai parc, Debian, Red Hat et leurs dérivés, OpenSSH 9.8 et suivants.

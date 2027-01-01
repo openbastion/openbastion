@@ -167,6 +167,30 @@ Targets in networks this machine does not reach: an agent installed there comes 
 
 Keep the second `-f` in every later command, `down` included: without it the proxies and the Vault refuse the accounts of a site. Open that port to the public addresses of your sites only, and let nothing terminate its TLS. Then give the right, declare the site and install its agent: [`docs/administration/remote-sites.md`](../../docs/administration/remote-sites.md).
 
+## Monitored hosts (ADR-0251)
+
+To know who enters your servers without OpenBastion: a Security Agent installed on each says it here. One more service, `host-telemetry`, one more database, and **one port that these hosts reach**.
+
+1. Draw the password of its database, if this installation is older than it. It changes nothing else, and may run twice:
+
+   ```sh
+   deploy/docker-compose/init-monitored-hosts.sh
+   ```
+2. Say in `.env` where the hosts reach this machine, on which address to listen, and where OpenBastion comes from:
+
+   ```sh
+   HOST_AGENT_PUBLIC_ENDPOINT=hosts.example.com:8444   # given to each agent: changed, each is enrolled again
+   OB_HOSTS_BIND=0.0.0.0                               # 127.0.0.1 by default: no host reaches it
+   HOST_TELEMETRY_BASTION_ADDRESSES=10.0.0.2           # this machine, as your servers see it: without it, sessions with a password alert wrongly
+   ```
+3. Start it, with the file and the profiles you already use:
+
+   ```sh
+   docker compose -f deploy/docker-compose/docker-compose.yml -f deploy/docker-compose/docker-compose.monitored-hosts.yml up -d --build --wait
+   ```
+
+Keep the second `-f` in every later command, `down` included. Open that port to your hosts only, and let nothing terminate its TLS. Then give the rights, declare each host and install its agent: [`docs/administration/host-monitoring.md`](../../docs/administration/host-monitoring.md).
+
 ## Internal addresses
 
 The internal services open no port. Each listens on `/run/openbastion/<service>/internal.sock` (the Video Recorder's gRPC on `grpc.sock`), under the same mutual TLS as before, and a container sees only the sockets of the services whose `callers.go` admits it.
@@ -389,6 +413,8 @@ available Redis endpoint with the same TLS, ACL, namespace and no-fallback guara
 | `OB_SSH_PORT` | `2222` | SSH proxy |
 | `TRUSTED_PROXY_CIDRS` | unset | The reverse proxies in front of the Gateway, as it sees them, or `none` if there is none ([client address](../../docs/deployment/configuration.md)). Unset, no policy limited to a network opens anything (ADR-0236). Before writing `none`, check that Docker does not rewrite the source address of the published port: every client would then have the address of the bridge |
 | `AGENT_PUBLIC_ENDPOINT`, `OB_AGENTS_BIND`, `OB_AGENTS_PORT` | required, `127.0.0.1`, `8443` | [remote sites](#remote-sites-adr-0250): what the agents call, and where it listens |
+| `HOST_AGENT_PUBLIC_ENDPOINT`, `OB_HOSTS_BIND`, `OB_HOSTS_PORT` | required, `127.0.0.1`, `8444` | [monitored hosts](#monitored-hosts-adr-0251): what their agents call, and where it listens |
+| `HOST_TELEMETRY_BASTION_ADDRESSES`, `HOST_TELEMETRY_RETENTION_DAYS` | unset, `30` | with them: [the addresses OpenBastion comes from, and the days kept](../../docs/deployment/configuration.md) |
 | `OB_CERT_TTL` | `720h` | lifetime of the services' certificates |
 | `AUDIT_ARCHIVE_DIR`, `AUDIT_RETENTION_MONTHS` | off | audit retention (ADR-0032): `/var/lib/openbastion/archives` and a number of months |
 | `WEB_SSH_TERMINAL_ENABLED` | `false` | enable the browser terminals, SSH and Kubernetes, after Redis secrets are initialized |

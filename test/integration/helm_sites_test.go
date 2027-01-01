@@ -24,25 +24,38 @@ import (
 
 const siteAgentDir = "/var/lib/openbastion/agent"
 
-// prepareSites is what the guide asks before remoteSites.enabled: the database and the identity of Agent
-// Control. It gives the values for the address the agents will call.
+// prepareSites is what the guide asks before remoteSites.enabled. It gives the values for the address the agents
+// will call.
 func (l *helmLab) prepareSites(t *testing.T, endpoint string, service object, clients ...object) object {
 	t.Helper()
-	password := randomHex(t, 16)
+	l.prepareService(t, "agent-control")
+	return object{"remoteSites": object{"enabled": true, "publicEndpoint": endpoint, "service": service}, "networkPolicies": object{"agentClients": clients}}
+}
+
+// prepareService is what an operator makes for a service that is not in every installation: its database and its
+// identity.
+func (l *helmLab) prepareService(t *testing.T, service string) {
+	t.Helper()
+	role, password := strings.ReplaceAll(service, "-", "_"), randomHex(t, 16)
 	waitUntil(t, time.Minute, "PostgreSQL", func() bool {
 		_, err := dockerRun("exec", l.network+"-postgres", "pg_isready", "-h", "127.0.0.1")
 		return err == nil
 	})
-	l.sql(t, "postgres", `CREATE ROLE agent_control LOGIN PASSWORD '`+password+`'`)
-	l.sql(t, "postgres", `CREATE DATABASE agent_control OWNER agent_control`)
-	l.sql(t, "postgres", `REVOKE ALL ON DATABASE agent_control FROM PUBLIC`)
-	leaf := l.leaf(t, l.ca, "agent-control", []net.IP{net.IPv4(127, 0, 0, 1)}, "agent-control", "localhost")
+	l.sql(t, "postgres", `CREATE ROLE `+role+` LOGIN PASSWORD '`+password+`'`)
+	l.sql(t, "postgres", `CREATE DATABASE `+role+` OWNER `+role)
+	l.sql(t, "postgres", `REVOKE ALL ON DATABASE `+role+` FROM PUBLIC`)
+	leaf := l.leaf(t, l.ca, service, []net.IP{net.IPv4(127, 0, 0, 1)}, service, "localhost")
 	secret := func(name string, data map[string]string) object {
 		return object{"apiVersion": "v1", "kind": "Secret", "metadata": object{"name": name, "namespace": helmNamespace}, "stringData": data}
 	}
-	l.apply(t, secret("openbastion-agent-control-tls", map[string]string{"tls.crt": string(leaf.CertPEM), "tls.key": string(leaf.KeyPEM), "ca.crt": string(l.ca.CertPEM())}),
-		secret("openbastion-agent-control", map[string]string{"DATABASE_URL": fmt.Sprintf("postgres://agent_control:%s@%s:5432/agent_control?sslmode=verify-full&sslrootcert=/postgres/ca.crt", password, l.ip(labPostgres))}))
-	return object{"remoteSites": object{"enabled": true, "publicEndpoint": endpoint, "service": service}, "networkPolicies": object{"agentClients": clients}}
+	l.apply(t, secret("openbastion-"+service+"-tls", map[string]string{"tls.crt": string(leaf.CertPEM), "tls.key": string(leaf.KeyPEM), "ca.crt": string(l.ca.CertPEM())}),
+		secret("openbastion-"+service, map[string]string{"DATABASE_URL": fmt.Sprintf("postgres://%s:%s@%s:5432/%s?sslmode=verify-full&sslrootcert=/postgres/ca.crt", role, password, l.ip(labPostgres), role)}))
+}
+
+// podsOf is the pods of a service that are not leaving.
+func (l *helmLab) podsOf(t *testing.T, service string) []string {
+	t.Helper()
+	return strings.Fields(l.kube(t, "get", "pods", "-l", "app.kubernetes.io/component="+service, "--field-selector=status.phase=Running", "-o", `jsonpath={.items[*].metadata.name}`))
 }
 
 // helmSite is a site and the agents in it.

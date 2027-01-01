@@ -1,32 +1,33 @@
 #!/usr/bin/env bash
-# The packages of the agent: one archive per system, and their digests. The same commit gives the same bytes.
-#   packaging/build.sh <version> <directory>
+# The packages of the agents: one archive per agent and system, and their digests. The same commit gives the same
+# bytes.
+#   agent/build-packages.sh <version> <directory>
 set -euo pipefail
 version=${1:?version}
 mkdir -p "${2:?directory}"
 out=$(cd "$2" && pwd)
 here=$(cd "$(dirname "$0")" && pwd)
-root=$(cd "$here/../../.." && pwd)
+root=$(cd "$here/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-build() { # os arch extension
-	CGO_ENABLED=0 GOOS=$1 GOARCH=$2 go build -C "$root" -trimpath -buildvcs=false \
+build() { # agent os arch extension
+	CGO_ENABLED=0 GOOS=$2 GOARCH=$3 go build -C "$root" -trimpath -buildvcs=false \
 		-ldflags="-s -w -X github.com/openbastion/openbastion/pkg/buildinfo.Version=$version" \
-		-o "$work/$name/openbastion-agent$3" ./agent/openbastion-agent/cmd/openbastion-agent
+		-o "$work/$name/$1$4" "./agent/$1/cmd/$1"
 }
 archives=()
-for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
-	os=${target%/*} arch=${target#*/}
+for target in openbastion-agent/{linux,darwin,windows}/{amd64,arm64} openbastion-security-agent/linux/{amd64,arm64}; do
+	IFS=/ read -r agent os arch <<<"$target"
 	case $os in darwin) files=macos ;; *) files=$os ;; esac
-	name=openbastion-agent_${files}_$arch
+	name=${agent}_${files}_$arch
 	mkdir -p "$work/$name"
-	cp -p "$here/$files/"* "$root/LICENSE" "$work/$name/"
+	cp -p "$here/$agent/packaging/$files/"* "$root/LICENSE" "$work/$name/"
 	if [[ $os == windows ]]; then
-		build "$os" "$arch" .exe
+		build "$agent" "$os" "$arch" .exe
 		archives+=("$name.zip")
 	else
-		build "$os" "$arch" ""
+		build "$agent" "$os" "$arch" ""
 		archives+=("$name.tar.gz")
 	fi
 done
@@ -36,7 +37,7 @@ work, out, names = sys.argv[1], sys.argv[2], sys.argv[3:]
 for name in names:
     top = name.removesuffix(".zip").removesuffix(".tar.gz")
     files = sorted(os.listdir(os.path.join(work, top)))
-    mode = lambda f: 0o755 if f in ("openbastion-agent", "install.sh") else 0o644
+    mode = lambda f: 0o755 if f in ("openbastion-agent", "openbastion-security-agent", "install.sh") else 0o644
     if name.endswith(".zip"):
         with zipfile.ZipFile(os.path.join(out, name), "w", zipfile.ZIP_DEFLATED) as z:
             for f in files:

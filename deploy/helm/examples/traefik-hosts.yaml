@@ -1,0 +1,17 @@
+# Watched hosts behind the same Traefik (ADR-0251, docs/deployment/kubernetes.md), on the port it already has.
+# Yours to change: the namespace acme and the name hosts.example.com, which is monitoredHosts.publicEndpoint.
+# As for traefik-agents.yaml, Traefik passes the connection on as it is. Never another tls option here.
+apiVersion: traefik.io/v1alpha1
+kind: IngressRouteTCP
+metadata:
+  name: openbastion-hosts
+  namespace: acme
+spec:
+  entryPoints: [websecure]
+  routes:
+    - match: HostSNI(`hosts.example.com`)
+      services:
+        - name: host-telemetry-public
+          port: 443
+  tls:
+    passthrough: true

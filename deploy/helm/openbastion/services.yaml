@@ -3,6 +3,8 @@
 #   port, grpcPort   what it listens on inside the cluster, under mutual TLS. Neither port nor public: it listens on nothing
 #   calls            variable: the service whose address it takes. Also its network rules. Nothing when that one is off
 #   drains           it holds connections, which an update leaves proxies.drainSeconds to finish, as the proxies do
+#   agents           the port that programs installed elsewhere reach, straight to it: its number, what configures it
+#                    in values.yaml, who may reach it in networkPolicies, and the prefix of its two variables
 #   reaches          services it joins at an address it is told at run time
 #   uses             the dependencies it reaches: postgres, redis, targets
 #   database         it has a PostgreSQL database of its own
@@ -131,18 +133,28 @@ kubernetes-proxy:
   calls: {VAULT_URL: password-vault, AGENT_CONTROL_URL: agent-control, AUDIT_URL: audit-service, COMMAND_RECORDER_URL: command-recorder, SESSION_BROKER_URL: session-broker}
   uses: [targets]
   settings: [KUBERNETES_MAX_SESSIONS, KUBERNETES_TERMINAL_MAX_BYTES_PER_SECOND]
-# Where the agents of remote sites come (ADR-0250): the one service, with the Gateway, that the outside reaches.
+# Where the agents of remote sites come (ADR-0250).
 agent-control:
   family: sites
   port: 8094
+  agents: {port: 8443, values: remoteSites, from: agentClients, prefix: AGENT}
   drains: true
   calls: {AUTHORIZATION_URL: authorization, AUDIT_URL: audit-service}
   database: true
   secrets: {required: [DATABASE_URL]}
+# Where the Security Agents say who enters their hosts (ADR-0251).
+host-telemetry:
+  family: hosts
+  port: 8095
+  agents: {port: 8444, values: monitoredHosts, from: hostClients, prefix: HOST_AGENT}
+  calls: {AUTHORIZATION_URL: authorization, AUDIT_URL: audit-service, SESSION_BROKER_URL: session-broker}
+  database: true
+  secrets: {required: [DATABASE_URL]}
+  settings: [HOST_TELEMETRY_RETENTION_DAYS]
 api-gateway:
   public: true
   calls: {AUTHENTICATION_URL: authentication, AUTHORIZATION_URL: authorization, SESSION_BROKER_URL: session-broker, WORKFLOW_SERVICE_URL: workflow-service, VAULT_URL: password-vault,
-    COMMAND_RECORDER_URL: command-recorder, VIDEO_RECORDER_GRPC_URL: video-recorder, AUDIT_URL: audit-service, AGENT_CONTROL_URL: agent-control}
+    COMMAND_RECORDER_URL: command-recorder, VIDEO_RECORDER_GRPC_URL: video-recorder, AUDIT_URL: audit-service, AGENT_CONTROL_URL: agent-control, HOST_TELEMETRY_URL: host-telemetry}
   reaches: [ssh-proxy, rdp-vnc-proxy, database-proxy, kubernetes-proxy]
   database: true
   secrets:

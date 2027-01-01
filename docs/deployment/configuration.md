@@ -247,7 +247,7 @@ L'autorité du cluster n'est pas ici : elle est dans chaque compte.
 
 ## Host Telemetry et le Security Agent (ADR-0251)
 
-Pour savoir qui entre sur un hôte sans passer par OpenBastion. **Éteint par défaut** : sans `HOST_TELEMETRY_URL`, la Gateway répond `501` sur `/hosts` et `/host-events`. Ni le chart, ni Docker Compose ne l'installent encore.
+Pour savoir qui entre sur un hôte sans passer par OpenBastion. **Éteint par défaut** : sans `HOST_TELEMETRY_URL`, la Gateway répond `501` sur `/hosts` et `/host-events`. Avec [Docker Compose](../../deploy/docker-compose/README.md#monitored-hosts-adr-0251) ou [Kubernetes](kubernetes.md#12-hôtes-surveillés), suivez leur guide : ils posent ce qui suit.
 
 1. Mettez d'abord à jour `authorization`, `audit-service`, `session-broker` et `api-gateway`.
 2. Émettez le certificat `host-telemetry` : `openbastion-pki all` le fait avec les autres.
@@ -267,7 +267,7 @@ Pour savoir qui entre sur un hôte sans passer par OpenBastion. **Éteint par d�
 | `AUTHORIZATION_URL`, `AUDIT_URL` | leurs sockets | Services appelés. Sans l'Audit Service, rien n'est lu ni administré, mais les agents sont reçus. |
 | `PORT` | aucun | Port interne, 8095 d'habitude, à ne jamais publier. |
 
-`INTERNAL_TLS=disabled` l'empêche de démarrer. Plusieurs instances partagent une base, sans réglage. Comptez 441 octets par événement dans PostgreSQL, index compris.
+`INTERNAL_TLS=disabled` l'empêche de démarrer. Plusieurs instances partagent une base, sans réglage. Comptez 400 à 450 octets par événement dans PostgreSQL, index compris : un hôte de 1 000 connexions par jour prend 13 Mo pour 30 jours. Une instance a reçu 99 000 événements par seconde en paquets pleins et 2 300 envoyés un par un, avec sa base sur la même machine à 4 cœurs : ce n'est pas elle qui limite. La limite est celle de chaque hôte, 10 par seconde après 20 000 d'avance.
 
 **Si vous remplacez l'autorité de l'installation**, donnez la nouvelle à chaque agent avant de retirer l'ancienne, dans `authority` de `/etc/openbastion-security-agent/agent.json`, puis redémarrez-le.
 

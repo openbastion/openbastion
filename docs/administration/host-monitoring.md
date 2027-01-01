@@ -2,7 +2,7 @@
 
 OpenBastion enregistre ce qui passe par lui. Le **Security Agent**, installé sur un hôte Linux, dit aussi ce qui s'y passe **sans lui** : les connexions SSH, les commandes `sudo`, et ce qui change dans les comptes, les clés SSH autorisées et les fichiers qui décident des accès (ADR-0251). Il ne fait que lire : il n'exécute rien, ne bloque rien, et n'ouvre aucun port.
 
-**Aujourd'hui** : hôtes Linux avec systemd. Le chart Helm, Docker Compose et le paquet viendront ensuite.
+**Aujourd'hui** : hôtes Linux avec systemd, en amd64 et arm64.
 
 Tout se fait dans l'Admin UI, **Infrastructure › Hôtes surveillés** et **Activité des hôtes**, ou par l'API, comme ci-dessous.
 
@@ -11,7 +11,7 @@ Tout se fait dans l'Admin UI, **Infrastructure › Hôtes surveillés** et **Act
 - **Qui est root sur l'hôte peut mentir ou arrêter l'agent.** L'arrêt se voit en 5 minutes ; le mensonge, non. Une absence d'événement ne prouve rien.
 - **Ce sont des données personnelles** : qui s'est connecté, d'où, à quelle heure. Informer les personnes concernées, et consulter qui doit l'être, vous revient. Elles sont effacées après 30 jours ([réglable](../deployment/configuration.md#host-telemetry-et-le-security-agent-adr-0251)).
 
-Il faut d'abord [Host Telemetry](../deployment/configuration.md#host-telemetry-et-le-security-agent-adr-0251), et une sortie de l'hôte vers son adresse et son port.
+Il faut d'abord Host Telemetry, [sur Kubernetes](../deployment/kubernetes.md#12-hôtes-surveillés), [avec Docker Compose](../../deploy/docker-compose/README.md#monitored-hosts-adr-0251) ou [à la main](../deployment/configuration.md#host-telemetry-et-le-security-agent-adr-0251), et une sortie de l'hôte vers son adresse et son port.
 
 ## 1. Donner les droits
 
@@ -35,25 +35,22 @@ BASTION=https://bastion.example.com/api/v1   # et TOKEN, votre jeton
 - `addresses` : l'hôte tel que vos comptes le nomment, sans port. **C'est ce qui relie une connexion à sa session** : un nom oublié, et la session de ce compte passera pour une connexion hors du bastion.
 - `site` : seulement si ses comptes ont un [site isolé](remote-sites.md).
 
+Un administrateur déclare 10 hôtes d'un coup, puis un toutes les 10 secondes ([réglable](../deployment/configuration.md) : `VAULT_ACCOUNT_ACTION_BURST`).
+
 Par l'écran, collez à l'étape 3 le texte qu'il montre, au lieu de ce fichier.
 
 `enrolement.json` contient un jeton : il sert **une fois**, pendant **10 minutes**. Trop tard ? `POST /hosts/web-1/enrollment` en donne un autre.
 
 ## 3. Installer l'agent sur l'hôte
 
-Il n'y a pas encore de paquet. Depuis le dépôt :
+Rien n'est encore publié : `make agent-packages` construit les archives et leurs empreintes dans `dist/agent`. Copiez celle de l'hôte, `SHA256SUMS` et `enrolement.json` sur l'hôte, puis :
 
 ```sh
-cp -r agent/openbastion-security-agent/packaging/linux security-agent
-CGO_ENABLED=0 go build -o security-agent/ ./agent/openbastion-security-agent/cmd/openbastion-security-agent
-```
-
-Copiez `security-agent/` et `enrolement.json` sur l'hôte, puis :
-
-```sh
-sudo security-agent/install.sh
-sudo -u openbastion-security-agent openbastion-security-agent enroll < enrolement.json
-rm enrolement.json
+grep openbastion-security-agent_linux_amd64 SHA256SUMS | sha256sum -c -
+tar xzf openbastion-security-agent_linux_amd64.tar.gz && cd openbastion-security-agent_linux_amd64
+sudo ./install.sh
+sudo -u openbastion-security-agent openbastion-security-agent enroll < ../enrolement.json
+rm ../enrolement.json
 sudo systemctl start openbastion-security-agent
 ```
 
@@ -66,7 +63,7 @@ La clé de l'agent est créée sur l'hôte et n'en sort pas. Il a un compte à l
 Ajouter une ligne à `authorized_keys` est le moyen le plus simple de contourner un bastion. L'agent ne peut pas lire ces fichiers. Un assistant séparé le peut, **éteint par défaut** :
 
 ```sh
-sudo security-agent/install.sh --watch-keys
+sudo ./install.sh --watch-keys
 ```
 
 **Ce que vous acceptez** : toutes les minutes, un programme lit les fichiers de clés de chaque compte avec le droit de lire tout l'hôte. Il n'a pas de réseau, ne prend aucune entrée, et n'écrit que l'empreinte des clés. `--no-watch-keys` l'arrête et le retire.

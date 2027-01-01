@@ -117,7 +117,7 @@ Un lien lointain avec pertes, des coupures et un répartiteur de charge sont mes
 
 ## Le Security Agent et Host Telemetry (ADR-0251)
 
-**Livré** : les incréments (a), (b) et (c), sous Linux. **Mode d'emploi** : [`../administration/host-monitoring.md`](../administration/host-monitoring.md) · **Menaces** : [`../security/threat-model-security-agent.md`](../security/threat-model-security-agent.md)
+**Livré** : les incréments (a) à (d), sous Linux. **Mode d'emploi** : [`../administration/host-monitoring.md`](../administration/host-monitoring.md) · **Menaces** : [`../security/threat-model-security-agent.md`](../security/threat-model-security-agent.md)
 
 ```mermaid
 flowchart LR

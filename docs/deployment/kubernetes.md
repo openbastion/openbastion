@@ -266,7 +266,40 @@ Pour des cibles que le cluster ne joint pas (ADR-0250). Un agent installé dans 
 | Mise à jour d'`agent-control` | **Continuent** pendant `proxies.drainSeconds` (10 sur 10, 30 s d'essai) | Trou le plus long : 3 s, sans refus |
 | Un nœud perdu, autre que celui de l'Audit Service | Celles qui passent par lui sont perdues (4 sur 10 restent) | S'ouvrent de nouveau après 57 s. **Une session confiée au proxy SSH de ce nœud reste refusée** jusqu'à ce qu'il soit marqué (§8), site isolé ou non ; ensuite, 15 de suite s'ouvrent en 42 s |
 
-## 12. Limites
+## 12. Hôtes surveillés
+
+Pour savoir qui entre sur vos serveurs sans passer par OpenBastion (ADR-0251). Un Security Agent installé sur chacun le dit à **Host Telemetry**.
+
+1. **Une base de plus** : rôle et base `host_telemetry`, comme pour les autres services.
+2. **Un certificat et un secret de plus** : `openbastion-host-telemetry-tls` au nom de `host-telemetry`, sauf avec cert-manager, et `openbastion-host-telemetry` avec `DATABASE_URL`.
+3. Dans vos valeurs :
+
+   ```yaml
+   monitoredHosts:
+     enabled: true
+     publicEndpoint: hosts.example.com:443      # ce que les agents appellent ; changé, chacun est à réenrôler
+     bastionAddresses: [10.0.0.0/24]            # d'où OpenBastion arrive sur vos cibles : souvent les nœuds
+     service: {type: LoadBalancer, port: 443}
+   networkPolicies:
+     hostClients: [{ipBlock: {cidr: 10.0.0.0/8}}]   # les adresses de ces hôtes
+   ```
+4. `helm upgrade`, faites pointer le nom vers le service `host-telemetry-public`, puis suivez [le guide des hôtes](../administration/host-monitoring.md).
+
+**Sans `bastionAddresses`, toute session sans certificat éphémère alerte à tort** : `helm` le rappelle à l'installation. Le répartiteur ne doit pas terminer le TLS.
+
+**Avec Traefik**, sur le port 443 qu'il a déjà, ajoutez `deploy/helm/examples/traefik-hosts-values.yaml` à vos valeurs et appliquez `traefik-hosts.yaml`, éprouvés tels quels en CI.
+
+**Une panne de Host Telemetry ne touche aucune session, et ne perd rien** : les agents gardent ce qui n'est pas reçu et le renvoient. Mesuré le 1ᵉʳ janvier 2027 sur un k3s à trois nœuds, tous sur une même machine à 4 cœurs, deux instances, vingt hôtes qui envoient cinq connexions par seconde. Un passage : des ordres de grandeur. Les 4 931 connexions envoyées pendant ces pannes sont là, une fois chacune. Rejoué en CI.
+
+| Panne | Plus long silence d'un hôte |
+|---|---|
+| Une instance s'arrête net | 2,2 s |
+| Plus aucune instance pendant 12 s | 19 s. 25 sessions de suite s'ouvrent pendant ce temps ; la lecture répond `502` |
+| Mise à jour | 1,2 s |
+| PostgreSQL arrêté net, relancé 10 s après | 14 s |
+| Un nœud perdu | 2,2 s, avec un répartiteur qui essaie le nœud suivant au bout d'une seconde. Comptez le délai du vôtre |
+
+## 13. Limites
 
 - **L'Audit Service est un point unique** : pendant son absence, aucune session ne s'ouvre. Une commande de shell, une requête de base ou un transfert de fichiers attend 30 secondes, puis sa session est coupée.
 - **Un nœud perdu peut couper une session d'un autre nœud.** Si une commande y est validée avant que le cluster ait retiré le nœud perdu, et que le Command Recorder joint était dessus, la commande n'est pas exécutée et la session est coupée. Une session laissée au repos continue.

@@ -208,6 +208,9 @@ func TestHelmChart_RefusesWhatIsMissingAndSaysWhich(t *testing.T) {
 		{"an address that is none", "publicEndpoint", append(full, "--set", "remoteSites.publicEndpoint=https://agents.test")},
 		{"nobody may reach Agent Control", "networkPolicies.agentClients is required", append(full, "--set", "networkPolicies.agentClients=null")},
 		{"its drain from the settings", "the chart sets it itself", append(full, "--set", "services.agent-control.settings.PROXY_DRAIN_SECONDS=0")},
+		{"the address of the hosts' agents is not said", "monitoredHosts.publicEndpoint is required", append(full, "--set", "monitoredHosts.publicEndpoint=")},
+		{"nobody may reach Host Telemetry", "networkPolicies.hostClients is required", append(full, "--set", "networkPolicies.hostClients=null")},
+		{"an address of OpenBastion that is none", "bastionAddresses", append(full, "--set", "monitoredHosts.bastionAddresses={nodes.example.com}")},
 		{"no namespace to read", "targetDiscovery.namespaces is required", append(full, "--set", "targetDiscovery.namespaces=null")},
 		{"every namespace", "namespaces/0", append(full, "--set", "targetDiscovery.namespaces={*}")},
 		{"targets declared beside OpenBastion", "own namespace declares nothing", append(full, "--set", "targetDiscovery.namespaces={shop}", "--namespace", "shop")},
@@ -239,10 +242,6 @@ func TestHelmChart_RefusesWhatIsMissingAndSaysWhich(t *testing.T) {
 	}
 }
 
-// notYetInstalled is the one service neither the chart nor the Compose file starts: increment (d) of
-// ADR-0251 does. The tests that leave it out fail once either knows it, so that this goes away with it.
-const notYetInstalled = "host-telemetry"
-
 // The chart's table is a second list of who calls whom: this is what keeps it from being an older one.
 func TestHelmChart_OpensTheFlowsOfTheCallersTablesAndNoOther(t *testing.T) {
 	root := repoRoot(t)
@@ -268,13 +267,7 @@ func TestHelmChart_OpensTheFlowsOfTheCallersTablesAndNoOther(t *testing.T) {
 	identities := mtlsConstants(t, root)
 	for _, path := range files {
 		service := filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(path))))
-		if service == notYetInstalled {
-			if policies["openbastion-"+service] != nil {
-				t.Errorf("the chart knows %s: compare it as the others", service)
-			}
-			continue
-		}
-		want := slices.DeleteFunc(callersOf(t, path, identities), func(caller string) bool { return caller == notYetInstalled })
+		want := callersOf(t, path, identities)
 		slices.Sort(want)
 		for _, caller := range want {
 			out[caller] = append(out[caller], service)
@@ -355,11 +348,14 @@ func TestHelmChart_OpensTheFlowsOfTheCallersTablesAndNoOther(t *testing.T) {
 	if got, want := outside["agent-control"], "[map[ipBlock:map[cidr:198.51.100.0/24]]] [map[port:8443]]"; got != want {
 		t.Errorf("the sites reach %s, want %s", got, want)
 	}
-	if got := slices.Sorted(maps.Keys(outside)); !slices.Equal(got, []string{"agent-control", "api-gateway", "database-proxy", "ssh-proxy"}) {
+	if got, want := outside["host-telemetry"], "[map[ipBlock:map[cidr:198.51.100.128/25]]] [map[port:8444]]"; got != want {
+		t.Errorf("the hosts reach Host Telemetry by %s, want %s", got, want)
+	}
+	if got := slices.Sorted(maps.Keys(outside)); !slices.Equal(got, []string{"agent-control", "api-gateway", "database-proxy", "host-telemetry", "ssh-proxy"}) {
 		t.Errorf("the outside reaches %v", got)
 	}
-	if len(policies) != 17 { // 15 services, the CLI, the default
-		t.Errorf("%d network policies, want 17", len(policies))
+	if len(policies) != 18 { // 16 services, the CLI, the default
+		t.Errorf("%d network policies, want 18", len(policies))
 	}
 	for service, w := range workloads(objects) { // and each address it is given is one it may call
 		for variable, value := range environment(w) {
@@ -490,8 +486,8 @@ func TestHelmChart_TargetDiscoveryMayListTheDeclarationsOfItsNamespacesOnly(t *t
 func TestHelmChart_TheInstancesAndTheAddressesOfEachService(t *testing.T) {
 	objects := mustRender(t, fullValues(t)...)
 	all := workloads(objects)
-	if len(all) != 15 {
-		t.Fatalf("%d services, want 15", len(all))
+	if len(all) != 16 {
+		t.Fatalf("%d services, want 16", len(all))
 	}
 	for service, w := range all {
 		replicas := w.at("spec", "replicas").(int)
@@ -549,8 +545,8 @@ func TestHelmChart_TheInstancesAndTheAddressesOfEachService(t *testing.T) {
 			}
 			continue
 		}
-		if component == "agent-control" { // but for the agents, which join every instance by one address (ADR-0250)
-			if name != "agent-control-public" || index != "" || s.str("spec", "externalTrafficPolicy") != "Local" || s.str("spec", "ports", 0, "targetPort") != "agents" {
+		if component == "agent-control" || component == "host-telemetry" { // but for the agents, which join every instance by one address (ADR-0250, ADR-0251)
+			if name != component+"-public" || index != "" || s.str("spec", "externalTrafficPolicy") != "Local" || s.str("spec", "ports", 0, "targetPort") != "agents" {
 				t.Errorf("%s: %v", name, s["spec"])
 			}
 			continue
@@ -566,15 +562,20 @@ func TestHelmChart_TheInstancesAndTheAddressesOfEachService(t *testing.T) {
 	if e := environment(all["agent-control"]); e["AGENT_PUBLIC_ENDPOINT"] != "agents.bastion.test:443" || e["AGENT_CONTROL_INSTANCE"] != "$(POD_NAME)" {
 		t.Errorf("Agent Control: %v", e)
 	}
-	// Without the sites, nobody is told of a service that is not there, and nothing is opened to it.
-	without := mustRender(t, append(fullValues(t), "--set", "remoteSites.enabled=false")...)
-	for service, w := range workloads(without) {
-		if e, ok := environment(w)["AGENT_CONTROL_URL"]; ok || service == "agent-control" {
-			t.Errorf("%s: AGENT_CONTROL_URL=%s without remoteSites", service, e)
-		}
+	if e := environment(all["host-telemetry"]); e["HOST_AGENT_PUBLIC_ENDPOINT"] != "hosts.bastion.test:443" || e["HOST_AGENT_LISTEN"] != ":8444" || e["HOST_TELEMETRY_BASTION_ADDRESSES"] != "10.0.0.0/24,lyon=10.60.0.5" {
+		t.Errorf("Host Telemetry: %v", e)
 	}
-	if without["NetworkPolicy"]["openbastion-agent-control"] != nil {
-		t.Error("a policy for a service that is not there")
+	// Each of the two off, nobody is told of a service that is not there, and nothing is opened to it.
+	for family, off := range map[string][2]string{"remoteSites": {"agent-control", "AGENT_CONTROL_URL"}, "monitoredHosts": {"host-telemetry", "HOST_TELEMETRY_URL"}} {
+		without := mustRender(t, append(fullValues(t), "--set", family+".enabled=false")...)
+		for service, w := range workloads(without) {
+			if e, ok := environment(w)[off[1]]; ok || service == off[0] {
+				t.Errorf("%s: %s=%s without %s", service, off[1], e, family)
+			}
+		}
+		if without["NetworkPolicy"]["openbastion-"+off[0]] != nil {
+			t.Errorf("a policy for %s, which is not there", off[0])
+		}
 	}
 	if e := environment(all["ssh-proxy"])["SSH_PUBLIC_ENDPOINT"]; e != "ssh-$(POD_INDEX).bastion.test:2222" {
 		t.Errorf("SSH_PUBLIC_ENDPOINT=%s", e)
@@ -589,8 +590,8 @@ func TestHelmChart_TheInstancesAndTheAddressesOfEachService(t *testing.T) {
 		t.Errorf("the Gateway's own TLS and its proxies: %v", gateway)
 	}
 	certificates := objects["Certificate"]
-	if len(certificates) != 16 { // 15 services and the CLI
-		t.Errorf("%d certificates, want 16", len(certificates))
+	if len(certificates) != 17 { // 16 services and the CLI
+		t.Errorf("%d certificates, want 17", len(certificates))
 	}
 	for name, c := range certificates {
 		service := strings.TrimPrefix(name, "openbastion-")
@@ -642,10 +643,8 @@ func TestHelmChart_EveryVariableIsReadByItsService(t *testing.T) {
 	seen := 0
 	for _, dir := range directories {
 		service := filepath.Base(filepath.Dir(dir))
-		if (all[service] == nil) != (service == notYetInstalled) {
-			t.Errorf("%s: in the chart %t", service, all[service] != nil)
-		}
 		if all[service] == nil {
+			t.Errorf("%s is not in the chart", service)
 			continue
 		}
 		seen++
@@ -667,7 +666,7 @@ func TestHelmChart_EveryVariableIsReadByItsService(t *testing.T) {
 			t.Errorf("%s: nothing reads %s", service, name)
 		}
 	}
-	if seen != len(all) || seen != 15 {
+	if seen != len(all) || seen != 16 {
 		t.Errorf("%d services checked, the chart has %d", seen, len(all))
 	}
 }
