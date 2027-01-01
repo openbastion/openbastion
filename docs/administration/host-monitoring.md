@@ -2,7 +2,9 @@
 
 OpenBastion enregistre ce qui passe par lui. Le **Security Agent**, installé sur un hôte Linux, dit aussi ce qui s'y passe **sans lui** : les connexions SSH et les commandes `sudo` (ADR-0251). Il ne fait que lire : il n'exécute rien, ne bloque rien, et n'ouvre aucun port.
 
-**Aujourd'hui** : hôtes Linux avec systemd, et tout par l'API. Le rapprochement avec les sessions, l'alerte « hors du bastion », les écrans, le chart Helm, Docker Compose et le paquet viendront ensuite.
+**Aujourd'hui** : hôtes Linux avec systemd. Le chart Helm, Docker Compose et le paquet viendront ensuite.
+
+Tout se fait dans l'Admin UI, **Infrastructure › Hôtes surveillés** et **Activité des hôtes**, ou par l'API, comme ci-dessous.
 
 **À savoir avant de l'installer**
 
@@ -30,8 +32,10 @@ BASTION=https://bastion.example.com/api/v1   # et TOKEN, votre jeton
 ```
 
 - `name` : 1 à 63 lettres minuscules, chiffres ou tirets.
-- `addresses` : l'hôte tel que vos comptes le nomment, sans port. Elles serviront à le relier à ses sessions.
+- `addresses` : l'hôte tel que vos comptes le nomment, sans port. **C'est ce qui relie une connexion à sa session** : un nom oublié, et la session de ce compte passera pour une connexion hors du bastion.
 - `site` : seulement si ses comptes ont un [site isolé](remote-sites.md).
+
+Par l'écran, collez à l'étape 3 le texte qu'il montre, au lieu de ce fichier.
 
 `enrolement.json` contient un jeton : il sert **une fois**, pendant **10 minutes**. Trop tard ? `POST /hosts/web-1/enrollment` en donne un autre.
 
@@ -65,11 +69,37 @@ Relancer `install.sh` met à jour et garde l'enrôlement. `--uninstall` retire l
 curl -sS "$BASTION/host-events?host=web-1&kind=ssh.login" -H "Authorization: Bearer $TOKEN"
 ```
 
-Filtres : `from`, `to` (24 heures par défaut), `host`, `kind`, `account`, `address`, `limit`, `cursor`.
+Filtres : `from`, `to` (24 heures par défaut), `host`, `kind`, `account`, `address`, `origin`, `limit`, `cursor`. À l'écran, les événements ne se relisent pas seuls : chaque lecture est écrite à l'audit, à votre nom.
+
+### Qui n'est pas passé par OpenBastion ?
+
+`origin` répond pour chaque connexion SSH réussie :
+
+| `origin` | À l'écran | Ce que cela dit |
+|---|---|---|
+| `session` | Session | Un certificat éphémère porte ce numéro, et OpenBastion le confirme : même hôte, même compte, session ouverte à cette heure |
+| `bastion` | Par OpenBastion | Pas de numéro, mais l'adresse est l'une de celles d'OpenBastion. **Une autre machine qui partage cette adresse passe pour lui** |
+| `outside` | Hors d'OpenBastion | Tout le reste. Un numéro non reconnu y est aussi, avec la raison dans `claimRefused` |
+| `pending` | En attente | Un numéro qu'OpenBastion n'a pas encore pu vérifier. L'état se règle seul |
+
+**Indiquez d'abord d'où OpenBastion se connecte**, dans [`HOST_TELEMETRY_BASTION_ADDRESSES`](../deployment/configuration.md#host-telemetry-et-le-security-agent-adr-0251). Sans cela, une session à mot de passe ou à clé stockée est dite hors du bastion, à tort. Un compte à [certificat éphémère](privileged-accounts.md) n'en a pas besoin : c'est le lien le plus sûr.
+
+Une connexion `outside` déclenche l'alerte `host.login_outside_bastion` : aussitôt, puis au plus toutes les 10 minutes par hôte, avec le nombre. Vous êtes prévenu après coup : seul le pare-feu de la cible l'empêche.
+
+| `claimRefused` | Cause honnête possible |
+|---|---|
+| `unknown_session` | Aucune : quelqu'un a mis ce numéro dans un certificat, ou votre hôte sert deux installations |
+| `not_open` | L'horloge de l'hôte a plus de 2 minutes d'écart |
+| `account_gone` | Le compte a été supprimé depuis |
+| `other_host` | Une adresse manque à l'hôte, ou son site n'est pas celui du compte |
+| `other_account` | Aucune |
+
+### Ce que dit chaque événement
+
 
 | `kind` | Ce que cela dit |
 |---|---|
-| `ssh.login` | Une connexion réussie : compte, méthode, adresse, empreinte de la clé. `claimedSession` est le numéro que porte un certificat éphémère ; **rien ne le vérifie encore** |
+| `ssh.login` | Une connexion réussie : compte, méthode, adresse, empreinte de la clé. `origin` dit d'où elle vient, ci-dessus |
 | `ssh.login_failed` | Les échecs d'une minute, pour un compte et une adresse, avec leur nombre. Sans `account`, ce nom n'existe pas sur l'hôte : il n'est pas envoyé, parce que c'est parfois un mot de passe |
 | `sudo.command` | Qui, avec les droits de qui, quel programme, accepté ou refusé. **Jamais les arguments** |
 | `collection.started` | L'agent démarre |
@@ -98,7 +128,7 @@ L'agent est refusé à son prochain envoi. **Ce qu'il a déjà dit reste jusqu'�
 |---|---|
 | `host.declared`, `host.token_issued`, `host.enrolled`, `host.revoked` | **Avant** l'effet ; sans audit, rien n'est fait |
 | `host.telemetry_read` | **Avant** la réponse : qui a lu, et avec quels filtres |
-| `host.agent_silent`, `host.agent_back`, `host.agent_conflict`, `host.collection_lost` | Ce sont des [alertes](notifications.md#alertes-audit-service) |
+| `host.login_outside_bastion`, `host.agent_silent`, `host.agent_back`, `host.agent_conflict`, `host.collection_lost` | Ce sont des [alertes](notifications.md#alertes-audit-service) |
 
 Les événements eux-mêmes ne sont pas dans la chaîne d'audit : ils ne prouvent rien.
 

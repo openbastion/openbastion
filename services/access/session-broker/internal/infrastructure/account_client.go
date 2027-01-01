@@ -43,6 +43,9 @@ func (c *AccountLookupHTTPClient) GetAccount(ctx context.Context, accountID stri
 		return "", "", "", err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return "", "", "", domain.ErrAccountNotFound
+	}
 	if resp.StatusCode != http.StatusOK {
 		return "", "", "", fmt.Errorf("get-account: status %d", resp.StatusCode)
 	}

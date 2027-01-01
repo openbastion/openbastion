@@ -29,6 +29,7 @@ var alertEmitters = map[string]string{
 	"host.agent_back":                  "host-telemetry", // ADR-0251
 	"host.agent_conflict":              "host-telemetry", // ADR-0251
 	"host.collection_lost":             "host-telemetry", // ADR-0251
+	"host.login_outside_bastion":       "host-telemetry", // ADR-0251
 	ActionExportFailing:                selfEmitter,      // ADR-0227
 	ActionChainUnverified:              selfEmitter,      // ADR-0248
 }

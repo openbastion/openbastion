@@ -12,6 +12,8 @@ import { useAppTranslation } from "../../shared/i18n";
 import { useCapabilities } from "../../shared/capabilities";
 import { useRoutedView } from "../../shared/useRoutedView";
 import { SitesPanel } from "./SitesPanel";
+import { HostsPanel } from "./HostsPanel";
+import { HostEventsPanel } from "./HostEventsPanel";
 import { clusterHealthClass, clusterHealthHeadClass, clusterHealthLatencyClass, clusterHealthRowClass, clusterHealthTrackClass, infrastructureConnectorsClass, infrastructureMetricsClass, infrastructurePanelsClass, infrastructureTableClass, infrastructureTableEmptyClass, topologyBranchClass, topologyFlowClass, topologyLinkClass, topologyNodeBastionClass, topologyNodeClass, topologyNodeTargetClass, topologyTargetsClass } from "./infrastructure-classes";
 import { referenceCardInsetHeadAndFootClass, referenceInlineNoteClass, referenceLinkButtonClass, referenceMetricsClass, referenceSelectClass, referenceSelectUnavailableClass, referenceTableClass, referenceTableNarrowClass, referenceTableWrapClass, referenceTabsClass } from "../../shared/ui/reference-classes";
 
@@ -19,8 +21,9 @@ import { referenceCardInsetHeadAndFootClass, referenceInlineNoteClass, reference
 // system of this deployment the public API describes: the resource count and the topology's
 // target side come from GET /vault/accounts. Connectors, cluster health and availability have no
 // public route today, so their cards keep the reference's shape and name what is missing instead
-// of showing plausible figures. The remote sites (ADR-0250) have their own tab and their own routes.
-export type InfrastructureView = "overview" | "sites";
+// of showing plausible figures. The remote sites (ADR-0250) and the monitored
+// hosts (ADR-0251) have their own tabs and their own routes.
+export type InfrastructureView = "overview" | "sites" | "hosts" | "hostEvents";
 
 export function Infrastructure({ onNavigate, view: routedView, onViewChange }: { onNavigate?: (tab: "accounts") => void; view?: InfrastructureView; onViewChange?: (view: InfrastructureView) => void } = {}) {
   const { t } = useAppTranslation();
@@ -60,8 +63,12 @@ export function Infrastructure({ onNavigate, view: routedView, onViewChange }: {
       <TabsList aria-label={t("infrastructure.tabsAria")}>
         <TabsTrigger value="overview">{t("infrastructure.tabs.overview")}</TabsTrigger>
         {visible("sites.read") ? <TabsTrigger value="sites">{t("infrastructure.tabs.sites")}</TabsTrigger> : null}
+        {visible("hosts.read") ? <TabsTrigger value="hosts">{t("infrastructure.tabs.hosts")}</TabsTrigger> : null}
+        {visible("hosts.telemetry") ? <TabsTrigger value="hostEvents">{t("infrastructure.tabs.hostEvents")}</TabsTrigger> : null}
       </TabsList>
       <TabsContent value="sites"><SitesPanel /></TabsContent>
+      <TabsContent value="hosts"><HostsPanel /></TabsContent>
+      <TabsContent value="hostEvents"><HostEventsPanel /></TabsContent>
       <TabsContent value="overview">
       <Notice
         error={error instanceof ApiError ? `${error.status} — ${error.message}` : error ? String((error as Error)?.message ?? error) : undefined}

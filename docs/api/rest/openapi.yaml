@@ -5085,6 +5085,7 @@ paths:
         - { name: kind, in: query, schema: { $ref: "#/components/schemas/HostEventKind" } }
         - { name: account, in: query, schema: { type: string }, description: "Le compte sur l'hôte, exactement" }
         - { name: address, in: query, schema: { type: string }, description: "L'adresse d'où vient la connexion, exactement" }
+        - { name: origin, in: query, schema: { $ref: "#/components/schemas/HostLoginOrigin" } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
         - { name: cursor, in: query, schema: { type: string }, description: "`nextCursor` de la page précédente" }
       responses:
@@ -7812,6 +7813,15 @@ components:
       type: string
       enum: [ssh.login, ssh.login_failed, sudo.command, collection.started, collection.lost, collection.unparsed, collection.unverified]
 
+    HostLoginOrigin:
+      type: string
+      enum: [session, bastion, outside, pending]
+      description: >-
+        D'où vient une connexion SSH réussie ; absent des autres événements et de ceux reçus avant ce champ. `session` : le
+        Session Broker reconnaît la session ; `bastion` : aucun numéro, mais l'adresse est l'une de celles d'OpenBastion
+        (HOST_TELEMETRY_BASTION_ADDRESSES) ; `outside` : tout le reste, y compris un numéro non reconnu ; `pending` : le
+        Broker n'a pas encore répondu.
+
     HostEvent:
       type: object
       description: Les champs présents dépendent de `kind`. Jamais une ligne du journal, ni les arguments d'une commande.
@@ -7829,7 +7839,14 @@ components:
         address: { type: string }
         port: { type: integer }
         key: { type: string, description: "Empreinte de la clé présentée" }
-        claimedSession: { type: string, description: "Le numéro de session que porte un certificat éphémère. Non vérifié pour l'instant" }
+        claimedSession: { type: string, description: "Le numéro de session que dit porter un certificat éphémère. Il n'est vrai que si `origin` vaut `session`" }
+        origin: { $ref: "#/components/schemas/HostLoginOrigin" }
+        claimRefused:
+          type: string
+          enum: [unknown_session, not_open, account_gone, other_host, other_account]
+          description: >-
+            Pourquoi le Session Broker n'a pas reconnu `claimedSession` : elle n'existe pas ; elle n'était pas ouverte à cette
+            heure, à 2 minutes près ; son compte n'existe plus ; elle visait un autre hôte ; un autre compte.
         program: { type: string, description: "Le chemin du programme, sans ses arguments ; sshd ou sudo pour les lignes comptées" }
         refused: { type: boolean }
         reason: { type: string, enum: [journal_erased, position_lost, centre_went_back, journal_rate_limit] }

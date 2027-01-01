@@ -117,7 +117,7 @@ Un lien lointain avec pertes, des coupures et un répartiteur de charge sont mes
 
 ## Le Security Agent et Host Telemetry (ADR-0251)
 
-**Livré** : l'incrément (a), sous Linux. **Mode d'emploi** : [`../administration/host-monitoring.md`](../administration/host-monitoring.md) · **Menaces** : [`../security/threat-model-security-agent.md`](../security/threat-model-security-agent.md)
+**Livré** : les incréments (a) et (b), sous Linux. **Mode d'emploi** : [`../administration/host-monitoring.md`](../administration/host-monitoring.md) · **Menaces** : [`../security/threat-model-security-agent.md`](../security/threat-model-security-agent.md)
 
 ```mermaid
 flowchart LR
@@ -127,6 +127,7 @@ flowchart LR
   HT --> DB[(sa base)]
   HT -->|droits| AZ[Authorization]
   HT -->|host.* seulement| AU[Audit Service]
+  HT -->|cette connexion est-elle une session ?| SB[Session Broker]
 ```
 
 Rien n'est partagé avec l'autre agent, sauf des bibliothèques. Aucun service du chemin d'une session n'appelle Host Telemetry : arrêté, les sessions continuent.
@@ -135,6 +136,7 @@ Rien n'est partagé avec l'autre agent, sauf des bibliothèques. Aucun service d
 |---|---|
 | Qui croit-on ? | Une ligne vaut ce que journald dit de son émetteur, pas ce qu'elle raconte. `sshd` : sous le compte 0. `sudo` : par son programme, et le nom qu'il écrit doit être celui du compte qui l'a lancé |
 | Et si `sudo` est déjà parti ? | Il se termine aussitôt qu'il a refusé : journald n'a plus son chemin, mais encore son nom et ses capacités, qui suffisent. Sur un hôte très chargé, même cela peut manquer : la ligne est comptée, pas crue |
+| Est-ce passé par OpenBastion ? | Le numéro qu'écrit `sshd` est celui du certificat éphémère : le Session Broker confirme l'hôte, le compte et l'heure. Sans numéro, seule l'adresse parle. Le reste est hors du bastion, et alerte |
 | Où est la file d'attente ? | C'est le journal du système. L'agent ne garde que sa place, avancée après l'accusé. Arrêté n'importe où, il ne perd ni ne répète rien |
 | Et si le journal a effacé la suite ? | La première entrée relue n'est pas celle attendue : `collection.lost` |
 | Comment le centre voit-il un clone ? | Les événements sont numérotés, et le dernier lot est connu par son empreinte |

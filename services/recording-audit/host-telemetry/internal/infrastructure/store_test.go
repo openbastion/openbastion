@@ -16,7 +16,10 @@ import (
 	"github.com/openbastion/openbastion/services/recording-audit/host-telemetry/internal/domain"
 )
 
-func TestMemoryStore(t *testing.T) { exercise(t, NewMemoryStore()) }
+func TestMemoryStore(t *testing.T) {
+	exercise(t, NewMemoryStore())
+	exerciseOrigins(t, NewMemoryStore())
+}
 
 func openTest(t *testing.T) *PostgresStore {
 	t.Helper()
@@ -35,6 +38,7 @@ func openTest(t *testing.T) *PostgresStore {
 func TestPostgresStore(t *testing.T) {
 	openTest(t) // the migrations apply once
 	exercise(t, openTest(t))
+	exerciseOrigins(t, openTest(t))
 }
 
 func check(t *testing.T, what string, got, want error) {
@@ -58,6 +62,8 @@ func login(at time.Time, account string) hostevents.Event {
 	return hostevents.Event{Kind: hostevents.KindLogin, At: at, Account: account, Method: "password", Address: "192.0.2.7", Port: 4022}
 }
 
+func bastion(hostevents.Event) string { return domain.OriginBastion }
+
 // alerts tells all that waits, and gives what is said of h.
 func alerts(t *testing.T, s domain.Store, h domain.Host) (out []string) {
 	t.Helper()
@@ -67,7 +73,7 @@ func alerts(t *testing.T, s domain.Store, h domain.Host) (out []string) {
 				if a.Host != h.Name {
 					t.Errorf("an alert of %q", a.Host)
 				}
-				out = append(out, strings.TrimSpace(strings.TrimPrefix(a.Action, "host.")+" "+a.Details["reason"]))
+				out = append(out, strings.TrimSpace(strings.TrimPrefix(a.Action, "host.")+" "+a.Details["reason"]+" "+a.Details["count"]))
 			}
 			return nil
 		})
@@ -137,7 +143,7 @@ func exercise(t *testing.T, s domain.Store) {
 		{Kind: hostevents.KindLoginFailed, At: now.Add(-20 * time.Second), Until: now.Add(-10 * time.Second), Method: "password", Address: "2001:db8::1", Count: 12}}
 	take := func(what string, first int64, sha string, kept bool, events ...hostevents.Event) domain.Taken {
 		t.Helper()
-		taken, err := s.Take(ctx, a.ID, hostevents.Batch{First: first, Version: "v1", Arch: "amd64", Behind: 3, Events: events}, sha)
+		taken, err := s.Take(ctx, a.ID, hostevents.Batch{First: first, Version: "v1", Arch: "amd64", Behind: 3, Events: events}, sha, bastion)
 		if err != nil || taken.Kept != kept {
 			t.Fatalf("%s: %+v, %v", what, taken, err)
 		}
@@ -233,7 +239,7 @@ func exercise(t *testing.T, s domain.Store) {
 	won.Store(0)
 	for range 8 {
 		wg.Go(func() {
-			if taken, err := s.Take(ctx, a.ID, hostevents.Batch{First: 6, Events: all}, "s6"); err == nil && taken.Kept {
+			if taken, err := s.Take(ctx, a.ID, hostevents.Batch{First: 6, Events: all}, "s6", bastion); err == nil && taken.Kept {
 				won.Add(1)
 			}
 		})
@@ -250,7 +256,7 @@ func exercise(t *testing.T, s domain.Store) {
 	}
 	first, kept := int64(9), 0
 	for {
-		taken, err := s.Take(ctx, a.ID, hostevents.Batch{First: first, Events: flood}, fmt.Sprint("f", first))
+		taken, err := s.Take(ctx, a.ID, hostevents.Batch{First: first, Events: flood}, fmt.Sprint("f", first), bastion)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -273,7 +279,7 @@ func exercise(t *testing.T, s domain.Store) {
 	check(t, "revoke again", s.Revoke(ctx, a.ID, "u2"), domain.ErrNotFound)
 	_, err = s.HostByKey(ctx, a.KeySHA256)
 	check(t, "its key", err, domain.ErrNotFound)
-	_, err = s.Take(ctx, a.ID, hostevents.Batch{First: first}, "")
+	_, err = s.Take(ctx, a.ID, hostevents.Batch{First: first}, "", bastion)
 	check(t, "its batch", err, domain.ErrNotFound)
 	if len(search(domain.Filter{Kind: hostevents.KindSudo})) != 2 {
 		t.Fatal("what it said is gone")
@@ -321,5 +327,119 @@ func TestPostgresStore_KeepsTheEventsForTheirTerm(t *testing.T) {
 	}
 	if !slices.Equal(left, []string{"30"}) {
 		t.Fatalf("left: %v", left)
+	}
+}
+
+// Logins that claim a session wait for the Broker, and those from elsewhere are said together.
+func exerciseOrigins(t *testing.T, s domain.Store) {
+	ctx, run, now := t.Context(), fmt.Sprint(time.Now().UnixNano()), time.Now().UTC().Truncate(time.Microsecond)
+	check(t, "prepare", s.Prepare(ctx, 30), nil)
+	a, b := declared(t, s, "oa"+run), declared(t, s, "ob"+run)
+	claims := func(perHost int) (out []domain.Claim) {
+		t.Helper()
+		all, err := s.Claims(ctx, perHost)
+		check(t, "claims", err, nil)
+		for _, c := range all { // the database is shared
+			if c.HostID == a.ID || c.HostID == b.ID {
+				out = append(out, c)
+			}
+		}
+		return out
+	}
+	accounts := func(claims []domain.Claim) (out []string) {
+		for _, c := range claims {
+			out = append(out, c.Account)
+		}
+		return out
+	}
+	byAccount := func(e hostevents.Event) string { return strings.SplitN(e.Account, "-", 2)[0] }
+	send := func(h domain.Host, first int64, accounts ...string) {
+		t.Helper()
+		batch := hostevents.Batch{First: first}
+		for _, account := range accounts {
+			e := login(now, account)
+			if strings.HasPrefix(account, "pending") {
+				e.Session = "sess_" + account
+			}
+			batch.Events = append(batch.Events, e)
+		}
+		for range 2 { // sent again, it counts once
+			if taken, err := s.Take(ctx, h.ID, batch, "s"+fmt.Sprint(first), byAccount); err != nil || !taken.Kept {
+				t.Fatalf("%+v: %v", taken, err)
+			}
+		}
+	}
+	send(a, 1, "pending-1", "pending-2", "pending-3", "outside-1", "bastion-1", "outside-2")
+	send(b, 1, "pending-4")
+	if got := accounts(claims(2)); !slices.Equal(got, []string{"pending-1", "pending-2", "pending-4"}) {
+		t.Fatalf("one host makes the other wait: %v", got)
+	}
+	all := claims(10)
+	if c := all[0]; c.Session != "sess_pending-1" || !slices.Equal(c.Addresses, a.Addresses) || c.Site != a.Site || c.Address != "192.0.2.7" || c.Method != "password" || c.Port != 4022 || !c.At.Equal(now) {
+		t.Fatalf("%+v", c)
+	}
+	check(t, "postpone", s.Postpone(ctx, all[0]), nil)
+	if got := accounts(claims(2)); !slices.Equal(got, []string{"pending-2", "pending-3", "pending-4"}) {
+		t.Fatalf("one nobody can answer for comes first: %v", got)
+	}
+	if said := alerts(t, s, a); !slices.Equal(said, []string{"login_outside_bastion  2"}) {
+		t.Fatalf("%q", said)
+	}
+	var wg sync.WaitGroup
+	for range 4 { // several instances were told the same
+		wg.Go(func() { check(t, "settle", s.Settle(ctx, all[0], domain.OriginOutside, "unknown_session"), nil) })
+	}
+	wg.Wait()
+	check(t, "settle", s.Settle(ctx, all[1], domain.OriginSession, ""), nil)
+	check(t, "settle otherwise", s.Settle(ctx, all[1], domain.OriginOutside, "x"), nil)
+	for _, c := range claims(10) {
+		if c.HostID == b.ID {
+			check(t, "settle", s.Settle(ctx, c, domain.OriginOutside, "other_host"), nil)
+		}
+	}
+	send(a, 7, "outside-3", "outside-4")
+	if got := accounts(claims(10)); !slices.Equal(got, []string{"pending-3"}) {
+		t.Fatalf("%v", got)
+	}
+	// Ten minutes have not gone by: nothing for the first host, and the other has its own.
+	if said := alerts(t, s, a); len(said) != 0 {
+		t.Fatalf("%q", said)
+	}
+	for origin, want := range map[string][]string{"outside": {"outside-4", "outside-3", "outside-2", "outside-1", "pending-1"}, "session": {"pending-2"}, "pending": {"pending-3"}, "bastion": {"bastion-1"}} {
+		seen, err := s.Search(ctx, domain.Filter{From: now.Add(-time.Hour), To: now.Add(time.Hour), Host: a.Name, Origin: origin, Limit: 10})
+		check(t, "search", err, nil)
+		var got []string
+		for _, e := range seen {
+			got = append(got, e.Account)
+			if want := map[string]string{"pending-1": "unknown_session"}[e.Account]; e.Origin != origin || e.OriginReason != want {
+				t.Errorf("%+v", e)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %v", origin, got)
+		}
+	}
+	// They go by: the three are said together, once.
+	switch s := s.(type) {
+	case *PostgresStore:
+		if _, err := s.db.ExecContext(ctx, `UPDATE host_alerts SET told_at = told_at - interval '599 seconds' WHERE host_id = $1`, a.ID); err != nil {
+			t.Fatal(err)
+		}
+		if said := alerts(t, s, a); len(said) != 0 {
+			t.Fatalf("early: %q", said)
+		}
+		if _, err := s.db.ExecContext(ctx, `UPDATE host_alerts SET told_at = told_at - interval '2 seconds' WHERE host_id = $1`, a.ID); err != nil {
+			t.Fatal(err)
+		}
+	case *MemoryStore:
+		for _, alert := range s.alerts {
+			alert.toldAt = alert.toldAt.Add(-domain.OutsideAgain)
+		}
+	}
+	if said := alerts(t, s, a); !slices.Equal(said, []string{"login_outside_bastion  3"}) {
+		t.Fatalf("%q", said)
+	}
+	if said := alerts(t, s, a); len(said) != 0 {
+		t.Fatalf("%q", said)
 	}
 }

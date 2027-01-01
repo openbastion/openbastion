@@ -249,7 +249,7 @@ L'autorité du cluster n'est pas ici : elle est dans chaque compte.
 
 Pour savoir qui entre sur un hôte sans passer par OpenBastion. **Éteint par défaut** : sans `HOST_TELEMETRY_URL`, la Gateway répond `501` sur `/hosts` et `/host-events`. Ni le chart, ni Docker Compose ne l'installent encore.
 
-1. Mettez d'abord à jour `authorization`, `audit-service` et `api-gateway`.
+1. Mettez d'abord à jour `authorization`, `audit-service`, `session-broker` et `api-gateway`.
 2. Émettez le certificat `host-telemetry` : `openbastion-pki all` le fait avec les autres.
 3. Donnez au service sa base PostgreSQL, et lancez-le.
 4. Donnez son adresse interne à la Gateway, dans `HOST_TELEMETRY_URL`.
@@ -261,6 +261,8 @@ Pour savoir qui entre sur un hôte sans passer par OpenBastion. **Éteint par d�
 | `HOST_AGENT_PUBLIC_ENDPOINT` | **obligatoire** | `hôte:port` que les agents appellent. Donné à chaque enrôlement. |
 | `HOST_AGENT_LISTEN` | `:8444` | Où il attend les agents. |
 | `HOST_TELEMETRY_RETENTION_DAYS` | `30` | Jours de conservation, de 1 à 365. Toute autre valeur arrête le service au démarrage. La réduire efface ce qui dépasse, dans l'heure. |
+| `HOST_TELEMETRY_BASTION_ADDRESSES` | vide | **À renseigner.** Les adresses d'où OpenBastion se connecte à vos cibles, telles qu'elles les voient : celles du SSH Proxy, ou de la traduction d'adresses. Adresses ou réseaux, séparés par des virgules. Pour les hôtes d'un site isolé, `site=adresse` : celle de son agent. Exemple : `10.0.0.2,10.1.0.0/24,lyon=10.60.0.5`. Vide, toute session sans certificat éphémère est dite hors du bastion ; le service le rappelle au démarrage. Un réseau plus large que `/8` (`/32` en IPv6) arrête le service : tout y passerait pour OpenBastion. |
+| `SESSION_BROKER_URL` | son socket | Confirme les numéros de session. S'il ne répond pas, ces connexions restent « en attente ». |
 | `DATABASE_URL` | mémoire | Sa base. Sans elle, tout est perdu à l'arrêt : développement seulement. Ce sont des données personnelles : donnez-lui la sienne. |
 | `AUTHORIZATION_URL`, `AUDIT_URL` | leurs sockets | Services appelés. Sans l'Audit Service, rien n'est lu ni administré, mais les agents sont reçus. |
 | `PORT` | aucun | Port interne, 8095 d'habitude, à ne jamais publier. |

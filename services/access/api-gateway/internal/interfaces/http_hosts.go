@@ -104,7 +104,7 @@ func hostEventsSearch(rawQuery string) (map[string]any, bool) {
 				return nil, false
 			}
 			out[name] = n
-		case "host", "kind", "account", "address", "cursor":
+		case "host", "kind", "account", "address", "origin", "cursor":
 			out[name] = values[0]
 		default:
 			return nil, false

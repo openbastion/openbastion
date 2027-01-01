@@ -14,6 +14,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -87,7 +88,8 @@ func TestPostgresFlow_WhatASecurityAgentSaysIsReadByWhoeverMay(t *testing.T) {
 	telemetry := map[string]*mtlsProc{}
 	for i, name := range []string{"one", "two"} {
 		telemetry[name] = startMTLSService(t, root, bins["host-telemetry"], fmt.Sprint(21034+i), p, mtls.HostTelemetry, "DATABASE_URL="+dsn, "AUTHORIZATION_URL="+authzURL,
-			"AUDIT_URL="+auditURL, fmt.Sprintf("HOST_AGENT_LISTEN=127.0.0.1:%d", 21036+i), "HOST_AGENT_PUBLIC_ENDPOINT="+public.addr)
+			"AUDIT_URL="+auditURL, fmt.Sprintf("HOST_AGENT_LISTEN=127.0.0.1:%d", 21036+i), "HOST_AGENT_PUBLIC_ENDPOINT="+public.addr,
+			"HOST_TELEMETRY_BASTION_ADDRESSES=192.0.2.0/24", "SESSION_BROKER_URL=https://127.0.0.1:1")
 	}
 	kill := func(proc *mtlsProc) { _ = proc.cmd.Process.Kill(); _ = proc.cmd.Wait() }
 	t.Cleanup(func() {
@@ -226,14 +228,14 @@ func TestPostgresFlow_WhatASecurityAgentSaysIsReadByWhoeverMay(t *testing.T) {
 	login := func(account, session string, ago time.Duration) hostevents.Event {
 		return hostevents.Event{Kind: hostevents.KindLogin, At: now.Add(-ago), Account: account, Method: "publickey", Address: "192.0.2.7", Port: 4022, Session: session}
 	}
-	onWeb.say(t, hostevents.Event{Kind: hostevents.KindStarted, At: now.Add(-time.Hour)}, login("alice", "sess_forged", 30*time.Minute), login("bob", "", 20*time.Minute))
+	onWeb.say(t, hostevents.Event{Kind: hostevents.KindStarted, At: now.Add(-time.Hour)}, login("alice", "session_ffffffffffffffff", 30*time.Minute), login("bob", "", 20*time.Minute))
 	onShop.say(t, login("carol"+run, "", 10*time.Minute))
 
 	// Each reads what they may; nothing of it is for who administers, and each reading is audited first.
 	if got := read("reader", "?account=carol"+run); len(got.Items) != 1 || got.Items[0].Host != shop {
 		t.Fatalf("%+v", got)
 	}
-	if got := read("web-reader", "?host="+web+"&kind=ssh.login"); len(got.Items) != 2 || got.Items[0].Account != "bob" || got.Items[1].ClaimedSession != "sess_forged" {
+	if got := read("web-reader", "?host="+web+"&kind=ssh.login"); len(got.Items) != 2 || got.Items[0].Account != "bob" || got.Items[1].ClaimedSession != "session_ffffffffffffffff" {
 		t.Fatalf("%+v", got)
 	}
 	for as, query := range map[string]string{"hosts": "", "nobody": "", "web-reader": "", "root-admin": "?host=" + web} {
@@ -345,6 +347,195 @@ func TestPostgresFlow_WhatASecurityAgentSaysIsReadByWhoeverMay(t *testing.T) {
 			if strings.Contains(proc.out.String(), s) {
 				t.Errorf("a token is in the log of %s", name)
 			}
+		}
+	}
+}
+
+// ADR-0251 (b) across real processes: a login is the session it claims to be only if the Session Broker says
+// so, and one that went around OpenBastion is said on the audit trail.
+func TestPostgresFlow_ALoginOnAHostIsRelatedToItsSession(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL not set — skipping the real PostgreSQL test")
+	}
+	db, err := sql.Open("postgres", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	root, p := repoRoot(t), newTestPKI(t)
+	run := fmt.Sprint(time.Now().UnixNano())
+	web, shop, account := "web-"+run, "shop-"+run, "acc_251_"+run
+	truncateAuditEvents(t, db)
+	t.Cleanup(func() { truncateAuditEvents(t, db) })
+	bins := map[string]string{}
+	for name, path := range map[string]string{
+		"audit": "./services/recording-audit/audit-service/cmd/audit-service", "authorization": "./services/access/authorization/cmd/authorization",
+		"authentication": "./services/access/authentication/cmd/authentication", "gateway": "./services/access/api-gateway/cmd/api-gateway",
+		"host-telemetry": "./services/recording-audit/host-telemetry/cmd/host-telemetry", "vault": "./services/vault/password-vault/cmd/password-vault",
+		"broker": "./services/access/session-broker/cmd/session-broker",
+	} {
+		bins[name] = buildBinary(t, root, path, name+"-251")
+	}
+	const auditURL, authzURL, authnURL, vaultURL, brokerURL, gatewayURL = "https://127.0.0.1:21031", "https://127.0.0.1:21032", "https://127.0.0.1:21033", "https://127.0.0.1:21038", "https://127.0.0.1:21039", "http://127.0.0.1:21040"
+	startMTLSService(t, root, bins["audit"], "21031", p, mtls.AuditService, "DATABASE_URL="+dsn, "AUDIT_CHAIN_KEY_HEX="+testKMSKeyHex(t), "AUDIT_ANCHOR_FILE="+t.TempDir()+"/anchors.jsonl")
+	startMTLSService(t, root, bins["authorization"], "21032", p, mtls.Authorization, "AUDIT_URL="+auditURL, "AUTHENTICATION_URL="+authnURL)
+	startMTLSService(t, root, bins["authentication"], "21033", p, mtls.Authentication, "SKIP_DEMO_SEED=1", "AUDIT_URL="+auditURL)
+	startMTLSService(t, root, bins["vault"], "21038", p, mtls.PasswordVault, "DATABASE_URL="+dsn, "KMS_KEY_HEX="+testKMSKeyHex(t), "SKIP_DEMO_SEED=1", "AUTHORIZATION_URL="+authzURL, "AUDIT_URL="+auditURL)
+	broker := startMTLSService(t, root, bins["broker"], "21039", p, mtls.SessionBroker, "AUTHORIZATION_URL="+authzURL, "VAULT_URL="+vaultURL, "AUDIT_URL="+auditURL, "AUTHENTICATION_URL="+authnURL, "SSH_PROXY_URL=https://127.0.0.1:1")
+	telemetry := startMTLSService(t, root, bins["host-telemetry"], "21034", p, mtls.HostTelemetry, "DATABASE_URL="+dsn, "AUTHORIZATION_URL="+authzURL, "AUDIT_URL="+auditURL,
+		"SESSION_BROKER_URL="+brokerURL, "HOST_AGENT_LISTEN=127.0.0.1:21036", "HOST_AGENT_PUBLIC_ENDPOINT=127.0.0.1:21036", "HOST_TELEMETRY_BASTION_ADDRESSES=192.0.2.0/28")
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("host-telemetry:\n%s\nbroker:\n%s", telemetry.out, broker.out)
+		}
+	})
+	startService(t, root, bins["gateway"], "21040", p.env(mtls.APIGateway, "AUTHENTICATION_URL="+authnURL, "AUTHORIZATION_URL="+authzURL, "AUDIT_URL="+auditURL, "HOST_TELEMETRY_URL=https://127.0.0.1:21034",
+		"SESSION_BROKER_URL="+brokerURL, "VAULT_URL="+vaultURL, "COMMAND_RECORDER_URL=https://127.0.0.1:3", "WORKFLOW_SERVICE_URL=https://127.0.0.1:4",
+		"CLIENT_REQUEST_BURST=1000", "CLIENT_REQUEST_RATE_PER_MINUTE=6000", "CLIENT_LOGIN_BURST=20", "VAULT_ACCOUNT_ACTION_BURST=100", "OPENBASTION_ENV=test")...)
+	mtlsCreateUser(t, p.clientAs(t, mtls.AdminCLI), authnURL, "root-admin", "password-123456", []string{"platform-admin", "vault-admin", "dba"})
+	token, _ := gatewayLogin(t, gatewayURL, "root-admin", "password-123456")
+	for _, resource := range []string{"vault:account-admin:*", "vault:account:*", "host-agent:*", "host-telemetry:*"} {
+		if status := gatewayCreatePolicy(t, gatewayURL, token, resource, "dba", resource, "allow", "ignored"); status != http.StatusCreated {
+			t.Fatalf("policy %s: %d", resource, status)
+		}
+	}
+	api := func(method, path string, body any, want int) []byte {
+		t.Helper()
+		raw, _ := json.Marshal(body)
+		req, _ := http.NewRequest(method, gatewayURL+path, bytes.NewReader(raw))
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		out, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != want {
+			t.Fatalf("%s %s: %d %s", method, path, resp.StatusCode, out)
+		}
+		return out
+	}
+	if status := gatewayOnboardAccountWith(t, gatewayURL, token, map[string]any{"id": account, "name": account, "username": "deploy", "targetHost": strings.ToUpper(web) + ".example:22",
+		"protocol": "ssh", "rotationPolicy": "manual", "initialSecret": []byte("x-123456789")}); status != http.StatusCreated {
+		t.Fatalf("onboarding: %d", status)
+	}
+	sess, status := gatewayCreateSession(t, gatewayURL, token, "", nil, account)
+	if status != http.StatusCreated {
+		t.Fatalf("session: %d", status)
+	}
+
+	agent := func(name string) *hostAgent {
+		t.Helper()
+		e, err := agentlink.ReadEnrollment(api("POST", "/hosts", map[string]any{"name": name, "addresses": []string{name + ".example"}}, 201))
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, _, err := agentlink.NewKey()
+		if err != nil {
+			t.Fatal(err)
+		}
+		connect := func(protocol string) *hostAgent {
+			transport := &http.Transport{DialTLSContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return (&tls.Dialer{Config: agentlink.Telemetry.ClientTLS(protocol, key, p.roots(), p.domain)}).DialContext(ctx, "tcp", e.Server)
+			}}
+			t.Cleanup(transport.CloseIdleConnections)
+			return &hostAgent{client: &http.Client{Transport: transport, Timeout: 15 * time.Second}, first: 1}
+		}
+		body, _ := json.Marshal(hostevents.EnrollRequest{Token: e.Token})
+		if status, raw := connect(agentlink.Telemetry.Enroll).post(hostevents.EnrollPath, body); status != 200 {
+			t.Fatalf("%d %s", status, raw)
+		}
+		return connect(agentlink.Telemetry.Link)
+	}
+	onWeb, onShop := agent(web), agent(shop)
+	now := time.Now().UTC().Truncate(time.Second)
+	login := func(at time.Time, account, address, session string) hostevents.Event {
+		return hostevents.Event{Kind: hostevents.KindLogin, At: at, Account: account, Method: "publickey", Address: address, Port: 4022, Session: session}
+	}
+	type seen struct{ Account, Origin, ClaimedSession, ClaimRefused string }
+	origins := func(host string) map[string]string {
+		t.Helper()
+		var page struct{ Items []seen }
+		if err := json.Unmarshal(api("GET", "/host-events?to="+url.QueryEscape(now.Add(24*time.Hour).Format(time.RFC3339))+"&from="+url.QueryEscape(now.Add(-time.Hour).Format(time.RFC3339))+"&host="+host, nil, 200), &page); err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, e := range page.Items {
+			out[e.Account+"/"+e.ClaimedSession] += strings.TrimSpace(e.Origin + " " + e.ClaimRefused)
+		}
+		return out
+	}
+	eventually := func(what string, is func() bool) {
+		t.Helper()
+		for end := time.Now().Add(50 * time.Second); !is(); time.Sleep(200 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("not in time: %s\n%v\n%v", what, origins(web), origins(shop))
+			}
+		}
+	}
+
+	// The Broker does not answer: what claims a session waits, and the rest does not.
+	if err := broker.cmd.Process.Signal(syscall.SIGSTOP); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = broker.cmd.Process.Signal(syscall.SIGCONT) })
+	onWeb.say(t, login(now, "deploy", "203.0.113.5", sess.ID), login(now, "bastion", "192.0.2.7", ""), login(now, "alice", "192.0.2.77", ""), login(now, "bob", "203.0.113.5", ""))
+	outside := func(host string) (n int, details map[string]string) {
+		t.Helper()
+		var raw []byte
+		if err := db.QueryRow(`SELECT count(*), coalesce((array_agg(details ORDER BY seq DESC))[1], '{}') FROM audit_events WHERE action = 'host.login_outside_bastion' AND resource_id = $1 AND NOT success AND emitter = 'host-telemetry'`, host).Scan(&n, &raw); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(raw, &details); err != nil {
+			t.Fatal(err)
+		}
+		return n, details
+	}
+	eventually("the alert does not wait for the Broker", func() bool { n, _ := outside(web); return n == 1 })
+	if _, details := outside(web); details["count"] != "2" || details["account"] != "bob" || details["address"] != "203.0.113.5" || details["said_by"] != "agent" {
+		t.Errorf("%v", details)
+	}
+	if got := origins(web); got["deploy/"+sess.ID] != "pending" || got["bastion/"] != "bastion" || got["alice/"] != "outside" || got["bob/"] != "outside" {
+		t.Fatalf("%v", got)
+	}
+
+	// T2: the same number on another host, as another account or too late, and one nobody gave.
+	if err := broker.cmd.Process.Signal(syscall.SIGCONT); err != nil {
+		t.Fatal(err)
+	}
+	onShop.say(t, login(now, "deploy", "192.0.2.7", sess.ID))
+	onWeb.say(t, login(now, "root", "192.0.2.7", sess.ID), login(now.Add(20*time.Hour), "deploy", "192.0.2.7", "session_ffffffffffffffff"))
+	eventually("the Broker answered", func() bool {
+		return origins(shop)["deploy/"+sess.ID] == "outside other_host" && origins(web)["deploy/"+sess.ID] == "session" &&
+			origins(web)["root/"+sess.ID] == "outside other_account" && origins(web)["deploy/session_ffffffffffffffff"] == "outside unknown_session"
+	})
+	onShop.say(t, login(now.Add(20*time.Hour), "late", "192.0.2.7", sess.ID))
+	eventually("after its end, it is not open", func() bool { return origins(shop)["late/"+sess.ID] == "outside not_open" })
+	eventually("the other host has its own alert", func() bool { n, _ := outside(shop); return n == 1 })
+	if n, _ := outside(web); n != 1 {
+		t.Errorf("%d alerts in ten minutes", n)
+	}
+	if _, details := outside(shop); details["claimed_session"] != sess.ID || details["reason"] != "other_host" {
+		t.Errorf("%v", details)
+	}
+
+	// Nobody else asks the Broker, and its answer says nothing of the session.
+	ask := func(as string) (int, string) {
+		resp, err := p.clientAs(t, as).Post(brokerURL+"/internal/v1/recognise-login", "application/json", strings.NewReader(fmt.Sprintf(`{"session_id":%q,"site":"","addresses":[%q],"account":"deploy","at":%q}`, sess.ID, shop+".example", now.Format(time.RFC3339))))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, strings.TrimSpace(string(raw))
+	}
+	if status, raw := ask(mtls.HostTelemetry); status != 200 || raw != `{"recognised":false,"reason":"other_host"}` {
+		t.Errorf("%d %s", status, raw)
+	}
+	for _, as := range []string{mtls.APIGateway, mtls.SSHProxy} {
+		if status, _ := ask(as); status != 403 {
+			t.Errorf("%s: %d", as, status)
 		}
 	}
 }

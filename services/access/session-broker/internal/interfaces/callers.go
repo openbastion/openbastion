@@ -30,6 +30,8 @@ func CallerRules() []mtls.Rule {
 		{Method: http.MethodPost, Path: "/internal/v1/takeover-ended", Callers: []string{mtls.RDPVNCProxy}},
 		// ADR-0223 §4: each of the three may report its own kind of change only, see the handler.
 		{Method: http.MethodPost, Path: reevaluatePath, Callers: []string{mtls.Authorization, mtls.Authentication, mtls.PasswordVault}},
+		// ADR-0251 (b): what a certificate claims, told to the service that keeps what the hosts say.
+		{Method: http.MethodPost, Path: recogniseLoginPath, Callers: []string{mtls.HostTelemetry}},
 		{Method: http.MethodGet, Path: "/metrics", Callers: []string{mtls.Any}}, // ADR-0135: pool telemetry
 		{Path: "/healthz", Callers: []string{mtls.Any}},
 	}

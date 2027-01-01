@@ -234,6 +234,9 @@
 | `collection.lost`, `journal_erased` | Le journal est trop petit pour la durée d'une coupure | `SystemMaxUse=` dans `journald.conf` ; et regarder qui l'a rempli |
 | `collection.unparsed` qui revient | Une version de `sshd` ou de `sudo` écrit une ligne que l'agent ne connaît pas | Le signaler, avec la ligne sans ses noms |
 | Les connexions n'apparaissent pas, `collection.unverified` monte | `sshd` n'est pas à un chemin connu (`/usr/sbin/sshd`, ou `sshd-session` depuis OpenSSH 9.8) | Le signaler, avec son chemin |
+| Des sessions d'OpenBastion sont dites « Hors d'OpenBastion », sans numéro | `HOST_TELEMETRY_BASTION_ADDRESSES` est vide, ou n'est pas l'adresse que voit l'hôte | Lire l'adresse de la connexion, et l'ajouter si c'est bien la vôtre. Ce qui est déjà classé ne change pas |
+| Même chose, avec un numéro et `other_host` ou `not_open` | Une adresse manque à l'hôte, ou son horloge est décalée de plus de 2 minutes | Révoquer puis déclarer l'hôte avec toutes ses adresses ; régler l'horloge |
+| Des connexions restent « En attente » | Host Telemetry ne joint pas le Session Broker, ou celui-ci ne joint pas le Vault | « a login is not related to its session yet » dans le journal de Host Telemetry dit pourquoi |
 | `GET /hosts` répond `501` | `HOST_TELEMETRY_URL` manque à la Gateway | L'ajouter |
 
 ### Sites isolés et agents (ADR-0250)
