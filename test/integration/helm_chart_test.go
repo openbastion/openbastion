@@ -334,6 +334,20 @@ func TestHelmChart_OpensTheFlowsOfTheCallersTablesAndNoOther(t *testing.T) {
 			t.Errorf("%s reaches the API of the cluster: %d", service, cluster)
 		}
 	}
+	outside := map[string]string{} // what somebody else than OpenBastion may reach, and on which ports
+	for name, policy := range policies {
+		for _, rule := range policy.list("spec", "ingress") {
+			if len(peers(rule, "from")) != len(rule.list("from")) {
+				outside[strings.TrimPrefix(name, "openbastion-")] += fmt.Sprint(rule["from"], rule["ports"])
+			}
+		}
+	}
+	if got, want := outside["agent-control"], "[map[ipBlock:map[cidr:198.51.100.0/24]]] [map[port:8443]]"; got != want {
+		t.Errorf("the sites reach %s, want %s", got, want)
+	}
+	if got := slices.Sorted(maps.Keys(outside)); !slices.Equal(got, []string{"agent-control", "api-gateway", "database-proxy", "ssh-proxy"}) {
+		t.Errorf("the outside reaches %v", got)
+	}
 	if len(policies) != 17 { // 15 services, the CLI, the default
 		t.Errorf("%d network policies, want 17", len(policies))
 	}

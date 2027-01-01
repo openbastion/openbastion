@@ -36,7 +36,7 @@ func TestHelmIngress_TraefikStandsBeforeTheGateway(t *testing.T) {
 	if out, err := l.try("", l.kubectl, "apply", "-f", filepath.Join(examples, "traefik-agents.yaml")); err != nil {
 		t.Fatalf("traefik-agents.yaml: %v\n%s", err, out)
 	}
-	example := l.prepareSites(t, "", nil)
+	example := l.prepareSites(t, "", object{})
 	for _, name := range []string{"traefik-values.yaml", "traefik-agents-values.yaml"} {
 		raw, err := os.ReadFile(filepath.Join(examples, name))
 		if err != nil {

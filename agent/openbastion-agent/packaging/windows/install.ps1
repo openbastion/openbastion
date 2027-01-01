@@ -19,10 +19,15 @@ function Invoke-Checked([string]$Command, [string[]]$Arguments) {
     $said = & $Command @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Command $($Arguments -join ' '): $said" }
 }
+# Disabled meanwhile: after a failure Windows may be about to start it again, in the middle of this.
 function Stop-Agent {
-    if (Get-Service $name -ErrorAction SilentlyContinue) {
-        Stop-Service $name
-        (Get-Service $name).WaitForStatus('Stopped', '00:00:30')
+    if (-not (Get-Service $name -ErrorAction SilentlyContinue)) { return }
+    Set-Service $name -StartupType Disabled
+    $end = (Get-Date).AddSeconds(30)
+    while ((Get-Service $name).Status -ne 'Stopped') {
+        if ((Get-Date) -gt $end) { throw 'The agent does not stop.' }
+        Stop-Service $name -NoWait -ErrorAction SilentlyContinue -WarningAction SilentlyContinue
+        Start-Sleep -Milliseconds 500
     }
 }
 
@@ -57,8 +62,8 @@ if (-not (Get-Service $name -ErrorAction SilentlyContinue)) {
         -Description 'Opens the connections that OpenBastion asks for to the targets of this site.' | Out-Null
 }
 $service = Get-CimInstance Win32_Service -Filter "Name='$name'"
-$changed = Invoke-CimMethod $service -MethodName Change -Arguments @{ StartName = "NT SERVICE\$name"; PathName = $command }
-if ($changed.ReturnValue -ne 0) { throw "The account of the service could not be set: $($changed.ReturnValue)" }
+$changed = Invoke-CimMethod $service -MethodName Change -Arguments @{ StartName = "NT SERVICE\$name"; PathName = $command; StartMode = 'Automatic' }
+if ($changed.ReturnValue -ne 0) { throw "The service could not be set: $($changed.ReturnValue)" }
 # Started again when it fails, and with no privilege but the one every account has.
 Invoke-Checked sc.exe @('failure', $name, 'reset=', '86400', 'actions=', 'restart/5000/restart/5000/restart/30000')
 Invoke-Checked sc.exe @('failureflag', $name, '1')

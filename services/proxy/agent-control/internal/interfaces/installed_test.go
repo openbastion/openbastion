@@ -199,6 +199,11 @@ func TestInstalledAgent(t *testing.T) {
 	t.Log(do("", on.install))
 	open("after an update", "")
 
+	// Killed, it is about to be started again when the next update comes.
+	do("", on.kill)
+	do("", on.install)
+	open("after an update of an agent that had just failed", "")
+
 	t.Log(do("", on.uninstall))
 	if _, err := os.Stat(on.program); !os.IsNotExist(err) {
 		t.Errorf("the program is still there: %v", err)
