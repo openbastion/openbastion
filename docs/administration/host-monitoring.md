@@ -1,6 +1,6 @@
 # Surveiller qui entre sur un hôte
 
-OpenBastion enregistre ce qui passe par lui. Le **Security Agent**, installé sur un hôte Linux, dit aussi ce qui s'y passe **sans lui** : les connexions SSH et les commandes `sudo` (ADR-0251). Il ne fait que lire : il n'exécute rien, ne bloque rien, et n'ouvre aucun port.
+OpenBastion enregistre ce qui passe par lui. Le **Security Agent**, installé sur un hôte Linux, dit aussi ce qui s'y passe **sans lui** : les connexions SSH, les commandes `sudo`, et ce qui change dans les comptes, les clés SSH autorisées et les fichiers qui décident des accès (ADR-0251). Il ne fait que lire : il n'exécute rien, ne bloque rien, et n'ouvre aucun port.
 
 **Aujourd'hui** : hôtes Linux avec systemd. Le chart Helm, Docker Compose et le paquet viendront ensuite.
 
@@ -61,7 +61,19 @@ La clé de l'agent est créée sur l'hôte et n'en sort pas. Il a un compte à l
 
 `GET /hosts` montre alors `reporting`. **Ne copiez jamais `/etc/openbastion-security-agent`** : clonez une machine, et les deux agents se contredisent (`host.agent_conflict`).
 
-Relancer `install.sh` met à jour et garde l'enrôlement. `--uninstall` retire l'agent et garde sa clé ; `--purge` efface tout.
+### Surveiller aussi les clés SSH autorisées
+
+Ajouter une ligne à `authorized_keys` est le moyen le plus simple de contourner un bastion. L'agent ne peut pas lire ces fichiers. Un assistant séparé le peut, **éteint par défaut** :
+
+```sh
+sudo security-agent/install.sh --watch-keys
+```
+
+**Ce que vous acceptez** : toutes les minutes, un programme lit les fichiers de clés de chaque compte avec le droit de lire tout l'hôte. Il n'a pas de réseau, ne prend aucune entrée, et n'écrit que l'empreinte des clés. `--no-watch-keys` l'arrête et le retire.
+
+### Mettre à jour, retirer
+
+Relancer `install.sh` met à jour, garde l'enrôlement, et garde l'assistant s'il était là. **Mettez à jour Host Telemetry avant les agents.** `--uninstall` retire l'agent et garde sa clé ; `--purge` efface tout.
 
 ## 4. Lire
 
@@ -102,6 +114,11 @@ Une connexion `outside` déclenche l'alerte `host.login_outside_bastion` : aussi
 | `ssh.login` | Une connexion réussie : compte, méthode, adresse, empreinte de la clé. `origin` dit d'où elle vient, ci-dessus |
 | `ssh.login_failed` | Les échecs d'une minute, pour un compte et une adresse, avec leur nombre. Sans `account`, ce nom n'existe pas sur l'hôte : il n'est pas envoyé, parce que c'est parfois un mot de passe |
 | `sudo.command` | Qui, avec les droits de qui, quel programme, accepté ou refusé. **Jamais les arguments** |
+| `account.added`, `account.changed`, `account.removed` | Un compte local créé, renuméroté ou supprimé. `uid` est son numéro : **0 a tous les droits de root**, quel que soit son nom |
+| `group.joined`, `group.left` | Un compte entre dans le groupe `target`, ou en sort. Surveillez `sudo`, `wheel`, `docker` |
+| `ssh_key.added`, `ssh_key.removed` | Une clé ouvre désormais ce compte, ou ne l'ouvre plus. Avec `--watch-keys` seulement |
+| `file.changed` | Un fichier qui décide des accès est créé, modifié ou retiré : propriétaire, droits, taille, dates, et une empreinte si l'agent peut le lire. **Jamais son contenu.** `at` est l'heure donnée par le système ; `modifiedAt` peut avoir été choisie |
+| `watch.started`, `watch.stopped` | L'agent commence, ou cesse, de voir cette famille (`accounts`, `files`, `keys`). Avec `account` : un fichier de clés de ce seul compte ne se lit pas, et l'une de ses clés peut manquer |
 | `collection.started` | L'agent démarre |
 | `collection.lost` | Une période n'a pas été lue ; `reason` dit pourquoi (ci-dessous) |
 | `collection.unverified` | Des lignes se disent de `sshd` ou de `sudo`, et rien ne le prouve. Un utilisateur qui en fabrique laisse cette trace |
@@ -113,6 +130,12 @@ Une connexion `outside` déclenche l'alerte `host.login_outside_bastion` : aussi
 | `journal_rate_limit` | journald a lui-même écarté des lignes, trop nombreuses ; `count` dit combien |
 | `position_lost` | L'agent ne sait plus où il en était |
 | `centre_went_back` | La base de Host Telemetry a été remise à un état antérieur |
+
+**Fichiers surveillés** : `/etc/passwd`, `/etc/group`, `/etc/ssh/sshd_config`, `/etc/sudoers`, et les dossiers `/etc/ssh/sshd_config.d` et `/etc/sudoers.d`. La liste est dans le programme : le centre ne peut pas en demander un autre.
+
+**Ce qui était là au premier regard n'est pas dit** : seuls les changements le sont. Comparez une fois les comptes, `sudoers` et les clés à ce que vous attendez, le jour de l'installation. Un changement fait pendant un arrêt de l'agent est dit à son retour.
+
+Ces changements n'alertent pas : ils se lisent, avec le filtre `kind`.
 
 ## 5. Retirer un hôte
 

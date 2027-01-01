@@ -237,6 +237,10 @@
 | Des sessions d'OpenBastion sont dites « Hors d'OpenBastion », sans numéro | `HOST_TELEMETRY_BASTION_ADDRESSES` est vide, ou n'est pas l'adresse que voit l'hôte | Lire l'adresse de la connexion, et l'ajouter si c'est bien la vôtre. Ce qui est déjà classé ne change pas |
 | Même chose, avec un numéro et `other_host` ou `not_open` | Une adresse manque à l'hôte, ou son horloge est décalée de plus de 2 minutes | Révoquer puis déclarer l'hôte avec toutes ses adresses ; régler l'horloge |
 | Des connexions restent « En attente » | Host Telemetry ne joint pas le Session Broker, ou celui-ci ne joint pas le Vault | « a login is not related to its session yet » dans le journal de Host Telemetry dit pourquoi |
+| Un hôte devient `silent` juste après la mise à jour de son agent | Host Telemetry est plus ancien que l'agent, et refuse ce qu'il ne connaît pas | Mettre à jour `host-telemetry` ; l'agent reprend seul |
+| Aucun `ssh_key.added`, et pas de `watch.started` avec `keys` | L'assistant des clés est éteint, c'est le défaut | `install.sh --watch-keys` |
+| `watch.stopped` avec `keys` | L'assistant ne tourne plus depuis 5 minutes, souvent à cause d'un dossier personnel sur un serveur qui ne répond pas | `systemctl status openbastion-security-agent-keys.timer`, puis `journalctl -u openbastion-security-agent-keys` |
+| `watch.stopped` avec `keys` et un compte | Un de ses fichiers de clés ne se lit pas : ce n'est pas un fichier, il dépasse 4 Mio, ou son serveur refuse | Le regarder sur l'hôte : c'est aussi ainsi qu'on cacherait une clé |
 | `GET /hosts` répond `501` | `HOST_TELEMETRY_URL` manque à la Gateway | L'ajouter |
 
 ### Sites isolés et agents (ADR-0250)

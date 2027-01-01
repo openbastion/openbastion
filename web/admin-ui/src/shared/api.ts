@@ -230,6 +230,9 @@ export interface HostEvent {
   refused?: boolean;
   reason?: string;
   count?: number;
+  uid?: number;
+  watch?: string;
+  file?: { path: string; state: string; owner?: string; mode?: string; size: number; modifiedAt?: string; sha256?: string };
 }
 
 export interface HostEventPage {

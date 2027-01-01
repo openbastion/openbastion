@@ -122,6 +122,11 @@
 - Une connexion par un autre serveur SSH que celui du système (Dropbear, un `sshd` ailleurs que dans les dossiers habituels) n'est pas crue.
 - Le groupe `systemd-journal` donne à l'agent tout le journal de l'hôte. Il n'en envoie que ce que le [guide](../administration/host-monitoring.md#4-lire) liste.
 - Un journal trop petit, ou rempli exprès, perd des entrées avant qu'elles soient lues. La perte est dite, son contenu est perdu.
+- **Un changement défait entre deux regards n'est pas vu** : 10 secondes pour les comptes et les groupes, une minute pour les clés. Pour un fichier, la date du système reste, et il est dit.
+- **Une règle modifiée sur place dans `/etc/sudoers.d` n'est pas vue là où ce dossier est fermé aux autres comptes.** Il est ouvert sur Ubuntu 24.04, et chaque fichier s'y voit ; `ls -ld /etc/sudoers.d` le dit. Fermé, un fichier ajouté ou retiré change encore la date du dossier.
+- **Seuls les comptes locaux sont surveillés**, pas ceux d'un annuaire (`sssd`, LDAP).
+- **Les clés ne sont cherchées que dans les fichiers que `sshd_config` nomme.** Ni `AuthorizedKeysCommand`, ni le contenu de `TrustedUserCAKeys` ne sont suivis. Une configuration de `sshd` placée ailleurs que dans `/etc/ssh/sshd_config` et `sshd_config.d` n'est pas surveillée. Un fichier nommé pour quelques comptes est cherché pour tous : une clé peut donc être dite autorisée sans l'être.
+- **L'assistant des clés lit tout l'hôte.** Une faille dans ce petit programme donnerait la lecture de tous les fichiers, sans réseau pour les sortir. D'où son défaut éteint.
 - Ni chart, ni Docker Compose, ni paquet ; Linux avec systemd seulement.
 - **Non éprouvé** : Debian, Red Hat et leurs dérivés, OpenSSH 9.8 et suivants (`sshd-session`, lu d'après sa documentation), des centaines d'hôtes, un annuaire (`sssd`) à la place des comptes locaux.
 

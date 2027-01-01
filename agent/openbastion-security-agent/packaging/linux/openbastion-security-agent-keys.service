@@ -1,0 +1,48 @@
+# The privileged helper of the Security Agent (ADR-0251): which SSH keys open which account of this host. Off
+# unless install.sh --watch-keys was run. It may read any file, so it has no network, takes nothing in, and
+# leaves fingerprints of public keys, nothing else, for the agent to read.
+[Unit]
+Description=OpenBastion Security Agent: fingerprints of the authorized SSH keys
+
+[Service]
+Type=oneshot
+User=openbastion-security-agent-keys
+Group=openbastion-security-agent
+ExecStart=/usr/local/bin/openbastion-security-agent authorized-keys
+AmbientCapabilities=CAP_DAC_READ_SEARCH
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+RuntimeDirectory=openbastion-security-agent-keys
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+UMask=0027
+# A home on a server that does not answer is given up.
+TimeoutStartSec=30
+# Not a line of the journal each time it runs well.
+LogLevelMax=notice
+
+InaccessiblePaths=-/etc/shadow -/etc/gshadow -/etc/openbastion-security-agent -/etc/openbastion-agent
+IPAddressDeny=any
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=read-only
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProtectSystem=strict
+RestrictAddressFamilies=none
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# With that capability, this one reads what the lines above put out of reach.
+SystemCallFilter=~open_by_handle_at
+SystemCallErrorNumber=EPERM

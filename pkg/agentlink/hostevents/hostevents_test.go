@@ -2,6 +2,7 @@ package hostevents
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,17 @@ func samples() map[string]Event {
 		KindLost:        {Kind: KindLost, At: at, Until: at.Add(time.Hour), Reason: LostJournal},
 		KindUnparsed:    {Kind: KindUnparsed, At: at, Until: at, Program: "sshd", Count: 1},
 		KindUnverified:  {Kind: KindUnverified, At: at, Until: at, Program: "sudo", Count: 3},
+
+		KindAccountAdded:   {Kind: KindAccountAdded, At: at, Account: "bob", UID: new(int64(0))},
+		KindAccountChanged: {Kind: KindAccountChanged, At: at, Account: "bob", UID: new(int64(1<<32 - 1))},
+		KindAccountRemoved: {Kind: KindAccountRemoved, At: at, Account: "bob"},
+		KindGroupJoined:    {Kind: KindGroupJoined, At: at, Account: "bob", Target: "sudo"},
+		KindGroupLeft:      {Kind: KindGroupLeft, At: at, Account: "bob", Target: "sudo"},
+		KindKeyAdded:       {Kind: KindKeyAdded, At: at, Account: "bob", Key: "SHA256:" + strings.Repeat("a", 43)},
+		KindKeyRemoved:     {Kind: KindKeyRemoved, At: at, Account: "bob", Key: "SHA256:" + strings.Repeat("a", 43)},
+		KindFileChanged:    {Kind: KindFileChanged, At: at, File: &File{Path: "/etc/sudoers", State: FileChanged, Owner: "root", Mode: "0440", Size: 12, Modified: at, SHA256: strings.Repeat("a", 64)}},
+		KindWatchStarted:   {Kind: KindWatchStarted, At: at, Watch: WatchKeys},
+		KindWatchStopped:   {Kind: KindWatchStopped, At: at, Watch: WatchKeys},
 	}
 }
 
@@ -38,7 +50,7 @@ func TestEvent_EveryKindIsSentAndReadBack(t *testing.T) {
 		t.Fatalf("%+v %v", got, err)
 	}
 	for i := range b.Events {
-		if got.Events[i] != b.Events[i] {
+		if !reflect.DeepEqual(got.Events[i], b.Events[i]) {
 			t.Errorf("%+v became %+v", b.Events[i], got.Events[i])
 		}
 	}
@@ -63,6 +75,15 @@ func TestEvent_WhatIsNotOneIsRefusedWithoutBeingRepeated(t *testing.T) {
 		"a loss without a reason":         func(s map[string]Event) Event { e := s[KindLost]; e.Reason = ""; return e },
 		"a loss with a reason of its own": func(s map[string]Event) Event { e := s[KindLost]; e.Reason = secret; return e },
 		"a negative count":                func(s map[string]Event) Event { e := s[KindLoginFailed]; e.Count = -1; return e },
+		"an account without its number":   func(s map[string]Event) Event { e := s[KindAccountAdded]; e.UID = nil; return e },
+		"a number no account has":         func(s map[string]Event) Event { e := s[KindAccountAdded]; e.UID = new(int64(1 << 32)); return e },
+		"a family nobody watches":         func(s map[string]Event) Event { e := s[KindWatchStarted]; e.Watch = "homes"; return e },
+		"a file elsewhere":                func(s map[string]Event) Event { e := s[KindFileChanged]; e.File.Path = "etc/x"; return e },
+		"a file with what it holds":       func(s map[string]Event) Event { e := s[KindFileChanged]; e.File.SHA256 = secret; return e },
+		"a file of nobody":                func(s map[string]Event) Event { e := s[KindFileChanged]; e.File.Owner = ""; return e },
+		"a mode that is none":             func(s map[string]Event) Event { e := s[KindFileChanged]; e.File.Mode = "rw-r"; return e },
+		"a file that became something":    func(s map[string]Event) Event { e := s[KindFileChanged]; e.File.State = "read"; return e },
+		"a removed file with an owner":    func(s map[string]Event) Event { e := s[KindFileChanged]; e.File.State = FileRemoved; return e },
 		"no date":                         func(s map[string]Event) Event { e := s[KindLogin]; e.At = time.Time{}; return e },
 	} {
 		err := change(samples()).Validate()

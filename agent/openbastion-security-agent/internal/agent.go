@@ -37,6 +37,7 @@ type Agent struct {
 
 	at      position
 	collect *collector
+	watch   *watcher
 	acked   int64  // of the events the collector made
 	cursor  string // the last entry read
 	readAt  time.Time
@@ -51,7 +52,7 @@ func New(c Config, identity tls.Certificate, state string) (*Agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Agent{State: state, journal: systemJournal, names: hostNames, now: time.Now,
+	return &Agent{State: state, journal: systemJournal, names: hostNames, now: time.Now, watch: newWatcher(hostNames),
 		sleep: func(ctx context.Context, d time.Duration) {
 			select {
 			case <-ctx.Done():
@@ -75,6 +76,9 @@ func (a *Agent) Run(ctx context.Context) error {
 	}
 	for ctx.Err() == nil {
 		err := a.round(ctx)
+		if err == nil {
+			err = a.look(ctx)
+		}
 		switch {
 		case ctx.Err() != nil:
 		case err != nil: // no sign of life either: an agent that cannot read must be seen as silent
@@ -141,6 +145,9 @@ func (a *Agent) begin(ctx context.Context) error {
 		if ack.Last > 0 {
 			first = append([]hostevents.Event{a.lost(hostevents.LostPosition, ack.LastAt)}, first...)
 		}
+	}
+	if a.watch != nil {
+		a.watch.kept = loadSeen(a.State, a.at.Last) // before anything more is numbered
 	}
 	if _, err := a.deliver(ctx, first, a.same); err != nil {
 		return err

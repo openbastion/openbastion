@@ -40,7 +40,7 @@ services/
     command-recorder/            replay texte, chiffrement enveloppe AES-256-GCM
     video-recorder/              segments PNG chiffrés, S3-compatible + PostgreSQL, replay audité (ADR-0070)
 agent/openbastion-agent/         l'agent installé dans un site isolé (ADR-0250) ; n'écoute sur aucun port, n'exécute rien ; packaging/ : archives et scripts d'installation Linux, Windows, macOS
-agent/openbastion-security-agent/ l'agent qui lit le journal d'un hôte Linux (ADR-0251) ; n'écoute sur aucun port, n'exécute que journalctl ; packaging/linux : unité systemd et install.sh
+agent/openbastion-security-agent/ l'agent qui lit le journal d'un hôte Linux (ADR-0251) ; n'écoute sur aucun port, n'exécute que journalctl ; packaging/linux : install.sh, l'unité systemd, et celles de l'assistant des clés (`authorized-keys`, éteint par défaut, seul à pouvoir lire tout l'hôte)
 proto/                           contrats Protobuf (`docs/api/grpc/README.md`) — la forme des messages
 cli/openbastion-cli/             outil d'exploitation sous l'identité admin-cli : user create, disable, enable, set-roles, audit verify-chain (ADR-0033) ; stdlib + pkg/mtls
 web/admin-ui/                    Admin UI React + TypeScript + Vite, servie par la Gateway sous /ui/ (ADMIN_UI_DIR) ; API publique seulement ; jeton en mémoire — ADR-0036

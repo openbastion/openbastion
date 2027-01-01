@@ -109,6 +109,24 @@ describe("Activité des hôtes (ADR-0251)", () => {
     expect(screen.getByText(/le journal de l’hôte a été effacé avant d’être lu/)).toBeTruthy();
   });
 
+  it("says what changed on the host beside its logins", async () => {
+    show("hostEvents", { "GET /host-events": { body: { nextCursor: "", items: [
+      { id: 1, host: "web-1", receivedAt: "2027-01-01T00:00:00Z", at: "2027-01-01T00:00:00Z", kind: "account.added", account: "mallory", uid: 0 },
+      { id: 2, host: "web-1", receivedAt: "2027-01-01T00:00:00Z", at: "2027-01-01T00:00:00Z", kind: "account.added", account: "carol", uid: 1002 },
+      { id: 3, host: "web-1", receivedAt: "2027-01-01T00:00:00Z", at: "2027-01-01T00:00:00Z", kind: "group.joined", account: "bob", target: "sudo" },
+      { id: 4, host: "web-1", receivedAt: "2027-01-01T00:00:00Z", at: "2027-01-01T00:00:00Z", kind: "ssh_key.added", account: "alice", key: "SHA256:abc" },
+      { id: 5, host: "web-1", receivedAt: "2027-01-01T00:00:00Z", at: "2027-01-01T00:00:00Z", kind: "file.changed", file: { path: "/etc/sudoers", state: "changed", owner: "root", mode: "0440", size: 1 } },
+      { id: 6, host: "web-1", receivedAt: "2027-01-01T00:00:00Z", at: "2027-01-01T00:00:00Z", kind: "watch.stopped", watch: "keys" },
+    ] } } });
+    await screen.findByText("mallory");
+    expect(row("mallory").getByText("numéro 0 : tous les droits de root")).toBeTruthy();
+    expect(row("carol").getByText("numéro 1002")).toBeTruthy();
+    expect(row("bob").getByText("groupe sudo")).toBeTruthy();
+    expect(row("alice").getByText("SHA256:abc")).toBeTruthy();
+    expect(screen.getByText("/etc/sudoers (modifié) · à root, droits 0440")).toBeTruthy();
+    expect(row("clés SSH autorisées").getByText("Surveillance interrompue")).toBeTruthy();
+  });
+
   it("reads once when it opens, then what is asked for, and keeps the same period for the next page", async () => {
     const calls = show("hostEvents", { "GET /host-events": { body: { nextCursor: "1.2", items: [event({})] } } });
     await screen.findByText("alice");

@@ -9154,3 +9154,13 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : 2 minutes d'écart d'horloge ; une alerte par hôte et par 10 minutes ; 20 questions au Broker par hôte et par tour ; aucune relecture automatique à l'écran.
 - **Limites** : `docs/security/known-limitations.md`, « Hôtes surveillés ».
 - **Reste** : (c) comptes, groupes, fichiers, clés autorisées ; (d) installation ; (e) Windows ; macOS.
+
+## 1ᵉʳ janvier 2027 — Un compte, une clé ou un fichier des accès qui change se dit (ADR-0251 c)
+
+- **Livré** : l'agent dit les comptes et groupes locaux, et les fichiers qui décident des accès ; un assistant séparé, éteint par défaut (`install.sh --watch-keys`), dit les clés SSH autorisées. Dans l'API et l'écran « Activité des hôtes ».
+- **Joué pour de vrai** par `TestRealHost` : un second compte 0, une entrée dans `sudo`, une clé ajoutée, `/etc/sudoers` modifié puis sa date remise, un lien vers `/etc/shadow` à la place des clés. Ce que l'assistant peut et ne peut pas faire est demandé à systemd avec sa propre unité.
+- **Trouvé en relisant** : un utilisateur pouvait cacher une clé en rendant un autre de ses fichiers illisible. Ce qui se lit est désormais toujours dit, et le compte est nommé.
+- **Contre-épreuves** : 20 protections retirées dans l'agent, 3 sur la vraie machine, 6 dans l'écran ; toutes vues.
+- **Choix renversables** : un regard toutes les 10 secondes, une minute pour les clés ; ce qui était là au premier regard n'est pas dit ; aucune alerte pour ces changements.
+- **Limites** : `docs/security/known-limitations.md`, « Hôtes surveillés ».
+- **Reste** : (d) installation ; (e) Windows ; macOS.

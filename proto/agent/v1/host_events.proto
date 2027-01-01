@@ -46,11 +46,11 @@ message HostEventAck {
 
 // Which fields an event has depends on its kind: one that does not belong there refuses the batch.
 message HostEvent {
-  string kind = 1;     // ssh.login, ssh.login_failed, sudo.command, collection.started, collection.lost, collection.unparsed, collection.unverified
-  google.protobuf.Timestamp at = 2;     // the host's clock, like until
+  string kind = 1;     // ssh.login, ssh.login_failed, sudo.command, collection.started, collection.lost, collection.unparsed, collection.unverified, account.added, account.changed, account.removed, group.joined, group.left, ssh_key.added, ssh_key.removed, file.changed, watch.started, watch.stopped
+  google.protobuf.Timestamp at = 2;     // the host's clock, like until; file.changed: when its system says the file changed
   google.protobuf.Timestamp until = 3;
   string account = 4;  // absent after a failure: no account of that name on the host, and the name is not sent
-  string target = 5;   // whose rights were asked for
+  string target = 5;   // whose rights were asked for; group.*: the group
   string method = 6;
   string address = 7;
   int32 port = 8;
@@ -60,4 +60,18 @@ message HostEvent {
   bool refused = 12;
   string reason = 13;  // journal_erased, position_lost, centre_went_back, journal_rate_limit
   int32 count = 14;
+  optional int64 uid = 15;
+  WatchedFile file = 16;
+  string watch = 17;   // accounts, files, keys
+}
+
+// What the system of the host says of a watched file, never what it holds. Removed, only path and state.
+message WatchedFile {
+  string path = 1;
+  string state = 2;    // created, changed, removed
+  string owner = 3;    // its number when it has no name
+  string mode = 4;     // 0640
+  int64 size = 5;
+  google.protobuf.Timestamp modified = 6;  // as a program may have set it
+  string sha256 = 7;   // when the agent may read it
 }

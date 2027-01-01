@@ -863,7 +863,7 @@ Deux interfaces, aucune en gRPC. Le contrat est `proto/agent/v1/host_events.prot
 | `POST /v1/enroll` | `{token, version, arch}` | `200 {host}` ; `403` jeton inconnu, servi ou expiré |
 | `POST /v1/batches` | `{first, version, arch, behind_seconds, events}`, 256 Kio et 500 événements au plus, 2 Kio chacun | `200` gardé ; `409 {last, sha256, last_at}` ce n'est pas la suite ; `429` avec `Retry-After` ; `403` révoqué ; `400` illisible |
 
-`first` est le numéro du premier événement. Un lot renvoyé à l'identique est acquitté sans doublon. Sans événement, c'est un signe de vie. **Aucune réponse ne demande quoi que ce soit à l'agent.**
+`first` est le numéro du premier événement. Un lot renvoyé à l'identique est acquitté sans doublon. Sans événement, c'est un signe de vie. **Aucune réponse ne demande quoi que ce soit à l'agent.** Un genre d'événement inconnu refuse aussi le lot : Host Telemetry se met à jour avant les agents.
 
 **Gateway → Host Telemetry.** Appelable par `api-gateway` seule, qui ajoute `actorId` et `actorRoles` depuis le jeton : `GET` et `POST /host-telemetry/v1/hosts`, `POST /host-telemetry/v1/hosts/{host}/enrollment` et `/revocation`, mêmes réponses que l'API publique ; `POST /host-telemetry/v1/events/search`, dont le corps porte les filtres de `GET /host-events`. Host Telemetry demande chaque droit à Authorization.
 

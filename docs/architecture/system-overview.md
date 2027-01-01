@@ -110,7 +110,7 @@ Neuf domaines fonctionnels structurent le système : **Périmètre & Accès**, *
 
 **Sites isolés** : **Agent Control** et l'agent installé dans le site ouvrent les connexions du proxy vers un réseau qu'OpenBastion ne joint pas (ADR-0250, tous les protocoles, agent sous Linux, Windows et macOS ; [`agent-framework.md`](agent-framework.md)).
 
-**Hôtes surveillés** : **Host Telemetry** reçoit ce que le Security Agent d'un hôte Linux lit dans son journal, connexions SSH et `sudo`, le rattache à une session quand il le peut, et alerte d'une connexion qui n'est pas passée par OpenBastion (ADR-0251, éteint par défaut, [même page](agent-framework.md#le-security-agent-et-host-telemetry-adr-0251)).
+**Hôtes surveillés** : **Host Telemetry** reçoit ce que le Security Agent d'un hôte Linux y lit, connexions SSH, `sudo`, comptes, clés et fichiers des accès, rattache une connexion à une session quand il le peut, et alerte de celle qui n'est pas passée par OpenBastion (ADR-0251, éteint par défaut, [même page](agent-framework.md#le-security-agent-et-host-telemetry-adr-0251)).
 
 Tous ces proxies partagent un **pipeline commun** (ADR-0006 ; l'invariant qu'il tient : `docs/architecture/principles.md`) : ils sont les seuls composants du système autorisés à détenir un secret en mémoire, de façon transitoire.
 

@@ -318,12 +318,12 @@ func insert(ctx context.Context, tx *sql.Tx, id string, first int64, placed []pl
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `
-		INSERT INTO host_events (host_id, number, kind, at, until, account, target, method, address, port, key, session, program, refused, reason, count, origin)
+		INSERT INTO host_events (host_id, number, kind, at, until, account, target, method, address, port, key, session, program, refused, reason, count, origin, uid, file, watch)
 		SELECT $1, $2 + n - 1, kind, at, until, coalesce(account, ''), coalesce(target, ''), coalesce(method, ''), coalesce(address, ''), coalesce(port, 0), coalesce(key, ''),
-		       coalesce(session, ''), coalesce(program, ''), coalesce(refused, false), coalesce(reason, ''), coalesce(count, 0), coalesce(origin, '')
+		       coalesce(session, ''), coalesce(program, ''), coalesce(refused, false), coalesce(reason, ''), coalesce(count, 0), coalesce(origin, ''), uid, file, coalesce(watch, '')
 		FROM ROWS FROM (jsonb_to_recordset($3::jsonb) AS (kind text, at timestamptz, until timestamptz, account text, target text, method text, address text, port int,
-		       key text, session text, program text, refused bool, reason text, count int, origin text)) WITH ORDINALITY
-		     AS e (kind, at, until, account, target, method, address, port, key, session, program, refused, reason, count, origin, n)
+		       key text, session text, program text, refused bool, reason text, count int, origin text, uid bigint, file jsonb, watch text)) WITH ORDINALITY
+		     AS e (kind, at, until, account, target, method, address, port, key, session, program, refused, reason, count, origin, uid, file, watch, n)
 		ORDER BY n`, id, first, string(events))
 	return err
 }
@@ -494,7 +494,7 @@ func (s *PostgresStore) Search(ctx context.Context, f domain.Filter) ([]domain.S
 		add("(e.at, e.id) < (?, ?)", f.BeforeAt, f.BeforeID)
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT e.id, h.name, e.received_at, e.kind, e.at, e.until, e.account, e.target, e.method, e.address, e.port, e.key, e.session, e.program, e.refused, e.reason, e.count, e.origin, e.origin_reason
+		SELECT e.id, h.name, e.received_at, e.kind, e.at, e.until, e.account, e.target, e.method, e.address, e.port, e.key, e.session, e.program, e.refused, e.reason, e.count, e.origin, e.origin_reason, e.uid, e.file, e.watch
 		FROM host_events e JOIN monitored_hosts h ON h.id = e.host_id WHERE `+strings.Join(where, " AND ")+` ORDER BY e.at DESC, e.id DESC LIMIT $3`, args...)
 	if err != nil {
 		return nil, err
@@ -504,8 +504,14 @@ func (s *PostgresStore) Search(ctx context.Context, f domain.Filter) ([]domain.S
 	for rows.Next() {
 		var e domain.Seen
 		var until sql.NullTime
-		if err := rows.Scan(&e.ID, &e.Host, &e.ReceivedAt, &e.Kind, &e.At, &until, &e.Account, &e.Target, &e.Method, &e.Address, &e.Port, &e.Key, &e.Session, &e.Program, &e.Refused, &e.Reason, &e.Count, &e.Origin, &e.OriginReason); err != nil {
+		var file []byte
+		if err := rows.Scan(&e.ID, &e.Host, &e.ReceivedAt, &e.Kind, &e.At, &until, &e.Account, &e.Target, &e.Method, &e.Address, &e.Port, &e.Key, &e.Session, &e.Program, &e.Refused, &e.Reason, &e.Count, &e.Origin, &e.OriginReason, &e.UID, &file, &e.Watch); err != nil {
 			return nil, err
+		}
+		if file != nil {
+			if err := json.Unmarshal(file, &e.File); err != nil {
+				return nil, err
+			}
 		}
 		e.Until = until.Time
 		out = append(out, e)

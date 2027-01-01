@@ -1,6 +1,6 @@
 # ADR-0251 — Le Security Agent dit qui entre sur un hôte sans passer par le bastion, en lecture seule
 
-**Statut** `Accepté` · 1ᵉʳ janvier 2027 · accepté par le propriétaire du projet le même jour (« Accepter ADR-0251 »), avec les trois choix recommandés en fin de document. Mise en œuvre : incréments (a) et (b) livrés, voir les additifs. La revue des menaces l'accompagne : [`../security/threat-model-security-agent.md`](../security/threat-model-security-agent.md).
+**Statut** `Accepté` · 1ᵉʳ janvier 2027 · accepté par le propriétaire du projet le même jour (« Accepter ADR-0251 »), avec les trois choix recommandés en fin de document. Mise en œuvre : incréments (a), (b) et (c) livrés, voir les additifs. La revue des menaces l'accompagne : [`../security/threat-model-security-agent.md`](../security/threat-model-security-agent.md).
 
 **Contexte** — OpenBastion enregistre ce qui passe par ses proxys. Il ne voit pas une connexion directe à la cible, un `sudo`, un compte ajouté à la main. Or c'est par là qu'on contourne un bastion.
 
@@ -159,3 +159,12 @@ Les attaques T1, T2, T3, I1 et I2 sont rejouées par cet essai, à chaque change
 - **Point 19** : la première connexion alerte aussitôt ; les suivantes sont comptées, et dites 10 minutes plus tard en une fois.
 - **Un appel de plus entre services** : Host Telemetry vers le Session Broker, une seule route, en lecture. L'inverse n'existe pas : Host Telemetry arrêté, les sessions continuent.
 - **Écrans** : « Hôtes surveillés » et « Activité des hôtes ». Le second ne se relit pas seul, parce que chaque lecture est auditée.
+
+**Additif du 1ᵉʳ janvier 2027 — incrément (c) livré**
+
+- **Dit en plus** : comptes locaux, groupes, fichiers qui décident des accès, et clés SSH autorisées. L'agent regarde toutes les 10 secondes ; ce qui était là au premier regard n'est pas dit.
+- **Un changement est dit une fois**, même si l'agent est tué au milieu d'un envoi : il garde ce qu'il a vu, et le numéro que tient le centre dit s'il l'a reçu. Un changement fait pendant son arrêt est dit à son retour.
+- **Point 26, précisé.** L'assistant a son propre compte, et rend un fichier d'empreintes lisible du seul groupe de l'agent, chaque minute, au lieu d'un tube. Ils ne se parlent donc pas. systemd met `/etc/shadow` et la clé de l'agent hors de sa portée.
+- **Une attaque de plus, T9** : un utilisateur pouvait cacher une clé en rendant un autre de ses fichiers illisible. Ce qui se lit est toujours dit, et le compte est nommé.
+- **Ces changements n'alertent pas.** Choix renversable : une mise à jour du système en produit, et une alerte que l'on apprend à ignorer ne sert plus.
+- **Limites trouvées** : là où `/etc/sudoers.d` est fermé aux autres comptes (il est ouvert sur Ubuntu 24.04), une règle modifiée sur place n'y est pas vue ; `AuthorizedKeysCommand` et le contenu de `TrustedUserCAKeys` ne sont pas suivis.

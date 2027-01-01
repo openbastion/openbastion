@@ -124,12 +124,26 @@ type eventResponse struct {
 	Origin string `json:"origin,omitempty"`
 	// ClaimedSession: the session an ephemeral certificate names. Only Origin session confirms it, and
 	// ClaimRefused says why another does not.
-	ClaimedSession string `json:"claimedSession,omitempty"`
-	ClaimRefused   string `json:"claimRefused,omitempty"`
-	Program        string `json:"program,omitempty"`
-	Refused        bool   `json:"refused,omitempty"`
-	Reason         string `json:"reason,omitempty"`
-	Count          int    `json:"count,omitempty"`
+	ClaimedSession string        `json:"claimedSession,omitempty"`
+	ClaimRefused   string        `json:"claimRefused,omitempty"`
+	Program        string        `json:"program,omitempty"`
+	Refused        bool          `json:"refused,omitempty"`
+	Reason         string        `json:"reason,omitempty"`
+	Count          int           `json:"count,omitempty"`
+	UID            *int64        `json:"uid,omitempty"`
+	File           *fileResponse `json:"file,omitempty"`
+	Watch          string        `json:"watch,omitempty"`
+}
+
+// fileResponse is what the system of the host says of a watched file.
+type fileResponse struct {
+	Path     string     `json:"path"`
+	State    string     `json:"state"` // created, changed or removed
+	Owner    string     `json:"owner,omitempty"`
+	Mode     string     `json:"mode,omitempty"`
+	Size     int64      `json:"size"`
+	Modified *time.Time `json:"modifiedAt,omitempty"`
+	SHA256   string     `json:"sha256,omitempty"`
 }
 
 func toHost(h domain.Host) hostResponse {
@@ -150,7 +164,14 @@ func toHost(h domain.Host) hostResponse {
 
 func toEvent(e domain.Seen) eventResponse {
 	out := eventResponse{ID: e.ID, Host: e.Host, ReceivedAt: e.ReceivedAt.UTC(), Kind: e.Kind, At: e.At.UTC(), Account: e.Account, Target: e.Target, Method: e.Method,
-		Address: e.Address, Port: e.Port, Key: e.Key, Origin: e.Origin, ClaimedSession: e.Session, ClaimRefused: e.OriginReason, Program: e.Program, Refused: e.Refused, Reason: e.Reason, Count: e.Count}
+		Address: e.Address, Port: e.Port, Key: e.Key, Origin: e.Origin, ClaimedSession: e.Session, ClaimRefused: e.OriginReason, Program: e.Program, Refused: e.Refused, Reason: e.Reason, Count: e.Count, UID: e.UID, Watch: e.Watch}
+	if f := e.File; f != nil {
+		out.File = &fileResponse{Path: f.Path, State: f.State, Owner: f.Owner, Mode: f.Mode, Size: f.Size, SHA256: f.SHA256}
+		if !f.Modified.IsZero() {
+			modified := f.Modified.UTC()
+			out.File.Modified = &modified
+		}
+	}
 	if !e.Until.IsZero() {
 		until := e.Until.UTC()
 		out.Until = &until

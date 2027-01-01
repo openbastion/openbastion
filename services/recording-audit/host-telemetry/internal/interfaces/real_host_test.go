@@ -68,9 +68,11 @@ func TestRealHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	type event struct {
-		Kind, At, Until, Account, Target, Method, Address, Program, Reason, ClaimedSession, Key string
-		Port, Count                                                                             int
-		Refused                                                                                 bool
+		Kind, At, Until, Account, Target, Method, Address, Program, Reason, ClaimedSession, Key, Watch string
+		Port, Count                                                                                    int
+		Refused                                                                                        bool
+		UID                                                                                            *int64
+		File                                                                                           struct{ Path, State, Owner, Mode, SHA256, ModifiedAt string }
 	}
 	var everything string // as the API gives it
 	read := func(kind string) []event {
@@ -254,6 +256,79 @@ as bob unshare -Urm bash -c 'mount --bind "$0/own/python" /usr/bin/sudo && exec 
 		t.Error("another account reads the key")
 	}
 
+	// What is watched beside the journal: the keys once it is asked for, by a helper of its own.
+	watched := func(family string) func([]event) bool {
+		return func(e []event) bool {
+			return slices.ContainsFunc(e, func(e event) bool { return e.Watch == family })
+		}
+	}
+	until("the accounts", hostevents.KindWatchStarted, 15*time.Second, watched("accounts"))
+	until("the files", hostevents.KindWatchStarted, 5*time.Second, watched("files"))
+	if got := append(read(hostevents.KindAccountAdded), read(hostevents.KindKeyAdded)...); len(got) != 0 || watched("keys")(read(hostevents.KindWatchStarted)) {
+		t.Errorf("what was there is said, or keys are watched that nobody asked for: %+v", got)
+	}
+	sh(`chmod 0750 /etc/sudoers.d; sleep 11`) // as some systems have it: the rest is watched all the same
+	t.Log(sh(`"$PKG/install.sh" --watch-keys`))
+	until("the keys", hostevents.KindWatchStarted, 30*time.Second, watched("keys"))
+	sh(`
+useradd -o -u 0 -g 0 -M -N mallory; usermod -aG sudo bob
+install -d -m 0700 -o bob -g bob ~bob/.ssh; install -m 0600 -o bob -g bob user-host.pub ~bob/.ssh/authorized_keys
+mkdir ~bob/.ssh/authorized_keys2 # which is no file, and hides nothing
+ln -s /etc/shadow ~alice/.ssh/authorized_keys2
+touch -r /etc/sudoers before; printf '# nothing\n' >> /etc/sudoers; touch -r before /etc/sudoers`)
+	t.Cleanup(func() { _, _ = try("userdel -f mallory") })
+	got := until("another root, after the account of the helper", hostevents.KindAccountAdded, 30*time.Second, atLeast(2))
+	if len(got) != 2 || got[0].Account != service+"-keys" || got[1].Account != "mallory" || got[1].UID == nil || *got[1].UID != 0 {
+		t.Errorf("%+v", got)
+	}
+	until("a member of sudo", hostevents.KindGroupJoined, 15*time.Second, func(e []event) bool {
+		return slices.ContainsFunc(e, func(e event) bool { return e.Account == "bob" && e.Target == "sudo" })
+	})
+	got = until("a key that opens bob", hostevents.KindKeyAdded, 90*time.Second, atLeast(1))
+	if print := strings.Fields(sh("ssh-keygen -lf user-host.pub"))[1]; len(got) != 1 || got[0].Account != "bob" || got[0].Key != print {
+		t.Errorf("%+v, want %s", got, print)
+	}
+	until("whose keys cannot all be read", hostevents.KindWatchStopped, 15*time.Second, func(e []event) bool {
+		return len(e) == 1 && e[0].Watch == "keys" && e[0].Account == "bob"
+	})
+	got = until("sudoers, its date put back", hostevents.KindFileChanged, 15*time.Second, func(e []event) bool {
+		return slices.ContainsFunc(e, func(e event) bool { return e.File.Path == "/etc/sudoers" })
+	})
+	for _, e := range got {
+		if e.File.Path == "/etc/sudoers" && (e.File.Owner != "root" || e.File.Mode != "0440" || e.File.SHA256 != "" || e.File.ModifiedAt >= e.At) {
+			t.Errorf("%+v", e)
+		}
+	}
+	if kept := sh("cat /run/" + service + "-keys/keys.json"); strings.Contains(kept, "$") || strings.Contains(kept, "root:") || strings.Contains(kept, "ssh-") {
+		t.Errorf("the helper gives more than fingerprints: %s", kept)
+	}
+	// I5: what that helper is, and what it is out of reach of, asked of systemd with its own unit.
+	t.Log(sh(`
+sed "s|^ExecStart=.*|ExecStart=/bin/bash /run/real-host-probe|; s|^Type=.*|Type=oneshot|; s|^LogLevelMax=.*||" /etc/systemd/system/` + service + `-keys.service > /run/systemd/system/real-host-probe.service
+cat > /run/real-host-probe <<'P'
+fail() { echo "the helper $*"; exit 1; }
+grep -q '^CapEff:.*0000000000000004$' /proc/self/status || fail "has other capabilities: $(grep Cap /proc/self/status)"
+[ -n "$(cat ~alice/.ssh/authorized_keys)" ] || fail "does not read the keys"
+for f in /etc/shadow /etc/openbastion-security-agent/agent.key; do [ -z "$(cat $f 2>/dev/null)" ] || fail "reads $f"; done
+(exec 3<>/dev/tcp/127.0.0.1/2200) 2>/dev/null && fail "has a network"
+for f in /etc/x /home/x ~alice/x; do touch $f 2>/dev/null && fail "writes $f"; done
+exit 0
+P
+systemctl daemon-reload; systemctl start real-host-probe || { journalctl --no-pager -n 20 -u real-host-probe; exit 1; }`))
+	if said := sh("journalctl --no-pager -q -u " + service + "-keys.service | wc -l"); strings.TrimSpace(said) != "0" {
+		t.Errorf("the helper fills the journal: %s lines", said)
+	}
+	if watched("files")(read(hostevents.KindWatchStopped)) {
+		t.Error("a directory that is closed to the agent ends the watch of the others")
+	}
+	t.Log(sh(`"$PKG/install.sh" --no-watch-keys`))
+	until("the keys are no longer watched", hostevents.KindWatchStopped, 30*time.Second, watched("keys"))
+	t.Log(sh(`"$PKG/install.sh" --watch-keys`))
+	until("the keys are watched again", hostevents.KindWatchStarted, 30*time.Second, func(e []event) bool {
+		return len(slices.DeleteFunc(slices.Clone(e), func(e event) bool { return e.Watch != "keys" })) == 2
+	})
+	pid = strings.TrimSpace(sh("systemctl show -p MainPID --value " + service))
+
 	// Killed, it is started again, and nothing is lost or said twice.
 	before := len(read(hostevents.KindStarted))
 	sh("kill -KILL " + pid + `; cd /tmp; as alice sudo -n -u bob /usr/bin/id >/dev/null`)
@@ -322,7 +397,7 @@ systemctl daemon-reload; systemctl start real-host-flood`)
 		}
 	}
 	t.Log(sh(`"$PKG/install.sh" --purge`))
-	for _, path := range []string{dir, state, "/usr/local/bin/" + service, "/etc/systemd/system/" + service + ".service"} {
+	for _, path := range []string{dir, state, "/usr/local/bin/" + service, "/etc/systemd/system/" + service + ".service", "/etc/systemd/system/" + service + "-keys.service", "/etc/systemd/system/" + service + "-keys.timer", "/run/" + service + "-keys"} {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Errorf("%s is still there: %v", path, err)
 		}
