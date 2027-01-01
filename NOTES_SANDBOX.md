@@ -9098,3 +9098,11 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Security Agent accepté** le même jour par le propriétaire (ADR-0107 et ADR-0110, et sa part d'ADR-0102 et ADR-0106). Rien de codé ; un ADR d'incréments et une revue des menaces viennent d'abord.
 - **Reste** : (c) écrans et alerte, (d) installation et pannes sur k3s à trois nœuds.
 - **Non joué** : RDP et Kerberos, MySQL, Redis, MongoDB et SQL Server à travers un agent réel ; couverts par les tests de leur connexion.
+
+## 1ᵉʳ janvier 2027 — Les écrans des sites isolés, et leur alerte (ADR-0250 c)
+
+- **Livré** : Infrastructure › Sites isolés (déclarer un site, ajouter, enrôler et révoquer un agent, voir l'état), le site dans le formulaire et les listes de comptes, et l'alerte `agent.site_down` / `agent.site_up`.
+- **Alerte prouvée sur processus réels**, une fois et hors de la suite : deux minutes sans agent, l'événement est à l'audit ; l'agent revient, le retour aussi. La suite, elle, vérifie en 10 secondes que l'API dit depuis quand le site est injoignable. L'envoi vers le canal est couvert par les tests de l'Audit Service, pas par cet essai.
+- **Contre-épreuves** : 11 protections de l'alerte retirées une à une. Deux avaient d'abord survécu (une panne finie datait la suivante ; une instance qui démarre alertait aussitôt) ; leurs tests sont ajoutés. Une troisième survit parce qu'elle est redondante : un site connecté noté par erreur est effacé par la requête suivante.
+- **Trouvé en route** : un terminal macOS coupe une ligne collée à 1 024 caractères. Le texte d'enrôlement de l'écran est donc en lignes de 76.
+- **Écrans regardés** dans Chromium, en 1 440 et 420 pixels, avec une API simulée.

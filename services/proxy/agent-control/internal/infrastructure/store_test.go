@@ -180,15 +180,98 @@ func exercise(t *testing.T, s domain.Store) {
 	if _, err := s.Beat(ctx, instance, nil); err != nil || len(present()) != 0 {
 		t.Fatalf("an agent that left is still there: %v %v", present(), err)
 	}
+	// Without its agent the site is down, and back with it: each is told once, and again if it is refused.
+	told := func(after time.Duration, answer error) (out []domain.Outage) {
+		t.Helper()
+		err := s.WatchSites(ctx, after, func(o domain.Outage) error {
+			if o.Site != site {
+				return nil // the database is shared
+			}
+			out = append(out, o)
+			return answer
+		})
+		is("watching the sites", err, answer)
+		return out
+	}
+	down := func() bool {
+		all, err := s.Down(ctx)
+		is("the sites that are down", err, nil)
+		since, ok := all[site]
+		return ok && time.Since(since) < time.Minute
+	}
+	if got := told(time.Hour, nil); len(got) != 0 || !down() {
+		t.Fatalf("told before its time: %+v, down: %t", got, down())
+	}
+	if got := told(0, nil); len(got) != 0 {
+		t.Fatalf("told although no alert may be: %+v", got)
+	}
+	time.Sleep(2 * time.Millisecond)
+	refused := errors.New("no audit")
+	if got := told(time.Millisecond, refused); len(got) != 1 || got[0].Over {
+		t.Fatalf("down: %+v", got)
+	}
+	var said atomic.Int32
+	for range 4 { // as many instances
+		all.Go(func() {
+			if err := s.WatchSites(ctx, time.Millisecond, func(o domain.Outage) error {
+				if o.Site == site {
+					said.Add(1)
+					time.Sleep(20 * time.Millisecond)
+				}
+				return nil
+			}); err != nil {
+				t.Errorf("watching: %v", err)
+			}
+		})
+	}
+	all.Wait()
+	if said.Load() != 1 {
+		t.Fatalf("one site down was told %d times", said.Load())
+	}
+	_, _ = s.Beat(ctx, instance, presence)
+	if down() {
+		t.Fatal("down with an agent connected")
+	}
+	if got := told(0, refused); len(got) != 1 || !got[0].Over {
+		t.Fatalf("back: %+v", got)
+	}
+	if got := told(0, nil); len(got) != 1 || !got[0].Over || got[0].Since.IsZero() {
+		t.Fatalf("back, told again: %+v", got)
+	}
+	// Back before its time, nothing is said.
+	_, _ = s.Beat(ctx, instance, nil)
+	_ = told(time.Hour, nil)
+	_, _ = s.Beat(ctx, instance, presence)
+	if got := told(time.Millisecond, nil); len(got) != 0 {
+		t.Fatalf("a site that came back at once: %+v", got)
+	}
+	// Down again, it is down from now and not from the first time.
+	time.Sleep(300 * time.Millisecond)
+	_, _ = s.Beat(ctx, instance, nil)
+	if got := told(300*time.Millisecond, nil); len(got) != 0 {
+		t.Fatalf("down since an outage that is over: %+v", got)
+	}
+	_, _ = s.Beat(ctx, instance, presence)
+	_ = told(time.Hour, nil)
+	_, _ = s.Beat(ctx, instance, nil)
+	_ = told(time.Hour, nil)
 	_, _ = s.Beat(ctx, instance, presence)
 	if err := s.Leave(ctx, instance); err != nil || len(present()) != 0 {
 		t.Fatalf("an instance that stopped is still there: %v %v", present(), err)
 	}
 
+	// A site whose agents are all revoked is not down: nobody expects it to answer.
+	if !down() {
+		t.Fatal("an instance that stopped left the site up")
+	}
 	// Revoked: its name may serve again, its key and its token never.
 	is("a revocation", s.Revoke(ctx, one.ID, "root"), nil)
 	is("the same again", s.Revoke(ctx, one.ID, "root"), domain.ErrNotFound)
 	may(one.ID, false)
+	time.Sleep(2 * time.Millisecond)
+	if got := told(time.Millisecond, nil); len(got) != 0 || down() {
+		t.Fatalf("no agent is left, and the site is told down: %+v", got)
+	}
 	is("the other's revocation", s.Revoke(ctx, two.ID, "root"), nil)
 	is("the token of a revoked agent", s.Enrol(ctx, two.ID, two.TokenSHA256, key("two")), domain.ErrBadToken)
 	heir := agent("heir")

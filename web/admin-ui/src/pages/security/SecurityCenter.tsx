@@ -103,7 +103,7 @@ export function SecurityCenter() {
                       <strong>{account.name || account.id}</strong>
                       <code className={securityFindingIdClass}>{account.id}</code>
                     </div>
-                    <p className={securityFindingTargetClass}>{account.protocol.toUpperCase()} · {account.targetHost}</p>
+                    <p className={securityFindingTargetClass}>{account.protocol.toUpperCase()} · {account.targetHost}{account.site ? ` · ${t("sites.ofAccount", { site: account.site })}` : ""}</p>
                     <ul className={securityReasonsClass}>{reasons.map((reason) => <li key={reason.text}>{reason.text}</li>)}</ul>
                   </li>
                 ))}

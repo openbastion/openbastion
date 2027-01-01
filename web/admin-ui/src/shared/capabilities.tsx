@@ -48,6 +48,8 @@ export const capabilityNames = [
   "approvalHierarchy.read",
   "approvalHierarchy.manage",
   "approvalHierarchy.reports",
+  "sites.read",
+  "sites.manage",
   "users.read",
   "users.create",
   "users.update",

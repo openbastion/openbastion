@@ -82,6 +82,20 @@ type Store interface {
 	Leave(ctx context.Context, instance string) error
 	// Connected are the agents connected to the instances that run.
 	Connected(ctx context.Context) ([]Presence, error)
+
+	// WatchSites notes the sites none of whose enrolled agents is connected, and calls tell, once over all
+	// the instances, for each that has been so for after (0: for none), then again when one of its agents
+	// is back. What tell refuses is told again the next time.
+	WatchSites(ctx context.Context, after time.Duration, tell func(Outage) error) error
+	// Down are the sites noted by WatchSites, and since when.
+	Down(ctx context.Context) (map[string]time.Time, error)
+}
+
+// Outage is a site nobody can reach, or could not until now.
+type Outage struct {
+	Site  string
+	Since time.Time
+	Over  bool
 }
 
 // Event is an event for the audit. Its text says nothing an agent could have written unmarked.

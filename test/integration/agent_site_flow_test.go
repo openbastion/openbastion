@@ -486,8 +486,27 @@ func TestPostgresFlow_ATargetOfARemoteSite_IsReachedThroughItsAgentAndNeverOther
 	ended("a site without an agent", sh, 15*time.Second) // ten seconds for an agent to come back
 	sh.waitFor("site_unreachable")
 	waitUntil(t, 5*time.Second, "the unreachable site on the trail", func() bool { return len(events("agent.site_unreachable")) == 1 })
+	downSince := func() (since string) {
+		_, raw := api(adminToken, "GET", "/sites", nil)
+		var list struct {
+			Items []struct{ Name, UnreachableSince string }
+		}
+		if err := json.Unmarshal([]byte(raw), &list); err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range list.Items {
+			if s.Name == site {
+				since = s.UnreachableSince
+			}
+		}
+		return since
+	}
+	waitUntil(t, 10*time.Second, "since when the site is down", func() bool { return downSince() != "" })
 	_, agentOut = startAgent()
 	ready(1)
+	if got := downSince(); got != "" {
+		t.Fatalf("the site is down since %s with an agent connected", got)
+	}
 	sh, _ = open(account)
 	works(sh, "after-the-restart")
 

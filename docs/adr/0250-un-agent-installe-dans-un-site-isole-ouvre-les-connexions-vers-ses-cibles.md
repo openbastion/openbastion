@@ -143,3 +143,10 @@ Neuf ADR décrivent déjà des agents (ADR-0102 à ADR-0110, 14 novembre 2026), 
 - La limite de connexions par base compte chaque site à part.
 - **Inchangé** : pas de redirection de port SSH vers un site, pas de site pour une cible déclarée dans Kubernetes.
 - **Security Agent** : accepté par le propriétaire le 1ᵉʳ janvier 2027 (ADR-0102, ADR-0106 sous Linux, ADR-0107, ADR-0110). Le tableau ci-dessus le disait proposé. Rien n'en est codé, et il ne fait pas partie des incréments de cet ADR.
+
+**Additif du 1ᵉʳ janvier 2027, incrément (c) livré** — *choix renversables*
+
+- Les sites ont leur onglet dans **Infrastructure**. Le formulaire d'un compte propose le site, et prévient si les sites n'ont pas pu être lus : un compte sans site ne peut plus en recevoir un.
+- **L'alerte part après deux minutes sans agent**, une fois par panne pour toutes les instances, et le retour aussi. Elle est écrite à l'audit d'abord, puis poussée par le canal existant (ADR-0045). Si l'audit ne répond pas, elle est réessayée.
+- Deux événements nouveaux, `agent.site_down` et `agent.site_up`. `agent.site_unreachable` reste ce qu'il était : une connexion demandée que personne n'a pu ouvrir.
+- **Le texte d'enrôlement s'affiche en base64, en lignes de 76 caractères** : un terminal macOS coupe une ligne collée à 1 024 caractères. L'agent lit aussi le JSON de l'API.

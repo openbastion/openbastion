@@ -152,11 +152,45 @@ export function claims(token: string): TokenClaims | null {
   }
 }
 
+// A remote site and its agents (ADR-0250).
+export interface RemoteSite {
+  name: string;
+  description: string;
+  createdBy: string;
+  createdAt: string;
+  // None of its enrolled agents is connected since then; absent: one is, or none enrolled.
+  unreachableSince?: string;
+  agents: RemoteAgent[];
+}
+
+export interface RemoteAgent {
+  id: string;
+  site: string;
+  name: string;
+  status: "pending" | "connected" | "disconnected" | "revoked";
+  keySha256?: string;
+  createdBy: string;
+  createdAt: string;
+  enrolledAt?: string;
+  revokedBy?: string;
+  revokedAt?: string;
+  // version and arch are what the agent says of itself.
+  presence: { instance: string; waitingLinks: number; tunnels: number; version: string; arch: string; since: string }[];
+}
+
+// Given once: the token of an enrolment is never read again.
+export interface RemoteAgentEnrollment {
+  agent: RemoteAgent;
+  enrollment: { server: string; trustDomain: string; authority: string; token: string; expiresAt: string };
+}
+
 export interface Account {
   id: string;
   name: string;
   username: string;
   targetHost: string;
+  // The remote site whose agents reach targetHost (ADR-0250); absent: OpenBastion reaches it itself.
+  site?: string;
   protocol: string;
   rotationPolicy: string;
   lastRotatedAt?: string;

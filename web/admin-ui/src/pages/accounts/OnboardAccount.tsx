@@ -1,6 +1,6 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { Checkbox, FormField, Input, Label, Select, Textarea, hintClass } from "@openbastion/ui";
-import { TargetDeclaration, declarationPath } from "../../shared/api";
+import { ApiError, RemoteSite, TargetDeclaration, declarationPath } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
 import { FormCard } from "../../shared/ui/FormCard";
 import { useAppTranslation } from "../../shared/i18n";
@@ -36,6 +36,7 @@ export function OnboardAccount({ onDone, declaration }: { onDone: (id: string, c
     name: declaration ? [`${declaration.namespace}/${declaration.name}`, version].filter(Boolean).join(" ") : "",
     username: "",
     targetHost: "",
+    site: "",
     protocol: declaration?.protocol ?? "ssh",
     rotationPolicy: "manual",
     initialSecret: "",
@@ -54,6 +55,18 @@ export function OnboardAccount({ onDone, declaration }: { onDone: (id: string, c
     container: "",
     command: "/bin/sh",
   });
+  // The sites an account may name (ADR-0250). An installation without them (501) says nothing of it; sites
+  // that cannot be read are said, since an account made now would be reached directly for good.
+  const [sites, setSites] = useState<string[]>([]);
+  const [sitesUnread, setSitesUnread] = useState(false);
+  useEffect(() => {
+    if (declaration) return; // the target of a declaration is in the cluster of this installation
+    let current = true;
+    api.request<{ items: RemoteSite[] }>("GET", "/sites")
+      .then((result) => { if (current) { setSites(result.items.map((site) => site.name)); setSitesUnread(false); } })
+      .catch((err: unknown) => { if (current) setSitesUnread(!(err instanceof ApiError && err.status === 501)); });
+    return () => { current = false; };
+  }, [api, declaration]);
   const [approvalRequired, setApprovalRequired] = useState(false);
   const [error, setError] = useState<unknown>();
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
@@ -70,7 +83,7 @@ export function OnboardAccount({ onDone, declaration }: { onDone: (id: string, c
       const bytes = new TextEncoder().encode(f.initialSecret);
       let bin = "";
       bytes.forEach((b) => (bin += String.fromCharCode(b)));
-      const named = f.owner.trim() ? { owner: f.owner.trim() } : {};
+      const named = { ...(f.owner.trim() ? { owner: f.owner.trim() } : {}), ...(!declaration && f.site ? { site: f.site } : {}) };
       if (declaration) {
         const { id, name, hostKey, rotationPolicy, reconciliationAccountId } = f;
         const rotation = certificate || !ssh ? { rotationPolicy: "manual" } : { rotationPolicy, reconciliationAccountId, ...(rotationPolicy === "scheduled" ? { rotationIntervalDays: Number(f.rotationIntervalDays) } : {}) };
@@ -89,7 +102,7 @@ export function OnboardAccount({ onDone, declaration }: { onDone: (id: string, c
         return;
       }
       // Only a scheduled account takes an interval (ADR-0040): the Vault refuses one elsewhere.
-      const { rotationIntervalDays, sshAuthentication: _, databaseName, certificateAuthority, serverName, namespace, podBy, pod, podSelector, container, command, owner: __, ...rest } = f;
+      const { rotationIntervalDays, sshAuthentication: _, databaseName, certificateAuthority, serverName, namespace, podBy, pod, podSelector, container, command, owner: __, site: ___, ...rest } = f;
       const schedule = f.rotationPolicy === "scheduled" ? { rotationIntervalDays: Number(rotationIntervalDays) } : {};
       // A VNC or RDP account has no host key and no rotation; its TLS pin comes next, by its own route.
       const shape = ssh ? { ...rest, ...schedule } : { ...rest, rotationPolicy: "manual", reconciliationAccountId: "", hostKey: "", ...(database ? { databaseName } : {}), ...(kubernetes ? { kubernetes: { certificateAuthority, serverName, namespace, ...(podBy === "labels" ? { podSelector } : { pod }), container, command: commandWords(command) } } : {}) };
@@ -122,6 +135,15 @@ export function OnboardAccount({ onDone, declaration }: { onDone: (id: string, c
       <FormField id="onboard-target" label={t("accounts.onboard.target")} required>
         <Input value={f.targetHost} onChange={set("targetHost")} />
       </FormField>
+      {sites.length > 0 ? (
+        <FormField id="onboard-site" label={t("accounts.onboard.site")} description={t("accounts.onboard.siteHint")}>
+          <Select value={f.site} onChange={set("site")}>
+            <option value="">{t("accounts.onboard.siteNone")}</option>
+            {sites.map((site) => <option key={site} value={site}>{site}</option>)}
+          </Select>
+        </FormField>
+      ) : null}
+      {sitesUnread ? <p data-slot="hint" className={`${hintClass} wide`}>{t("accounts.onboard.sitesUnread")}</p> : null}
       <FormField id="onboard-username" label={t(kubernetes ? "accounts.onboard.serviceAccount" : "accounts.onboard.username")} required>
         <Input value={f.username} onChange={set("username")} />
       </FormField>

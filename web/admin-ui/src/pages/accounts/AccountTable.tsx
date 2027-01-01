@@ -92,6 +92,7 @@ export function AccountTable({ accounts, actions }: { accounts: Account[]; actio
               </td>
               <td>
                 <code className={referenceAddressClass}>{a.targetHost}</code>
+                {a.site ? <span className={referenceCellNoteClass}>{t("sites.ofAccount", { site: a.site })}</span> : null}
                 <span className={referenceCellNoteClass}><TargetIdentity account={a} /></span>
               </td>
               <td><Badge className={referencePillClass} tone="neutral">{a.protocol.toUpperCase()}</Badge></td>
