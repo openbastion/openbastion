@@ -287,7 +287,7 @@ func place(events []hostevents.Event, origin func(hostevents.Event) string) []pl
 	out := make([]placedEvent, len(events))
 	for i, e := range events {
 		out[i].Event = e
-		if e.Kind == hostevents.KindLogin {
+		if hostevents.IsLogin(e.Kind) {
 			out[i].Origin = origin(e)
 		}
 	}

@@ -9176,3 +9176,19 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : un seul `SHA256SUMS` pour les deux agents ; les sites isolés et les hôtes ont chacun leur adresse et leur port.
 - **Limites** : déclarer un hôte compte dans le budget des actions d'administration, 10 d'un coup puis une toutes les 10 secondes ; un parc se déclare donc lentement, ou avec `VAULT_ACCOUNT_ACTION_BURST`.
 - **Reste** : (e) Windows ; macOS.
+
+## 1ᵉʳ janvier 2027 — Le Security Agent lit aussi Windows et macOS (ADR-0251 e)
+
+- **Livré** : l'agent pour Windows et macOS, amd64 et arm64, avec leurs installations et quatre archives de plus ; connexions SSH et à distance, comptes, groupes, fichiers des accès ; `sudo` et clés autorisées sous macOS ; l'écran et l'API disent ces événements.
+- **Joué pour de vrai**, depuis les archives, par `TestRealWindows` et `TestRealMac` sur les machines de GitHub, et par `agent.yml` à chaque changement : Windows Server 2022 et 2025, Windows 11 (arm64), macOS 15 (arm64 et Intel). De vrais bureaux à distance, sur Windows Server 2022 seulement.
+- **Trouvé par ces essais** : n'importe quel utilisateur écrit dans le journal d'OpenSSH de Windows ; `log` refuse de tourner sous `sandbox-exec`, d'où un assistant macOS qui ne lit rien sous root ; le compte du service n'a pas le droit de regarder le fichier des clés des administrateurs, et toute la famille des fichiers s'arrêtait pour lui, sans dire pourquoi. La date de ce fichier vient désormais de son dossier, et un refus est écrit une fois dans le journal de l'agent.
+- **Contre-épreuves** : 32 protections retirées dans l'agent ; toutes vues. Deux autres changements ne se voient pas, parce qu'ils ne changent rien : une garde en double, et un arrêt retardé que l'attente qui suit couvre.
+- **Choix renversables** : l'entrée par le réseau d'un compte ordinaire n'est pas dite ; `--log-sudo` et `--watch-keys` éteints par défaut ; 64 Mio de lignes gardées par l'assistant macOS.
+- **Limites** : `docs/security/known-limitations.md`, « Hôtes surveillés ».
+- **Corrigé en passant** : `TestHelmSites` ouvrait 10 sessions avant de perdre un nœud, et aucune ne pouvait survivre une fois sur 32 (vu en CI) ; il en ouvre 40, 14 ont continué sur k3s.
+- **Trouvé par un fuzzer en CI** : un changement de fichier sans chemin faisait paniquer le décodeur de Host Telemetry ; il est refusé, et un test le dit.
+- **Les fuzzers travaillaient peu** : Go passe jusqu'à 60 s à raccourcir chaque entrée nouvelle, pour 30 s par fuzzer ; celui des journaux Windows n'avait fait que 44 essais. `make fuzz` borne ce temps ; les 83 fuzzers du dépôt passent ainsi, 20 s chacun.
+- **Banc des pannes du chart** : après le plantage d'un proxy SSH, il se fiait à la première réponse de son adresse, parfois donnée avant que le cluster la ferme puis la rouvre ; il attend un proxy prêt et trois secondes de réponses.
+- **Installation du chart bloquée une fois en CI** : l'ordonnanceur de Kubernetes 1.34 oublie parfois un pod dont le volume vient d'être lié, et ne le reprend qu'après cinq minutes (4 fois sur 381 sur k3s). Le banc prend une classe `WaitForFirstConsumer` (0 sur 600), que la documentation recommande.
+- **Trouvé par l'essai réel en CI** : un échec SSH à cheval sur deux minutes compte dans chacune. C'est une limite connue, dite et testée : la lever empêcherait l'agent de reprendre le journal n'importe où. L'essai attend le début d'une minute.
+- **Reste** : signer les archives, ce qui demande des certificats payants au nom du propriétaire.

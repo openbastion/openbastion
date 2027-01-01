@@ -1,27 +1,42 @@
 #!/usr/bin/env bash
-# The Security Agent on a real host (ADR-0251): TestRealHost, which installs it, adds accounts and erases the
-# journal. It wants systemd, OpenSSH, sudo, and root.
+# The Security Agent on a real host (ADR-0251): TestRealHost, TestRealMac or TestRealWindows, which installs it,
+# adds accounts and erases the journal. Linux: it wants systemd, OpenSSH, sudo, and root. macOS and Windows
+# (Git Bash, as an administrator, with a service sshd): --on-this-host only.
 #   scripts/ci/test-security-agent.sh                  in a systemd of its own, over a copy of this root that
 #                                                      is gone at the end
 #   scripts/ci/test-security-agent.sh --on-this-host   on this one: a machine that is thrown away
 # OPENBASTION_SECURITY_AGENT_PACKAGE is the directory of an unpacked package; without it, one is made here.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-work=$(mktemp -d /var/tmp/security-agent-XXXXXX)
+test=TestRealHost packaging=linux program=openbastion-security-agent base=/var/tmp
+case $(uname -s) in
+Darwin) test=TestRealMac packaging=macos ;;
+MINGW* | MSYS*) test=TestRealWindows packaging=windows program+=.exe base=$(cygpath "$TEMP") ;;
+esac
+[[ $packaging == linux || ${1:-} == --on-this-host ]] || { echo "here, only --on-this-host: it changes this host" >&2; exit 1; }
+work=$(mktemp -d "$base/security-agent-XXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/package"
 if [[ -n ${OPENBASTION_SECURITY_AGENT_PACKAGE:-} ]]; then
 	cp -p "$OPENBASTION_SECURITY_AGENT_PACKAGE"/* "$work/package/"
 else
-	cp -p agent/openbastion-security-agent/packaging/linux/* "$work/package/"
-	CGO_ENABLED=0 go build -trimpath -o "$work/package/openbastion-security-agent" ./agent/openbastion-security-agent/cmd/openbastion-security-agent
+	cp -p agent/openbastion-security-agent/packaging/$packaging/* "$work/package/"
+	CGO_ENABLED=0 go build -trimpath -o "$work/package/$program" ./agent/openbastion-security-agent/cmd/openbastion-security-agent
 fi
-go test -c -o "$work/real-host.test" ./services/recording-audit/host-telemetry/internal/interfaces
+go test -c -o "$work/real-host.test.exe" ./services/recording-audit/host-telemetry/internal/interfaces
 chmod -R a+rX "$work"
 export OPENBASTION_SECURITY_AGENT_PACKAGE=$work/package
-run=("$work/real-host.test" -test.v -test.timeout 10m -test.run '^TestRealHost$')
+run=("$work/real-host.test.exe" -test.v -test.timeout 15m -test.run "^$test\$")
 
-if [[ ${1:-} == --on-this-host ]]; then
+if [[ $packaging == windows ]]; then
+	OPENBASTION_SECURITY_AGENT_PACKAGE=$(cygpath -w "$work/package")
+	# Our client opens a desktop on Windows Server 2022. The later ones of GitHub end its CredSSP.
+	if [[ $(uname -s) == *-20348* ]]; then
+		go test -c -o "$work/rdp.test.exe" ./pkg/rdp
+		OPENBASTION_RDP_CLIENT=$(cygpath -w "$work/rdp.test.exe") && export OPENBASTION_RDP_CLIENT
+	fi
+	"${run[@]}" | tee "$work/log"
+elif [[ ${1:-} == --on-this-host ]]; then
 	sudo --preserve-env=OPENBASTION_SECURITY_AGENT_PACKAGE "${run[@]}" | tee "$work/log"
 else
 	cat >"$work/boot" <<'BOOT'
@@ -57,4 +72,4 @@ BOOT
 	kill $shown
 	[[ -s $work/log ]] || cat "$work/boot.log"
 fi
-grep -q -- '^--- PASS: TestRealHost' "$work/log"
+grep -q -- "^--- PASS: $test" "$work/log"

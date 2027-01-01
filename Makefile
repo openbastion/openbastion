@@ -304,11 +304,12 @@ test: proto-gen ## Tests unitaires de tous les modules (hermétique ; PostgreSQL
 ## protocol packages, FUZZTIME each. A failure leaves its input in the package's testdata/fuzz.
 FUZZTIME ?= 30s
 FUZZ_PACKAGES ?= ./pkg/agentlink ./pkg/agentlink/hostevents ./agent/openbastion-security-agent/internal ./pkg/rdp ./pkg/vnc ./pkg/screenstream ./pkg/cmdpolicy/judge ./pkg/workbench ./pkg/pgclient ./pkg/pgclient/pgwire ./services/proxy/database-proxy/internal/respwire ./services/proxy/database-proxy/internal/mysqlclient ./services/proxy/database-proxy/internal/mywire ./services/proxy/database-proxy/internal/redisclient ./services/proxy/database-proxy/internal/mongoclient ./services/proxy/database-proxy/internal/mongowire ./services/proxy/database-proxy/internal/tdsclient ./services/proxy/database-proxy/internal/tdswire ./services/proxy/database-proxy/internal/engine ./services/proxy/kubernetes-proxy/internal/cluster ./services/access/authentication/internal/infrastructure
+# Go raccourcit chaque entrée nouvelle pendant 60 s au plus, le double de FUZZTIME : sans -fuzzminimizetime, un fuzzer peut ne rien essayer.
 fuzz: ## Chaque fuzzer de pkg/rdp, pkg/vnc, pkg/screenstream, pkg/cmdpolicy, pkg/workbench et des clients PostgreSQL, MySQL, Redis, MongoDB et SQL Server, des réponses d'un cluster Kubernetes et d'un fournisseur SAML, FUZZTIME (30s) chacun (ADR-0071, ADR-0228, ADR-0237, ADR-0238, ADR-0243)
 	@set -e; for p in $(FUZZ_PACKAGES); do \
 		for t in $$($(GO) test -list '^Fuzz' $$p | grep '^Fuzz'); do \
 			echo "fuzz $$p $$t ($(FUZZTIME))"; \
-			$(GO) test $$p -run '^$$' -fuzz "^$$t\$$" -fuzztime $(FUZZTIME); \
+			$(GO) test $$p -run '^$$' -fuzz "^$$t\$$" -fuzztime $(FUZZTIME) -fuzzminimizetime 10x; \
 		done; \
 	done
 
@@ -380,7 +381,7 @@ ui-build-terminal: ## User Portal avec le terminal web et l'explorateur de fichi
 ## scripts/npm-audit-gate.mjs refuse tout constat npm ; aucune exception n'est configurée.
 GOVULNCHECK ?= golang.org/x/vuln/cmd/govulncheck@v1.9.0
 AGENT_PACKAGES ?= $(CURDIR)/dist/agent
-agent-packages: ## Les paquets des agents : sites isolés (Linux, macOS, Windows) et Security Agent (Linux), dans AGENT_PACKAGES (ADR-0250, ADR-0251)
+agent-packages: ## Les paquets des agents : sites isolés et Security Agent (Linux, macOS, Windows), dans AGENT_PACKAGES (ADR-0250, ADR-0251)
 	bash agent/build-packages.sh "$(BUILD_VERSION)" "$(AGENT_PACKAGES)"
 
 ## Le Security Agent (ADR-0251) contre de vrais journald, sshd et sudo, dans un systemd à lui, sur une copie

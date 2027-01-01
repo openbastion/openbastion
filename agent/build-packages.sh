@@ -17,7 +17,7 @@ build() { # agent os arch extension
 		-o "$work/$name/$1$4" "./agent/$1/cmd/$1"
 }
 archives=()
-for target in openbastion-agent/{linux,darwin,windows}/{amd64,arm64} openbastion-security-agent/linux/{amd64,arm64}; do
+for target in {openbastion-agent,openbastion-security-agent}/{linux,darwin,windows}/{amd64,arm64}; do
 	IFS=/ read -r agent os arch <<<"$target"
 	case $os in darwin) files=macos ;; *) files=$os ;; esac
 	name=${agent}_${files}_$arch

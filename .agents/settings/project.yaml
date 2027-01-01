@@ -50,7 +50,7 @@ libraries:
   services/proxy/kubernetes-proxy: shell enregistré dans un pod, quatre requêtes vers le cluster écrites ici, sans client-go (ADR-0238)
   pkg/agentlink: lien entre un agent et Agent Control, et client des proxys et du Vault (ADR-0250) — stdlib, pkg/mtls et pkg/targetdial
   agent/openbastion-agent: binaire installé dans un site isolé (ADR-0250) — ni port, ni commande
-  agent/openbastion-security-agent: binaire installé sur un hôte Linux surveillé (ADR-0251) — ni port, ni commande que journalctl
+  agent/openbastion-security-agent: binaire installé sur un hôte surveillé, Linux, Windows ou macOS (ADR-0251) — ni port, ni commande que journalctl, dscl et log
   services/proxy/rdp-vnc-proxy: runtime exécutable, tickets à usage unique, relais WebSocket binaire et cycle de vie proxycore ; VNC, et RDP, ouvert par défaut depuis le 13 novembre 2026 (RDP_ENABLED=false au Broker ou au proxy le ferme, ADR-0088)
   pkg/mtls: identité par certificat (ADR-0010) — stdlib seulement
   pkg/migrate: migrations versionnées (ADR-0030) — stdlib seulement

@@ -2,6 +2,7 @@ package internal
 
 import (
 	"os/user"
+	"slices"
 	"time"
 
 	"github.com/openbastion/openbastion/pkg/agentlink/hostevents"
@@ -105,11 +106,13 @@ func (c *collector) emit(e hostevents.Event) {
 
 // read takes the next entry.
 func (c *collector) read(e entry) {
-	if minute := e.At.Truncate(time.Minute); !minute.Equal(c.minute) {
-		c.flush()
-		c.minute = minute
+	if !e.Passed {
+		if minute := e.At.Truncate(time.Minute); !minute.Equal(c.minute) {
+			c.flush()
+			c.minute = minute
+		}
+		c.take(e)
 	}
-	c.take(e)
 	c.previous, c.previousAt = e.Cursor, e.At
 	if len(c.groups) == 0 {
 		c.mark()
@@ -121,12 +124,16 @@ func (c *collector) take(e entry) {
 		c.emit(hostevents.Event{Kind: hostevents.KindLost, At: e.At, Until: e.At, Reason: hostevents.LostSuppress, Count: e.Dropped})
 		return
 	}
+	if e.Fact != nil {
+		c.fact(e)
+		return
+	}
 	var program string
 	var proven bool
 	read := readSSH
 	switch e.Identifier {
 	case "sshd", "sshd-session":
-		program, proven = "sshd", e.UID == "0" && wrote(e, e.Identifier, sshdPrograms)
+		program, proven = "sshd", e.System || e.UID == "0" && wrote(e, e.Identifier, sshdPrograms)
 	case "sudo":
 		program, proven, read = "sudo", wrote(e, "sudo", sudoPrograms), readSudo
 	default:
@@ -151,6 +158,35 @@ func (c *collector) take(e entry) {
 		port := event.Port
 		event.Port = 0
 		c.count(groupKey{kind: event.Kind, account: event.Account, address: event.Address}, e, event, port, means == endedEarly)
+	}
+}
+
+// fact takes what Windows says of itself: only its own security service writes there.
+func (c *collector) fact(e entry) {
+	event := *e.Fact
+	if event.At.IsZero() {
+		event.At = e.At
+	}
+	switch {
+	case e.As == notUnderstood:
+		c.count(groupKey{kind: hostevents.KindUnparsed, program: event.Program}, e, event, 0, false)
+	case e.As == oneFailure:
+		c.count(groupKey{kind: event.Kind, account: event.Account, address: event.Address}, e, event, 0, false)
+	default:
+		if event.Kind == hostevents.KindRemote { // a desktop opens after a login by the network, which is the same one
+			c.forget(groupKey{kind: event.Kind, account: event.Account, address: event.Address})
+		}
+		if event.Kind == hostevents.KindLost {
+			event.Until = e.At
+		}
+		c.emit(event)
+	}
+}
+
+func (c *collector) forget(key groupKey) {
+	if c.groups[key] != nil {
+		delete(c.groups, key)
+		c.order = slices.DeleteFunc(c.order, func(k groupKey) bool { return k == key })
 	}
 }
 

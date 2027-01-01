@@ -211,6 +211,8 @@ func startHelmLab(t *testing.T, nodes int, ingress ...string) *helmLab {
 			if storage, err := dockerRun("logs", "--tail", "40", l.network+"-storage"); err == nil {
 				t.Logf("storage:\n%s", storage)
 			}
+			warnings, _ := l.try("", l.kubectl, "-n", helmNamespace, "get", "events", "--field-selector=type=Warning") // why a pod waits is cut from the rest
+			t.Logf("warnings:\n%s", warnings[max(0, len(warnings)-3000):])
 			t.Logf("pods:\n%s\nevents:\n%s\nlogs:\n%s", pods, events[max(0, len(events)-6000):], logs)
 		}
 		if t.Failed() && os.Getenv("HELM_LAB_KEEP") != "" { // to look at it; the containers are then yours to remove
@@ -296,6 +298,10 @@ func startHelmLab(t *testing.T, nodes int, ingress ...string) *helmLab {
 	}
 	// Pod Security "restricted" is enforced by the cluster itself (ADR-0241 §6).
 	l.apply(t, object{"apiVersion": "v1", "kind": "Namespace", "metadata": object{"name": helmNamespace, "labels": object{"pod-security.kubernetes.io/enforce": "restricted"}}},
+		// Given to its claim once the pod has a node. Given at once, it leaves about one pod in a hundred Pending for
+		// five minutes, its volume Bound: the scheduler of Kubernetes 1.34 does not always look at it again.
+		object{"apiVersion": "storage.k8s.io/v1", "kind": "StorageClass", "metadata": object{"name": "shared"},
+			"provisioner": "kubernetes.io/no-provisioner", "volumeBindingMode": "WaitForFirstConsumer"},
 		object{"apiVersion": "v1", "kind": "PersistentVolume", "metadata": object{"name": "audit"}, "spec": object{"capacity": object{"storage": "10Gi"}, "accessModes": []string{"ReadWriteOnce"},
 			"storageClassName": "shared", "hostPath": object{"path": "/shared/audit"}}})
 	l.docker(t, "exec", server, "sh", "-c", "mkdir -p /shared/audit && chown 65532:65532 /shared/audit && chmod 2770 /shared/audit")

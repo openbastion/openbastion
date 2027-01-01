@@ -46,30 +46,30 @@ message HostEventAck {
 
 // Which fields an event has depends on its kind: one that does not belong there refuses the batch.
 message HostEvent {
-  string kind = 1;     // ssh.login, ssh.login_failed, sudo.command, collection.started, collection.lost, collection.unparsed, collection.unverified, account.added, account.changed, account.removed, group.joined, group.left, ssh_key.added, ssh_key.removed, file.changed, watch.started, watch.stopped
+  string kind = 1;     // ssh.login, ssh.login_failed, sudo.command, remote.login, remote.login_failed, collection.started, collection.lost, collection.unparsed, collection.unverified, account.added, account.changed, account.removed, account.enabled, account.disabled, account.password_reset, account.renamed, group.joined, group.left, ssh_key.added, ssh_key.removed, file.changed, watch.started, watch.stopped
   google.protobuf.Timestamp at = 2;     // the host's clock, like until; file.changed: when its system says the file changed
   google.protobuf.Timestamp until = 3;
   string account = 4;  // absent after a failure: no account of that name on the host, and the name is not sent
-  string target = 5;   // whose rights were asked for; group.*: the group
-  string method = 6;
+  string target = 5;   // whose rights were asked for; group.*: the group; account.renamed: the former name
+  string method = 6;   // remote.login: rdp, or network for an administrator who opens no desktop
   string address = 7;
   int32 port = 8;
   string key = 9;      // SHA256: and the fingerprint
   string session = 10; // the session an ephemeral certificate names: a claim
   string program = 11; // without its arguments
   bool refused = 12;
-  string reason = 13;  // journal_erased, position_lost, centre_went_back, journal_rate_limit
+  string reason = 13;  // journal_erased, position_lost, centre_went_back, journal_rate_limit, reader_stopped
   int32 count = 14;
   optional int64 uid = 15;
   WatchedFile file = 16;
-  string watch = 17;   // accounts, files, keys
+  string watch = 17;   // logins, accounts, files, keys
 }
 
 // What the system of the host says of a watched file, never what it holds. Removed, only path and state.
 message WatchedFile {
   string path = 1;
   string state = 2;    // created, changed, removed
-  string owner = 3;    // its number when it has no name
+  string owner = 3;    // its number when it has no name; absent on Windows, like mode
   string mode = 4;     // 0640
   int64 size = 5;
   google.protobuf.Timestamp modified = 6;  // as a program may have set it

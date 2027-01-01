@@ -227,8 +227,8 @@ Ces écrans n'ont pas encore de maquette : elle est à produire dans le fichier 
 
 | Élément | Statut documentaire | Porte de sécurité |
 |---|---|---|
-| ADR-0102 à ADR-0110 | La partie réseau est reprise par ADR-0250 ; le Security Agent est accepté le 1ᵉʳ janvier 2027, ses incréments aussi (ADR-0251) | Incrément (e) d'ADR-0251 |
+| ADR-0102 à ADR-0110 | La partie réseau est reprise par ADR-0250 ; le Security Agent est accepté le 1ᵉʳ janvier 2027, ses incréments aussi (ADR-0251) | Rien |
 | Contrats Protobuf agent | `control.proto` livré avec ADR-0250, `host_events.proto` avec ADR-0251 ; `telemetry.proto` abandonné | Rien |
 | STRIDE | Revu sur le code de (a) et (b), docs/security/threat-model-agents.md ; Security Agent revu sur le code de (a) et (b), docs/security/threat-model-security-agent.md | À reprendre sur le code de chaque incrément |
 | Implémentation de l'agent réseau | ADR-0250, livré en entier les 31 décembre 2026 et 1ᵉʳ janvier 2027 : tous les protocoles, écrans, alerte, chart, compose, et installation sous Linux, Windows et macOS | Signature Windows et notarisation Apple, si le propriétaire en prend les comptes |
-| Implémentation Security Agent | (a) à (d) livrés le 1ᵉʳ janvier 2027 : Linux, connexions SSH et `sudo`, lien avec les sessions, alerte hors du bastion, écrans, comptes, groupes, fichiers et clés SSH autorisées, chart, Docker Compose et archives (ADR-0251) | Windows et macOS |
+| Implémentation Security Agent | (a) à (e) livrés le 1ᵉʳ janvier 2027 : Linux, Windows et macOS, connexions SSH et à distance, `sudo`, lien avec les sessions, alerte hors du bastion, écrans, comptes, groupes, fichiers et clés SSH autorisées, chart, Docker Compose et archives (ADR-0251) | Signature des archives Windows et macOS |

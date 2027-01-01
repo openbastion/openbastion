@@ -127,6 +127,29 @@ describe("Activité des hôtes (ADR-0251)", () => {
     expect(row("clés SSH autorisées").getByText("Surveillance interrompue")).toBeTruthy();
   });
 
+  it("says who came to a Windows host, and what became of its accounts", async () => {
+    const at = { host: "win-1", receivedAt: "2027-01-01T00:00:00Z", at: "2027-01-01T00:00:00Z" };
+    show("hostEvents", { "GET /host-events": { body: { nextCursor: "", items: [
+      { id: 1, ...at, kind: "remote.login", account: "ours", method: "rdp", address: "10.0.0.9", origin: "session", claimedSession: "session_a" },
+      { id: 2, ...at, kind: "remote.login", account: "direct", method: "network", address: "10.0.0.8", count: 3, until: "2027-01-01T00:01:00Z", origin: "outside" },
+      { id: 3, ...at, kind: "remote.login_failed", method: "network", address: "10.0.0.7", count: 12, until: "2027-01-01T00:01:00Z" },
+      { id: 4, ...at, kind: "account.renamed", account: "Mallory Two", target: "mallory", uid: 1004 },
+      { id: 5, ...at, kind: "account.password_reset", account: "alice", uid: 1001 },
+      { id: 6, ...at, kind: "watch.stopped", watch: "logins" },
+      { id: 7, ...at, kind: "collection.lost", reason: "reader_stopped", until: "2027-01-01T00:01:00Z" },
+    ] } } });
+    await screen.findByText("ours");
+    expect(row("ours").getByText("bureau à distance")).toBeTruthy();
+    expect(row("ours").getByText("Session")).toBeTruthy();
+    expect(row("direct").getByText(/^administrateur, par le réseau · 3 fois/)).toBeTruthy();
+    expect(row("direct").getByText("Hors d’OpenBastion")).toBeTruthy();
+    expect(row("compte inconnu de l’hôte").getByText(/12 fois/)).toBeTruthy();
+    expect(row("Mallory Two").getByText("s’appelait mallory · numéro 1004")).toBeTruthy();
+    expect(row("alice").getByText("Mot de passe réinitialisé")).toBeTruthy();
+    expect(row("connexions").getByText("Surveillance interrompue")).toBeTruthy();
+    expect(screen.getByText(/ne tournait pas/)).toBeTruthy();
+  });
+
   it("reads once when it opens, then what is asked for, and keeps the same period for the next page", async () => {
     const calls = show("hostEvents", { "GET /host-events": { body: { nextCursor: "1.2", items: [event({})] } } });
     await screen.findByText("alice");

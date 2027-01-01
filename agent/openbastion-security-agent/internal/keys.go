@@ -12,15 +12,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 )
 
 const (
-	// DefaultKeys is where the privileged helper leaves what it read, for this agent's group only.
-	DefaultKeys = "/run/openbastion-security-agent-keys/keys.json"
-
-	// keysStale is how old it may be: the helper runs every minute.
+	// keysStale is how old what the helper wrote may be: it runs every minute.
 	keysStale = 5 * time.Minute
 )
 
@@ -37,13 +33,13 @@ type authorizedKeys struct {
 func WriteAuthorizedKeys(path string) error { return writeAuthorizedKeys("", path, time.Now()) }
 
 func writeAuthorizedKeys(root, path string, now time.Time) error {
-	passwd, err := readWhole(root + "/etc/passwd")
+	accounts, _, err := hostAccounts(root)
 	if err != nil {
 		return err
 	}
 	patterns := keyFiles(root)
 	out := authorizedKeys{At: now.UTC(), Accounts: map[string][]string{}}
-	for _, a := range readPasswd(passwd) {
+	for _, a := range accounts {
 		keys, unread := map[string]bool{}, false
 		for _, pattern := range patterns {
 			file := strings.NewReplacer("%%", "%", "%h", a.home, "%u", a.name, "%U", a.uid).Replace(pattern)
@@ -52,7 +48,7 @@ func writeAuthorizedKeys(root, path string, now time.Time) error {
 			}
 			text, err := readWhole(filepath.Join(root, file))
 			if err != nil {
-				unread = unread || !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR)
+				unread = unread || !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, errNotDirectory)
 			}
 			for line := range strings.Lines(string(text)) {
 				if key := fingerprint(line); key != "" {

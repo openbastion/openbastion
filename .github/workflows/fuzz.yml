@@ -63,5 +63,6 @@ jobs:
           path: |
             pkg/**/testdata/fuzz/
             services/**/testdata/fuzz/
+            agent/**/testdata/fuzz/
           if-no-files-found: ignore
           retention-days: 14

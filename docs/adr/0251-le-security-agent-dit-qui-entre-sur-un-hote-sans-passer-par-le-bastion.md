@@ -1,6 +1,6 @@
 # ADR-0251 — Le Security Agent dit qui entre sur un hôte sans passer par le bastion, en lecture seule
 
-**Statut** `Accepté` · 1ᵉʳ janvier 2027 · accepté par le propriétaire du projet le même jour (« Accepter ADR-0251 »), avec les trois choix recommandés en fin de document. Mise en œuvre : incréments (a), (b), (c) et (d) livrés, voir les additifs. La revue des menaces l'accompagne : [`../security/threat-model-security-agent.md`](../security/threat-model-security-agent.md).
+**Statut** `Accepté` · 1ᵉʳ janvier 2027 · accepté par le propriétaire du projet le même jour (« Accepter ADR-0251 »), avec les trois choix recommandés en fin de document. Mise en œuvre : incréments (a) à (e) livrés, macOS compris, voir les additifs. La revue des menaces l'accompagne : [`../security/threat-model-security-agent.md`](../security/threat-model-security-agent.md).
 
 **Contexte** — OpenBastion enregistre ce qui passe par ses proxys. Il ne voit pas une connexion directe à la cible, un `sudo`, un compte ajouté à la main. Or c'est par là qu'on contourne un bastion.
 
@@ -176,3 +176,41 @@ Les attaques T1, T2, T3, I1 et I2 sont rejouées par cet essai, à chaque change
 - **Pannes, sur un k3s à trois nœuds et vingt hôtes** : une instance tuée, plus aucune instance, une mise à jour, PostgreSQL tué, un nœud perdu. 4 931 connexions envoyées, chacune présente une fois. Les sessions s'ouvrent pendant l'absence de Host Telemetry. L'agent y est rejoué par son protocole, avec ses délais ; le vrai programme est éprouvé par `TestRealHost`.
 - **Débit mesuré** : 99 000 événements par seconde en paquets pleins, 2 300 un par un, sur une machine à 4 cœurs qui porte aussi la base. **Volume** : environ 400 octets par événement.
 - **Reste non mesuré** : le volume d'un vrai parc, Debian, Red Hat et leurs dérivés, OpenSSH 9.8 et suivants.
+
+**Additif du 1ᵉʳ janvier 2027 — incrément (e) livré : Windows, et macOS**
+
+Le propriétaire a demandé les deux le même jour : « Commencer l'incrément b et les autres incréments, en plus pour MacOS. » macOS n'est donc plus hors périmètre, et la partie Windows d'[ADR-0106](0106-les-agents-sont-isoles-et-fonctionnent-avec-des-privileges-minimaux.md) est acceptée.
+
+*Essayé d'abord, sur les machines de GitHub : Windows Server 2022 et 2025, Windows 11 (arm64), macOS 15 (arm64 et Intel)*
+
+| Question | Résultat |
+|---|---|
+| Que lit un compte de service sans privilège, sous Windows ? | Rien du journal de sécurité. Membre de « Lecteurs des journaux d'événements », tout, sans autre droit |
+| Qui peut écrire dans ces journaux ? | Celui de sécurité : Windows seul. **Celui d'OpenSSH : n'importe quel utilisateur**, mais chaque entrée porte le compte qui l'a écrite, et il ne peut pas le choisir |
+| Un journal effacé se voit-il ? | Oui : les numéros continuent, et l'effacement est lui-même la première entrée |
+| Windows inscrit-il les connexions sans réglage ? | Oui sur ces trois systèmes, réussites et échecs. Un administrateur peut l'arrêter, et cet arrêt est inscrit |
+| Que lit un compte sans privilège, sous macOS ? | **Rien** : `log` exige un vrai administrateur. Le groupe `admin` seul ne suffit pas |
+| macOS garde-t-il les lignes de `sshd` ? | En mémoire seulement. Ce qui précède un arrêt peut être perdu |
+| `sudo`, sous macOS | N'inscrit que ce qu'il **refuse**, sauf réglage (`Defaults log_allowed`) |
+
+*Windows*
+
+- **Un compte de service sans mot de passe** (`NT SERVICE\openbastion-security-agent`), membre de « Lecteurs des journaux d'événements », avec le seul privilège que tout compte possède. Rien n'est exécuté : les journaux sont lus par l'interface de Windows.
+- **Ce qui part** : les bureaux à distance (`remote.login`, méthode `rdp`) ; les entrées par le réseau d'un **administrateur** (`network` : partages, WinRM…), comptées par minute ; les refus, groupés comme ceux de SSH ; les comptes créés, renommés, activés, désactivés, supprimés, dont le mot de passe est réinitialisé ; les groupes ; les connexions SSH ; la configuration d'OpenSSH et les clés des administrateurs.
+- **L'entrée par le réseau d'un compte ordinaire n'est pas dite** : c'est ce que fait tout poste qui ouvre un partage. Choix renversable.
+- **Une ligne d'OpenSSH n'est crue que si le système l'a écrite** (point 10).
+- **Qui fait cesser l'inscription des connexions est vu** : `watch.stopped`, famille `logins`. L'installation avertit si la politique d'audit les laisse de côté. Elle ne la change pas : cette politique appartient à l'hôte, ou à son domaine.
+
+*macOS*
+
+- **Un assistant sous root, séparé**, lance `/usr/bin/log` avec des arguments fixes et en passe la sortie, **sans la lire**, à un programme qui tourne sous le compte de l'agent. Celui-là garde les lignes de `sshd` et de `sudo`. Aucun texte du journal n'est donc lu par root. C'est le « helper étroit » du point 3 d'ADR-0106, et il est **nécessaire** : sans lui, l'agent ne voit rien. Écarté : enfermer l'assistant dans `sandbox-exec`, où `log` refuse de démarrer.
+- **Un arrêt de cet assistant de plus d'une minute est dit** (`collection.lost`, `reader_stopped`).
+- `--log-sudo` fait inscrire à macOS les `sudo` acceptés. Éteint par défaut, parce que cela change la configuration de l'hôte.
+- L'assistant des clés autorisées est celui du point 26, éteint par défaut aussi.
+- Une connexion par le partage d'écran n'est pas lue.
+
+*Commun*
+
+- Les événements `remote.*`, `account.enabled`, `account.disabled`, `account.password_reset` et `account.renamed` s'ajoutent au contrat. Host Telemetry se met à jour avant les agents.
+- **Le lien avec les sessions ne change pas** : une session RDP ne porte pas de numéro, elle se reconnaît donc par l'adresse.
+- L'essai sur vraie machine (`TestRealWindows`, `TestRealMac`) installe les archives livrées, à chaque changement, sur ces cinq systèmes.

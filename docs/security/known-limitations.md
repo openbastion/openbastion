@@ -119,6 +119,7 @@
 - `sudo -n` qui demanderait un mot de passe n'écrit rien dans le journal : l'agent ne peut pas le voir. Ni `su`, ni `doas`, ni un programme setuid ne sont lus.
 - **Un compte que `DenyUsers` ou `AllowUsers` écarte est dit « inconnu » par `sshd`** : ses échecs arrivent sans son nom. Un compte que PAM refuse après une bonne clé est compté `collection.unparsed`.
 - Les échecs d'une minute arrivent une fois la minute finie.
+- Un échec SSH dont les lignes tombent de part et d'autre d'un changement de minute compte dans les deux. Aucun n'est oublié ; le total peut en dire un de trop.
 - Une connexion par un autre serveur SSH que celui du système (Dropbear, un `sshd` ailleurs que dans les dossiers habituels) n'est pas crue.
 - Le groupe `systemd-journal` donne à l'agent tout le journal de l'hôte. Il n'en envoie que ce que le [guide](../administration/host-monitoring.md#4-lire) liste.
 - Un journal trop petit, ou rempli exprès, perd des entrées avant qu'elles soient lues. La perte est dite, son contenu est perdu.
@@ -127,8 +128,15 @@
 - **Seuls les comptes locaux sont surveillés**, pas ceux d'un annuaire (`sssd`, LDAP).
 - **Les clés ne sont cherchées que dans les fichiers que `sshd_config` nomme.** Ni `AuthorizedKeysCommand`, ni le contenu de `TrustedUserCAKeys` ne sont suivis. Une configuration de `sshd` placée ailleurs que dans `/etc/ssh/sshd_config` et `sshd_config.d` n'est pas surveillée. Un fichier nommé pour quelques comptes est cherché pour tous : une clé peut donc être dite autorisée sans l'être.
 - **L'assistant des clés lit tout l'hôte.** Une faille dans ce petit programme donnerait la lecture de tous les fichiers, sans réseau pour les sortir. D'où son défaut éteint.
-- Ni chart, ni Docker Compose, ni paquet ; Linux avec systemd seulement.
-- **Non éprouvé** : Debian, Red Hat et leurs dérivés, OpenSSH 9.8 et suivants (`sshd-session`, lu d'après sa documentation), des centaines d'hôtes, un annuaire (`sssd`) à la place des comptes locaux.
+- **Windows : l'entrée par le réseau d'un compte ordinaire n'est pas dite**, seulement celle d'un administrateur. Ni une connexion au clavier de l'hôte, ni une tâche, ni un service.
+- **Windows : un administrateur peut faire cesser l'inscription des connexions.** C'est vu si cela se fait par la politique d'audit locale. Un compte de domaine n'est connu que par ce que cet hôte en dit ; les contrôleurs de domaine ne sont pas lus.
+- **Windows : un nom de compte qui contient une espace rend illisible la ligne qu'en écrit `sshd`** : elle est comptée `collection.unparsed`. Ses bureaux à distance, eux, sont dits.
+- **Windows : les clés autorisées ne sont pas lues une à une.** Un changement du fichier des administrateurs est dit, sans son empreinte ; celui d'un compte ordinaire, dans son dossier, ne l'est pas.
+- **macOS : un assistant tourne sous root.** Il ne lit rien du journal : il lance le programme d'Apple et en passe la sortie à un compte sans privilège. macOS ne garde les lignes de `sshd` qu'en mémoire : celles d'un arrêt de l'assistant peuvent manquer, et la période est dite perdue.
+- **macOS : l'hôte garde une copie des lignes de `sshd` et de `sudo`**, 64 Mio au plus, dans `/var/db/openbastion-security-agent/log`, fermé aux autres comptes : adresses, commandes, et parfois un mot de passe tapé à la place d'un nom. Elle ne quitte pas l'hôte ; `--uninstall` l'efface.
+- **macOS : sans `--log-sudo`, seuls les `sudo` refusés se voient.** Le partage d'écran n'est pas lu.
+- **Les archives ne sont signées ni pour Windows, ni pour Apple** (même raison que [ci-dessous](#sites-isolés-adr-0250)).
+- **Non éprouvé** : Debian, Red Hat et leurs dérivés, OpenSSH 9.8 et suivants sous Linux (`sshd-session`, éprouvé sous macOS seulement), des centaines d'hôtes, un annuaire (`sssd`, Active Directory) à la place des comptes locaux, un vrai bureau à distance sur Windows Server 2025 et Windows 11 (éprouvé sur Windows Server 2022), un Windows qui n'est ni en anglais ni d'une machine de GitHub.
 
 ### Sites isolés (ADR-0250)
 
