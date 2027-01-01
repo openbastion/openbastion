@@ -44,6 +44,11 @@ describe("where SCIM stands (ADR-0244)", () => {
     expect(scimState({ ...held, heldSince: undefined, secretExpiresAt: undefined })).toBe("noSecret");
     expect(scimState({ ...entra, lastRequestAt: undefined })).toBe("never");
     expect(scimState(entra)).toBe("receiving");
+    const silent = { ...entra, silentReason: "no_request" as const, silentSince: entra.lastRequestAt };
+    expect(scimState(silent)).toBe("silent");
+    expect(scimState({ ...silent, lastRequestAt: undefined })).toBe("silent");
+    expect(scimState({ ...silent, heldSince: held.heldSince })).toBe("held");
+    expect(scimState({ ...silent, silentReason: "no_secret", secretExpiresAt: undefined })).toBe("noSecret");
     expect(secretEndsSoon({ ...entra, secretExpiresAt: inDays(29) }, Date.now())).toBe(true);
     expect(secretEndsSoon({ ...entra, secretExpiresAt: inDays(31) }, Date.now())).toBe(false);
     expect(secretEndsSoon(okta, Date.now())).toBe(false);
@@ -54,6 +59,15 @@ describe("where SCIM stands (ADR-0244)", () => {
     expect(await screen.findByText("openbastion-cli scim confirm-departures -provider corp")).toBeTruthy();
     expect(screen.getByText("EN ATTENTE")).toBeTruthy();
     expect(screen.getByText(/Le dernier secret finit le/)).toBeTruthy();
+  });
+
+  it("no longer says that a silent provider is heard, and says what to do (ADR-0252)", async () => {
+    show({ body: { providers: [{ ...entra, silentReason: "no_request", silentSince: entra.lastRequestAt }, { ...entra, id: "b", label: "B", silentReason: "secret_refused" }] } });
+    const first = within(await screen.findByRole("group", { name: "Entra corp" }));
+    expect(first.getByText("SILENCIEUX")).toBeTruthy();
+    expect(first.queryByText("REÇOIT")).toBeNull();
+    expect(first.getByText(/désactivez chez lui une personne d’essai/)).toBeTruthy();
+    expect(within(screen.getByRole("group", { name: "B" })).getByText(/Un secret révoqué ou fini sert encore/)).toBeTruthy();
   });
 
   it("asks nothing without the right, nor before the rights are known", async () => {
@@ -83,7 +97,7 @@ describe("where SCIM stands (ADR-0244)", () => {
     expect(await screen.findByText(/L’état SCIM n’a pas pu être lu/)).toBeTruthy();
     expect(screen.queryByRole("group")).toBeNull();
     expect(readScimProviders({ providers: [entra, okta] })).toHaveLength(2);
-    for (const wrong of [undefined, null, {}, { providers: {} }, ...[{ id: "" }, { source: "ldap" }, { groups: -1 }, { activePersons: "4" }, { requireProvisioned: undefined }, { lastRequestAt: "yesterday" }, { heldSince: null }].map((w) => ({ providers: [okta, { ...entra, ...w }] }))]) {
+    for (const wrong of [undefined, null, {}, { providers: {} }, ...[{ id: "" }, { source: "ldap" }, { groups: -1 }, { activePersons: "4" }, { requireProvisioned: undefined }, { lastRequestAt: "yesterday" }, { heldSince: null }, { silentReason: "gone" }, { silentSince: 3 }].map((w) => ({ providers: [okta, { ...entra, ...w }] }))]) {
       expect(readScimProviders(wrong), JSON.stringify(wrong)).toBeUndefined();
     }
   });

@@ -1,6 +1,6 @@
 # ADR-0252 — Un fournisseur SCIM qui n'appelle plus se dit, et un silence n'est pas toujours une panne
 
-**Statut** `Proposé` · 1ᵉʳ janvier 2027 · `Accepté` seulement avec le go du propriétaire du projet, cité avec sa date
+**Statut** `Accepté` · proposé et accepté le 1ᵉʳ janvier 2027 par le propriétaire du projet (« Accepter et commencer »), avec les deux propositions de la fin
 
 **Contexte** — ADR-0244 laisse un fournisseur d'identité annoncer les départs par SCIM. S'il cesse d'appeler, plus aucun départ n'arrive, et personne n'est prévenu : ADR-0244 (c) l'écrit, « cela se voit à l'écran seulement ». Lu dans le code, même l'écran le dit mal : un fournisseur qui a appelé une fois affiche `REÇOIT` pour toujours (`scimState`, `web/admin-ui/src/pages/settings/scimStatus.ts`).
 
@@ -82,9 +82,23 @@ Invariants touchés : ADR-0017 (réduire un accès n'attend pas l'audit), ADR-00
 - **Couper les comptes d'un fournisseur silencieux** : une panne réseau fermerait la porte à toute l'entreprise.
 - **Redire l'alerte chaque jour** : utile pour une panne certaine, du bruit pour un soupçon ; l'écran garde l'état.
 
-**À décider par le propriétaire**
+**Décidé par le propriétaire** le 1ᵉʳ janvier 2027
 
-| Question | Proposition |
+| Question | Décision |
 |---|---|
 | Alerte de silence allumée par défaut ? | oui, à 7 jours : au pire, une fausse alerte à faire taire par un réglage |
 | Dire aussi le retour du fournisseur ? | oui : c'est le moment de vérifier les départs manqués |
+
+## Additif — 1ᵉʳ janvier 2027, livré
+
+Tout est livré en un incrément. Ce que le code précise :
+
+- **§5** : l'heure d'attente après un démarrage ne vaut que pour `no_request`. Les deux certitudes n'ont rien à attendre : un nouvel essai du fournisseur ne les lèverait pas. Une base injoignable compte comme un démarrage.
+- **§4** : un soupçon disparaît sans un mot quand le seuil est relevé ou éteint. Une alerte peut donc compter jusqu'à trois messages dans un silence, si la cause se précise deux fois.
+- **§7** : un secret valable, refusé parce que son fournisseur ne déclare plus `scim`, n'est pas compté comme un secret périmé.
+- **Écran** : après `no_secret`, dès qu'un nouveau secret existe, la cause montrée devient `no_request` : c'est son premier usage qu'on attend.
+- **Contrat interne** : la Gateway demande `?silence=true`, pour que l'ordre de mise à jour soit libre.
+
+Vérifié sur PostgreSQL réel, dix appels à la fois : une alerte par cause et une par retour. Le parcours sur vrais processus, mTLS compris, dit le silence puis le retour. Dix mille secrets inconnus ne disent rien. 27 gardes retirées : chacune fait échouer un test ; deux ne se voyaient pas au premier passage, et une troisième n'était pas vérifiée côté Gateway ; les tests manquants ont été ajoutés.
+
+**Limite ajoutée** : un service qui redémarre plus d'une fois par heure ne soupçonne jamais personne.

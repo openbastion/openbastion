@@ -221,7 +221,7 @@ func runService() {
 
 	// What the providers announce by SCIM (ADR-0244).
 	if svc.WithSCIM(store).SCIMEnabled() {
-		go svc.RunSCIMTokenWarnings(context.Background())
+		go svc.RunSCIMWarnings(context.Background())
 		log.Printf("authentication: SCIM on for %s: a person announced inactive or removed loses every access here; none is ever given (ADR-0244)", strings.Join(svc.SCIMProviders(), ", "))
 	}
 

@@ -339,3 +339,7 @@ La migration `028` ajoute quatre tables et une colonne vide à `users`. Rien ne 
 ## ADR-0244 (c) — l'état SCIM dans l'Admin UI
 
 La migration `029` ajoute une colonne vide, `scim_tokens.last_used_at`. Mettez à jour l'**Authentication Service d'abord**, puis la Gateway : l'inverse laisse la carte SCIM des paramètres répondre `503`, sans autre effet. « Dernière requête » reste vide jusqu'au premier appel du fournisseur après la mise à jour. Rien à faire pour revenir en arrière.
+
+## ADR-0252 — une alerte quand un fournisseur SCIM n'appelle plus
+
+La migration `030` ajoute une table et une colonne vide. Mettez à jour l'**Audit Service d'abord** : l'ancien enregistre `auth.scim_provider_silent` et `auth.scim_provider_heard` sans les pousser. L'ordre des autres est libre. **L'alerte est allumée** pour chaque fournisseur qui déclare `scim` : un fournisseur muet depuis plus de 7 jours est dit une heure après la mise à jour. Pour l'éviter, réglez `silence_alert_hours` avant. **Avant de revenir à une version plus ancienne**, retirez ce champ du fichier : il serait refusé, et le service ne démarrerait pas.

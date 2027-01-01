@@ -9193,8 +9193,10 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Trouvé par l'essai réel en CI** : un échec SSH à cheval sur deux minutes compte dans chacune. C'est une limite connue, dite et testée : la lever empêcherait l'agent de reprendre le journal n'importe où. L'essai attend le début d'une minute.
 - **Reste** : signer les archives, ce qui demande des certificats payants au nom du propriétaire.
 
-## 1ᵉʳ janvier 2027 — Une alerte quand un fournisseur SCIM n'appelle plus : proposée (ADR-0252)
+## 1ᵉʳ janvier 2027 — Une alerte quand un fournisseur SCIM n'appelle plus (ADR-0252)
 
-- **Rédigé, pas codé** : trois causes, dont deux certaines (plus aucun secret en vigueur, un secret périmé encore utilisé) et un soupçon (aucune requête depuis 7 jours, réglable).
+- **Livré en entier** : trois causes, dont deux certaines (plus aucun secret en vigueur, un secret périmé encore utilisé) et un soupçon (aucune requête depuis 7 jours, réglable par `silence_alert_hours`) ; un message au retour ; `SILENCIEUX` à l'écran, qui affichait `REÇOIT` pour toujours ; migration `030`.
 - **Corrigé en passant** : le guide disait qu'un fournisseur appelle même sans rien à dire ; c'est faux pour Okta et non confirmé pour Entra ID. Il dit aussi qu'Okta n'annonce pas une personne suspendue.
-- **Trouvé, à corriger avec l'ADR** : l'écran affiche `REÇOIT` pour toujours dès qu'un fournisseur a appelé une fois.
+- **Contre-épreuves** : 27 gardes retirées, toutes vues, dont trois après l'ajout d'un test.
+- **Choix renversables** : l'attente d'une heure après un démarrage pour le seul soupçon ; un soupçon levé par un réglage disparaît sans message.
+- **Limites** : `docs/security/known-limitations.md`, « SCIM ». Rien n'a été essayé contre un vrai Entra ID ni un vrai Okta.

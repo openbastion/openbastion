@@ -27,6 +27,11 @@ type scimWorld struct {
 // newSCIMWorld has an OIDC provider "entra", a SAML one "corp", and an OIDC one, "plain", without SCIM.
 func newSCIMWorld(t *testing.T, require bool) *scimWorld {
 	t.Helper()
+	return newSCIMWorldWith(t, application.SCIMOptions{RequireProvisioned: require})
+}
+
+func newSCIMWorldWith(t *testing.T, options application.SCIMOptions) *scimWorld {
+	t.Helper()
 	key, _ := infrastructure.GenerateSigningKey()
 	now := time.Now()
 	groups := []string{"admins"}
@@ -35,7 +40,7 @@ func newSCIMWorld(t *testing.T, require bool) *scimWorld {
 	}
 	w := &scimWorld{store: infrastructure.NewInMemoryStore(), audit: &detailedAudit{}, now: &now, provider: provider(),
 		saml: &fakeSAML{apps: []string{application.ApplicationAdminUI}, next: application.SAMLIdentity{Subject: "7", Name: "Bob", Groups: groups}}}
-	roles, scim := application.RoleMap{"admins": {"dba"}}, &application.SCIMOptions{RequireProvisioned: require}
+	roles, scim := application.RoleMap{"admins": {"dba"}}, &options
 	w.svc = application.NewAuthenticationService(w.store, infrastructure.Argon2Hasher{}, infrastructure.NewTokenIssuer(key), time.Hour).
 		WithClock(func() time.Time { return *w.now }).
 		WithOIDCProviders([]application.OIDCEntry{{ID: "entra", Label: "E", Provider: w.provider, Roles: roles, SCIM: scim}, {ID: "plain", Label: "P", Provider: provider(), Roles: roles}}, w.store).

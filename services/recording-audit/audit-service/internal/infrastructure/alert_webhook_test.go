@@ -293,6 +293,34 @@ func TestAlertWebhook_SCIMDeparturesThatWaitAreSaidInWords(t *testing.T) {
 	}
 }
 
+// ADR-0252: a suspicion is not said as a certainty, and a reason of another service is never pushed.
+func TestAlertWebhook_ASilentProviderIsSaidForWhatItIs(t *testing.T) {
+	r := newReceiver(t, 200)
+	a, _ := alertWebhook(t, r.srv.URL, time.Second)
+	want := []struct{ action, reason, text string }{
+		{"auth.scim_provider_silent", "no_secret", "identity provider corp has no SCIM secret in force any more"},
+		{"auth.scim_provider_silent", "secret_refused", "identity provider corp still uses a SCIM secret that was revoked or has ended, or somebody else does"},
+		{"auth.scim_provider_silent", "no_request", "identity provider corp has sent no SCIM request for a while; it may have nothing to say"},
+		{"auth.scim_provider_silent", "<!channel> https://evil.example", "identity provider corp has sent no SCIM request for a while"},
+		{"auth.scim_provider_heard", "no_request", "identity provider corp calls by SCIM again"},
+	}
+	for i, c := range want {
+		e := overdue("evt_"+c.reason, "corp")
+		e.Action, e.ResourceType, e.Details = c.action, "identity_provider", map[string]string{"reason": c.reason}
+		e.ID = fmt.Sprintf("evt_2%d", i)
+		a.Notify(context.Background(), e)
+		eventually(t, "the delivery", func() bool { return r.count() == i+1 })
+		r.mu.Lock()
+		body := string(r.bodies[i])
+		r.mu.Unlock()
+		var m map[string]any
+		_ = json.Unmarshal([]byte(body), &m)
+		if text, _ := m["text"].(string); !strings.Contains(text, c.text) || !strings.Contains(text, e.ID) || strings.Contains(body, "evil") {
+			t.Errorf("%s: %s", c.reason, body)
+		}
+	}
+}
+
 func TestAlertWebhook_AnUnsignedChannelOrABadRetryIsRefused(t *testing.T) {
 	e, err := webhook.New("https://alerts.example/hook")
 	if err != nil {

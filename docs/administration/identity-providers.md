@@ -279,11 +279,31 @@ Un rôle qui vient d'un groupe que le fournisseur signe sans l'annoncer reste, s
 
 `Paramètres`, onglet `Identités & SSO`, carte « Départs annoncés par SCIM ». Il faut le droit de lire les utilisateurs. Pour chaque fournisseur qui déclare `scim` :
 
-- **la dernière requête** faite avec un secret valable, à la minute près. Une date qui n'avance plus n'est pas toujours une panne : Okta n'appelle que lorsqu'une personne ou un groupe change, et nous n'avons pas pu confirmer qu'Entra ID appelle à chaque cycle sans changement. En cas de doute, faites l'essai d'un départ. **Aucune alerte ne le signale** (proposée par l'[ADR-0252](../adr/0252-un-fournisseur-scim-qui-n-appelle-plus-se-dit-et-un-silence-n-est-pas-toujours-une-panne.md)) ;
+- **la dernière requête** faite avec un secret valable, à la minute près. Une date qui n'avance plus n'est pas toujours une panne : Okta n'appelle que lorsqu'une personne ou un groupe change, et nous n'avons pas pu confirmer qu'Entra ID appelle à chaque cycle sans changement. Une [alerte](#un-fournisseur-qui-nappelle-plus) part quand le silence dure ;
 - les personnes actives et inactives, et les groupes, qu'il annonce ;
 - la fin du dernier secret, et les départs qui attendent un administrateur, avec la commande qui les laisse passer.
 
 L'écran ne change rien : les secrets et la garde se gèrent par la CLI.
+
+### Un fournisseur qui n'appelle plus
+
+Deux [alertes](notifications.md) le disent (ADR-0252) : `auth.scim_provider_silent` au début, une fois par silence, et `auth.scim_provider_heard` au retour. La carte affiche alors `SILENCIEUX`, ou `SANS SECRET`.
+
+| `reason` | Ce qui se passe | Que faire |
+|---|---|---|
+| `no_secret` | Plus aucun secret en vigueur depuis une heure : tout appel est refusé | Créer un secret et le donner au fournisseur |
+| `secret_refused` | Un secret révoqué ou fini sert encore, et aucun valable depuis une heure | Donner le secret en vigueur au fournisseur. Si ce n'est pas lui, quelqu'un essaie l'ancien : `scim_token` dit lequel |
+| `no_request` | Aucune requête depuis 7 jours. **C'est un soupçon** : une petite entreprise sous Okta peut se taire aussi longtemps | Désactiver chez lui une personne d'essai. Rien n'arrive : vérifier l'adresse, le pare-feu, et que l'approvisionnement tourne |
+
+Le délai de `no_request` se règle par fournisseur, en heures, de 2 à 2160 ; `0` éteint ce soupçon seulement :
+
+```json
+"scim": {"silence_alert_hours": 720}
+```
+
+**Au retour, vérifiez les départs de la période** : rien ne garantit que le fournisseur les renvoie tous. Une personne partie pendant un silence garde un accès neuf heures au plus : son jeton une heure, puis ses sessions huit heures.
+
+L'alerte ne coupe personne. Elle ne voit pas un fournisseur qui appelle sans annoncer ses départs : seul un essai le montre.
 
 ### Des départs trop nombreux attendent un administrateur
 

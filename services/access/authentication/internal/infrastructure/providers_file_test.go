@@ -103,6 +103,19 @@ func TestProvidersFile_SCIMIsDeclaredByItsEntry(t *testing.T) {
 	if o := f.OIDC[2].SCIM.Options(); o == nil || !o.RequireProvisioned {
 		t.Errorf("required: %+v", o)
 	}
+	// ADR-0252: a week without a word, unless the entry says otherwise.
+	for scim, want := range map[string]int{`{}`: 168, `{"silence_alert_hours": 0}`: 0, `{"silence_alert_hours": 2}`: 2, `{"silence_alert_hours": 2160}`: 2160, `{"silence_alert_hours": 1}`: -1, `{"silence_alert_hours": 2161}`: -1, `{"silence_alert_hours": -2}`: -1} {
+		f, err := infrastructure.LoadProvidersFile(writeProviders(t, `{"oidc": [`+entry("a", `, "scim": `+scim)+`]}`, 0o644))
+		if want < 0 {
+			if err == nil || !strings.Contains(err.Error(), `"a": scim: silence_alert_hours is 2 to 2160, or 0`) {
+				t.Errorf("%s: %v", scim, err)
+			}
+			continue
+		}
+		if err != nil || f.OIDC[0].SCIM.Options().SilenceAlertHours != want {
+			t.Errorf("%s: %v", scim, err)
+		}
+	}
 	for name, content := range map[string]string{
 		"a word of no meaning": `{"oidc": [` + entry("a", `, "scim": {"required": true}`) + `]}`,
 		"a directory":          strings.Replace(validProviders, `"schema": "ad"`, `"schema": "ad", "scim": {}`, 1),

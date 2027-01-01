@@ -73,6 +73,8 @@ var (
 type SCIMOptions struct {
 	// RequireProvisioned refuses whoever was not announced.
 	RequireProvisioned bool
+	// SilenceAlertHours is how long the provider may say nothing before that is told; 0: for ever.
+	SilenceAlertHours int
 }
 
 // scimProvider is a provider that declares SCIM.
@@ -203,6 +205,7 @@ func (s *AuthenticationService) AuthenticateSCIM(ctx context.Context, secret str
 		s.noteSCIMUse(ctx, t)
 		return t.Provider, nil
 	}
+	s.noteSCIMRefused(ctx, t)
 	log.Printf("authentication: the SCIM secret %s of %q is refused: %s", t.ID, t.Provider, why)
 	return "", ErrSCIMUnauthorized
 }
@@ -485,13 +488,18 @@ func (s *AuthenticationService) WarnSCIMTokens(ctx context.Context) error {
 	})
 }
 
-// RunSCIMTokenWarnings is WarnSCIMTokens from time to time, until ctx is done.
-func (s *AuthenticationService) RunSCIMTokenWarnings(ctx context.Context) {
+// RunSCIMWarnings is WarnSCIMTokens and TellSCIMSilences from time to time, until ctx is done.
+func (s *AuthenticationService) RunSCIMWarnings(ctx context.Context) {
 	ticker := time.NewTicker(scimTokenTick)
 	defer ticker.Stop()
+	heardSince := s.clock()
 	for {
 		if err := s.WarnSCIMTokens(ctx); err != nil && ctx.Err() == nil {
 			log.Printf("authentication: the SCIM secrets about to end could not be read: %v", err)
+		}
+		if err := s.TellSCIMSilences(ctx, heardSince); err != nil && ctx.Err() == nil {
+			log.Printf("authentication: whether the SCIM providers still call could not be read: %v", err)
+			heardSince = s.clock() // without its database, this service hears nobody
 		}
 		select {
 		case <-ctx.Done():

@@ -502,6 +502,27 @@ func TestSCIM_ADepartureCutsEverything_WithTheAuditStopped_OverMutualTLS(t *test
 	for action, want := range map[string]int{"auth.scim_token_created": 2, "auth.scim_token_revoked": 1, "auth.scim_departures_confirmed": 1} {
 		waitUntil(t, 20*time.Second, action, func() bool { return count(`SELECT count(*) FROM audit_events WHERE action = $1`, action) == want })
 	}
+
+	// ADR-0252: for three hours, nothing but that old secret: it is told, with the audit that owes it;
+	// then that the provider calls again, with a new one. It goes through the Gateway both ways.
+	if _, err := db.Exec(`UPDATE scim_tokens SET last_used_at = now() - interval '3 hours' WHERE provider = $1`, partner); err != nil {
+		t.Fatal(err)
+	}
+	const silence = `SELECT count(*) FROM audit_events WHERE action = $1 AND resource_id = $2 AND details->>'reason' = 'secret_refused' AND details->>'since' <> ''`
+	waitUntil(t, 60*time.Second, "the partner's silence in the audit", func() bool {
+		return count(silence, "auth.scim_provider_silent", partner) == 1
+	})
+	next := shownSecret.FindString(cli("scim", "create-token", "-provider", partner))
+	if status, _ := public("GET", "/scim/v2/Users", next, ""); status != 200 {
+		t.Fatalf("the partner's next secret: %d", status)
+	}
+	waitUntil(t, 60*time.Second, "the partner's return in the audit", func() bool {
+		return count(silence, "auth.scim_provider_heard", partner) == 1
+	})
+	if n := count(silence, "auth.scim_provider_silent", partner); n != 1 {
+		t.Fatalf("the silence was told %d times", n)
+	}
+
 	// The second departure took its roles from the account disabled meanwhile: one event more, no other.
 	if n := count(revoked, account); n != 2 {
 		t.Fatalf("%d revocations in the audit, want two", n)

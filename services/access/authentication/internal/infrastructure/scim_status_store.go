@@ -29,8 +29,11 @@ func (s *PostgresStore) SCIMStatuses(ctx context.Context, providers []string) (m
 			(SELECT count(*) FROM scim_groups WHERE provider = p.id),
 			(SELECT max(last_used_at) FROM scim_tokens WHERE provider = p.id),
 			(SELECT max(expires_at) FROM scim_tokens WHERE provider = p.id AND revoked_at IS NULL AND expires_at > now()),
-			g.held_at, CASE WHEN g.confirmed_until > now() THEN g.confirmed_until END
-		FROM unnest($1::text[]) AS p (id) LEFT JOIN scim_guards g ON g.provider = p.id`, pq.Array(providers))
+			g.held_at, CASE WHEN g.confirmed_until > now() THEN g.confirmed_until END,
+			-- A new secret was made since: what is awaited is its first use.
+			CASE WHEN q.reason = 'no_secret' AND EXISTS (SELECT FROM scim_tokens WHERE provider = p.id AND revoked_at IS NULL AND expires_at > now())
+				THEN 'no_request' ELSE coalesce(q.reason, '') END, q.since
+		FROM unnest($1::text[]) AS p (id) LEFT JOIN scim_guards g ON g.provider = p.id LEFT JOIN scim_silences q ON q.provider = p.id`, pq.Array(providers))
 	if err != nil {
 		return nil, err
 	}
@@ -39,7 +42,7 @@ func (s *PostgresStore) SCIMStatuses(ctx context.Context, providers []string) (m
 	for rows.Next() {
 		var id string
 		var st domain.SCIMStatus
-		if err := rows.Scan(&id, &st.Active, &st.Inactive, &st.Groups, &st.LastRequestAt, &st.SecretExpiresAt, &st.HeldSince, &st.ConfirmedUntil); err != nil {
+		if err := rows.Scan(&id, &st.Active, &st.Inactive, &st.Groups, &st.LastRequestAt, &st.SecretExpiresAt, &st.HeldSince, &st.ConfirmedUntil, &st.SilentReason, &st.SilentSince); err != nil {
 			return nil, err
 		}
 		out[id] = st
@@ -131,6 +134,12 @@ func (s *InMemoryStore) SCIMStatuses(_ context.Context, providers []string) (map
 		st.HeldSince = latest(nil, g.held)
 		if g.confirmed.After(time.Now()) {
 			st.ConfirmedUntil = &g.confirmed
+		}
+		if q := s.scim.silences[id]; q != nil {
+			st.SilentReason, st.SilentSince = q.Reason, q.Since
+			if q.Reason == domain.SCIMNoSecret && st.SecretExpiresAt != nil {
+				st.SilentReason = domain.SCIMNoRequest
+			}
 		}
 		out[id] = st
 	}
