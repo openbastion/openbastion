@@ -8,6 +8,7 @@ Pour le responsable sécurité, l'auditeur et le contributeur qui touche à une 
 | [`threat-model.md`](threat-model.md) | Modèle de menace global |
 | [`threat-model-installation-isolation.md`](threat-model-installation-isolation.md) | Plusieurs clients : ce qui sépare leurs installations, les preuves, et ce qui revient à l'exploitant (ADR-0239) |
 | [`threat-model-agents.md`](threat-model-agents.md) | Menaces des agents de sites isolés, protection et test de chacune, risques restants (ADR-0250) |
+| [`threat-model-security-agent.md`](threat-model-security-agent.md) | Menaces du Security Agent, sur sa conception : sept attaques déjà jouées, et l'essai que chaque incrément doit (ADR-0251, proposé) |
 | [`network-security.md`](network-security.md) | Sécurité du transport (mTLS interne, TLS en bordure) |
 | [`authentication.md`](authentication.md) | Authentification |
 | [`authorization-rbac-abac.md`](authorization-rbac-abac.md) | Autorisation (RBAC dans le MVP) |

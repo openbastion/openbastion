@@ -113,4 +113,4 @@ Un lien lointain avec pertes, des coupures et un répartiteur de charge sont mes
 ## Ce qui n'existe pas
 
 - Une mise à jour automatique de l'agent, et la signature de ses programmes pour Windows et macOS.
-- Le **Security Agent** (collecte sur les hôtes, ADR-0106, ADR-0107, ADR-0110) est accepté depuis le 1ᵉʳ janvier 2027, mais n'a ni code, ni service. Il lui faut d'abord un ADR d'incréments et une revue des menaces.
+- Le **Security Agent** (collecte sur les hôtes, ADR-0106, ADR-0107, ADR-0110) est accepté depuis le 1ᵉʳ janvier 2027, mais n'a ni code, ni service. Ses incréments sont proposés dans [ADR-0251](../adr/0251-le-security-agent-dit-qui-entre-sur-un-hote-sans-passer-par-le-bastion.md).
