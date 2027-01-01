@@ -101,7 +101,7 @@ Suivre [ADR-0071](adr/0071-le-proxy-rdp-vnc-termine-la-cible-en-go-pur-et-sert-u
 
 ## 5. v0.0.3 — Fondations du framework d'agents distribués
 
-> **31 décembre 2026** : la partie réseau a été reprise et simplifiée par ADR-0250, dont les incréments (a) à (c) sont livrés. Le tableau garde le plan d'origine ; là où il diffère, l'ADR fait foi.
+> **31 décembre 2026** : la partie réseau a été reprise et simplifiée par ADR-0250, livré en entier. Le tableau garde le plan d'origine ; là où il diffère, l'ADR fait foi.
 
 **Objectif** : concevoir et valider les contrats et les garanties de sécurité des agents avant toute implémentation connectée à un réseau réel. La v0.0.3 est un jalon d'architecture et de sécurité ; elle ne prétend pas livrer des agents de production.
 
@@ -230,5 +230,5 @@ Ces écrans n'ont pas encore de maquette : elle est à produire dans le fichier 
 | ADR-0102 à ADR-0110 | La partie réseau est reprise par ADR-0250 ; le Security Agent est accepté le 1ᵉʳ janvier 2027 | ADR d'incréments du Security Agent |
 | Contrats Protobuf agent | `control.proto` livré avec ADR-0250 ; `telemetry.proto` proposé | Buf lint et génération |
 | STRIDE | Revu sur le code de (a) et (b), docs/security/threat-model-agents.md | À reprendre avant tout Security Agent |
-| Implémentation de l'agent réseau | ADR-0250, incréments (a), (b) et (c) livrés les 31 décembre 2026 et 1ᵉʳ janvier 2027 : tous les protocoles, écrans et alerte | (d) chart, compose et paquet |
+| Implémentation de l'agent réseau | ADR-0250, livré en entier les 31 décembre 2026 et 1ᵉʳ janvier 2027 : tous les protocoles, écrans, alerte, chart, compose, et installation sous Linux, Windows et macOS | Signature Windows et notarisation Apple, si le propriétaire en prend les comptes |
 | Implémentation Security Agent | Non commencée ; ADR acceptés | Après un ADR d'incréments et la revue STRIDE |

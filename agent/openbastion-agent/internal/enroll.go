@@ -157,7 +157,9 @@ func writeFile(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(data)
+	if err = own(f.Name()); err == nil {
+		_, err = f.Write(data)
+	}
 	if err = errors.Join(err, f.Sync(), f.Close()); err == nil {
 		err = os.Rename(f.Name(), path)
 	}
@@ -181,12 +183,8 @@ func Load(dir string) (Config, tls.Certificate, error) {
 		return Config{}, tls.Certificate{}, fmt.Errorf("%s: %w", configFile, err)
 	}
 	path := filepath.Join(dir, keyFile)
-	info, err := os.Stat(path)
-	if err != nil {
+	if err := private(path); err != nil {
 		return Config{}, tls.Certificate{}, err
-	}
-	if info.Mode().Perm()&0o077 != 0 {
-		return Config{}, tls.Certificate{}, fmt.Errorf("%s can be read by others than its owner (%04o): it must be 0600", path, info.Mode().Perm())
 	}
 	text, err = os.ReadFile(path)
 	if err != nil {

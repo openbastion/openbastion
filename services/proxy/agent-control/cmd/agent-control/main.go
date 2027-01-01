@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"strconv"
 	"syscall"
+	"time"
 
 	"github.com/openbastion/openbastion/pkg/buildinfo"
 	"github.com/openbastion/openbastion/pkg/command"
@@ -29,6 +30,7 @@ type settings struct {
 	agentListen string // where the agents come
 	server      string // the same, as the sites reach it
 	instance    string
+	drain       time.Duration // what the open tunnels are left to finish when it stops
 }
 
 // settingsFrom reads what the installation chose. A value written wrong stops the service.
@@ -48,6 +50,13 @@ func settingsFrom(get func(string) string, hostname func() (string, error)) (set
 		if s.instance, err = hostname(); err != nil {
 			return s, fmt.Errorf("AGENT_CONTROL_INSTANCE is not set, and the host has no name: %w", err)
 		}
+	}
+	if value := get("PROXY_DRAIN_SECONDS"); value != "" { // the proxies' own, whose sessions these are
+		n, err := strconv.Atoi(value)
+		if err != nil || n < 0 || n > 3600 {
+			return s, fmt.Errorf("PROXY_DRAIN_SECONDS must be between 0 and 3600, got %q", value)
+		}
+		s.drain = time.Duration(n) * time.Second
 	}
 	if len(s.instance) > 128 {
 		return s, errors.New("AGENT_CONTROL_INSTANCE is at most 128 bytes")
@@ -90,6 +99,7 @@ func runService() {
 	auditService := upstream("AUDIT_URL", mtls.AuditService, "127.0.0.1:8082")
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	context.AfterFunc(ctx, stop) // a second signal does not wait for the tunnels
 	defer stop()
 
 	var store domain.Store
@@ -111,6 +121,7 @@ func runService() {
 
 	audit := &infrastructure.AuditHTTPClient{BaseURL: auditService.BaseURL, Client: auditService.Client}
 	hub := application.NewHub(s.instance, store, audit)
+	hub.Drain = s.drain
 	service := application.NewService(store, &infrastructure.AuthorizationHTTPClient{BaseURL: authorization.BaseURL, Client: authorization.Client}, audit, hub)
 	internal := interfaces.NewHTTPServer(service, hub, interfaces.Joining{Server: s.server, TrustDomain: rt.Credentials().TrustDomain(),
 		Authority: func() (string, error) {
@@ -134,7 +145,7 @@ func runService() {
 	}()
 	log.Printf("agent-control: instance %s, agents on %s (reached at %s), services on %s", s.instance, s.agentListen, s.server, listen)
 	go func() { log.Fatal(rt.ListenAndServe(listen, internal.Routes(), interfaces.CallerRules())) }()
-	<-done // every tunnel is cut and accounted for
+	<-done // every tunnel has ended and is accounted for
 }
 
 func main() {

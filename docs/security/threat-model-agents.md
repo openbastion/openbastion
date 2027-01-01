@@ -52,7 +52,9 @@ Les secrets des cibles, le contenu des sessions, le réseau du site, l'audit, et
 - **Un agent compromis** voit les adresses et les volumes, peut couper ou retarder, et joint ce que son hôte joint déjà. Il ne lit ni secret ni session, sauf la demande de ticket Kerberos d'un compte RDP, qui permet d'essayer des mots de passe hors ligne.
 - **Agent Control compromis** ouvre des connexions vers tout ce que les listes locales permettent, sans secret pour s'y authentifier. Gardez ces listes courtes.
 - **Une clé d'agent volée** sert jusqu'à sa révocation. Deux processus avec la même clé sur **la même** instance se voient (`agent.replaced`) ; sur deux instances différentes, non.
-- **La racine de l'hôte de l'agent** peut tout sur l'agent, y compris changer la liste.
+- **La racine de l'hôte de l'agent**, ou un administrateur Windows, peut tout sur l'agent, y compris changer la liste.
+- **Un programme d'agent remplacé avant l'installation** n'est arrêté que par la comparaison de son empreinte ou de son attestation, faite à la main : il n'est ni signé pour Windows, ni notarisé par Apple.
+- **Un répartiteur qui cache l'adresse des sites**, Traefik par exemple, leur fait partager la borne des connexions pas encore reconnues : qui atteint ce port peut alors retarder les nouvelles liaisons de tous les sites. Les liaisons et les tunnels déjà ouverts n'en souffrent pas. Limitez ce port aux adresses de vos sites.
 - **Le port public** peut être saturé par beaucoup d'adresses. Les sessions déjà ouvertes continuent, mais aucun agent ne peut plus revenir. Un filtre d'adresses devant lui aide si vos sites ont des adresses fixes.
 - **Un autre chemin** vers la cible contourne le bastion : le pare-feu du site doit n'accepter que l'agent.
 - **Un compte à mot de passe** n'expose pas ce mot de passe à l'agent tant que la clé d'hôte relevée est la bonne. Relevez-la depuis la cible, pas à travers l'agent.

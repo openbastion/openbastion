@@ -175,11 +175,15 @@ type prober struct {
 }
 
 func (l *helmLab) probe(j *helmJourney) *prober {
+	return probeWith(func() error { _, err := l.newSession(j); return err })
+}
+
+func probeWith(open func() error) *prober {
 	p := &prober{stop: make(chan struct{}), done: make(chan struct{}), opened: []time.Time{time.Now()}}
 	go func() {
 		defer close(p.done)
 		for {
-			_, err := l.newSession(j)
+			err := open()
 			p.mu.Lock()
 			if err == nil {
 				p.opened = append(p.opened, time.Now())

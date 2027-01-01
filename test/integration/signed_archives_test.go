@@ -111,7 +111,7 @@ func TestPostgresFlow_SignedArchives_NoMonthLeavesBeforeItIsCopiedAndSigned(t *t
 
 	refusal := func(t *testing.T, audit *runningService) {
 		t.Helper()
-		waitUntil(t, 10*time.Second, "the refusal to archive", func() bool { return strings.Contains(audit.out.String(), "refused") })
+		waitUntil(t, 10*time.Second, "the refusal to archive", func() bool { return strings.Contains(audit.out.String(), "archiving refused") })
 		emitSessions(t, audit, "session_during_the_outage")
 		if n := c.old(t); n != 5 {
 			t.Fatalf("%d events of 2025 left, want 5:\n%s", n, audit.out.String())

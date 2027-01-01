@@ -40,6 +40,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
       ./services/proxy/database-proxy/cmd/database-proxy \
       ./services/proxy/kubernetes-proxy/cmd/kubernetes-proxy \
       ./services/proxy/agent-control/cmd/agent-control \
+      ./agent/openbastion-agent/cmd/openbastion-agent \
       ./services/vault/target-discovery/cmd/target-discovery \
       ./services/vault/password-vault/cmd/password-vault \
       ./services/recording-audit/audit-service/cmd/audit-service \
@@ -51,7 +52,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
       ./test/integration/cmd/demo-ssh-target
 # The directories the volumes are mounted on, owned by the unprivileged user: an empty named
 # volume takes the ownership of the directory it is mounted on.
-RUN mkdir -p /rootfs/pki /rootfs/var/lib/openbastion/anchors /rootfs/var/lib/openbastion/archives \
+RUN mkdir -p /rootfs/pki /rootfs/var/lib/openbastion/anchors /rootfs/var/lib/openbastion/archives /rootfs/var/lib/openbastion/agent \
  && chown -R 65532:65532 /rootfs
 
 # -- ui: the Admin UI (ADR-0036) and the User Portal (ADR-0075), built from their lockfiles ----

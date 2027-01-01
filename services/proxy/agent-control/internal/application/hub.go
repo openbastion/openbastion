@@ -38,6 +38,7 @@ const (
 var (
 	ErrNotRegistered = errors.New("the agent is not on the register")
 	ErrFull          = errors.New("the agent has enough waiting links here")
+	errStopping      = errors.New("this instance is stopping")
 	ErrTunnelLimit   = errors.New("the agent has as many tunnels as it may")
 )
 
@@ -77,14 +78,17 @@ func (a *connectedAgent) empty() bool {
 // Hub holds the links and the tunnels of this instance.
 type Hub struct {
 	Instance string
-	store    domain.Store
-	audit    Auditor
-	now      func() time.Time
+	// Drain is what the open tunnels are left to finish once this instance is told to stop.
+	Drain time.Duration
+	store domain.Store
+	audit Auditor
+	now   func() time.Time
 
 	mu        sync.Mutex
 	register  map[string]domain.Agent // by key
 	readAt    time.Time
 	instances int
+	stopping  bool                       // nothing new comes in
 	agents    map[string]*connectedAgent // by ID
 	changed   chan struct{}              // closed, then replaced, when a link comes free
 	open      int                        // tunnels not Done, those of an agent already cut included
@@ -154,8 +158,8 @@ func (h *Hub) Refresh(ctx context.Context) {
 	}
 }
 
-// Run keeps the register and the presence of this instance up to date until ctx ends, then cuts
-// everything.
+// Run keeps the register and the presence of this instance up to date until ctx ends. It then leaves the
+// open tunnels the time of Drain, and cuts what is left.
 func (h *Hub) Run(ctx context.Context) {
 	// On its own: an audit that does not answer must not delay the register.
 	watched := make(chan struct{})
@@ -168,6 +172,7 @@ func (h *Hub) Run(ctx context.Context) {
 		h.beat(ctx)
 		select {
 		case <-ctx.Done():
+			h.drain(tick.C)
 			h.stop()
 			return
 		case <-tick.C:
@@ -199,6 +204,50 @@ func (h *Hub) presence() []domain.Presence {
 	return out
 }
 
+// drain lets the open tunnels finish. The agents take their waiting links to the other instances, and a
+// revocation still cuts within RegisterInterval.
+func (h *Hub) drain(tick <-chan time.Time) {
+	h.mu.Lock()
+	h.stopping = true
+	var links []*waitingLink
+	for _, a := range h.agents {
+		for w := range a.waiting {
+			links = append(links, w)
+		}
+	}
+	h.mu.Unlock()
+	for _, w := range links {
+		w.Close()
+	}
+	ctx := context.Background()
+	h.leave(ctx) // the agents look for no link here any more
+	if left := h.openTunnels(); left > 0 && h.Drain > 0 {
+		log.Printf("agent-control: stopping: no new tunnel; %d open, given %s to finish", left, h.Drain)
+	}
+	end := time.NewTimer(h.Drain)
+	defer end.Stop()
+	look := time.NewTicker(100 * time.Millisecond)
+	defer look.Stop()
+	for h.openTunnels() > 0 {
+		select {
+		case <-end.C:
+			log.Printf("agent-control: stopping: %d tunnel(s) still open are cut", h.openTunnels())
+			return
+		case <-tick:
+			h.Refresh(ctx)
+		case <-look.C:
+		}
+	}
+}
+
+func (h *Hub) leave(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, auditTimeout)
+	defer cancel()
+	if err := h.store.Leave(ctx, h.Instance); err != nil {
+		log.Printf("agent-control: this instance could not say that it stops: %v", err)
+	}
+}
+
 func (h *Hub) stop() {
 	h.mu.Lock()
 	ids := make([]string, 0, len(h.agents))
@@ -208,11 +257,6 @@ func (h *Hub) stop() {
 	h.mu.Unlock()
 	for _, id := range ids {
 		h.Cut(id, ReasonStopping)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), auditTimeout)
-	defer cancel()
-	if err := h.store.Leave(ctx, h.Instance); err != nil {
-		log.Printf("agent-control: this instance could not say that it stops: %v", err)
 	}
 	// Each tunnel says what it carried once its connections are closed.
 	for end := time.Now().Add(auditTimeout); h.openTunnels() > 0 && time.Now().Before(end); {
@@ -226,7 +270,7 @@ func (h *Hub) stop() {
 func (h *Hub) Wait(ctx context.Context, key, run, version, arch string, link Link) error {
 	h.mu.Lock()
 	agent, ok := h.register[key]
-	if !ok {
+	if !ok || h.stopping {
 		h.mu.Unlock()
 		return ErrNotRegistered
 	}
@@ -372,6 +416,9 @@ func (h *Hub) close(a *connectedAgent, reason string) {
 func (h *Hub) take(site string) (*connectedAgent, *waitingLink, <-chan struct{}, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.stopping {
+		return nil, nil, nil, errStopping
+	}
 	var best *connectedAgent
 	var link *waitingLink
 	full := false
@@ -466,6 +513,9 @@ func (h *Hub) Open(ctx context.Context, in agentlink.TunnelRequest) (*Tunnel, er
 	}
 	for {
 		a, link, changed, err := h.take(in.Site)
+		if errors.Is(err, errStopping) {
+			return nil, &agentlink.TunnelError{Code: agentlink.CodeUnavailable}
+		}
 		if link == nil {
 			select {
 			case <-changed:

@@ -144,11 +144,34 @@ The `kubernetes` profile starts the Kubernetes Proxy, which opens a recorded she
 
 The proxy opens no port on the host.
 
+## Remote sites (ADR-0250)
+
+Targets in networks this machine does not reach: an agent installed there comes here, and no port is opened on its side. One more service, `agent-control`, one more database, and **one port that the sites reach**.
+
+1. Draw the password of its database, if this installation is older than the remote sites. It changes nothing else, and may run twice:
+
+   ```sh
+   deploy/docker-compose/init-remote-sites.sh
+   ```
+2. Say in `.env` where the sites reach this machine, and on which address to listen:
+
+   ```sh
+   AGENT_PUBLIC_ENDPOINT=agents.example.com:8443   # given to each agent: changed, each is enrolled again
+   OB_AGENTS_BIND=0.0.0.0                          # 127.0.0.1 by default: no site reaches it
+   ```
+3. Start it, with the file and the profiles you already use:
+
+   ```sh
+   docker compose -f deploy/docker-compose/docker-compose.yml -f deploy/docker-compose/docker-compose.remote-sites.yml up -d --build --wait
+   ```
+
+Keep the second `-f` in every later command, `down` included: without it the proxies and the Vault refuse the accounts of a site. Open that port to the public addresses of your sites only, and let nothing terminate its TLS. Then give the right, declare the site and install its agent: [`docs/administration/remote-sites.md`](../../docs/administration/remote-sites.md).
+
 ## Internal addresses
 
 The internal services open no port. Each listens on `/run/openbastion/<service>/internal.sock` (the Video Recorder's gRPC on `grpc.sock`), under the same mutual TLS as before, and a container sees only the sockets of the services whose `callers.go` admits it.
 
-What still listens on a port: the Gateway (8080) and the SSH proxy (2222), published on `127.0.0.1`; and, on the internal network only and under TLS, PostgreSQL, Redis and, with `--profile recording`, SeaweedFS. PostgreSQL and Redis speak no TLS on a Unix socket.
+What still listens on a port: the Gateway (8080) and the SSH proxy (2222), published on `127.0.0.1`; Agent Control (8443), with the remote sites; and, on the internal network only and under TLS, PostgreSQL, Redis and, with `--profile recording`, SeaweedFS. PostgreSQL and Redis speak no TLS on a Unix socket.
 
 To put a service back on a port, set `PORT` on it **and** `https://<service>:<port>` on each of its callers, in an override file. One without the other leaves it unreachable.
 
@@ -156,7 +179,7 @@ To put a service back on a port, set `PORT` on it **and** `https://<service>:<po
 
 | Volume | Holds | Mounted in |
 |---|---|---|
-| `postgres` | the eight core service databases (plus the optional Video Recorder database) | `postgres` |
+| `postgres` | the eight core service databases (plus those of the Video Recorder and of Agent Control, when they are on) | `postgres` |
 | `pki-ca` | the internal authority **and its key** | the `pki` job only |
 | `pki` | each service's certificate and key, one directory each | each service: **its own directory only**, read-only |
 | `sockets` | the Unix socket of each internal service, one directory each (ADR-0235) | each service: its own directory; its callers: that directory, read-only |
@@ -365,6 +388,7 @@ available Redis endpoint with the same TLS, ACL, namespace and no-fallback guara
 | `OB_GATEWAY_PORT` | `8080` | public API |
 | `OB_SSH_PORT` | `2222` | SSH proxy |
 | `TRUSTED_PROXY_CIDRS` | unset | The reverse proxies in front of the Gateway, as it sees them, or `none` if there is none ([client address](../../docs/deployment/configuration.md)). Unset, no policy limited to a network opens anything (ADR-0236). Before writing `none`, check that Docker does not rewrite the source address of the published port: every client would then have the address of the bridge |
+| `AGENT_PUBLIC_ENDPOINT`, `OB_AGENTS_BIND`, `OB_AGENTS_PORT` | required, `127.0.0.1`, `8443` | [remote sites](#remote-sites-adr-0250): what the agents call, and where it listens |
 | `OB_CERT_TTL` | `720h` | lifetime of the services' certificates |
 | `AUDIT_ARCHIVE_DIR`, `AUDIT_RETENTION_MONTHS` | off | audit retention (ADR-0032): `/var/lib/openbastion/archives` and a number of months |
 | `WEB_SSH_TERMINAL_ENABLED` | `false` | enable the browser terminals, SSH and Kubernetes, after Redis secrets are initialized |
