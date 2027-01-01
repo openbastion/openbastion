@@ -368,16 +368,26 @@ func TestHelm_EveryFailureOfTheTableOnThreeNodes(t *testing.T) {
 			return status/100 == 2
 		})
 		back := time.Since(start)
-		// The Broker gives sessions to the restarted proxy before the cluster opens its address again.
+		// The Broker gives sessions to the restarted proxy before the cluster opens its address again. That of
+		// the dead one may still lead there for an instant, then close: it has answered once it does without a gap.
 		address := net.JoinHostPort(l.nodeOf(t, "ssh-proxy-0"), "30022")
+		waitUntil(t, time.Minute, "the restarted proxy to be ready", func() bool {
+			return l.kube(t, "get", "pod", "ssh-proxy-0", "-o", "jsonpath={.status.containerStatuses[0].restartCount} {.status.containerStatuses[0].ready}") == "1 true"
+		})
+		var since time.Time
 		waitUntil(t, time.Minute, "the address of the restarted proxy", func() bool {
 			conn, err := net.DialTimeout("tcp", address, time.Second)
-			if err == nil {
-				conn.Close()
+			if err != nil {
+				since = time.Time{}
+				return false
 			}
-			return err == nil
+			conn.Close()
+			if since.IsZero() {
+				since = time.Now()
+			}
+			return time.Since(since) > 3*time.Second
 		})
-		report("crash of one ssh-proxy: its address answers again", time.Since(start), nil)
+		report("crash of one ssh-proxy: its address answers again", since.Sub(start), nil)
 		shells["ssh-proxy-1"].waitClosed()
 		longest, failures := p.steady(t, 25, time.Minute)
 		report("crash of one ssh-proxy: a termination of the family", back, nil)
