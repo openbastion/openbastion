@@ -5,10 +5,10 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"net"
 	"strconv"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/agentlink"
 	"github.com/openbastion/openbastion/pkg/pgclient"
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/pkg/targetdial"
@@ -19,7 +19,8 @@ import (
 type PostgreSQL struct {
 	// Roots are the authorities a target's certificate may come from; it must be the pinned one too.
 	Roots   *x509.CertPool
-	Dial    func(ctx context.Context, network, address string) (net.Conn, error)
+	Dial    agentlink.DialFunc
+	Sites   agentlink.SiteDialer // the targets of remote sites (ADR-0250); nil: none is opened
 	Timeout time.Duration
 }
 
@@ -32,6 +33,7 @@ const (
 	CodeAuthMethod       = "target_auth_method"
 	CodeUnreachable      = "target_unreachable"
 	CodeAddressRefused   = "target_refused"
+	CodeSiteUnreachable  = "site_unreachable"
 	CodeAccountTooWide   = "account_too_powerful"
 	CodeTargetError      = "target_error"
 	codeConnectionLost   = "connection_lost"
@@ -78,13 +80,10 @@ func (e *PostgreSQL) open(ctx context.Context, cred *proxycore.Credential, confi
 	if err != nil {
 		return nil, failure(CodeConfiguration, err)
 	}
-	timeout := e.Timeout
-	if timeout <= 0 {
-		timeout = targetdial.DefaultTimeout
-	}
+	dial, timeout := reach(cred, e.Dial, e.Sites, e.Timeout)
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	config.Address, config.User, config.Database, config.TLS, config.Dial = cred.TargetHost, cred.TargetUser, cred.TargetDatabase, tlsConfig, e.Dial
+	config.Address, config.User, config.Database, config.TLS, config.Dial = cred.TargetHost, cred.TargetUser, cred.TargetDatabase, tlsConfig, dial
 	conn, err := pgclient.Open(ctx, config, cred.Material())
 	if err != nil {
 		return nil, failure(openCode(err), err)
@@ -104,6 +103,8 @@ func openCode(err error) string {
 	switch {
 	case errors.Is(err, targetdial.ErrRefused):
 		return CodeAddressRefused
+	case errors.Is(err, agentlink.ErrSiteUnreachable):
+		return CodeSiteUnreachable
 	case errors.Is(err, pgclient.ErrTLSRequired):
 		return CodeTLSRequired
 	case errors.Is(err, pgclient.ErrTLSVerification):

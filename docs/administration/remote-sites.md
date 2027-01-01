@@ -2,7 +2,7 @@
 
 Un site isolé est un réseau qu'OpenBastion ne peut pas joindre. Un agent installé dans ce site appelle OpenBastion et ouvre les connexions vers ses cibles : **aucun port entrant à ouvrir dans le site** (ADR-0250).
 
-**Aujourd'hui : SSH seulement**, et tout se fait par l'API. Les autres protocoles, les écrans, le chart Helm, Docker Compose et le paquet Linux viendront ensuite.
+**Tous les protocoles passent par un agent** : SSH, RDP, VNC, bases de données et Kubernetes, ainsi que les rotations de mots de passe et les comptes de base créés pour une session. Tout se fait encore par l'API : les écrans, le chart Helm, Docker Compose et le paquet Linux viendront ensuite.
 
 Avant de commencer, il faut [Agent Control](../deployment/configuration.md#agent-control-et-lagent-adr-0250), et une sortie du site vers son adresse et son port.
 
@@ -41,6 +41,9 @@ Sur un hôte Linux du site (amd64 ou arm64) :
    ```text
    10.20.0.0/16:22
    10.30.4.12:22,2222
+   10.40.0.5:3389         # un poste Windows
+   10.40.0.2:88           # son contrôleur de domaine, pour Kerberos
+   10.50.0.0/24:5432,6443 # bases PostgreSQL et API Kubernetes
    ```
 
    Un réseau par ligne, avec ses ports. OpenBastion ne peut ni lire ni changer cette liste. Elle est relue à chaque connexion ; une ligne illisible fait tout refuser.
@@ -52,12 +55,14 @@ Pour qu'une panne d'hôte ne coupe pas le site, installez un second agent, avec 
 
 ## 4. Créer un compte du site
 
-Comme tout compte SSH, avec `"site": "paris"` et `"rotationPolicy": "manual"`. L'adresse est celle vue **depuis le site** ; l'agent y résout le nom.
+Comme tout compte, avec `"site": "paris"`. L'adresse est celle vue **depuis le site** ; l'agent y résout le nom.
 
-- Relevez la clé d'hôte depuis le site : le Vault ne joint pas la cible.
+- Relevez la clé d'hôte ou l'empreinte du certificat **depuis le site**, sans passer par l'agent.
+- Pour un compte RDP Kerberos, les contrôleurs de domaine sont aussi joints par le site : permettez leur port 88.
+- Pour une rotation, le compte de réconciliation doit être du **même site** et de la même adresse.
 - Le site d'un compte ne change pas. Pour en changer, créez un autre compte.
 - Deux sites peuvent avoir la même adresse : ce sont deux cibles.
-- Pas de rotation automatique, ni de redirection de port SSH, vers un site pour l'instant.
+- Pas de redirection de port SSH vers un site, et une cible déclarée dans Kubernetes n'a pas de site.
 
 L'opérateur ne voit aucune différence. Une session d'un site ne passe **jamais** par un autre chemin.
 
@@ -76,7 +81,7 @@ Une révocation ne passe pas sans l'Audit Service. S'il est arrêté, fermez le 
 | Action | Quand |
 |---|---|
 | `agent.site_created`, `agent.declared`, `agent.token_issued`, `agent.enrolled`, `agent.revoked` | **Avant** l'effet ; sans audit, rien n'est fait |
-| `agent.tunnel_requested` | **Avant** de demander la connexion à l'agent : session, personne, compte, adresse, agent |
+| `agent.tunnel_requested` | **Avant** de demander la connexion à l'agent : session, personne, compte, adresse, agent. Hors session, `purpose` dit pourquoi : `rotation` ou `database_account` |
 | `agent.tunnel_failed`, `agent.tunnel_closed`, `agent.site_unreachable` | Après. `said_by: agent` marque ce que l'agent affirme et que rien ne prouve ; les octets sont comptés par Agent Control |
 | `agent.connected`, `agent.lost`, `agent.replaced` | L'agent apparaît, disparaît, ou un autre processus prend sa clé |
 

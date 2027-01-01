@@ -238,6 +238,24 @@ func TestOpen_IsAuditedBeforeTheAgentIsAsked(t *testing.T) {
 	}
 }
 
+// A rotation is of no session: the trail names the account, and why.
+func TestOpen_ForAnAccount(t *testing.T) {
+	b := newBench(t)
+	b.enrolled(t, "a1", "k1")
+	b.wait("k1", "r1", newFakeLink(opens(t)))
+	tunnel, err := b.hub.Open(context.Background(), agentlink.TunnelRequest{Site: "paris", Address: "10.0.0.1:22", AccountID: "acc", Purpose: agentlink.PurposeRotation})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tunnel.Done(0, 0)
+	b.trail.await(t, "agent.tunnel_closed")
+	for _, action := range []string{"agent.tunnel_requested", "agent.tunnel_closed"} {
+		if e := b.trail.last(action); e.ResourceType != "account" || e.ResourceID != "acc" || e.Details["purpose"] != "rotation" || e.Details["account_id"] != "acc" || e.Details["site"] != "paris" {
+			t.Errorf("%+v", e)
+		}
+	}
+}
+
 func TestOpen_WhatTheAgentSaysIsMarkedAsItsWord(t *testing.T) {
 	b := newBench(t)
 	b.enrolled(t, "a1", "k1")

@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/agentlink"
 	"github.com/openbastion/openbastion/pkg/buildinfo"
 	"github.com/openbastion/openbastion/pkg/cmdguard"
 	"github.com/openbastion/openbastion/pkg/command"
@@ -110,8 +111,13 @@ func runService() {
 	// Recorded, or refused: there is no other policy here, and no waiver (ADR-0238 §4).
 	listener.Recording = proxycore.RecordingConfig{Policy: proxycore.RecordingRequired, Strict: recorder, Gate: recorder}
 	server := interfaces.NewHTTPServer(pending, listener.Live, endpoint, listener.Admit)
+	sites, err := agentlink.SitesFromEnv(rt, os.Getenv)
+	if err != nil {
+		log.Fatalf("kubernetes-proxy: %v — refusing to start", err)
+	}
+	log.Printf("kubernetes-proxy: the clusters of remote sites are reached: %t (AGENT_CONTROL_URL)", sites != nil)
 	shells := &interfaces.Shells{Listener: listener, Audit: audit, Commands: audit,
-		Reviews: &cmdguard.ReviewClient{BaseURL: brokerService.BaseURL, Client: brokerService.Client}, Max: settings.maxSessions, BytesPerSecond: settings.rate,
+		Reviews: &cmdguard.ReviewClient{BaseURL: brokerService.BaseURL, Client: brokerService.Client}, Max: settings.maxSessions, BytesPerSecond: settings.rate, Sites: sites,
 		Dial: (&targetdial.Dialer{Policy: targetPolicy, Timeout: interfaces.DefaultOpenTimeout}).DialContext}
 	if settings.enabled {
 		server.WithShells(shells)

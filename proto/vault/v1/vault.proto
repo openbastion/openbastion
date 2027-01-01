@@ -115,7 +115,7 @@ message OnboardAccountRequest {
   string database_name = 13;       // obligatoire pour "postgresql", "mysql", "redis", "mongodb" et "sqlserver", refusé pour les autres (ADR-0237)
   KubernetesTarget kubernetes = 14; // obligatoire pour "kubernetes", refusé pour les autres (ADR-0238)
   string owner = 15;               // qui répond du compte ; affiché seulement, 128 caractères au plus (ADR-0127)
-  string site = 16;                // site dont les agents atteignent target_host (ADR-0250) ; SSH et "manual" seulement ; ne change plus
+  string site = 16;                // site dont les agents atteignent target_host (ADR-0250) ; ne change plus
 }
 
 message GetAccountRequest {

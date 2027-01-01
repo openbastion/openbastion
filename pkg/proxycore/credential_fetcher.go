@@ -25,7 +25,11 @@ type Credential struct {
 	// the target account and trust metadata for graphical protocols (ADR-0071).
 	TargetHost string
 	// Site whose agents reach TargetHost (ADR-0250); empty: the proxy reaches it itself.
-	Site       string
+	Site string
+	// SessionID, ActorID and AccountID are the session's it was fetched for, as the Listener knows them:
+	// what the connections to the target are made for.
+	SessionID, ActorID, AccountID string
+
 	HostKey    string
 	TargetUser string
 	// ClientUser is what a native client of a database calls itself, when the Vault made TargetUser for

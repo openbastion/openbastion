@@ -308,4 +308,4 @@ Une page n'existe que si son contenu décrit ce que fait le code ; ce qui est pr
 - `agent/openbastion-agent/` : le binaire installé dans un site. Il n'importe rien des services.
 - `services/proxy/agent-control/` : le service central, dans les couches habituelles.
 
-Le Security Agent d'ADR-0106 et ADR-0107 reste une proposition, sans dossier. L'architecture est dans `docs/architecture/agent-framework.md`.
+Le Security Agent d'ADR-0106 et ADR-0107 est accepté, mais n'a encore ni code ni dossier. L'architecture est dans `docs/architecture/agent-framework.md`.

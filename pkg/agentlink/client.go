@@ -24,14 +24,42 @@ const (
 	UpgradeProtocol = "openbastion-tunnel"
 )
 
-// TunnelRequest is the body of that request. The session and the person are for the audit: the agent is
-// told neither.
+// TunnelRequest is the body of that request. All but the site and the address is for the audit: the agent
+// is told none of it.
 type TunnelRequest struct {
-	Site      string `json:"site"`
-	Address   string `json:"address"` // host:port, as the account names it; the agent resolves it
-	SessionID string `json:"session_id"`
+	Site    string `json:"site"`
+	Address string `json:"address"` // host:port, as the account names it; the agent resolves it
+	// SessionID is empty only for what the Vault does to an account outside of any session.
+	SessionID string `json:"session_id,omitempty"`
 	ActorID   string `json:"actor_id,omitempty"`
 	AccountID string `json:"account_id,omitempty"`
+	// Purpose is the Vault's, and only the Vault's; a proxy connects for its session.
+	Purpose string `json:"purpose,omitempty"`
+}
+
+// What the Vault connects to a target for.
+const (
+	PurposeRotation        = "rotation"         // ADR-0037
+	PurposeDatabaseAccount = "database_account" // ADR-0240
+)
+
+// ValidPurpose: a tunnel is for a session, or for an account when the Vault says what it does to it.
+func (r TunnelRequest) ValidPurpose() bool {
+	switch r.Purpose {
+	case "":
+		return r.SessionID != ""
+	case PurposeRotation, PurposeDatabaseAccount:
+		return r.AccountID != ""
+	}
+	return false
+}
+
+// For is what the tunnel is for, in a log.
+func (r TunnelRequest) For() string {
+	if r.SessionID == "" {
+		return r.Purpose + " of account " + r.AccountID
+	}
+	return "session " + r.SessionID
 }
 
 // The codes of a tunnel that was not opened.
@@ -69,7 +97,7 @@ type Dialer struct {
 func (d *Dialer) Dial(ctx context.Context, in TunnelRequest) (net.Conn, error) {
 	timeout := d.Timeout
 	if timeout <= 0 {
-		timeout = OpenTimeout + 5*time.Second // its own answer first
+		timeout = ConnectTimeout
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

@@ -38,6 +38,8 @@ const (
 	AnswerTimeout = 10 * time.Second
 	// OpenTimeout bounds the opening of a tunnel, from the request to the target's answer.
 	OpenTimeout = 10 * time.Second
+	// ConnectTimeout is what whoever asks for a tunnel waits at least: Agent Control answers first.
+	ConnectTimeout = OpenTimeout + 5*time.Second
 	// SilenceTimeout is when an agent gives up a waiting link that is no longer asked anything.
 	SilenceTimeout = 3 * Heartbeat
 )

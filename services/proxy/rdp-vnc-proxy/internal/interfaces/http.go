@@ -51,6 +51,7 @@ type HTTPServer struct {
 	targetAudit    TargetRefusalAuditor
 	endpoint       string
 	allowedOrigins []string
+	sites          bool // those of remote sites are reached (ADR-0250)
 }
 
 func NewHTTPServer(p *infrastructure.PendingScreenSessions, l *proxycore.Listener, codec proxycore.ScreenCodec, recorder *infrastructure.VideoRecorderClient, endpoint string, origins []string) *HTTPServer {
@@ -60,6 +61,12 @@ func NewHTTPServer(p *infrastructure.PendingScreenSessions, l *proxycore.Listene
 // WithRDP opens the RDP route with its codec (ADR-0088). Without it, establish-session refuses rdp.
 func (s *HTTPServer) WithRDP(codec proxycore.ScreenCodec) *HTTPServer {
 	s.rdpCodec = codec
+	return s
+}
+
+// WithSites says that the codecs reach the targets of remote sites (ADR-0250).
+func (s *HTTPServer) WithSites(reached bool) *HTTPServer {
+	s.sites = reached
 	return s
 }
 
@@ -145,10 +152,14 @@ type establishRequest struct {
 	// The screen the Broker resolved (ADR-0132): RDP only, absent means the deployment's.
 	ScreenChannel string `json:"screen_channel"`
 	ColorDepth    int    `json:"color_depth"`
+	// Site whose agents reach the target (ADR-0250); absent: this proxy reaches it itself.
+	Site string `json:"site,omitempty"`
 }
 type establishResponse struct {
 	ProxyEndpoint    string `json:"proxy_endpoint"`
 	ConnectionTicket string `json:"connection_ticket"`
+	// Site this proxy will go through: the Broker gives nobody the ticket without it.
+	Site string `json:"site,omitempty"`
 }
 
 // ready reports whether this proxy's own recorder connection can accept a new
@@ -213,6 +224,10 @@ func (s *HTTPServer) establish(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid screen session request", http.StatusBadRequest)
 		return
 	}
+	if req.Site != "" && !s.sites {
+		http.Error(w, "this proxy reaches no remote site (AGENT_CONTROL_URL)", http.StatusServiceUnavailable)
+		return
+	}
 	if s.listener == nil || s.listener.Live == nil || s.pending == nil || s.gate == nil {
 		http.Error(w, "screen service unavailable", http.StatusServiceUnavailable)
 		return
@@ -233,7 +248,7 @@ func (s *HTTPServer) establish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	expires := time.Now().UTC().Add(time.Duration(req.TTLSeconds) * time.Second)
-	ticket, err := s.pending.Register(infrastructure.PendingScreenSession{SessionID: req.SessionID, ActorID: req.ActorID, AccountID: req.AccountID, ScopeToken: req.VaultScopeToken, Protocol: protocol, ExpiresAt: expires, ClipboardToTarget: req.ClipboardToTarget, ClipboardFromTarget: req.ClipboardFromTarget, ScreenChannel: req.ScreenChannel, ColorDepth: req.ColorDepth})
+	ticket, err := s.pending.Register(infrastructure.PendingScreenSession{SessionID: req.SessionID, ActorID: req.ActorID, AccountID: req.AccountID, ScopeToken: req.VaultScopeToken, Protocol: protocol, ExpiresAt: expires, ClipboardToTarget: req.ClipboardToTarget, ClipboardFromTarget: req.ClipboardFromTarget, ScreenChannel: req.ScreenChannel, ColorDepth: req.ColorDepth, Site: req.Site})
 	if err != nil {
 		http.Error(w, "ticket generation unavailable", http.StatusServiceUnavailable)
 		return
@@ -244,7 +259,7 @@ func (s *HTTPServer) establish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(establishResponse{ProxyEndpoint: s.endpoint, ConnectionTicket: ticket})
+	_ = json.NewEncoder(w).Encode(establishResponse{ProxyEndpoint: s.endpoint, ConnectionTicket: ticket, Site: req.Site})
 }
 
 type revokeRequest struct {
@@ -582,7 +597,7 @@ func (s *websocketScreenSink) ReceiveInput(context.Context) ([]byte, error) {
 // comes from the browser.
 func screenMetadata(p infrastructure.PendingScreenSession) proxycore.SessionMetadata {
 	return proxycore.SessionMetadata{
-		SessionID: p.SessionID, ActorID: p.ActorID, AccountID: p.AccountID, ScopeToken: p.ScopeToken, ScreenProtocol: p.Protocol, ExpiresAt: p.ExpiresAt,
+		SessionID: p.SessionID, ActorID: p.ActorID, AccountID: p.AccountID, Site: p.Site, ScopeToken: p.ScopeToken, ScreenProtocol: p.Protocol, ExpiresAt: p.ExpiresAt,
 		ClipboardToTarget: p.ClipboardToTarget, ClipboardFromTarget: p.ClipboardFromTarget,
 	}
 }

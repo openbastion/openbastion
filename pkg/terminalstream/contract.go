@@ -54,7 +54,7 @@ const (
 // kubernetesEndCodes is every reason the Kubernetes Proxy gives for a terminal it ended (ADR-0238). The
 // browser is told one of them, and nothing else the proxy, or a cluster, may have written.
 var kubernetesEndCodes = map[string]bool{
-	"pin_mismatch": true, "target_auth_failed": true, "target_refused": true, "cluster_unreachable": true,
+	"pin_mismatch": true, "target_auth_failed": true, "target_refused": true, "cluster_unreachable": true, "site_unreachable": true,
 	"cluster_answer": true, "cluster_forbidden": true, "token_too_broad": true, "pod_unavailable": true,
 	"pod_replaced": true, "pod_not_chosen": true, "node_access": true, "shell_unavailable": true, "configuration": true,
 	"too_many_connections": true, "proxy_stopping": true, "audit_unavailable": true, "recording_unavailable": true,

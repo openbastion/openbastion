@@ -246,11 +246,11 @@ L'autorité du cluster n'est pas ici : elle est dans chaque compte.
 
 ## Agent Control et l'agent (ADR-0250)
 
-Pour joindre des cibles SSH dans des sites isolés. **Éteint par défaut** : sans `AGENT_CONTROL_URL`, la Gateway répond `501` sur `/sites`, et aucun compte ne peut nommer de site. Ni Docker Compose ni le chart ne le lancent encore.
+Pour joindre des cibles dans des sites isolés. **Éteint par défaut** : sans `AGENT_CONTROL_URL`, la Gateway répond `501` sur `/sites`, et aucun compte ne peut nommer de site. Ni Docker Compose ni le chart ne le lancent encore.
 
 1. Émettez le certificat `agent-control` : `openbastion-pki all` le fait avec les autres.
 2. Donnez au service sa base PostgreSQL, et lancez-le.
-3. Donnez son adresse interne à la Gateway et au SSH Proxy.
+3. Donnez son adresse interne à la Gateway, au Password Vault et à chaque proxy qui sert des cibles de sites.
 4. Publiez **seulement** `AGENT_LISTEN`, en TCP : un répartiteur ne doit pas terminer le TLS, ni envoyer toujours un même agent à la même instance.
 
 | Variable d'Agent Control | Défaut | Rôle |
@@ -264,9 +264,11 @@ Pour joindre des cibles SSH dans des sites isolés. **Éteint par défaut** : sa
 
 `INTERNAL_TLS=disabled` l'empêche de démarrer : les agents le reconnaissent à son certificat.
 
-| Variable de la Gateway et du SSH Proxy | Rôle |
+| `AGENT_CONTROL_URL`, adresse interne d'Agent Control, donnée à | Sans elle |
 |---|---|
-| `AGENT_CONTROL_URL` | Adresse interne d'Agent Control. Donnez-la aux deux. |
+| Gateway | `501` sur `/sites`, et aucun compte ne peut nommer de site |
+| SSH Proxy, RDP/VNC Proxy, Database Proxy, Kubernetes Proxy | Ce proxy refuse les sessions des comptes qui ont un site |
+| Password Vault | Ni rotation, ni compte par session, pour un compte qui a un site (`400`) |
 
 Les agents gardent une copie de l'autorité de l'installation. **Si vous la remplacez, donnez la nouvelle à chaque agent avant de retirer l'ancienne**, dans `authority` de son `agent.json`, puis redémarrez-le.
 

@@ -137,7 +137,7 @@ func (s *VaultService) deliverSessionAccount(ctx context.Context, creator *domai
 		s.forgetSessionAccount(ctx, role)
 		return Delivered{}, fmt.Errorf("%w (no account was created): %w", ErrAuditUnavailable, err)
 	}
-	err = s.creators.CreateAccount(work, creatorTarget(creator, creator.DatabaseProfile), secret, NewSessionAccount{Role: role, Password: password, ValidFor: left + passwordOutlives})
+	err = s.creators.CreateAccount(work, creatorTarget(creator, creator.DatabaseProfile, grant.OperatorID, grant.SessionID), secret, NewSessionAccount{Role: role, Password: password, ValidFor: left + passwordOutlives})
 	if err == nil {
 		// The session may have ended while its account was being made, or whoever asked have left.
 		var kept bool
@@ -168,7 +168,7 @@ func (s *VaultService) deliverSessionAccount(ctx context.Context, creator *domai
 	// Best effort: that it was asked for is written already.
 	_ = s.emitWithDetails(work, grant.OperatorID, auditSessionMade, creator.ID, details, true)
 	delivered = true
-	return Delivered{Type: "password", Material: password, TargetHost: creator.TargetHost, TargetUser: role, ClientUser: creator.DatabaseProfile, TLSCertificateSHA256: creator.TLSCertificateSHA256,
+	return Delivered{Type: "password", Material: password, TargetHost: creator.TargetHost, Site: creator.Site, TargetUser: role, ClientUser: creator.DatabaseProfile, TLSCertificateSHA256: creator.TLSCertificateSHA256,
 		TargetDomain: creator.TargetDomain, DatabaseName: creator.DatabaseName, DatabaseMode: creator.DatabaseMode}, nil
 }
 
@@ -176,9 +176,10 @@ func (s *VaultService) deliverSessionAccount(ctx context.Context, creator *domai
 // to enforce, and this holds when the Vault cannot.
 const passwordOutlives = 2 * time.Minute
 
-func creatorTarget(a *domain.PrivilegedAccount, profile string) CreatorTarget {
+func creatorTarget(a *domain.PrivilegedAccount, profile, actorID, sessionID string) CreatorTarget {
 	return CreatorTarget{Host: a.TargetHost, TLSCertificateSHA256: a.TLSCertificateSHA256, ServerName: a.TargetDomain,
-		Database: a.DatabaseName, Creator: a.Username, Profile: profile}
+		Database: a.DatabaseName, Creator: a.Username, Profile: profile,
+		Site: a.Site, AccountID: a.ID, SessionID: sessionID, ActorID: actorID}
 }
 
 func (s *VaultService) forgetSessionAccount(ctx context.Context, role string) {
@@ -273,7 +274,7 @@ func (s *VaultService) removeFromTarget(ctx context.Context, a *domain.SessionAc
 		return err
 	}
 	defer securemem.Zero(secret)
-	return s.creators.RemoveAccount(ctx, creatorTarget(creator, a.Profile), secret, a.Role)
+	return s.creators.RemoveAccount(ctx, creatorTarget(creator, a.Profile, "", a.SessionID), secret, a.Role)
 }
 
 // removalFailed keeps why, and tells the administrators when it lasts.

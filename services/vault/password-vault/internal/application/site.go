@@ -4,28 +4,25 @@ import (
 	"errors"
 
 	"github.com/openbastion/openbastion/pkg/agentlink"
-	"github.com/openbastion/openbastion/services/vault/password-vault/internal/domain"
 )
 
-// The accounts whose target is reached through the agents of a remote site (ADR-0250). Increment (a):
-// SSH accounts, which the Vault itself does not reach.
+// The accounts whose target is reached through the agents of a remote site (ADR-0250).
 var (
-	ErrBadSite         = errors.New("a site is named by 1 to 63 lowercase letters, digits and dashes")
-	ErrSiteUnsupported = errors.New("only an ssh account can name a site for now")
-	ErrSiteRotation    = errors.New("the Vault does not reach the target of a site yet: the account has rotationPolicy manual and no reconciliation account")
-	ErrSiteMismatch    = errors.New("the session was not prepared for the site of the account")
+	ErrBadSite      = errors.New("a site is named by 1 to 63 lowercase letters, digits and dashes")
+	ErrSitesOff     = errors.New("the Vault reaches no remote site (AGENT_CONTROL_URL): it can neither rotate the account nor create accounts for its sessions")
+	ErrSiteMismatch = errors.New("the session was not prepared for the site of the account")
 )
 
-func checkSite(in OnboardInput) error {
-	switch {
-	case in.Site == "":
-		return nil
-	case !agentlink.ValidName(in.Site):
+// WithSites says that what reaches the targets, for a rotation or to make the account of a session, goes
+// through the agents of their sites.
+func (s *VaultService) WithSites(reached bool) *VaultService {
+	s.sites = reached
+	return s
+}
+
+func checkSite(site string) error {
+	if site != "" && !agentlink.ValidName(site) {
 		return ErrBadSite
-	case in.Protocol != "ssh":
-		return ErrSiteUnsupported
-	case in.Policy != domain.RotationManual || in.ReconciliationAccountID != "":
-		return ErrSiteRotation
 	}
 	return nil
 }

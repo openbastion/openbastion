@@ -60,6 +60,9 @@ func (e *CreatorRefused) Error() string {
 type CreatorTarget struct {
 	Host, TLSCertificateSHA256, ServerName string
 	Database, Creator, Profile             string
+	// Site whose agents reach Host (ADR-0250), and for the audit of a connection through it, the account,
+	// the session it is made for, if any, and who asked.
+	Site, AccountID, SessionID, ActorID string
 }
 
 // CreatorChecker asks the target whether a creator and its profile may do what they must and no more:
@@ -132,12 +135,15 @@ func (s *VaultService) SetDatabasePerSession(ctx context.Context, actorID string
 }
 
 func (s *VaultService) checkCreator(ctx context.Context, actorID string, a *domain.PrivilegedAccount, profile string) error {
+	if a.Site != "" && !s.sites {
+		return ErrSitesOff
+	}
 	secret, err := s.currentSecret(ctx, a.ID)
 	if err != nil {
 		return err
 	}
 	defer securemem.Zero(secret)
-	err = s.creators.CheckCreator(ctx, creatorTarget(a, profile), secret)
+	err = s.creators.CheckCreator(ctx, creatorTarget(a, profile, actorID, ""), secret)
 	var refused *CreatorRefused
 	if err == nil || errors.As(err, &refused) {
 		return err

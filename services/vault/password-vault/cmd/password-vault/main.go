@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/agentlink"
 	"github.com/openbastion/openbastion/pkg/buildinfo"
 	"github.com/openbastion/openbastion/pkg/command"
 	"github.com/openbastion/openbastion/pkg/dbpool"
@@ -111,10 +112,16 @@ func runService() {
 	}
 	log.Printf("password-vault: target addresses: exceptions %s (TARGET_ALLOWED_CIDRS), also refused %s (TARGET_DENIED_CIDRS), services of the cluster %s (TARGET_CLUSTER_SERVICES)", targetPolicy.Allowed(), targetPolicy.Denied(), targetPolicy.Services())
 	audit := &infrastructure.AuditHTTPClient{BaseURL: auditService.BaseURL, Client: auditService.Client}
-	svc.WithRotation(infrastructure.SSHTargetChanger{Policy: targetPolicy}, audit)
+	sites, err := agentlink.SitesFromEnv(rt, os.Getenv)
+	if err != nil {
+		log.Fatalf("password-vault: %v — refusing to start", err)
+	}
+	log.Printf("password-vault: the targets of remote sites are reached: %t (AGENT_CONTROL_URL)", sites != nil)
+	svc.WithSites(sites != nil)
+	svc.WithRotation(infrastructure.SSHTargetChanger{Policy: targetPolicy, Sites: sites}, audit)
 	targetDiscovery(svc, declared, targetPolicy)
 	if roots := databaseRoots(); roots != nil {
-		svc.WithPerSessionAccounts(infrastructure.PostgresCreators{Roots: roots, Policy: targetPolicy, Unknown: made.UnknownSessionRoles}, made)
+		svc.WithPerSessionAccounts(infrastructure.PostgresCreators{Roots: roots, Policy: targetPolicy, Sites: sites, Unknown: made.UnknownSessionRoles}, made)
 		go removeSessionAccounts(svc)
 		log.Print("password-vault: DATABASE_PER_SESSION_ACCOUNTS=true: a PostgreSQL account can create one account for each session (ADR-0240)")
 	} else if left, err := made.CountSessionAccounts(context.Background()); err != nil {

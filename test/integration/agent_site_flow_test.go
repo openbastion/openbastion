@@ -358,16 +358,7 @@ func TestPostgresFlow_ATargetOfARemoteSite_IsReachedThroughItsAgentAndNeverOther
 	direct, _ := open("acc_direct_" + run)
 	ended("the same address, directly", direct, 5*time.Second)
 
-	// What the other identities can do with it: nothing.
-	for _, service := range pki.StandardServices {
-		if service == mtls.SSHProxy || service == mtls.AgentControl {
-			continue
-		}
-		status, raw := mustCall(t, p.clientAs(t, service), http.MethodPost, "https://"+internal.addr+"/agents/v1/tunnels", map[string]any{"site": site, "address": target, "session_id": "s", "actor_id": "a", "account_id": "c"})
-		if status != http.StatusForbidden || raw != guardRefusal {
-			t.Fatalf("%s opens a tunnel: %d %s", service, status, raw)
-		}
-	}
+	// Who else opens a tunnel: remote_site_test.go.
 	status, raw = mustCall(t, p.clientAs(t, mtls.SSHProxy), http.MethodPost, "https://"+internal.addr+"/agents/v1/sites", map[string]any{"name": "rome", "actorRoles": []string{"site-admin"}, "actorId": "x"})
 	if status != http.StatusForbidden || raw != guardRefusal {
 		t.Fatalf("a proxy declares a site: %d %s", status, raw)

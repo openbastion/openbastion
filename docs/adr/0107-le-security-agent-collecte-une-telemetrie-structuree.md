@@ -1,6 +1,6 @@
 # ADR-0107 — Le Security Agent collecte une télémétrie structurée en lecture seule
 
-**Statut** Proposé · 14 novembre 2026
+**Statut** `Accepté` · 14 novembre 2026 · accepté le 1ᵉʳ janvier 2027 par le propriétaire du projet (« Security Agent, accepté »).
 
 **Contexte**
 
@@ -29,3 +29,8 @@ Les proxies enregistrent les sessions, mais ne voient pas nécessairement les ch
 - **Présenter l'agent comme EDR** : rejeté, périmètre limité à la télémétrie PAM/conformité.
 - **Réponse automatique** : reportée, risque d'interruption sur faux positif.
 - **Télémétrie comme preuve d'audit principale** : rejetée, source contrôlable par l'hôte.
+
+**Additif du 1ᵉʳ janvier 2027** — *ce que l'acceptation n'autorise pas encore*
+
+- Aucun code n'existe. Un ADR d'incréments fixera le service de réception, le stockage, la rétention, l'accès et les données personnelles, puis une revue des menaces viendra avant le premier code.
+- L'identité de l'agent suivra [ADR-0250](0250-un-agent-installe-dans-un-site-isole-ouvre-les-connexions-vers-ses-cibles.md) (clé enregistrée à l'enrôlement), et non le certificat de 24 heures d'ADR-0104. Là où ce texte dit « certificat mTLS », lire cette clé.

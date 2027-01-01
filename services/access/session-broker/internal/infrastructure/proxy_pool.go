@@ -41,7 +41,7 @@ type TakeoverProxyInstanceClient interface {
 }
 
 type ScreenActorInstanceClient interface {
-	EstablishScreenSession(ctx context.Context, sessionID, requesterID, accountID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (string, string, error)
+	EstablishScreenSession(ctx context.Context, sessionID, requesterID, accountID, protocol, targetHost, targetUser, site, scopeToken string, ttl time.Duration, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (string, string, error)
 }
 
 type BrowserSFTPInstanceClient interface {
@@ -155,7 +155,7 @@ func (p *ProxyPool) RevokeTakeover(ctx context.Context, protocol, sessionID, req
 
 // EstablishScreenSession binds the requester identity to the existing deterministic RDP/VNC
 // owner before any browser ticket is issued. No fallback to an un-attributed establishment exists.
-func (p *ProxyPool) EstablishScreenSession(ctx context.Context, sessionID, requesterID, accountID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (string, string, error) {
+func (p *ProxyPool) EstablishScreenSession(ctx context.Context, sessionID, requesterID, accountID, protocol, targetHost, targetUser, site, scopeToken string, ttl time.Duration, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (string, string, error) {
 	if requesterID == "" || accountID == "" || (protocol != "rdp" && protocol != "vnc") {
 		return "", "", fmt.Errorf("invalid screen requester binding")
 	}
@@ -164,7 +164,7 @@ func (p *ProxyPool) EstablishScreenSession(ctx context.Context, sessionID, reque
 	if !ok {
 		return "", "", fmt.Errorf("%s: proxy cannot bind screen requester identity", in.Name)
 	}
-	endpoint, ticket, err := client.EstablishScreenSession(ctx, sessionID, requesterID, accountID, protocol, targetHost, targetUser, scopeToken, ttl, clipboard, screen)
+	endpoint, ticket, err := client.EstablishScreenSession(ctx, sessionID, requesterID, accountID, protocol, targetHost, targetUser, site, scopeToken, ttl, clipboard, screen)
 	if err != nil {
 		return "", "", fmt.Errorf("%s: %w", in.Name, err)
 	}
@@ -266,18 +266,18 @@ func (p *ProxyPool) EstablishSessionWithBrowserSFTPPolicy(ctx context.Context, s
 }
 
 type vaultTargetInstance interface {
-	EstablishVaultTargetSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration, commands domain.AccountCommands) (string, string, error)
+	EstablishVaultTargetSession(ctx context.Context, sessionID, holderID, protocol, site, scopeToken string, ttl time.Duration, commands domain.AccountCommands) (string, string, error)
 }
 
 // EstablishVaultTargetSession asks the deterministic owner of the session, for each of its connections:
 // the bounds a session has are those of one instance (ADR-0237).
-func (p *ProxyPool) EstablishVaultTargetSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration, commands domain.AccountCommands) (string, string, error) {
+func (p *ProxyPool) EstablishVaultTargetSession(ctx context.Context, sessionID, holderID, protocol, site, scopeToken string, ttl time.Duration, commands domain.AccountCommands) (string, string, error) {
 	in := p.selected(sessionID)
 	client, ok := in.Client.(vaultTargetInstance)
 	if !ok {
 		return "", "", fmt.Errorf("%s: opens no such session", in.Name)
 	}
-	endpoint, ticket, err := client.EstablishVaultTargetSession(ctx, sessionID, holderID, protocol, scopeToken, ttl, commands)
+	endpoint, ticket, err := client.EstablishVaultTargetSession(ctx, sessionID, holderID, protocol, site, scopeToken, ttl, commands)
 	if err != nil {
 		return "", "", fmt.Errorf("%s: %w", in.Name, err)
 	}
@@ -285,17 +285,17 @@ func (p *ProxyPool) EstablishVaultTargetSession(ctx context.Context, sessionID, 
 }
 
 type nativeDatabaseInstance interface {
-	EstablishNativeDatabaseSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration) (string, string, time.Time, error)
+	EstablishNativeDatabaseSession(ctx context.Context, sessionID, holderID, protocol, site, scopeToken string, ttl time.Duration) (string, string, time.Time, error)
 }
 
 // EstablishNativeDatabaseSession asks the same owner: its answer names its own public address.
-func (p *ProxyPool) EstablishNativeDatabaseSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration) (string, string, time.Time, error) {
+func (p *ProxyPool) EstablishNativeDatabaseSession(ctx context.Context, sessionID, holderID, protocol, site, scopeToken string, ttl time.Duration) (string, string, time.Time, error) {
 	in := p.selected(sessionID)
 	client, ok := in.Client.(nativeDatabaseInstance)
 	if !ok {
 		return "", "", time.Time{}, fmt.Errorf("%s: opens no database", in.Name)
 	}
-	endpoint, ticket, expiresAt, err := client.EstablishNativeDatabaseSession(ctx, sessionID, holderID, protocol, scopeToken, ttl)
+	endpoint, ticket, expiresAt, err := client.EstablishNativeDatabaseSession(ctx, sessionID, holderID, protocol, site, scopeToken, ttl)
 	if err != nil {
 		return "", "", time.Time{}, fmt.Errorf("%s: %w", in.Name, err)
 	}

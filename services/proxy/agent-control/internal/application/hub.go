@@ -447,7 +447,7 @@ func (t *Tunnel) Done(toTarget, fromTarget int64) {
 // Open is a tunnel to a target of a site, or a *agentlink.TunnelError. The aud// goes through. A link that turns out to be lost is replaced by another: nothing had gone through it.
 func (h *Hub) Open(ctx context.Context, in agentlink.TunnelRequest) (*Tunnel, error) {
 	host, port, ok := address(in.Address)
-	if !ok || !agentlink.ValidName(in.Site) || in.SessionID == "" || len(in.SessionID) > 128 || len(in.ActorID) > 256 || len(in.AccountID) > 256 {
+	if !ok || !agentlink.ValidName(in.Site) || !in.ValidPurpose() || len(in.SessionID) > 128 || len(in.ActorID) > 256 || len(in.AccountID) > 256 {
 		return nil, &agentlink.TunnelError{Code: agentlink.CodeInvalid}
 	}
 	ctx, cancel := context.WithTimeout(ctx, agentlink.OpenTimeout)
@@ -456,7 +456,7 @@ func (h *Hub) Open(ctx context.Context, in agentlink.TunnelRequest) (*Tunnel, er
 		if errors.Is(err, domain.ErrNotFound) {
 			return nil, &agentlink.TunnelError{Code: agentlink.CodeUnknownSite}
 		}
-		log.Printf("agent-control: session %s: the register cannot be read: %v", in.SessionID, err)
+		log.Printf("agent-control: %s: the register cannot be read: %v", in.For(), err)
 		return nil, &agentlink.TunnelError{Code: agentlink.CodeUnavailable}
 	}
 	for {
@@ -468,9 +468,10 @@ func (h *Hub) Open(ctx context.Context, in agentlink.TunnelRequest) (*Tunnel, er
 			case <-ctx.Done():
 			}
 			if err != nil {
-				log.Printf("agent-control: session %s: site %s: %v", in.SessionID, in.Site, err)
+				log.Printf("agent-control: %s: site %s: %v", in.For(), in.Site, err)
 			}
-			h.later(domain.Event{ActorID: in.ActorID, Action: "agent.site_unreachable", ResourceType: "session", ResourceID: in.SessionID, Details: map[string]string{"site": in.Site}})
+			details := map[string]string{"site": in.Site}
+			h.later(askedEvent("agent.site_unreachable", in, details, false))
 			return nil, &agentlink.TunnelError{Code: agentlink.CodeSiteUnreachable}
 		}
 		t, err := h.openOn(ctx, a, link, in, host, port)
@@ -498,7 +499,7 @@ func (h *Hub) openOn(ctx context.Context, a *connectedAgent, link *waitingLink, 
 	// Asked now, and not of the register last read: a revoked agent gets nothing more.
 	may, err := h.store.MayConnect(ctx, a.ID)
 	if err != nil {
-		log.Printf("agent-control: session %s: the register cannot be read: %v", in.SessionID, err)
+		log.Printf("agent-control: %s: the register cannot be read: %v", in.For(), err)
 		return nil, &agentlink.TunnelError{Code: agentlink.CodeUnavailable}
 	}
 	if !may {
@@ -508,7 +509,7 @@ func (h *Hub) openOn(ctx context.Context, a *connectedAgent, link *waitingLink, 
 	id := randomHex(16)
 	// Before the agent is asked anything: without the audit there is no tunnel (ADR-0008).
 	if err := h.audit.Emit(ctx, tunnelEvent("agent.tunnel_requested", a.Agent, in, map[string]string{"tunnel": id, "instance": h.Instance}, true)); err != nil {
-		log.Printf("agent-control: session %s: a tunnel cannot be written to the audit trail, it is not opened: %v", in.SessionID, err)
+		log.Printf("agent-control: %s: a tunnel cannot be written to the audit trail, it is not opened: %v", in.For(), err)
 		return nil, &agentlink.TunnelError{Code: agentlink.CodeUnavailable}
 	}
 	failed := func(outcome string, more map[string]string) {
@@ -554,13 +555,25 @@ func (h *Hub) openTunnels() int {
 
 func tunnelEvent(action string, a domain.Agent, in agentlink.TunnelRequest, more map[string]string, success bool) domain.Event {
 	details := map[string]string{"site": in.Site, "agent": a.Name, "agent_id": a.ID, "address": in.Address}
-	if in.AccountID != "" {
-		details["account_id"] = in.AccountID
-	}
 	for k, v := range more {
 		details[k] = v
 	}
-	return domain.Event{ActorID: in.ActorID, Action: action, ResourceType: "session", ResourceID: in.SessionID, Details: details, Success: success}
+	return askedEvent(action, in, details, success)
+}
+
+// askedEvent is about the session a tunnel was asked for, or about the account outside of any session.
+func askedEvent(action string, in agentlink.TunnelRequest, details map[string]string, success bool) domain.Event {
+	if in.AccountID != "" {
+		details["account_id"] = in.AccountID
+	}
+	if in.Purpose != "" {
+		details["purpose"] = in.Purpose
+	}
+	e := domain.Event{ActorID: in.ActorID, Action: action, ResourceType: "session", ResourceID: in.SessionID, Details: details, Success: success}
+	if in.SessionID == "" {
+		e.ResourceType, e.ResourceID = "account", in.AccountID
+	}
+	return e
 }
 
 func said(version string, details map[string]string) map[string]string {

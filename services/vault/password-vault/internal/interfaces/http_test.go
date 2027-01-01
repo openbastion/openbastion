@@ -216,11 +216,11 @@ func (okAudit) EmitEvent(context.Context, string, string, string, string, bool) 
 // noTarget is a target that is never reached: every use is a failure of the test.
 type noTarget struct{}
 
-func (noTarget) SetPassword(context.Context, string, string, string, []byte, string, []byte) error {
+func (noTarget) SetPassword(context.Context, application.RotationTarget, string, []byte, string, []byte) error {
 	panic("the target was reached")
 }
 
-func (noTarget) Verify(context.Context, string, string, string, []byte) error {
+func (noTarget) Verify(context.Context, application.RotationTarget, string, []byte) error {
 	panic("the target was reached")
 }
 

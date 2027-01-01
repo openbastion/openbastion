@@ -36,7 +36,8 @@ database-proxy ──► password-vault (fetch-credential) · audit-service · c
 session-broker, api-gateway ──► kubernetes-proxy (establish-session et revoke-session ; terminal, ADR-0238)
 kubernetes-proxy ──► password-vault (fetch-credential) · audit-service · command-recorder
 api-gateway ──► agent-control (sites et agents, ADR-0250)
-ssh-proxy ──► agent-control (ouverture d'un tunnel vers un site)
+ssh-proxy, rdp-vnc-proxy, database-proxy, kubernetes-proxy ──► agent-control (tunnel d'une session vers un site)
+password-vault ──► agent-control (tunnel d'une rotation ou d'un compte de base, ADR-0250 (b))
 agent-control ──► authorization · audit-service
 openbastion-agent ──TLS 1.3──► agent-control (port public ; ce n'est pas un service : sa clé est dans le registre, pas dans la PKI interne)
 target-discovery ──► password-vault (declared-targets, ADR-0242) · API du cluster (liste des OpenBastionTarget)

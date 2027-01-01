@@ -259,6 +259,29 @@ func TestListener_Serve_AuditsAHostKeyMismatch(t *testing.T) {
 	}
 }
 
+// ADR-0250: the same address in another site is another machine. The secret is used for the site the session
+// goes through, or for none, and its bytes are purged either way.
+func TestListener_Serve_ASecretOfAnotherSiteIsNotUsed(t *testing.T) {
+	for _, c := range []struct {
+		session, secret string
+		used            bool
+	}{{"", "", true}, {"paris", "paris", true}, {"paris", "", false}, {"", "paris", false}, {"paris", "rome", false}} {
+		audit, codec := &fakeAudit{}, &fakeCodec{}
+		listener := requiredListener(&fakeVault{material: []byte("x"), site: c.secret}, audit, &fakeGate{})
+		var client, target buf
+		err := listener.Serve(context.Background(), SessionMetadata{SessionID: "s", ScopeToken: "t", Site: c.session}, codec, &client, &target)
+		if c.used {
+			if err != nil || codec.relayCalledWith == nil {
+				t.Errorf("through %q for %q: %v", c.session, c.secret, err)
+			}
+			continue
+		}
+		if !errors.Is(err, ErrHostKeyMismatch) || codec.relayCalledWith != nil || len(audit.events) != 2 || audit.events[0] != "session.host_key_mismatch" {
+			t.Errorf("through %q for %q: %v, audited %v, used %t", c.session, c.secret, err, audit.events, codec.relayCalledWith != nil)
+		}
+	}
+}
+
 type hostKeyCodec struct{}
 
 func (hostKeyCodec) Relay(ctx context.Context, client, target io.ReadWriter, cred *Credential) error {

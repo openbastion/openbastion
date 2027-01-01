@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/agentlink"
 	"github.com/openbastion/openbastion/pkg/buildinfo"
 	"github.com/openbastion/openbastion/pkg/command"
 	"github.com/openbastion/openbastion/pkg/mtls"
@@ -151,8 +152,14 @@ func runService() {
 	log.Printf("rdp-vnc-proxy: target addresses: exceptions %s (TARGET_ALLOWED_CIDRS), also refused %s (TARGET_DENIED_CIDRS), services of the cluster %s (TARGET_CLUSTER_SERVICES)", targetPolicy.Allowed(), targetPolicy.Denied(), targetPolicy.Services())
 	// The timeouts are the codecs': two minutes is the most either may be set to.
 	targets := &targetdial.Dialer{Policy: targetPolicy, Timeout: 2 * time.Minute}
+	sites, err := agentlink.SitesFromEnv(rt, os.Getenv)
+	if err != nil {
+		log.Fatalf("rdp-vnc-proxy: %v — refusing to start", err)
+	}
+	log.Printf("rdp-vnc-proxy: the targets of remote sites are reached: %t (AGENT_CONTROL_URL)", sites != nil)
 	vncCodec := &engine.VNCCodec{
 		Dial:          targets.DialContext,
+		Sites:         sites,
 		TLSRoots:      roots,
 		DialTimeout:   time.Duration(boundedIntEnv("VNC_CONNECT_TIMEOUT_SECONDS", 10, 1, 120)) * time.Second,
 		FrameInterval: time.Duration(boundedIntEnv("SCREEN_FRAME_INTERVAL_MS", 50, 16, 250)) * time.Millisecond,
@@ -180,7 +187,8 @@ func runService() {
 		WithTakeoverHub(takeoverHub).
 		WithTakeoverEndReporter(takeoverEndReporter).
 		WithTakeoverRefusalAudit(audit).
-		WithTargetAudit(audit)
+		WithTargetAudit(audit).
+		WithSites(sites != nil)
 	// RDP (ADR-0088): on unless said "false" (the owner's decision, 13 November 2026); only "true"
 	// and "false", anything else stops the service. Off, the RDP codec is not built and
 	// establish-session refuses rdp.
@@ -198,6 +206,7 @@ func runService() {
 		server.WithRDP(&engine.RDPCodec{
 			TLSRoots:    roots,
 			Dial:        targets.DialContext,
+			Sites:       sites,
 			Licenses:    licenses,
 			DialTimeout: time.Duration(boundedIntEnv("RDP_CONNECT_TIMEOUT_SECONDS", 15, 1, 120)) * time.Second,
 			// The cadence VNC has (ADR-0071 §8): at most one frame encoded and recorded a interval.

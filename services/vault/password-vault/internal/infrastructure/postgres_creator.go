@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/agentlink"
 	"github.com/openbastion/openbastion/pkg/pgclient"
 	"github.com/openbastion/openbastion/pkg/targetdial"
 	"github.com/openbastion/openbastion/pkg/tlspin"
@@ -21,7 +22,8 @@ type PostgresCreators struct {
 	// Roots are the authorities a target's certificate may come from; it must be the pinned one too.
 	Roots   *x509.CertPool
 	Policy  targetdial.Policy
-	Timeout time.Duration // to connect, and for the whole of a check; 15 s when zero
+	Sites   agentlink.SiteDialer // the databases of remote sites (ADR-0250); nil: none is reached
+	Timeout time.Duration        // to connect, and for the whole of a check; 15 s when zero
 	// Unknown are those of the names of session accounts it is given that the Vault did not write down.
 	Unknown func(ctx context.Context, roles []string) ([]string, error)
 }
@@ -82,8 +84,10 @@ func (c PostgresCreators) open(ctx context.Context, target application.CreatorTa
 	ctx, cancel := context.WithTimeout(ctx, c.timeout())
 	defer cancel()
 	dialer := targetdial.Dialer{Policy: c.Policy, Timeout: c.timeout()}
+	dial := agentlink.Through(dialer.DialContext, c.Sites, agentlink.TunnelRequest{Site: target.Site, Purpose: agentlink.PurposeDatabaseAccount,
+		SessionID: target.SessionID, AccountID: target.AccountID, ActorID: target.ActorID})
 	return pgclient.Open(ctx, pgclient.Config{Address: target.Host, User: target.Creator, Database: target.Database,
-		ApplicationName: "openbastion", TLS: config, Dial: dialer.DialContext}, secret)
+		ApplicationName: "openbastion", TLS: config, Dial: dial}, secret)
 }
 
 // CheckCreator is application.CreatorChecker.

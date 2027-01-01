@@ -22,6 +22,7 @@ const screenEnds: Record<string, string> = {
   ticket_invalid: "Ce rattachement n'est plus valable : rouvrez l'écran.",
   target_auth_failed: "La cible a refusé les identifiants du compte. Signalez-le à l'administrateur du compte.",
   kerberos_failed: "L'authentification Kerberos n'a pas abouti. Signalez-le à l'administrateur du compte.",
+  site_unreachable: "Le site de la cible ne répond pas. Réessayez plus tard, ou signalez-le à un administrateur.",
   proxy_stopping: "Le bastion redémarre. Rouvrez l'écran dans quelques instants.",
 };
 

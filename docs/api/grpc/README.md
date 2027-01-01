@@ -235,7 +235,7 @@ message EstablishSessionRequest {
   SSHTunnelPolicy ssh_tunnel_policy = 18;
   // SSH et Kubernetes (ADR-0228, ADR-0238) : politique de commande du compte, figée pour cette connexion. Absente : aucune.
   CommandPolicy command_policy = 19;
-  // SSH (ADR-0250) : site dont les agents atteignent target_host ; vide : le proxy l'atteint lui-même.
+  // ADR-0250 : site dont les agents atteignent target_host ; vide : le proxy l'atteint lui-même.
   string site = 21;
 }
 
@@ -293,7 +293,7 @@ message HealthStatus {
 
 **Kubernetes Proxy (ADR-0238).** Mêmes routes et mêmes refus que le Database Proxy, pour le seul protocole `kubernetes`. Il ne prend pas `native`, et reçoit en plus `account_id` et `command_policy`, qu'il applique et confirme comme le SSH Proxy. Le cluster, son autorité, le pod, le conteneur et le shell viennent du Vault, par `FetchCredential` (`kubernetes`). Sans `KUBERNETES_ENABLED=true`, chaque `establish-session` répond `409`.
 
-**Compte d'un site isolé (ADR-0250).** `site` accompagne `establish-session` vers le SSH Proxy, qui le rend dans sa réponse. Le Broker refuse la session s'il manque ou diffère : un proxy plus ancien aurait joint la même adresse sur un autre réseau. Le Broker l'envoie aussi au Vault (`authorize-scope`, champ `site`), qui refuse un scope dont le site n'est pas celui du compte ; `FetchCredential` le rend, et le proxy refuse un secret d'un autre site avant de l'envoyer. Les autres protocoles refusent un compte qui porte un site.
+**Compte d'un site isolé (ADR-0250).** `site` accompagne `establish-session` vers le proxy du protocole, qui le rend dans sa réponse ; sans `AGENT_CONTROL_URL`, il répond `503`. Le Broker refuse la session s'il manque ou diffère : un proxy plus ancien aurait joint la même adresse sur un autre réseau. Le Broker l'envoie aussi au Vault (`authorize-scope`, champ `site`), qui refuse un scope dont le site n'est pas celui du compte ; `FetchCredential` le rend, et le proxy refuse un secret d'un autre site avant de l'envoyer.
 
 **Révocation d'une session (ADR-0018).** `TerminateSession` est implémenté côté proxy SSH par une route HTTP interne, `POST /internal/v1/revoke-session`, **appelable par le seul Session Broker** (ADR-0010 : une règle par route ; Vault, Gateway et outil d'exploitation sont refusés à la porte). Corps : `{"session_id": "...", "ttl_seconds": N}` — `N` est le temps que la session avait encore, plus une marge d'une minute (`RevocationMargin`) : c'est la durée pendant laquelle le proxy se souvient de la révocation (plafonnée à 7 jours). Réponse `200` `{"tickets_revoked": n, "connections_cut": m}` **seulement quand plus aucune connexion de la session ne reste ouverte** ; `503` si une connexion ne s'est pas fermée dans les 5 secondes (ou si le proxy n'a pas de registre), `400` pour un corps invalide (identifiant vide, `ttl_seconds` nul ou négatif), `405` hors `POST`. Idempotente : une session inconnue du proxy est un `200` qui ne coupe rien. Dans cet ordre, le proxy se souvient de la révocation, signale l'arrêt à chaque connexion ouverte (cause `ErrSessionRevoked`), jette les tickets non utilisés (leur jeton de portée Vault avec eux), attend la fin des relais. Dès lors, `establish-session` répond `409` pour cette session, et `Serve` refuse d'enregistrer une connexion pour elle (`proxycore.LiveSessions`, partagé avec le pipeline). Le proxy audite `session.revoked` (succès) pour chaque connexion coupée, puis `session.terminate`. **Limites :** le proxy est en instance unique dans le MVP (tickets, connexions et mémoire des révocations sont en mémoire : avec plusieurs réplicas la révocation en atteindrait un) ; la mémoire est perdue au redémarrage (sans danger : le Broker n'émet plus de ticket pour une session terminée).
 
@@ -798,7 +798,7 @@ sequenceDiagram
 | `VaultAuthorization` | Session Broker | Vault | Non (scope token uniquement) |
 | `VaultCredentialIssuance` | Proxy protocolaire | Vault | **Oui — seul RPC concerné** |
 | `VaultAccountAdmin` | Administration UI/API Gateway | Vault | Non |
-| `AgentControl` | SSH Proxy | Agent Control | Non (§13) |
+| `AgentControl` | Proxy protocolaire, Vault | Agent Control | Non (§13) |
 | `SessionRecording` | Proxy protocolaire | Command Recorder | Non (mais le texte d'une commande saisie peut en contenir un — voir §6) |
 | `SessionRecordingQuery` | API Gateway | Command Recorder | Non (idem : le replay est une donnée sensible) |
 | `VideoRecording` | Proxy RDP, API Gateway | Video Recorder | Non (les images enregistrées peuvent contenir des secrets visibles) |
@@ -826,7 +826,7 @@ Le service gRPC est défini dans `proto/recording/v1/recording.proto`. `StreamVi
 
 Trois interfaces, aucune en gRPC. Le contrat est `proto/agent/v1/control.proto`, le code partagé `pkg/agentlink`.
 
-**Proxy → Agent Control : ouvrir un tunnel.** `POST /agents/v1/tunnels` sous mTLS, avec `Connection: Upgrade` et `Upgrade: openbastion-tunnel`, appelable par `ssh-proxy` seul. Corps : `{site, address, session_id, actor_id, account_id}`. `101` : la connexion devient celle de la cible, octet pour octet. Sinon, `{code, category}`, et rien n'a atteint la cible :
+**Proxy ou Vault → Agent Control : ouvrir un tunnel.** `POST /agents/v1/tunnels` sous mTLS, avec `Connection: Upgrade` et `Upgrade: openbastion-tunnel`, appelable par `ssh-proxy`, `rdp-vnc-proxy`, `database-proxy`, `kubernetes-proxy` et `password-vault`. Corps : `{site, address, session_id, actor_id, account_id, purpose}`. `purpose` vaut `rotation` ou `database_account` : obligatoire pour `password-vault`, refusé aux proxies (`400`). `101` : la connexion devient celle de la cible, octet pour octet. Sinon, `{code, category}`, et rien n'a atteint la cible :
 
 | Code | Statut | Sens |
 |---|---|---|

@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/agentlink"
 	"github.com/openbastion/openbastion/pkg/kubetarget"
 	"github.com/openbastion/openbastion/pkg/targetdial"
 )
@@ -26,7 +27,8 @@ const (
 	CodeRefusedToken  = "target_auth_failed" // the cluster does not know the token
 	CodeAddress       = "target_refused"     // the policy of addresses refuses the server
 	CodeUnreachable   = "cluster_unreachable"
-	CodeAnswer        = "cluster_answer" // it does not answer as an API server
+	CodeSite          = "site_unreachable" // no agent of its remote site answers (ADR-0250)
+	CodeAnswer        = "cluster_answer"   // it does not answer as an API server
 	CodeForbidden     = "cluster_forbidden"
 	CodeTokenTooBroad = "token_too_broad"
 	CodePod           = "pod_unavailable"
@@ -166,6 +168,8 @@ func transportRefusal(err error) error {
 	switch {
 	case errors.Is(err, targetdial.ErrRefused):
 		return &Refusal{Code: CodeAddress, Err: err}
+	case errors.Is(err, agentlink.ErrSiteUnreachable):
+		return &Refusal{Code: CodeSite, Err: err}
 	case errors.As(err, &certificate), errors.Is(err, kubetarget.ErrNotTheCluster):
 		return &Refusal{Code: CodeUnverified, Err: err}
 	case errors.As(err, &record):

@@ -32,7 +32,7 @@ func TestSecretInputRegistry_PasteTokens(t *testing.T) {
 	if err := registry.AuthorizePaste("sess-1", "acc-1", token, time.Minute); !errors.Is(err, ErrSecretSessionInactive) {
 		t.Fatalf("a session not live: %v", err)
 	}
-	unregister := registry.Register(ctx, "sess-1", "rdp", "desk:3389", "operator", nopTyper{}, nopRecorder{})
+	unregister := registry.Register(ctx, "sess-1", "rdp", "desk:3389", "operator", "", nopTyper{}, nopRecorder{})
 	defer unregister()
 	for name, try := range map[string]func() error{
 		"an empty token": func() error {

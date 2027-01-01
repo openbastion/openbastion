@@ -19,6 +19,7 @@ type fakeTarget struct {
 	refuses   error // the address of the target is refused: it is not connected to
 	// answerLost: the change is made, and the connection is lost before the target says so.
 	answerLost bool
+	last       application.RotationTarget
 	beforeSet  func() // called before a change, without the lock
 	// obeysContext: a change whose context ended is cut, as a connection is.
 	obeysContext bool
@@ -26,7 +27,7 @@ type fakeTarget struct {
 
 func newFakeTarget() *fakeTarget { return &fakeTarget{passwords: map[string]string{}} }
 
-func (f *fakeTarget) SetPassword(ctx context.Context, host, hostKey, admin string, adminSecret []byte, user string, newSecret []byte) error {
+func (f *fakeTarget) SetPassword(ctx context.Context, target application.RotationTarget, admin string, adminSecret []byte, user string, newSecret []byte) error {
 	if f.beforeSet != nil {
 		f.beforeSet()
 	}
@@ -35,39 +36,40 @@ func (f *fakeTarget) SetPassword(ctx context.Context, host, hostKey, admin strin
 	if f.refuses != nil {
 		return f.refuses
 	}
-	if hostKey != testHostKey {
+	if target.HostKey != testHostKey {
 		return fmt.Errorf("%w: the target is not the one pinned", domain.ErrTargetUnreached)
 	}
 	if f.setFails {
 		return fmt.Errorf("%w: chpasswd: permission denied", domain.ErrTargetCommandFailed)
 	}
-	if p, ok := f.passwords[host+"|"+admin]; ok && p != string(adminSecret) {
+	if p, ok := f.passwords[target.Site+target.Host+"|"+admin]; ok && p != string(adminSecret) {
 		return fmt.Errorf("%w: the reconciliation account cannot log in", domain.ErrTargetUnreached)
 	}
 	if f.obeysContext && ctx.Err() != nil {
 		return ctx.Err()
 	}
 	f.sets++
-	f.passwords[host+"|"+user] = string(newSecret)
+	f.last = target
+	f.passwords[target.Site+target.Host+"|"+user] = string(newSecret)
 	if f.answerLost {
 		return errors.New("wait: remote command exited without exit status or exit signal")
 	}
 	return nil
 }
 
-func (f *fakeTarget) Verify(_ context.Context, host, hostKey, user string, secret []byte) error {
+func (f *fakeTarget) Verify(_ context.Context, target application.RotationTarget, user string, secret []byte) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.refuses != nil {
 		return f.refuses
 	}
-	if hostKey != testHostKey {
+	if target.HostKey != testHostKey {
 		return errors.New("the target is not the one pinned")
 	}
 	if f.verifyBad {
 		return errors.New("permission denied")
 	}
-	if p, ok := f.passwords[host+"|"+user]; !ok || p != string(secret) {
+	if p, ok := f.passwords[target.Site+target.Host+"|"+user]; !ok || p != string(secret) {
 		return errors.New("permission denied")
 	}
 	return nil

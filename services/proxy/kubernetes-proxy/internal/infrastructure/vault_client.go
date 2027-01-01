@@ -30,6 +30,7 @@ type fetchCredentialResponseBody struct {
 	CredentialType     string          `json:"credential_type"`
 	CredentialMaterial []byte          `json:"credential_material"`
 	TargetHost         string          `json:"target_host"`
+	Site               string          `json:"site"`
 	TargetUser         string          `json:"target_user"`
 	Kubernetes         json.RawMessage `json:"kubernetes"`
 }
@@ -64,7 +65,7 @@ func (c *VaultClient) FetchCredential(ctx context.Context, scopeToken, callingPr
 	if len(out.CredentialMaterial) == 0 {
 		return proxycore.Fetched{}, fmt.Errorf("fetch-credential: empty credential material")
 	}
-	return proxycore.Fetched{Type: out.CredentialType, Material: out.CredentialMaterial, TargetHost: out.TargetHost, TargetUser: out.TargetUser, TargetSpec: out.Kubernetes}, nil
+	return proxycore.Fetched{Type: out.CredentialType, Material: out.CredentialMaterial, TargetHost: out.TargetHost, Site: out.Site, TargetUser: out.TargetUser, TargetSpec: out.Kubernetes}, nil
 }
 
 func post(ctx context.Context, client *http.Client, url string, body []byte) (*http.Response, error) {

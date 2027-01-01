@@ -2,7 +2,7 @@ syntax = "proto3";
 
 // The remote sites (ADR-0250). Two contracts, neither of them gRPC:
 //
-// - AgentControl, asked by the proxies over the internal mutual TLS: HTTP/1.1 and JSON (ADR-0050).
+// - AgentControl, asked by the proxies and the Password Vault over the internal mutual TLS: HTTP/1.1 and JSON (ADR-0050).
 // - AgentMessage, between an agent and Agent Control, on the TLS connection the agent opened: a length
 //   on two bytes, big-endian, then the JSON of one message, 4 KiB at most (pkg/agentlink).
 package openbastion.agent.v1;
@@ -21,6 +21,7 @@ message TunnelRequest {
   string session_id = 3;  // with actor_id and account_id: for the audit, the agent is told none of them
   string actor_id = 4;
   string account_id = 5;
+  string purpose = 6;     // outside of a session: rotation or database_account; the Vault must say it, a proxy must not
 }
 
 message TunnelError {

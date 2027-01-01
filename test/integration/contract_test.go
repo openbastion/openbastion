@@ -42,7 +42,6 @@ const (
 	whySignature   = "the chain signs every event itself (HMAC, ADR-0027); an emitter's signature is not carried"
 	whyDetails     = "details carries optional metadata (ADR-0068); this emitter has none to add"
 	whyNoResend    = "optional (ADR-0247): this emitter does not send an event again under the same name yet"
-	whySite        = "SSH alone reaches a target of a remote site for now (ADR-0250): the Vault gives a site to no other protocol, and the Broker refuses one"
 	whyEventTime   = "the event's time stays in the chain; the emitter needs only the id"
 )
 
@@ -68,9 +67,9 @@ var contractPairs = []contractPair{
 		map[string]string{"ttl_seconds": whyTTL}, map[string]string{"context": whyContext, "expires_at": whyExpiresAt, "clipboard_to_target": whyNoClipboard, "clipboard_from_target": whyNoClipboard, "screen_channel": whyNoScreen, "color_depth": whyNoScreen, "native": whyNative}},
 	{"services/proxy/ssh-proxy/internal/interfaces/http.go", "establishSessionResponse", "proto/proxy/v1/proxy_control.proto", "EstablishSessionResponse", nil, map[string]string{"ticket_expires_at": whyNative, "native": whyNative}},
 	{"services/proxy/rdp-vnc-proxy/internal/interfaces/http.go", "establishRequest", "proto/proxy/v1/proxy_control.proto", "EstablishSessionRequest",
-		map[string]string{"ttl_seconds": whyTTL}, map[string]string{"site": whySite, "context": whyContext, "target_host": "the proxy resolves the target from the one-use Vault scope", "target_user": "the proxy resolves the username from the one-use Vault scope", "command_policy": "a screen has no command lines (ADR-0228)", "expires_at": "the HTTP request supplies ttl_seconds; the proxy computes the absolute expiry", "browser_sftp_upload_enabled": whyBrowserSFTP, "browser_sftp_download_enabled": whyBrowserSFTP, "ssh_tunnel_allowed": "RDP/VNC sessions cannot request SSH local forwarding", "ssh_tunnel_policy": "RDP/VNC sessions cannot request SSH local forwarding", "native": whyNative}},
+		map[string]string{"ttl_seconds": whyTTL}, map[string]string{"context": whyContext, "target_host": "the proxy resolves the target from the one-use Vault scope", "target_user": "the proxy resolves the username from the one-use Vault scope", "command_policy": "a screen has no command lines (ADR-0228)", "expires_at": "the HTTP request supplies ttl_seconds; the proxy computes the absolute expiry", "browser_sftp_upload_enabled": whyBrowserSFTP, "browser_sftp_download_enabled": whyBrowserSFTP, "ssh_tunnel_allowed": "RDP/VNC sessions cannot request SSH local forwarding", "ssh_tunnel_policy": "RDP/VNC sessions cannot request SSH local forwarding", "native": whyNative}},
 	{"services/proxy/rdp-vnc-proxy/internal/interfaces/http.go", "establishResponse", "proto/proxy/v1/proxy_control.proto", "EstablishSessionResponse",
-		nil, map[string]string{"site": whySite, "command_policy_sha256": "a screen has no command lines (ADR-0228)", "ticket_expires_at": whyNative, "native": whyNative}},
+		nil, map[string]string{"command_policy_sha256": "a screen has no command lines (ADR-0228)", "ticket_expires_at": whyNative, "native": whyNative}},
 	{"services/proxy/rdp-vnc-proxy/internal/interfaces/http.go", "revokeRequest", "proto/proxy/v1/proxy_control.proto", "TerminateSessionRequest",
 		map[string]string{"ttl_seconds": "how long the proxy must remember the revocation (ADR-0018)"}, map[string]string{"context": whyContext}},
 	{"services/proxy/rdp-vnc-proxy/internal/interfaces/http.go", "revokeResponse", "proto/proxy/v1/proxy_control.proto", "TerminateSessionResponse",
@@ -94,9 +93,9 @@ var contractPairs = []contractPair{
 	{"services/access/session-broker/internal/infrastructure/proxy_client.go", "establishVaultTargetSessionRequestBody", "proto/proxy/v1/proxy_control.proto", "EstablishSessionRequest",
 		map[string]string{"ttl_seconds": whyTTL}, notForTargets()},
 	{"services/proxy/database-proxy/internal/interfaces/control_http.go", "establishSessionResponse", "proto/proxy/v1/proxy_control.proto", "EstablishSessionResponse",
-		nil, map[string]string{"site": whySite, "command_policy_sha256": "a database has no command lines (ADR-0228)"}},
+		nil, map[string]string{"command_policy_sha256": "a database has no command lines (ADR-0228)"}},
 	{"services/access/session-broker/internal/infrastructure/proxy_client.go", "establishVaultTargetSessionResponseBody", "proto/proxy/v1/proxy_control.proto", "EstablishSessionResponse",
-		nil, map[string]string{"site": whySite}},
+		nil, nil},
 	{"services/proxy/database-proxy/internal/interfaces/control_http.go", "revokeSessionRequest", "proto/proxy/v1/proxy_control.proto", "TerminateSessionRequest",
 		map[string]string{"ttl_seconds": "how long the proxy must remember the revocation (ADR-0018)"}, map[string]string{"context": whyContext}},
 	{"services/proxy/database-proxy/internal/interfaces/control_http.go", "revokeSessionResponse", "proto/proxy/v1/proxy_control.proto", "TerminateSessionResponse",
@@ -105,7 +104,7 @@ var contractPairs = []contractPair{
 	{"services/proxy/database-proxy/internal/infrastructure/vault_client.go", "fetchCredentialRequestBody", "proto/vault/v1/vault.proto", "FetchCredentialRequest",
 		nil, map[string]string{"ssh_public_key": "a database takes no SSH certificate (ADR-0226)"}},
 	{"services/proxy/database-proxy/internal/infrastructure/vault_client.go", "fetchCredentialResponseBody", "proto/vault/v1/vault.proto", "FetchCredentialResponse",
-		nil, map[string]string{"site": whySite, "kubernetes": whyKubernetes, "valid_until": "the material is good for one connection; the scope's end was checked when it was redeemed", "host_key": "a database is known by its TLS certificate",
+		nil, map[string]string{"kubernetes": whyKubernetes, "valid_until": "the material is good for one connection; the scope's end was checked when it was redeemed", "host_key": "a database is known by its TLS certificate",
 			"kerberos_realm": whyKerberosRDP, "kerberos_kdcs": whyKerberosRDP, "windows_logon_domain": whyKerberosRDP}},
 	{"services/proxy/database-proxy/internal/infrastructure/recorder_client.go", "wireEntry", "proto/recording/v1/recording.proto", "CommandEntry", nil, nil},
 	{"services/proxy/database-proxy/internal/infrastructure/recorder_client.go", "wireOutcome", "proto/recording/v1/recording.proto", "StatementOutcome", nil, nil},
@@ -115,7 +114,7 @@ var contractPairs = []contractPair{
 	{"services/proxy/kubernetes-proxy/internal/interfaces/control_http.go", "establishSessionRequest", "proto/proxy/v1/proxy_control.proto", "EstablishSessionRequest",
 		map[string]string{"ttl_seconds": whyTTL}, notForPods},
 	{"services/proxy/kubernetes-proxy/internal/interfaces/control_http.go", "establishSessionResponse", "proto/proxy/v1/proxy_control.proto", "EstablishSessionResponse",
-		nil, map[string]string{"site": whySite, "native": whyDatabase}},
+		nil, map[string]string{"native": whyDatabase}},
 	{"services/proxy/kubernetes-proxy/internal/interfaces/control_http.go", "revokeSessionRequest", "proto/proxy/v1/proxy_control.proto", "TerminateSessionRequest",
 		map[string]string{"ttl_seconds": "how long the proxy must remember the revocation (ADR-0018)"}, map[string]string{"context": whyContext}},
 	{"services/proxy/kubernetes-proxy/internal/interfaces/control_http.go", "revokeSessionResponse", "proto/proxy/v1/proxy_control.proto", "TerminateSessionResponse",
@@ -124,7 +123,7 @@ var contractPairs = []contractPair{
 	{"services/proxy/kubernetes-proxy/internal/infrastructure/vault_client.go", "fetchCredentialRequestBody", "proto/vault/v1/vault.proto", "FetchCredentialRequest",
 		nil, map[string]string{"ssh_public_key": "a cluster takes a service account token (ADR-0238)"}},
 	{"services/proxy/kubernetes-proxy/internal/infrastructure/vault_client.go", "fetchCredentialResponseBody", "proto/vault/v1/vault.proto", "FetchCredentialResponse",
-		nil, map[string]string{"site": whySite, "valid_until": "the material is good for one connection; the scope's end was checked when it was redeemed", "host_key": "a cluster is known by its authority and its name",
+		nil, map[string]string{"valid_until": "the material is good for one connection; the scope's end was checked when it was redeemed", "host_key": "a cluster is known by its authority and its name",
 			"kerberos_realm": whyKerberosRDP, "kerberos_kdcs": whyKerberosRDP, "windows_logon_domain": whyKerberosRDP, "database_name": whyDatabase, "database_mode": whyDatabase, "client_user": whyDatabase,
 			"tls_certificate_sha256": "a cluster is known by its authority and its name", "target_domain": "idem"}},
 	{"services/proxy/kubernetes-proxy/internal/infrastructure/recorder_client.go", "wireEntry", "proto/recording/v1/recording.proto", "CommandEntry",
@@ -145,7 +144,7 @@ var contractPairs = []contractPair{
 	{"services/proxy/rdp-vnc-proxy/internal/infrastructure/vault_client.go", "fetchCredentialRequestBody", "proto/vault/v1/vault.proto", "FetchCredentialRequest",
 		nil, map[string]string{"ssh_public_key": "a screen target takes no SSH certificate (ADR-0226)"}},
 	{"services/proxy/rdp-vnc-proxy/internal/infrastructure/vault_client.go", "fetchCredentialResponseBody", "proto/vault/v1/vault.proto", "FetchCredentialResponse",
-		nil, map[string]string{"site": whySite, "kubernetes": whyKubernetes, "database_name": whyDatabase, "database_mode": whyDatabase, "client_user": whyDatabase, "valid_until": "the material is good for one connection; the scope's end was checked when it was redeemed"}},
+		nil, map[string]string{"kubernetes": whyKubernetes, "database_name": whyDatabase, "database_mode": whyDatabase, "client_user": whyDatabase, "valid_until": "the material is good for one connection; the scope's end was checked when it was redeemed"}},
 	{"services/proxy/ssh-proxy/internal/infrastructure/audit_client.go", "emitEventRequestBody", "proto/audit/v1/audit.proto", "EmitEventRequest",
 		map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature}},
 	{"services/vault/password-vault/internal/infrastructure/audit_client.go", "emitEventRequestBody", "proto/audit/v1/audit.proto", "EmitEventRequest",
@@ -470,7 +469,7 @@ const whyKubernetes = "only the Kubernetes Proxy opens a pod (ADR-0238)"
 const whyDatabase = "only the Database Proxy opens a database (ADR-0237)"
 
 // notForDatabases are the fields of EstablishSessionRequest a Database Proxy is not told.
-var notForDatabases = map[string]string{"site": whySite,
+var notForDatabases = map[string]string{
 	"context": whyContext, "expires_at": whyExpiresAt, "account_id": "the Vault knows the account of the scope; the proxy has no use for its name",
 	"target_host": "the target comes from the Vault, with the secret (ADR-0237)", "target_user": "idem",
 	"break_glass":         "an emergency never opens a database (ADR-0237)",
@@ -480,7 +479,7 @@ var notForDatabases = map[string]string{"site": whySite,
 }
 
 // notForPods are the fields of EstablishSessionRequest a Kubernetes Proxy is not told.
-var notForPods = map[string]string{"site": whySite,
+var notForPods = map[string]string{
 	"context": whyContext, "expires_at": whyExpiresAt,
 	"target_host": "the target comes from the Vault, with the token (ADR-0238)", "target_user": "idem",
 	"break_glass":         "an emergency never opens a pod (ADR-0238)",
