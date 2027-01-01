@@ -245,6 +245,30 @@ Il ouvre un shell enregistré dans un pod, depuis le terminal web des deux conso
 
 L'autorité du cluster n'est pas ici : elle est dans chaque compte.
 
+## Host Telemetry et le Security Agent (ADR-0251)
+
+Pour savoir qui entre sur un hôte sans passer par OpenBastion. **Éteint par défaut** : sans `HOST_TELEMETRY_URL`, la Gateway répond `501` sur `/hosts` et `/host-events`. Ni le chart, ni Docker Compose ne l'installent encore.
+
+1. Mettez d'abord à jour `authorization`, `audit-service` et `api-gateway`.
+2. Émettez le certificat `host-telemetry` : `openbastion-pki all` le fait avec les autres.
+3. Donnez au service sa base PostgreSQL, et lancez-le.
+4. Donnez son adresse interne à la Gateway, dans `HOST_TELEMETRY_URL`.
+5. Publiez **seulement** `HOST_AGENT_LISTEN`, en TCP : un répartiteur ne doit pas terminer le TLS.
+6. Suivez [le guide](../administration/host-monitoring.md).
+
+| Variable de Host Telemetry | Défaut | Rôle |
+|---|---|---|
+| `HOST_AGENT_PUBLIC_ENDPOINT` | **obligatoire** | `hôte:port` que les agents appellent. Donné à chaque enrôlement. |
+| `HOST_AGENT_LISTEN` | `:8444` | Où il attend les agents. |
+| `HOST_TELEMETRY_RETENTION_DAYS` | `30` | Jours de conservation, de 1 à 365. Toute autre valeur arrête le service au démarrage. La réduire efface ce qui dépasse, dans l'heure. |
+| `DATABASE_URL` | mémoire | Sa base. Sans elle, tout est perdu à l'arrêt : développement seulement. Ce sont des données personnelles : donnez-lui la sienne. |
+| `AUTHORIZATION_URL`, `AUDIT_URL` | leurs sockets | Services appelés. Sans l'Audit Service, rien n'est lu ni administré, mais les agents sont reçus. |
+| `PORT` | aucun | Port interne, 8095 d'habitude, à ne jamais publier. |
+
+`INTERNAL_TLS=disabled` l'empêche de démarrer. Plusieurs instances partagent une base, sans réglage. Comptez 441 octets par événement dans PostgreSQL, index compris.
+
+**Si vous remplacez l'autorité de l'installation**, donnez la nouvelle à chaque agent avant de retirer l'ancienne, dans `authority` de `/etc/openbastion-security-agent/agent.json`, puis redémarrez-le.
+
 ## Agent Control et l'agent (ADR-0250)
 
 Pour joindre des cibles dans des sites isolés. **Éteint par défaut** : sans `AGENT_CONTROL_URL`, la Gateway répond `501` sur `/sites`, et aucun compte ne peut nommer de site. Avec [Docker Compose](../../deploy/docker-compose/README.md#remote-sites-adr-0250) ou [Kubernetes](kubernetes.md#11-sites-isolés), suivez leur guide : ils posent tout ce qui suit.

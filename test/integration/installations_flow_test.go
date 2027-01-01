@@ -103,8 +103,8 @@ func TestPostgresMigrate_ADatabaseBelongsToOneInstallation(t *testing.T) {
 func TestEveryServiceWithASchema_AsksWhoseDatabaseItIs(t *testing.T) {
 	root := repoRoot(t)
 	dirs, err := filepath.Glob(filepath.Join(root, "services/*/*/migrations"))
-	if err != nil || len(dirs) != 10 {
-		t.Fatalf("%d services with migrations, want 10 (%v)", len(dirs), err)
+	if err != nil || len(dirs) != 11 {
+		t.Fatalf("%d services with migrations, want 11 (%v)", len(dirs), err)
 	}
 	for _, dir := range dirs {
 		stores, _ := filepath.Glob(filepath.Join(filepath.Dir(dir), "internal/infrastructure/*.go"))

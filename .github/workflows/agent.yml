@@ -1,6 +1,7 @@
-# The agent of remote sites (ADR-0250 d): its packages, each then installed for real by the service manager
-# of its system. The machines are GitHub's, and thrown away: the test installs a service on them.
-name: Agent packages
+# The agents. That of remote sites (ADR-0250 d): its packages, each then installed for real by the service manager
+# of its system. The Security Agent (ADR-0251): installed on a real host, against
+# its real journal, sshd and sudo. The machines are GitHub's, and thrown away: both tests change them.
+name: Agents
 on:
   workflow_call:
 permissions:
@@ -82,3 +83,26 @@ jobs:
           *) sudo --preserve-env=OPENBASTION_AGENT_PACKAGE ./installed.exe -test.v -test.timeout 10m -test.run '^TestInstalledAgent$' ;;
           esac | tee installed.log
           grep -q -- '--- PASS: TestInstalledAgent' installed.log
+  security-agent:
+    name: Security Agent on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-22.04, ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: What this host runs
+        run: |
+          [ -x /usr/sbin/sshd ] || { sudo apt-get update && sudo apt-get install -y --no-install-recommends openssh-server; }
+          systemctl --version | head -1
+          ssh -V
+          sudo --version | head -1
+      - name: Logins, sudo, attacks, an erased journal
+        run: scripts/ci/test-security-agent.sh --on-this-host

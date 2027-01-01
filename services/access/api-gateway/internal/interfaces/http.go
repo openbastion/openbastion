@@ -73,6 +73,7 @@ type GatewayServer struct {
 	sessionBrokerURL   string
 	workflowServiceURL string
 	agentControlURL    string // empty: no remote sites (ADR-0250)
+	hostTelemetryURL   string // empty: no watched hosts (ADR-0251)
 	vaultURL           string
 	authorizationURL   string
 	// commandRecorderURL is where GET /sessions/{id}/recording is routed.
@@ -433,6 +434,9 @@ func (g *GatewayServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/sites", g.requireAuth(g.handleSites))
 	mux.HandleFunc("/sites/{site}/agents", g.requireAuth(g.handleSiteAgents))
 	mux.HandleFunc("/sites/{site}/agents/{agent}/{action}", g.requireAuth(g.handleSiteAgents))
+	mux.HandleFunc("/hosts", g.requireAuth(g.handleHosts))
+	mux.HandleFunc("/hosts/{host}/{action}", g.requireAuth(g.handleHost))
+	mux.HandleFunc("/host-events", g.requireAuth(g.handleHostEvents))
 	mux.HandleFunc("/vault/target-declarations", g.requireAuth(g.handleTargetDeclarations))
 	mux.HandleFunc("/vault/target-declarations/{namespace}/{name}/{decision}", g.requireAuth(g.handleTargetDeclarationDecision))
 	mux.HandleFunc("/policies", g.requireAuth(g.handlePoliciesCollection))

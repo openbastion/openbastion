@@ -227,8 +227,8 @@ Ces écrans n'ont pas encore de maquette : elle est à produire dans le fichier 
 
 | Élément | Statut documentaire | Porte de sécurité |
 |---|---|---|
-| ADR-0102 à ADR-0110 | La partie réseau est reprise par ADR-0250 ; le Security Agent est accepté le 1ᵉʳ janvier 2027, ses incréments aussi (ADR-0251) | Incrément (a) d'ADR-0251 |
-| Contrats Protobuf agent | `control.proto` livré avec ADR-0250 ; `telemetry.proto` proposé | Buf lint et génération |
-| STRIDE | Revu sur le code de (a) et (b), docs/security/threat-model-agents.md ; Security Agent revu sur sa conception, docs/security/threat-model-security-agent.md | À reprendre sur le code de chaque incrément |
+| ADR-0102 à ADR-0110 | La partie réseau est reprise par ADR-0250 ; le Security Agent est accepté le 1ᵉʳ janvier 2027, ses incréments aussi (ADR-0251) | Incrément (b) d'ADR-0251 |
+| Contrats Protobuf agent | `control.proto` livré avec ADR-0250, `host_events.proto` avec ADR-0251 ; `telemetry.proto` abandonné | Rien |
+| STRIDE | Revu sur le code de (a) et (b), docs/security/threat-model-agents.md ; Security Agent revu sur le code de (a), docs/security/threat-model-security-agent.md | À reprendre sur le code de chaque incrément |
 | Implémentation de l'agent réseau | ADR-0250, livré en entier les 31 décembre 2026 et 1ᵉʳ janvier 2027 : tous les protocoles, écrans, alerte, chart, compose, et installation sous Linux, Windows et macOS | Signature Windows et notarisation Apple, si le propriétaire en prend les comptes |
-| Implémentation Security Agent | Non commencée ; ADR et incréments acceptés (ADR-0251) | Revue STRIDE reprise sur le code de chaque incrément |
+| Implémentation Security Agent | (a) livré le 1ᵉʳ janvier 2027 : Linux, connexions SSH et `sudo`, par l'API (ADR-0251) | (b) Lien avec les sessions, alerte hors du bastion, écrans |

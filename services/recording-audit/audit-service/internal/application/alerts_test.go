@@ -141,6 +141,22 @@ func TestAlerts_ASiteDownOrBackIsPushed_OnAgentControlsWordOnly(t *testing.T) {
 	}
 }
 
+// ADR-0251: what becomes of the agent of a host, on Host Telemetry's word only.
+func TestAlerts_AHostNoLongerSeenIsPushed_OnHostTelemetrysWordOnly(t *testing.T) {
+	for _, action := range []string{"host.agent_silent", "host.agent_back", "host.agent_conflict", "host.collection_lost"} {
+		rec := &alertRecorder{}
+		svc := application.NewAuditService(infrastructure.NewInMemoryStore()).WithAlertNotifier(rec, false)
+		for _, emitter := range []string{mtls.AgentControl, "", mtls.HostTelemetry} {
+			if _, err := svc.EmitEventAs(t.Context(), emitter, "", action, "host", "web-1", false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := rec.got(); len(got) != 1 || got[0].Emitter != mtls.HostTelemetry {
+			t.Fatalf("%s: pushed: %+v, want Host Telemetry's alone", action, got)
+		}
+	}
+}
+
 func TestAlerts_WithoutInternalTLSNoEmitterIsNamed_AndTheAlertIsPushedOnlyIfAllowed(t *testing.T) {
 	ctx := context.Background()
 	rec := &alertRecorder{}

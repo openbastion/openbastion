@@ -9132,3 +9132,15 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Mesuré avant d'écrire**, avec de vrais journald, `sshd` et `sudo` dans cet environnement, hors de systemd : un utilisateur sans privilège fabrique une connexion au bon format et au bon programme, et seul `_UID` la trahit ; un mot de passe tapé à la place du nom est dans le journal ; `journalctl`, repris depuis un repère effacé, continue plus loin sans erreur.
 - **Rien n'est livré** : la sonde n'est pas dans le dépôt. Les essais dus sont nommés dans `docs/security/threat-model-security-agent.md`.
 - **Accepté par le propriétaire** le même jour, avec les trois recommandations. L'une change un point d'ADR-0107, qui reçoit un additif.
+
+## 1ᵉʳ janvier 2027 — Le Security Agent dit qui entre sur un hôte Linux sans passer par le bastion (ADR-0251 a)
+
+- **Livré** : le service Host Telemetry, éteint par défaut ; l'agent Linux, son unité systemd et son script d'installation ; déclaration, enrôlement, révocation ; connexions SSH et `sudo` ; pertes, silence et clone dits ; 30 jours de conservation ; lecture par l'API, auditée.
+- **Joué pour de vrai** par `TestRealHost`, sur systemd 255, OpenSSH 9.6 et sudo 1.9.15 : trois méthodes de connexion, `sudo` accepté et refusé, trois forgeries non crues, aucun mot de passe sorti, `kill -9` sans perte ni doublon, journal effacé et dit, mise à jour, révocation, purge.
+- **Mesuré** : 30 001 échecs de connexion deviennent 4 événements ; journald en a écarté 26 750 lui-même, et l'agent le dit.
+- **Trouvé par cet essai** : `sudo` se termine si vite après un refus que journald n'a plus son chemin. Tous les refus auraient été comptés sans être crus. Corrigé par le nom du programme et ses capacités.
+- **Sur processus réels** : deux instances derrière un répartiteur, `TestPostgresFlow_WhatASecurityAgentSaysIsReadByWhoeverMay`.
+- **Contre-épreuves** : 17 protections retirées dans l'agent, 17 dans le service, 11 dans le magasin PostgreSQL, 6 sur la vraie machine ; toutes vues.
+- **Choix renversables** : un jeton par hôte, préfixé `obh_` ; 20 000 événements d'avance par hôte, puis 10 par seconde ; une alerte de perte par heure au plus ; une lecture couvre 366 jours au plus.
+- **Limites** : `docs/security/known-limitations.md`, « Hôtes surveillés ». Ni écran, ni chart, ni Compose, ni paquet ; l'essai réel n'a tourné ici que sur Ubuntu 24.04.
+- **Reste** : (b) lien avec les sessions, alerte hors du bastion, écrans ; (c) comptes, fichiers, clés autorisées ; (d) installation ; (e) Windows.

@@ -192,6 +192,12 @@ var contractPairs = []contractPair{
 	{"pkg/agentlink/client.go", "TunnelError", "proto/agent/v1/control.proto", "TunnelError", nil, nil},
 	{"pkg/agentlink/message.go", "Message", "proto/agent/v1/control.proto", "AgentMessage", nil, nil},
 	{"services/proxy/agent-control/internal/infrastructure/http_clients.go", "emitEventRequestBody", "proto/audit/v1/audit.proto", "EmitEventRequest", map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature, "request_id": whyNoResend}},
+	{"services/recording-audit/host-telemetry/internal/infrastructure/http_clients.go", "emitEventRequestBody", "proto/audit/v1/audit.proto", "EmitEventRequest", map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature, "request_id": whyNoResend}},
+	{"pkg/agentlink/hostevents/hostevents.go", "EnrollRequest", "proto/agent/v1/host_events.proto", "HostEnrollRequest", nil, nil},
+	{"pkg/agentlink/hostevents/hostevents.go", "EnrollAnswer", "proto/agent/v1/host_events.proto", "HostEnrollAnswer", nil, nil},
+	{"pkg/agentlink/hostevents/hostevents.go", "Batch", "proto/agent/v1/host_events.proto", "HostEventBatch", nil, nil},
+	{"pkg/agentlink/hostevents/hostevents.go", "Ack", "proto/agent/v1/host_events.proto", "HostEventAck", nil, nil},
+	{"pkg/agentlink/hostevents/hostevents.go", "Event", "proto/agent/v1/host_events.proto", "HostEvent", nil, nil},
 	{"services/access/workflow-service/internal/infrastructure/http_clients.go", "auditEmitEventRequest", "proto/audit/v1/audit.proto", "EmitEventRequest", map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature, "request_id": whyNoResend}},
 	{"services/access/workflow-service/internal/interfaces/http.go", "requestContext", "proto/common/v1/common.proto", "RequestContext", nil, map[string]string{"trace_id": "no trace context is propagated by this HTTP adapter", "calling_service_id": "the caller is authenticated by its mTLS certificate, not a body field"}},
 	{"services/access/workflow-service/internal/interfaces/http.go", "setManagerRequest", "proto/workflow/v1/approval_workflow.proto", "SetManagerRequest", nil, map[string]string{"user_id": "the user ID is carried in the HTTP route path"}},
@@ -369,6 +375,8 @@ var notMirrored = map[string]string{
 	"api-gateway/internalSessionAlertAcknowledgementRequest": "private Gateway-to-Audit Service HTTP/JSON DTO; actor_id is reconstructed from the verified bearer token and emitter comes from the Gateway mTLS certificate (ADR-0136)",
 	"agent-control/checkAccessRequest":                       "idem — Agent Control's client of it (ADR-0250)",
 	"agent-control/checkAccessResponse":                      "idem",
+	"host-telemetry/checkAccessRequest":                      "idem — Host Telemetry's client of it (ADR-0251)",
+	"host-telemetry/checkAccessResponse":                     "idem",
 	"session-broker/checkAccessRequestBody":                  "idem — the Broker's client of it",
 	"session-broker/shadowPolicyResponseBody":                "ADR-0205 strict response projection for the Broker-only Password Vault runtime Shadow policy route; documented in docs/api/rest/session-shadow-internal.md, no Protobuf RPC added",
 	"session-broker/checkAccessResponseBody":                 "idem",
@@ -540,6 +548,8 @@ func TestContract_EveryInternalRouteCarriesTheFieldsOfItsProtoMessage_OrSaysWhyN
 
 // anonymousAllowed are files whose anonymous snake_case shapes are not routes between services.
 var anonymousAllowed = map[string]string{
+	"services/recording-audit/host-telemetry/internal/infrastructure/postgres_store.go": "the snake_case map literals are the details of an alert, nested in EmitEventRequest.details (ADR-0251); the enclosing emitEventRequestBody is paired with the Audit Protobuf contract",
+	"services/recording-audit/host-telemetry/internal/infrastructure/memory_store.go":   "idem",
 	"services/access/session-broker/internal/interfaces/takeover_http.go":               "ADR-0206 strict HTTP response projections and the private callback DTO; named request DTOs are declared in notMirrored",
 	"services/proxy/rdp-vnc-proxy/internal/interfaces/takeover_http.go":                 "ADR-0206 private mTLS response projections for one-use tickets and confirmed restoration; named request DTOs are declared in notMirrored",
 	"services/access/api-gateway/internal/infrastructure/shadow_attach_redis.go":        "environment-variable translation map used by the Shadow Redis configuration loader; not a JSON body",

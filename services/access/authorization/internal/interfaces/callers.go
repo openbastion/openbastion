@@ -29,7 +29,7 @@ func CallerRules() []mtls.Rule {
 		{Method: http.MethodPost, Path: "/authz/v1/policies/{policy_id}/withdraw", Template: true, Callers: []string{mtls.APIGateway}},
 		// Every service that enforces RBAC on its own routes asks here.
 		{Method: http.MethodPost, Path: "/authz/v1/check-access",
-			Callers: []string{mtls.APIGateway, mtls.SessionBroker, mtls.WorkflowService, mtls.PasswordVault, mtls.CommandRecorder, mtls.VideoRecorder, mtls.AgentControl}},
+			Callers: []string{mtls.APIGateway, mtls.SessionBroker, mtls.WorkflowService, mtls.PasswordVault, mtls.CommandRecorder, mtls.VideoRecorder, mtls.AgentControl, mtls.HostTelemetry}},
 		// ADR-0131: the Admin UI's capabilities, asked by the Gateway for the caller it verified.
 		// ADR-0161: the Vault asks the same exact questions, in batches, for an operator's
 		// catalogue of accounts — the decision session:create is granted on, never re-evaluated.

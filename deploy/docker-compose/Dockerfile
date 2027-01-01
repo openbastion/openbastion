@@ -45,6 +45,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
       ./services/vault/password-vault/cmd/password-vault \
       ./services/recording-audit/audit-service/cmd/audit-service \
       ./services/recording-audit/command-recorder/cmd/command-recorder \
+      ./services/recording-audit/host-telemetry/cmd/host-telemetry \
       ./services/recording-audit/video-recorder/cmd/video-recorder \
       ./services/recording-audit/video-recorder/cmd/recording-provisioner \
       ./pkg/mtls/cmd/openbastion-pki \

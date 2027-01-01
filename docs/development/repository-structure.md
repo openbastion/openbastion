@@ -16,7 +16,8 @@ Le monorepo est organisé en **modules Go indépendants** (`go.work`), pas en un
 ```
 openbastion/
 ├── agent/
-│   └── openbastion-agent/         # agent des sites isolés (ADR-0250), un binaire sans port ni commande
+│   ├── openbastion-agent/         # agent des sites isolés (ADR-0250), un binaire sans port ni commande
+│   └── openbastion-security-agent/ # lit le journal d'un hôte Linux (ADR-0251)
 │
 ├── services/                     # microservices backend, un dossier par domaine (§4 docs/architecture/system-overview.md)
 │   ├── access/
@@ -51,6 +52,7 @@ openbastion/
 │   │   ├── video-recorder/
 │   │   ├── command-recorder/
 │   │   ├── audit-service/
+│   │   ├── host-telemetry/        # hôtes surveillés et ce qu'on y a vu (ADR-0251)
 │   │   ├── search-engine/
 │   │   └── reporting-service/
 │   ├── identity-federation/
@@ -64,7 +66,7 @@ openbastion/
 │       └── scheduler/
 │
 ├── proto/                        # contrats Protobuf (source de vérité des messages)
-│   ├── agent/v1/                  # sites isolés (ADR-0250) ; aucun gRPC
+│   ├── agent/v1/                  # sites isolés (ADR-0250), hôtes surveillés (ADR-0251) ; aucun gRPC
 │   ├── access/v1/
 │   ├── proxy/v1/
 │   ├── vault/v1/
@@ -308,4 +310,6 @@ Une page n'existe que si son contenu décrit ce que fait le code ; ce qui est pr
 - `agent/openbastion-agent/` : le binaire installé dans un site. Il n'importe rien des services.
 - `services/proxy/agent-control/` : le service central, dans les couches habituelles.
 
-Le Security Agent d'ADR-0106 et ADR-0107 est accepté, mais n'a encore ni code ni dossier. L'architecture est dans `docs/architecture/agent-framework.md`.
+- `agent/openbastion-security-agent/` et `services/recording-audit/host-telemetry/` : le Security Agent et son service (ADR-0251). Ils ne partagent avec les deux autres que `pkg/agentlink` ; leurs messages sont dans `pkg/agentlink/hostevents`. `scripts/ci/test-security-agent.sh` joue l'agent sur un vrai systemd.
+
+L'architecture est dans `docs/architecture/agent-framework.md`.

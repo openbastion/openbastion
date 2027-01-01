@@ -97,6 +97,7 @@ make test-postgres                # tests PostgreSQL réels (TEST_DATABASE_URL r
 make test-compose                 # pile docker-compose réelle et parcours du MVP (Docker requis, ADR-0033)
 make helm-tool test-helm          # le chart Kubernetes : refus, règles réseau, installation et chaque panne sur k3s à trois nœuds (Docker ; scripts/ci/fetch-helm-test-images.sh, ADR-0241)
 make agent-packages               # les six archives de l'agent des sites isolés (Linux, macOS, Windows ; amd64, arm64) et leurs empreintes, dans dist/agent ; installées pour de vrai en CI : agent.yml (ADR-0250)
+make test-security-agent          # le Security Agent sur de vrais systemd, sshd et sudo, dans un système jetable (root, Linux ; ADR-0251)
 make test-rdp-interop             # pkg/rdp contre un vrai serveur RDP, FreeRDP 3 en Docker (ADR-0071)
 make test-rsync-interop           # rsync à travers le proxy vers un vrai sshd OpenSSH, deux versions de rsync en Docker (ADR-0082)
 make fuzz                         # chaque fuzzer de pkg/rdp, pkg/vnc, pkg/screenstream, pkg/cmdpolicy, pkg/workbench et des clients PostgreSQL, MySQL, Redis, MongoDB et SQL Server, des réponses d'un cluster Kubernetes et d'un fournisseur SAML, FUZZTIME (30 s) chacun ; en CI : fuzz.yml (ADR-0071)

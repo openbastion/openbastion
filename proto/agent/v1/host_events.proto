@@ -1,0 +1,63 @@
+syntax = "proto3";
+
+// What a Security Agent tells Host Telemetry (ADR-0251). Not gRPC: HTTP/1.1 and JSON on the TLS connection
+// the agent opened, which negotiates openbastion-security-agent/1, or openbastion-security-agent-enroll/1
+// for an agent that is not enrolled (pkg/agentlink/hostevents). Nothing in an answer asks for anything.
+//
+// A batch names no host: its events are those of the host the key of the connection belongs to, and a field
+// that is not below refuses the batch whole.
+package openbastion.agent.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/openbastion/openbastion/proto/agent/v1;agentv1";
+
+service HostEvents {
+  // POST /v1/enroll. 200; 403: the token is unknown, used or expired.
+  rpc Enroll(HostEnrollRequest) returns (HostEnrollAnswer);
+  // POST /v1/batches, 256 KiB and 500 events at most, 2 KiB each. 200: kept; 409: it does not follow what
+  // is kept; 429, with Retry-After: later; 403: the agent is revoked; 503: again, the same bytes.
+  rpc Send(HostEventBatch) returns (HostEventAck);
+}
+
+message HostEnrollRequest {
+  string token = 1;    // one-time, ten minutes
+  string version = 2;
+  string arch = 3;
+}
+
+message HostEnrollAnswer {
+  string host = 1;
+}
+
+message HostEventBatch {
+  int64 first = 1;           // the number of its first event; 0, and no event: where was I?
+  string version = 2;
+  string arch = 3;
+  int32 behind_seconds = 4;  // how late the agent reads the journal
+  repeated HostEvent events = 5;  // none: a sign of life
+}
+
+message HostEventAck {
+  int64 last = 1;                          // everything up to it is kept
+  string sha256 = 2;                       // 409: of the body of the last batch that held events
+  google.protobuf.Timestamp last_at = 3;   // 409: when that one came
+}
+
+// Which fields an event has depends on its kind: one that does not belong there refuses the batch.
+message HostEvent {
+  string kind = 1;     // ssh.login, ssh.login_failed, sudo.command, collection.started, collection.lost, collection.unparsed, collection.unverified
+  google.protobuf.Timestamp at = 2;     // the host's clock, like until
+  google.protobuf.Timestamp until = 3;
+  string account = 4;  // absent after a failure: no account of that name on the host, and the name is not sent
+  string target = 5;   // whose rights were asked for
+  string method = 6;
+  string address = 7;
+  int32 port = 8;
+  string key = 9;      // SHA256: and the fingerprint
+  string session = 10; // the session an ephemeral certificate names: a claim
+  string program = 11; // without its arguments
+  bool refused = 12;
+  string reason = 13;  // journal_erased, position_lost, centre_went_back, journal_rate_limit
+  int32 count = 14;
+}

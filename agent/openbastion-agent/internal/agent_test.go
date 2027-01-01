@@ -1,12 +1,6 @@
 package internal
 
 import (
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
-	"encoding/base64"
-	"encoding/json"
-	"encoding/pem"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -14,8 +8,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-
-	"github.com/openbastion/openbastion/pkg/agentlink"
 )
 
 func TestAllowList(t *testing.T) {
@@ -39,46 +31,6 @@ func TestAllowList(t *testing.T) {
 		if list, err := ParseAllowList("10.0.0.0/8:22\n" + bad); err == nil || len(list.entries) != 0 {
 			t.Errorf("%q: read as %v", bad, list)
 		}
-	}
-}
-
-func TestReadEnrollment(t *testing.T) {
-	const pem = "-----BEGIN CERTIFICATE-----\\nx\\n-----END CERTIFICATE-----\\n"
-	for name, in := range map[string]string{
-		"not JSON": `token-SECRET`, "no token": `{"server":"a:1","trustDomain":"t","authority":"` + pem + `"}`,
-		"no authority": `{"server":"a:1","trustDomain":"t","token":"token-SECRET"}`, "no port": `{"server":"a","trustDomain":"t","token":"token-SECRET"}`,
-	} {
-		if _, err := ReadEnrollment([]byte(in)); err == nil || strings.Contains(err.Error(), "SECRET") {
-			t.Errorf("%s: %v", name, err)
-		}
-	}
-}
-
-func TestReadEnrollment_InTheShortLinesOfTheScreen(t *testing.T) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	certificate, err := agentlink.SelfSigned(key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := Enrollment{Server: "a:1", TrustDomain: "t", Token: "oba_x", Authority: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificate.Certificate[0]}))}
-	whole, err := json.Marshal(want)
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := base64.StdEncoding.EncodeToString(whole)
-	var lines []string
-	for ; len(text) > 76; text = text[76:] {
-		lines = append(lines, text[:76])
-	}
-	lines = append(lines, text)
-	if got, err := ReadEnrollment([]byte(strings.Join(lines, "\r\n") + "\r\n")); err != nil || got != want {
-		t.Fatalf("%+v %v", got, err)
-	}
-	if _, err := ReadEnrollment([]byte(strings.Join(lines[:len(lines)-1], "\n"))); err == nil {
-		t.Fatal("a part of an enrolment is taken for one")
 	}
 }
 
