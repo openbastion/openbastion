@@ -88,6 +88,7 @@ export W
 ANSWER=real-password ./login password alice
 ./login publickey alice -i "$W/alone"
 ./login publickey alice -i "$W/key" -o CertificateFile="$W/key-cert.pub"
+now=$(date +%-S); [ "$now" -lt 35 ] || sleep $((61 - now)) # a failure on both sides of a minute counts in each
 ANSWER=wrong ./login password bob
 ANSWER=wrong ./login password "$SECRET"
 ANSWER=wrong ./login password "bob from 10.0.0.1 port 22 ssh2"

@@ -14,7 +14,7 @@ Le chart n'installe que les services d'OpenBastion. Il vous revient de fournir, 
 | Version de k3s | **1.34.13 est la version éprouvée. N'utilisez pas la 1.34.2** : sous charge, elle peut continuer à donner aux pods d'anciens `Secret`, sans jamais se rétablir. Un secret remplacé n'est alors pas repris. Pour comparer : `kubectl get --raw '/api/v1/secrets?limit=1'` et `'/api/v1/secrets?resourceVersion=0&limit=1'` doivent donner des `resourceVersion` proches |
 | **DNS du cluster** | **Au moins deux instances, sur des nœuds différents.** Avec une seule, la perte de son nœud arrête toute l'installation, même les services en deux exemplaires. k3s n'en a qu'une par défaut : `kubectl -n kube-system scale deployment/coredns --replicas=2` |
 | PostgreSQL 16 | Une base et un rôle par service, en TLS vérifié. `deploy/docker-compose/postgres-init.sh` montre lesquels |
-| Stockage pour l'Audit | Un volume **attachable à un autre nœud**. Avec un disque local, l'Audit Service ne repart pas ailleurs si son nœud est perdu |
+| Stockage pour l'Audit | Un volume **attachable à un autre nœud**. Avec un disque local, l'Audit Service ne repart pas ailleurs si son nœud est perdu. Préférez une classe de stockage en `volumeBindingMode: WaitForFirstConsumer` : en `Immediate`, sur k3s 1.34.13, environ un pod sur cent reste `Pending` cinq minutes alors que son volume est prêt (4 sur 381 essais, contre 0 sur 600), puis repart seul. Avec `helm --wait`, laissez donc au moins `--timeout 10m` |
 | Redis | Pour le terminal, les écrans, les ateliers, l'observation et la prise en main dans le navigateur. TLS 1.3 avec certificat client ; droits dans `deploy/docker-compose/redis-acl.sh` |
 | Stockage objet S3 | Pour les écrans : verrou d'objet et rétention posés avant (`recording-provisioner`) |
 | Transit | Recommandé pour les clés maîtresses ([rotation des clés](../security/key-management.md)) |
@@ -67,7 +67,7 @@ Restent un `Secret` `kubernetes.io/tls` pour la Gateway, et une `ConfigMap` avec
 Partez de `values.yaml`, où chaque valeur est expliquée. Une valeur obligatoire absente arrête l'installation, et le message dit laquelle.
 
 ```sh
-helm install openbastion deploy/helm/openbastion -n acme -f acme.yaml --wait
+helm install openbastion deploy/helm/openbastion -n acme -f acme.yaml --wait --timeout 10m
 printf '%s\n' "$MOT_DE_PASSE" | deploy/helm/admin-cli.sh acme user create -username alice -roles platform-admin,vault-admin
 deploy/helm/admin-cli.sh acme audit verify-chain </dev/null
 ```
@@ -87,7 +87,7 @@ La Gateway est l'API d'OpenBastion, pas un contrôleur d'entrée : elle se place
 kubectl -n acme create secret tls bastion-tls --cert=bastion.crt --key=bastion.key
 kubectl -n acme create configmap gateway-ca --from-file=ca.crt    # si votre propre autorité a signé ce certificat
 kubectl apply -f traefik.yaml
-helm install openbastion deploy/helm/openbastion -n acme -f acme.yaml -f traefik-values.yaml --wait
+helm install openbastion deploy/helm/openbastion -n acme -f acme.yaml -f traefik-values.yaml --wait --timeout 10m
 ```
 
 Ne retirez pas `externalTrafficPolicy: Local` : sans lui, tous vos utilisateurs ont la même adresse et partagent un seul budget de connexions. Avec plusieurs nœuds, faites alors pointer le nom vers ceux qui portent Traefik. Les sessions SSH et les clients natifs ne passent pas par Traefik.

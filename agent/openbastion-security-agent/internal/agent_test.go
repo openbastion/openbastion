@@ -168,6 +168,23 @@ func TestAgent_SaysWhoEnteredAndGroupsWhoDidNot(t *testing.T) {
 	}
 }
 
+// A known limitation: what was counted in a minute is forgotten with it, so that the agent can start again
+// from any place of the journal. A failure is then said twice, never missed.
+func TestAgent_AFailureOnBothSidesOfAMinuteCountsInEach(t *testing.T) {
+	w := newWorld()
+	w.ssh(start, "Accepted password for old from 192.0.2.1 port 1 ssh2") // before it was enrolled
+	w.show()
+	a := begun(t, w)
+	w.ssh(start.Add(59*time.Second), "Invalid user Hunter2 from 192.0.2.7 port 4024")
+	w.ssh(start.Add(61*time.Second), "Failed password for invalid user Hunter2 from 192.0.2.7 port 4024 ssh2")
+	w.show()
+	w.now = start.Add(2 * time.Minute)
+	run(t, a)
+	if rest := w.events[1:]; len(rest) != 2 || rest[0].Count != 1 || rest[1].Count != 1 {
+		t.Errorf("%+v", rest)
+	}
+}
+
 // S4 and T1, T2 of the threat model: a line is worth what journald says of who wrote it.
 func TestAgent_BelievesSSHDAndSudoOnly(t *testing.T) {
 	const login, asBob, asAlice = "Accepted password for root from 192.0.2.7 port 4022 ssh2", "bob : PWD=/ ; USER=root ; COMMAND=/bin/x", "alice : PWD=/ ; USER=root ; COMMAND=/bin/x"

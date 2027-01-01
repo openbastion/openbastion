@@ -119,6 +119,7 @@
 - `sudo -n` qui demanderait un mot de passe n'écrit rien dans le journal : l'agent ne peut pas le voir. Ni `su`, ni `doas`, ni un programme setuid ne sont lus.
 - **Un compte que `DenyUsers` ou `AllowUsers` écarte est dit « inconnu » par `sshd`** : ses échecs arrivent sans son nom. Un compte que PAM refuse après une bonne clé est compté `collection.unparsed`.
 - Les échecs d'une minute arrivent une fois la minute finie.
+- Un échec SSH dont les lignes tombent de part et d'autre d'un changement de minute compte dans les deux. Aucun n'est oublié ; le total peut en dire un de trop.
 - Une connexion par un autre serveur SSH que celui du système (Dropbear, un `sshd` ailleurs que dans les dossiers habituels) n'est pas crue.
 - Le groupe `systemd-journal` donne à l'agent tout le journal de l'hôte. Il n'en envoie que ce que le [guide](../administration/host-monitoring.md#4-lire) liste.
 - Un journal trop petit, ou rempli exprès, perd des entrées avant qu'elles soient lues. La perte est dite, son contenu est perdu.

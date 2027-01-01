@@ -9188,4 +9188,7 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Corrigé en passant** : `TestHelmSites` ouvrait 10 sessions avant de perdre un nœud, et aucune ne pouvait survivre une fois sur 32 (vu en CI) ; il en ouvre 40, 14 ont continué sur k3s.
 - **Trouvé par un fuzzer en CI** : un changement de fichier sans chemin faisait paniquer le décodeur de Host Telemetry ; il est refusé, et un test le dit.
 - **Les fuzzers travaillaient peu** : Go passe jusqu'à 60 s à raccourcir chaque entrée nouvelle, pour 30 s par fuzzer ; celui des journaux Windows n'avait fait que 44 essais. `make fuzz` borne ce temps ; les 83 fuzzers du dépôt passent ainsi, 20 s chacun.
+- **Banc des pannes du chart** : après le plantage d'un proxy SSH, il se fiait à la première réponse de son adresse, parfois donnée avant que le cluster la ferme puis la rouvre ; il attend un proxy prêt et trois secondes de réponses.
+- **Installation du chart bloquée une fois en CI** : l'ordonnanceur de Kubernetes 1.34 oublie parfois un pod dont le volume vient d'être lié, et ne le reprend qu'après cinq minutes (4 fois sur 381 sur k3s). Le banc prend une classe `WaitForFirstConsumer` (0 sur 600), que la documentation recommande.
+- **Trouvé par l'essai réel en CI** : un échec SSH à cheval sur deux minutes compte dans chacune. C'est une limite connue, dite et testée : la lever empêcherait l'agent de reprendre le journal n'importe où. L'essai attend le début d'une minute.
 - **Reste** : signer les archives, ce qui demande des certificats payants au nom du propriétaire.
