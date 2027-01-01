@@ -1,5 +1,7 @@
 # Audit des écrans de référence UX Pilot
 
+> **Note de version :** ce document est une photographie historique du 16 novembre 2026, basée sur l'état du dépôt à cette date. Plusieurs constats de disponibilité d'écrans et de contrats API ont depuis évolué. Pour l'état actuel des applications, les parcours existants et les écarts encore ouverts, consulter la [synthèse Phase 5 — Lot 5](proposition-ui-ux/phase-5-lot-5-synthese.md) et son [backlog](proposition-ui-ux/phase-5-lot-5-backlog.md). Ne pas utiliser les constats de disponibilité ci-dessous comme inventaire courant.
+
 Date : 2026-11-16
 Source : archive `OpenBastion-Ecrans-Extraits.zip`, huit captures PNG 1440 × 1040.
 Périmètre : comparaison avec `web/admin-ui` après intégration de `origin/main` au commit `0925dfc`.

@@ -2,6 +2,8 @@
 
 L'API REST publique est servie par la Gateway sous `/api/v1`. Sa spécification est [`rest/openapi.yaml`](rest/openapi.yaml) (OpenAPI 3.1) ; ses conventions (version, authentification, pagination, erreurs, limitation de débit) sont dans [`conventions.md`](conventions.md). Les contrats entre services sont dans [`grpc/README.md`](grpc/README.md) et `proto/`. Les contrats HTTP internes sous mTLS (non exposés par la Gateway) sont documentés dans [`internal/audit-service.md`](internal/audit-service.md) et [`rest/session-shadow-internal.md`](rest/session-shadow-internal.md).
 
+> **Source de vérité :** le tableau ci-dessous est un résumé fonctionnel non exhaustif. La spécification [`rest/openapi.yaml`](rest/openapi.yaml) reste la référence pour la liste complète des routes publiques, leurs schémas, permissions et codes d'erreur.
+
 ## Table récapitulative des endpoints
 
 | Endpoint | Méthode | Domaine | Description |

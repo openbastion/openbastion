@@ -86,3 +86,14 @@ node scripts/proposition-ui-ux-maquettes.mjs 05 06  # celles qui commencent par 
 ```
 
 Prérequis : Playwright avec Chromium (`CHROMIUM_PATH` désigne un autre binaire au besoin), Python 3 avec `fonttools` et `brotli`.
+
+## Phase 5 — prototype et passage vers la production
+
+- [Lot 1 — validation des parcours et responsive](phase-5-lot-1-validation.md)
+- [Lot 2 — variantes responsive et harmonisation](phase-5-lot-2-responsive.md)
+- [Lot 3 — interactions et états de workflow](phase-5-lot-3-interactions.md)
+- [Lot 4 — accessibilité et UX de sécurité](phase-5-lot-4-accessibilite-securite.md)
+- [Lot 5 — synthèse finale](phase-5-lot-5-synthese.md)
+- [Lot 5 — backlog priorisé](phase-5-lot-5-backlog.md)
+
+Le prototype `web/ui-prototype` reste une référence d'expérience ; les applications de production et leurs contrats API demeurent la source de vérité.

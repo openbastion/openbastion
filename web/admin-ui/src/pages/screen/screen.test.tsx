@@ -885,3 +885,30 @@ describe("the HELLO's paste key (ADR-0133)", () => {
     expect(screen.getByRole("button", { name: "Saisir un mot de passe…" })).toBeTruthy();
   });
 });
+
+// ADR-0197: the Admin UI's screen carries the same floating HUD as the portal, and its
+// "Terminer la session" calls the page's DELETE through onTerminate.
+describe("the screen's HUD in the Admin UI (ADR-0197)", () => {
+  it("shows the session identity, recorded state and termination, and reports a refusal", async () => {
+    const socket = new FakeSocket();
+    const deps: ScreenDeps = { open: () => socket, decode: async () => ({ close() {} }) as unknown as ImageBitmap, draw: () => {}, patch: () => {} };
+    const onTerminate = vi.fn(async () => { throw new Error("refused"); });
+    render(
+      <ScreenViewer
+        attach="/sessions/sess-1/screen"
+        deps={deps}
+        onReconnect={vi.fn()}
+        onClose={vi.fn()}
+        hud={{ account: "acc_demo", protocol: "rdp", expiresAt: new Date(Date.now() + 3_600_000).toISOString(), onTerminate }}
+      />,
+    );
+    socket.receive(hello("sess-1", "rdp"));
+    socket.receive(frame(1n));
+    expect(screen.getByText("acc_demo")).toBeTruthy();
+    expect(screen.getByText(/Enregistrée/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Terminer la session distante" }));
+    fireEvent.click(screen.getByRole("button", { name: "Terminer la session" }));
+    await waitFor(() => expect(onTerminate).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(/La terminaison de la session a échoué/)).toBeTruthy();
+  });
+});
