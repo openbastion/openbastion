@@ -198,6 +198,7 @@ var contractPairs = []contractPair{
 	{"pkg/agentlink/hostevents/hostevents.go", "Batch", "proto/agent/v1/host_events.proto", "HostEventBatch", nil, nil},
 	{"pkg/agentlink/hostevents/hostevents.go", "Ack", "proto/agent/v1/host_events.proto", "HostEventAck", nil, nil},
 	{"pkg/agentlink/hostevents/hostevents.go", "Event", "proto/agent/v1/host_events.proto", "HostEvent", nil, nil},
+	{"pkg/agentlink/hostevents/hostevents.go", "File", "proto/agent/v1/host_events.proto", "WatchedFile", nil, nil},
 	{"services/access/workflow-service/internal/infrastructure/http_clients.go", "auditEmitEventRequest", "proto/audit/v1/audit.proto", "EmitEventRequest", map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature, "request_id": whyNoResend}},
 	{"services/access/workflow-service/internal/interfaces/http.go", "requestContext", "proto/common/v1/common.proto", "RequestContext", nil, map[string]string{"trace_id": "no trace context is propagated by this HTTP adapter", "calling_service_id": "the caller is authenticated by its mTLS certificate, not a body field"}},
 	{"services/access/workflow-service/internal/interfaces/http.go", "setManagerRequest", "proto/workflow/v1/approval_workflow.proto", "SetManagerRequest", nil, map[string]string{"user_id": "the user ID is carried in the HTTP route path"}},
@@ -421,7 +422,7 @@ var notMirrored = map[string]string{
 var protoMessage = regexp.MustCompile(`(?ms)^message (\w+) \{(.*?)^\}`)
 
 // A field is a scalar/message type or a map<key, value>: the map's < and , would otherwise hide it.
-var protoField = regexp.MustCompile(`(?m)^\s+(?:repeated\s+)?(?:map<[^>]+>|[\w.]+)\s+(\w+)\s*=\s*\d+`)
+var protoField = regexp.MustCompile(`(?m)^\s+(?:(?:repeated|optional)\s+)?(?:map<[^>]+>|[\w.]+)\s+(\w+)\s*=\s*\d+`)
 
 func protoFields(t *testing.T, root, file, message string) []string {
 	t.Helper()

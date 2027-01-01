@@ -1,6 +1,6 @@
 # Modèle de menace du Security Agent
 
-**Portée** : la conception d'[ADR-0251](../adr/0251-le-security-agent-dit-qui-entre-sur-un-hote-sans-passer-par-le-bastion.md), revue le 1ᵉʳ janvier 2027 sur sa conception, puis le même jour **sur le code des incréments (a) et (b)**. Chaque incrément suivant fera de même. L'agent des sites isolés a le sien : [`threat-model-agents.md`](threat-model-agents.md).
+**Portée** : la conception d'[ADR-0251](../adr/0251-le-security-agent-dit-qui-entre-sur-un-hote-sans-passer-par-le-bastion.md), revue le 1ᵉʳ janvier 2027 sur sa conception, puis le même jour **sur le code des incréments (a), (b) et (c)**. Chaque incrément suivant fera de même. L'agent des sites isolés a le sien : [`threat-model-agents.md`](threat-model-agents.md).
 
 ## Ce qui est protégé
 
@@ -26,11 +26,11 @@ Les données personnelles et les secrets qui traînent dans le journal d'un hôt
 | F4 | Host Telemetry | Audit Service | Identité mTLS ; seuls les noms `host.*` |
 | F7 | Host Telemetry | Session Broker | Identité mTLS, une seule route ; elle répond oui, ou pourquoi non, et ne change rien |
 | F5 | Gateway | Host Telemetry | mTLS et règle par route ; Authorization décide, l'audit précède |
-| F6 | Assistant privilégié | Agent | Un tube local ; des empreintes de clés publiques, rien d'autre |
+| F6 | Assistant privilégié | Agent | Un fichier local, lisible de son seul groupe ; des empreintes de clés publiques, rien d'autre |
 
 ## Menaces
 
-La dernière colonne nomme l'essai. **(c)** ou **(d)** : il reste à écrire, et cet incrément le doit. « Vraie machine » : `TestRealHost`, sur de vrais systemd, `sshd` et `sudo` (`make test-security-agent`, et en CI). **Mesuré** : l'attaque a été jouée sur de vrais programmes le 1ᵉʳ janvier 2027.
+La dernière colonne nomme l'essai. **(d)** : il reste à écrire, et cet incrément le doit. « Vraie machine » : `TestRealHost`, sur de vrais systemd, `sshd` et `sudo` (`make test-security-agent`, et en CI). **Mesuré** : l'attaque a été jouée sur de vrais programmes le 1ᵉʳ janvier 2027.
 
 | ID | Attaque | Protection | Essai |
 |---|---|---|---|
@@ -42,17 +42,18 @@ La dernière colonne nomme l'essai. **(c)** ou **(d)** : il reste à écrire, et
 | **T2** | Un utilisateur lance son propre `sshd`. **Mesuré : bon programme, bon format, numéro de session inventé** | `sshd` n'est cru que sous le compte 0 ; le Broker confirme le numéro | Vraie machine : vrai `sshd` d'un utilisateur, avec un numéro inventé. Numéro inconnu, d'un autre hôte, d'un autre compte, d'une session finie ou refusée : `TestRecogniseLogin`, et sur processus réels avec de vraies sessions |
 | **T7** | Une connexion directe se donne l'adresse, ou le numéro, d'OpenBastion | Un numéro est jugé seul : faux, l'adresse ne le sauve pas. Un réseau d'OpenBastion trop large arrête le service. Une machine qui partage l'adresse reste crue (ci-dessous) | `TestWhereALoginCameFrom`, `TestParseBastion` |
 | **T8** | Couper le Session Broker pour qu'une connexion ne soit jamais jugée | Elle reste « en attente », visible, et se juge à son retour ; les autres alertes n'attendent pas | Broker suspendu puis repris, sur processus réels |
+| **T9** | Un utilisateur cache une clé qu'il ajoute en rendant un de ses fichiers illisible ou trop long | Ce qui se lit est toujours dit, et le compte est nommé (`watch.stopped`) | `TestAuthorizedKeys_GivesFingerprintsAndNothingElse`, `TestWatch_TheKeysOfTheHelper` ; vraie machine |
 | **T3** | Le nom tapé contient `from 10.0.0.1 port 22`. **Mesuré** | La ligne est lue depuis la fin ; une ligne ambiguë est comptée, pas devinée | `TestReadSSH`, fuzz de chaque lecture, et vraie machine |
 | **T4** | Forger une ligne par un caractère de contrôle | Champs bornés, caractères de contrôle refusés | `TestEvent_WhatIsNotOneIsRefusedWithoutBeingRepeated` |
 | **T5** | Rejouer un vieux lot, ou cloner la machine | Numéros qui se suivent ; même numéro et autre contenu signalés | `TestPostgresStore`, `TestAgent_ACentreThatDisagrees`, et sur processus réels |
-| **T6** | Remettre en place la date d'un fichier modifié. **Mesuré** | La date de changement d'état, qu'un programme ne choisit pas. Root peut reculer l'horloge | (c) |
+| **T6** | Remettre en place la date d'un fichier modifié. **Mesuré** | La date de changement d'état, qu'un programme ne choisit pas. Root peut reculer l'horloge | `TestWatch_ADatePutBackIsSeen` ; `/etc/sudoers` sur la vraie machine |
 | **R1** | Nier avoir lu la télémétrie de quelqu'un | L'audit précède la réponse ; sans lui, rien n'est rendu | `TestWithoutTheAuditNothingIsDone`, et sur processus réels, audit arrêté |
 | **R2** | Faire passer une observation pour une preuve | Base séparée, `source: host-agent`, `said_by: agent` dans les alertes | `TestHTTP_HostTelemetryWritesHostEventsOnly` |
 | **I1** | Un mot de passe tapé à la place du nom. **Mesuré : il est dans le journal** | Un nom qui n'existe pas sur l'hôte ne part jamais | Vraie machine : le mot de passe est cherché dans ce que le centre a reçu ; `TestAgent_ItsPositionHoldsNothingOfWhatItRead` |
 | **I2** | Un secret en argument de `sudo`. **Mesuré** | Seul le chemin du programme part | Même recherche, et `TestReadSudo` |
 | **I3** | Lire sans droit qui s'est connecté où | Droit dédié, donné à aucun rôle d'office | `TestTheRightsAreApart`, et sur processus réels |
-| **I4** | Le centre demande à l'agent un fichier choisi | Aucun message ne le permet ; la liste est dans le programme | (c) |
-| **I5** | L'assistant privilégié sert à lire `/etc/shadow` | Pas de réseau, aucune entrée, seulement des empreintes de clés ; éteint par défaut | (c) |
+| **I4** | Le centre demande à l'agent un fichier choisi | Aucune réponse ne demande quoi que ce soit ; la liste est dans le programme | Par construction : l'agent ne lit d'une réponse que ce qui est gardé. Liste unique dans `watch.go` |
+| **I5** | L'assistant privilégié sert à lire `/etc/shadow` | Pas de réseau, aucune entrée, seulement des empreintes de clés publiques ; `/etc/shadow` hors de sa portée ; éteint par défaut | Vraie machine : un lien de `authorized_keys2` vers `/etc/shadow` ne rend rien ; l'unité n'a qu'une capacité, ni réseau, ni écriture. `FuzzFingerprint` |
 | **D1** | Saturer le port public | Connexions non reconnues bornées, en tout et par adresse ; délais courts | `TestThePublicPortIsBounded` |
 | **D2** | Un agent envoie sans fin | Lots et débit bornés, `429` | `TestPostgresStore` (budget épuisé puis rendu), `TestThePublicPortIsBounded` (`429`) |
 | **D3** | Une attaque par mots de passe remplit la base | Échecs groupés par minute, compte et adresse | `TestAgent_TenThousandFailuresAreAFewEvents` ; 30 001 échecs sur la vraie machine |

@@ -7811,7 +7811,7 @@ components:
 
     HostEventKind:
       type: string
-      enum: [ssh.login, ssh.login_failed, sudo.command, collection.started, collection.lost, collection.unparsed, collection.unverified]
+      enum: [ssh.login, ssh.login_failed, sudo.command, account.added, account.changed, account.removed, group.joined, group.left, ssh_key.added, ssh_key.removed, file.changed, watch.started, watch.stopped, collection.started, collection.lost, collection.unparsed, collection.unverified]
 
     HostLoginOrigin:
       type: string
@@ -7831,14 +7831,14 @@ components:
         host: { $ref: "#/components/schemas/MonitoredHostName" }
         receivedAt: { type: string, format: date-time, description: "L'heure d'OpenBastion" }
         kind: { $ref: "#/components/schemas/HostEventKind" }
-        at: { type: string, format: date-time, description: "L'heure de l'hôte, comme `until`" }
+        at: { type: string, format: date-time, description: "L'heure de l'hôte, comme `until`. file.changed : celle où son système dit que le fichier a changé" }
         until: { type: string, format: date-time, description: "Fin de la minute d'échecs, ou de la période perdue" }
         account: { type: string, description: "Absent après un échec : aucun compte de ce nom sur l'hôte, et ce qui a été tapé n'est pas envoyé" }
-        target: { type: string, description: "sudo : le compte dont les droits sont demandés" }
+        target: { type: string, description: "sudo : le compte dont les droits sont demandés ; group.* : le groupe" }
         method: { type: string, example: publickey }
         address: { type: string }
         port: { type: integer }
-        key: { type: string, description: "Empreinte de la clé présentée" }
+        key: { type: string, description: "Empreinte de la clé présentée, ou de celle qui ouvre le compte" }
         claimedSession: { type: string, description: "Le numéro de session que dit porter un certificat éphémère. Il n'est vrai que si `origin` vaut `session`" }
         origin: { $ref: "#/components/schemas/HostLoginOrigin" }
         claimRefused:
@@ -7851,6 +7851,20 @@ components:
         refused: { type: boolean }
         reason: { type: string, enum: [journal_erased, position_lost, centre_went_back, journal_rate_limit] }
         count: { type: integer }
+        uid: { type: integer, format: int64, description: "Comptes : leur numéro, le nouveau s'il a changé. 0 : ce compte a tous les droits" }
+        watch: { type: string, enum: [accounts, files, keys], description: "Ce que l'agent commence, ou cesse, de surveiller" }
+        file:
+          type: object
+          description: Ce que le système de l'hôte dit d'un fichier surveillé, jamais son contenu. Retiré, seuls `path` et `state`.
+          required: [path, state, size]
+          properties:
+            path: { type: string, example: /etc/ssh/sshd_config }
+            state: { type: string, enum: [created, changed, removed] }
+            owner: { type: string, description: "Son numéro, s'il n'a pas de nom" }
+            mode: { type: string, example: "0640" }
+            size: { type: integer, format: int64 }
+            modifiedAt: { type: string, format: date-time, description: "Date qu'un programme peut choisir. Celle du système est `at`" }
+            sha256: { type: string, description: "Absente si l'agent ne peut pas lire le fichier" }
 
     TargetDeclaration:
       type: object

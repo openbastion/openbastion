@@ -73,7 +73,7 @@ func (g *GatewayServer) handleHostEvents(w http.ResponseWriter, r *http.Request,
 	}
 	search, ok := hostEventsSearch(r.URL.RawQuery)
 	if !ok {
-		http.Error(w, "only from, to, host, kind, account, address, limit and cursor are accepted, each at most once", http.StatusBadRequest)
+		http.Error(w, "only from, to, host, kind, account, address, origin, limit and cursor are accepted, each at most once", http.StatusBadRequest)
 		return
 	}
 	search["actorRoles"], search["actorId"] = id.Roles, id.UserID

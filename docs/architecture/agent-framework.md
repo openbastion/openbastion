@@ -117,11 +117,13 @@ Un lien lointain avec pertes, des coupures et un répartiteur de charge sont mes
 
 ## Le Security Agent et Host Telemetry (ADR-0251)
 
-**Livré** : les incréments (a) et (b), sous Linux. **Mode d'emploi** : [`../administration/host-monitoring.md`](../administration/host-monitoring.md) · **Menaces** : [`../security/threat-model-security-agent.md`](../security/threat-model-security-agent.md)
+**Livré** : les incréments (a), (b) et (c), sous Linux. **Mode d'emploi** : [`../administration/host-monitoring.md`](../administration/host-monitoring.md) · **Menaces** : [`../security/threat-model-security-agent.md`](../security/threat-model-security-agent.md)
 
 ```mermaid
 flowchart LR
   J[journald] -->|journalctl| SA[openbastion-security-agent]
+  F[comptes, groupes, sshd_config, sudoers] -->|toutes les 10 s| SA
+  K[assistant des clés, éteint par défaut] -->|empreintes, chaque minute| SA
   SA -->|lots HTTPS, TLS 1.3| HT[Host Telemetry]
   GW[API Gateway] -->|hôtes et événements| HT
   HT --> DB[(sa base)]
@@ -139,5 +141,6 @@ Rien n'est partagé avec l'autre agent, sauf des bibliothèques. Aucun service d
 | Est-ce passé par OpenBastion ? | Le numéro qu'écrit `sshd` est celui du certificat éphémère : le Session Broker confirme l'hôte, le compte et l'heure. Sans numéro, seule l'adresse parle. Le reste est hors du bastion, et alerte |
 | Où est la file d'attente ? | C'est le journal du système. L'agent ne garde que sa place, avancée après l'accusé. Arrêté n'importe où, il ne perd ni ne répète rien |
 | Et si le journal a effacé la suite ? | La première entrée relue n'est pas celle attendue : `collection.lost` |
+| Comment un changement de compte ou de fichier est-il dit une fois ? | L'agent garde ce qu'il a vu, et ce que ce sera après le lot qu'il envoie. Au redémarrage, le numéro que tient le centre dit lequel des deux est vrai |
 | Comment le centre voit-il un clone ? | Les événements sont numérotés, et le dernier lot est connu par son empreinte |
 | Combien de temps ? | Une partition par jour de réception, retirée entière à son terme |

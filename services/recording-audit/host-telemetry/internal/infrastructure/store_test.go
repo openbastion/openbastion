@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ import (
 func TestMemoryStore(t *testing.T) {
 	exercise(t, NewMemoryStore())
 	exerciseOrigins(t, NewMemoryStore())
+	exerciseWatched(t, NewMemoryStore())
 }
 
 func openTest(t *testing.T) *PostgresStore {
@@ -39,6 +41,7 @@ func TestPostgresStore(t *testing.T) {
 	openTest(t) // the migrations apply once
 	exercise(t, openTest(t))
 	exerciseOrigins(t, openTest(t))
+	exerciseWatched(t, openTest(t))
 }
 
 func check(t *testing.T, what string, got, want error) {
@@ -441,5 +444,34 @@ func exerciseOrigins(t *testing.T, s domain.Store) {
 	}
 	if said := alerts(t, s, a); len(said) != 0 {
 		t.Fatalf("%q", said)
+	}
+}
+
+// What is watched beside the journal comes back as it came.
+func exerciseWatched(t *testing.T, s domain.Store) {
+	ctx, run, now := t.Context(), fmt.Sprint(time.Now().UnixNano()), time.Now().UTC().Truncate(time.Microsecond)
+	check(t, "prepare", s.Prepare(ctx, 30), nil)
+	h := declared(t, s, "w"+run)
+	sent := []hostevents.Event{
+		{Kind: hostevents.KindWatchStarted, At: now, Watch: hostevents.WatchAccounts},
+		{Kind: hostevents.KindAccountAdded, At: now, Account: "bob", UID: new(int64(0))},
+		{Kind: hostevents.KindGroupJoined, At: now, Account: "bob", Target: "sudo"},
+		{Kind: hostevents.KindFileChanged, At: now, File: &hostevents.File{Path: "/etc/sudoers", State: hostevents.FileChanged, Owner: "root", Mode: "0440", Size: 12, Modified: now.Add(-time.Hour)}},
+		{Kind: hostevents.KindFileChanged, At: now, File: &hostevents.File{Path: "/etc/sudoers", State: hostevents.FileRemoved}},
+	}
+	if taken, err := s.Take(ctx, h.ID, hostevents.Batch{First: 1, Events: sent}, "s", func(hostevents.Event) string { return "" }); err != nil || !taken.Kept {
+		t.Fatalf("%+v: %v", taken, err)
+	}
+	got, err := s.Search(ctx, domain.Filter{Host: h.Name, From: now.Add(-time.Minute), To: now.Add(time.Minute), Limit: 10})
+	check(t, "search", err, nil)
+	slices.Reverse(got)
+	for i, e := range got {
+		e.At, e.Until = e.At.UTC(), time.Time{}
+		if !reflect.DeepEqual(e.Event, sent[i]) {
+			t.Errorf("%+v became %+v", sent[i], e.Event)
+		}
+	}
+	if len(got) != len(sent) {
+		t.Errorf("%d events of %d", len(got), len(sent))
 	}
 }

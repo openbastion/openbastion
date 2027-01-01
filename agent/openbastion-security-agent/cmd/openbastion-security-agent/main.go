@@ -80,7 +80,13 @@ func newRootCommand() *cobra.Command {
 			return nil
 		}}
 	run.Flags().StringVar(&state, "state", internal.DefaultState, "Dossier où l'agent note où il en est du journal")
-	root.AddCommand(enroll, run, command.NewVersionCommand())
+
+	var out string
+	// Its unit gives it the right to read any file of this host: it takes nothing in, and has no network.
+	keys := &cobra.Command{Use: "authorized-keys", Short: "Écrit l'empreinte des clés SSH autorisées de chaque compte ; lancé par systemd, si l'installation l'a demandé", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error { return internal.WriteAuthorizedKeys(out) }}
+	keys.Flags().StringVar(&out, "out", internal.DefaultKeys, "Fichier à écrire, lu par l'agent")
+	root.AddCommand(enroll, run, keys, command.NewVersionCommand())
 	return root
 }
 

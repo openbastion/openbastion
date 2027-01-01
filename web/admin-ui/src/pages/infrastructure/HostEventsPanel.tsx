@@ -6,11 +6,13 @@ import { useSignedIn } from "../../shared/session";
 import { referenceAddressClass, referenceCellNoteClass, referenceIdentifierClass, referencePanelClass, referencePillClass, referenceTableClass, referenceTableToolbarClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
 import { toolbarDateClass } from "../sessions/sessions-classes";
 
-const kinds = ["ssh.login", "ssh.login_failed", "sudo.command", "collection.started", "collection.lost", "collection.unparsed", "collection.unverified"];
+const kinds = ["ssh.login", "ssh.login_failed", "sudo.command", "account.added", "account.changed", "account.removed", "group.joined", "group.left", "ssh_key.added", "ssh_key.removed", "file.changed", "watch.started", "watch.stopped", "collection.started", "collection.lost", "collection.unparsed", "collection.unverified"];
 const origins = ["outside", "bastion", "session", "pending"] as const;
 const originTones = { session: "success", bastion: "info", outside: "danger", pending: "warning" } as const;
 const claimRefusals = ["unknown_session", "not_open", "account_gone", "other_host", "other_account"];
 const lossReasons = ["journal_erased", "position_lost", "centre_went_back", "journal_rate_limit"];
+const watches = ["accounts", "files", "keys"];
+const fileStates = ["created", "changed", "removed"];
 // The label around it draws the frame.
 const filterSelectClass = "[border:0] [min-height:0] h-full bg-transparent";
 const pageSize = 50;
@@ -110,7 +112,13 @@ function EventRow({ event: e, date }: { event: HostEvent; date: (value: string) 
   const notes = [
     e.method,
     e.program,
-    e.target ? t("hostEvents.asTarget", { target: e.target }) : undefined,
+    e.target && e.kind === "sudo.command" ? t("hostEvents.asTarget", { target: e.target }) : undefined,
+    e.target && e.kind.startsWith("group.") ? t("hostEvents.group", { group: e.target }) : undefined,
+    e.uid === 0 ? t("hostEvents.allRights") : e.uid !== undefined ? t("hostEvents.uid", { uid: e.uid }) : undefined,
+    e.kind.startsWith("ssh_key.") ? e.key : undefined,
+    e.watch ? t(`hostEvents.watches.${watches.includes(e.watch) ? e.watch : "other"}`, { watch: e.watch }) : undefined,
+    e.file ? `${e.file.path} (${t(`hostEvents.fileStates.${fileStates.includes(e.file.state) ? e.file.state : "other"}`, { state: e.file.state })})` : undefined,
+    e.file?.owner ? t("hostEvents.fileOwner", { owner: e.file.owner, mode: e.file.mode }) : undefined,
     e.refused ? t("hostEvents.refused") : undefined,
     e.reason ? t(`hostEvents.reasons.${lossReasons.includes(e.reason) ? e.reason : "other"}`, { reason: e.reason }) : undefined,
     e.count ? t("hostEvents.times", { count: e.count }) : undefined,

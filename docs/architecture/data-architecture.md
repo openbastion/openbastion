@@ -723,12 +723,12 @@ Le Command Recorder n'a **pas de nouvelle table** : une requête et son issue so
 
 ### Hôtes surveillés (ADR-0251)
 
-`services/recording-audit/host-telemetry/migrations/001_hosts_and_events.sql` et `002_login_origin.sql`, dans la base de Host Telemetry. Ni secret, ni preuve ; **des données personnelles**, effacées à leur terme.
+`services/recording-audit/host-telemetry/migrations/001_hosts_and_events.sql`, `002_login_origin.sql` et `003_accounts_keys_files.sql`, dans la base de Host Telemetry. Ni secret, ni preuve ; **des données personnelles**, effacées à leur terme.
 
 | Table | Contenu |
 |---|---|
 | `monitored_hosts` | Nom, site, adresses, empreinte de la clé de l'agent, jeton haché et son échéance, révocation. Et où en est l'agent : dernier numéro, empreinte du dernier lot, dernier signe, ce qu'il peut encore envoyer |
-| `host_events` | Une ligne par événement. Partitionnée par jour de **réception**, `host_events_AAAAMMJJ`, l'heure de l'hôte étant celle de l'agent. Une partition passée son terme est retirée entière. Depuis 002, `origin` et `origin_reason` d'une connexion, et `asked_at`, quand le Session Broker a été interrogé |
+| `host_events` | Une ligne par événement. Partitionnée par jour de **réception**, `host_events_AAAAMMJJ`, l'heure de l'hôte étant celle de l'agent. Une partition passée son terme est retirée entière. Depuis 002, `origin` et `origin_reason` d'une connexion, et `asked_at`, quand le Session Broker a été interrogé. Depuis 003, `uid`, `watch`, et `file` : ce que le système dit d'un fichier, jamais son contenu |
 | `host_alerts` | Ce qui est à dire à l'audit, et quand cela l'a été ; `count` connexions hors du bastion en une alerte. L'audit ne répond pas : elles attendent ici |
 
 ### Politique de commande (ADR-0228)
