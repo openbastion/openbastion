@@ -43,12 +43,27 @@ func startShell(t testing.TB, shell string, policy *cmdpolicy.Policy, env ...str
 			t.Fatal(err)
 		}
 	}
+	// Nothing else of this machine is within reach of the keys. Random ones ran its sudo and its su, and a bash
+	// that read /etc/bash.bashrc: a Ctrl-Z stops what such a file runs, with a guard or without, and that bash
+	// then waits for it for good.
+	for name, options := range map[string]string{"sh": "", "bash": " --norc --noprofile", "cat": "", "sleep": "", "touch": "", "true": ""} {
+		program, err := exec.LookPath(name)
+		if err != nil {
+			t.Skipf("%s is not installed", name)
+		}
+		if err := os.WriteFile(filepath.Join(s.dir, name), []byte("#!/bin/sh\nexec "+program+options+" \"$@\"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(s.dir, "sudo"), []byte("#!/bin/sh\nexec \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	args := map[string][]string{"bash": {"--norc", "--noprofile", "-i"}, "zsh": {"-f", "-i", "-o", "ignoreeof"}, "dash": {"-i", "-I"}, "busybox": {"ash", "-i", "-o", "ignoreeof"}}[shell]
 	var slave *os.File
 	s.master, slave = openPTY(t)
 	cmd := exec.Command(path, args...)
 	cmd.Dir = s.dir
-	cmd.Env = []string{"PATH=" + s.dir + ":" + os.Getenv("PATH"), "TERM=xterm", "PS1=ready> ", "PS2=more> ", "HISTFILE=", "HOME=" + s.dir, "IGNOREEOF=1000", "LC_ALL=C.UTF-8"}
+	cmd.Env = []string{"PATH=" + s.dir, "TERM=xterm", "PS1=ready> ", "PS2=more> ", "HISTFILE=", "HOME=" + s.dir, "IGNOREEOF=1000", "LC_ALL=C.UTF-8"}
 	cmd.Env = append(cmd.Env, env...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
