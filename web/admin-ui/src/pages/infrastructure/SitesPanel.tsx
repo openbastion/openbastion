@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { Alert, AppConfirmDialog, Badge, Checkbox, FormField, Input, Label, Textarea, cn, dataTableClass, emptyStateClass, hintClass, surfaceClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
 import { ApiError, RemoteAgent, RemoteAgentEnrollment, RemoteSite } from "../../shared/api";
 import { Notice } from "../../shared/Notice";
@@ -11,7 +11,7 @@ import { Modal } from "../../shared/ui/Modal";
 import { ReferenceCard } from "../../shared/ui/ReferenceCard";
 import { referenceCardInsetHeadAndFootClass, referenceCellNoteClass, referenceIdentifierClass, referencePanelClass, referencePillClass, referenceTableClass, referenceTableToolbarClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
 
-const namePattern = "[a-z0-9]([a-z0-9\\-]{0,61}[a-z0-9])?";
+export const namePattern = "[a-z0-9]([a-z0-9\\-]{0,61}[a-z0-9])?";
 const agentTones = { connected: "success", disconnected: "danger", pending: "warning", revoked: "neutral" } as const;
 
 const agentPath = (a: RemoteAgent, action: "enrollment" | "revocation") => `/sites/${encodeURIComponent(a.site)}/agents/${encodeURIComponent(a.name)}/${action}`;
@@ -155,7 +155,12 @@ export function SitesPanel() {
       ) : null}
       {enrollment ? (
         <Modal open onOpenChange={(open) => { if (!open) { setEnrollment(undefined); read(); } }} title={t("sites.enroll.title", { agent: `${enrollment.agent.site}/${enrollment.agent.name}` })} description={t("sites.enroll.description", { time: new Date(enrollment.enrollment.expiresAt).toLocaleTimeString(i18n.language) })}>
-          <EnrollmentText enrollment={enrollment} />
+          <EnrollmentText enrollment={enrollment.enrollment}>
+            <li>{t("sites.enroll.install")}</li>
+            <li>{t("sites.enroll.run")} <code>openbastion-agent enroll</code></li>
+            <li>{t("sites.enroll.paste")}</li>
+            <li>{t("sites.enroll.allow")} <code>allowed-targets</code></li>
+          </EnrollmentText>
         </Modal>
       ) : null}
       {revoking ? (
@@ -237,7 +242,7 @@ function DeclareAgent({ site, onDone }: { site: string; onDone: (given: RemoteAg
 }
 
 // One request at a time: declaring twice would make two agents, or show the token of neither.
-function useSending(send: () => Promise<void>) {
+export function useSending(send: () => Promise<void>) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<unknown>();
   async function submit(e: FormEvent) {
@@ -262,10 +267,11 @@ export function pasted(value: RemoteAgentEnrollment["enrollment"]): string {
 }
 
 // What the administrator gives to the agent, shown this once: it holds a token good for one enrolment.
-function EnrollmentText({ enrollment }: { enrollment: RemoteAgentEnrollment }) {
+// children are the steps, one li each.
+export function EnrollmentText({ enrollment, children }: { enrollment: RemoteAgentEnrollment["enrollment"]; children: ReactNode }) {
   const { t } = useAppTranslation();
   const [copied, setCopied] = useState<boolean>();
-  const text = pasted(enrollment.enrollment);
+  const text = pasted(enrollment);
 
   async function copy() {
     try {
@@ -279,10 +285,7 @@ function EnrollmentText({ enrollment }: { enrollment: RemoteAgentEnrollment }) {
   return (
     <>
       <ol className="grid gap-2 [padding-inline-start:1.25rem]">
-        <li>{t("sites.enroll.install")}</li>
-        <li>{t("sites.enroll.run")} <code>openbastion-agent enroll</code></li>
-        <li>{t("sites.enroll.paste")}</li>
-        <li>{t("sites.enroll.allow")} <code>allowed-targets</code></li>
+        {children}
       </ol>
       <FormField id="enrollment" label={t("sites.enroll.text")}>
         <Textarea value={text} readOnly rows={6} spellCheck={false} onFocus={(e) => e.target.select()} />

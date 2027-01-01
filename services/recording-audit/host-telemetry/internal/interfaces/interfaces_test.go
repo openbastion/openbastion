@@ -36,6 +36,13 @@ func (roles) CheckAccess(_ context.Context, actorRoles []string, _, _ string) (b
 	return len(actorRoles) == 1 && actorRoles[0] == "hosts", "no policy", nil
 }
 
+// nobody is a Broker that recognises no session.
+type nobody struct{}
+
+func (nobody) Recognise(context.Context, domain.Claim) (bool, string, error) {
+	return false, "unknown_session", nil
+}
+
 type bench struct {
 	agents   *AgentServer
 	internal http.Handler
@@ -57,7 +64,7 @@ func newBench(t *testing.T) *bench {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service := application.NewService(infrastructure.NewMemoryStore(), roles{}, silentAudit{}, 30)
+	service := application.NewService(infrastructure.NewMemoryStore(), roles{}, silentAudit{}, nobody{}, application.Bastion{}, 30)
 	b := &bench{agents: &AgentServer{Credentials: credentials, Service: service}, pool: x509.NewCertPool(),
 		internal: NewHTTPServer(service, Joining{Server: "hosts.example:8444", TrustDomain: "openbastion.test", Authority: func() (string, error) { return string(ca.CertPEM()), nil }}).Routes()}
 	b.pool.AppendCertsFromPEM(ca.CertPEM())
@@ -144,7 +151,7 @@ func TestAnAgentSpeaksOfItsHostAndIsRead(t *testing.T) {
 	b := newBench(t)
 	web, db := b.client(t, agentlink.Telemetry.Link, b.enrolled(t, "web")), b.client(t, agentlink.Telemetry.Link, b.enrolled(t, "db"))
 	at := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
-	event := `{"kind":"ssh.login","at":"` + at + `","account":"alice","method":"publickey","address":"192.0.2.7","port":4022,"session":"sess_x"}`
+	event := `{"kind":"ssh.login","at":"` + at + `","account":"alice","method":"publickey","address":"192.0.2.7","port":4022,"session":"session_0123456789abcdef"}`
 	if status, text := post(t, web, hostevents.BatchPath, []byte(`{"first":0}`)); status != 409 || text != "{\"last\":0}\n" {
 		t.Fatalf("%d %s", status, text)
 	}
@@ -164,7 +171,7 @@ func TestAnAgentSpeaksOfItsHostAndIsRead(t *testing.T) {
 	var page struct {
 		Items []map[string]any `json:"items"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || len(page.Items) != 1 || page.Items[0]["host"] != "web" || page.Items[0]["claimedSession"] != "sess_x" || page.Items[0]["at"] != at {
+	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || len(page.Items) != 1 || page.Items[0]["host"] != "web" || page.Items[0]["claimedSession"] != "session_0123456789abcdef" || page.Items[0]["origin"] != "pending" || page.Items[0]["at"] != at {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	w = b.call(t, "GET", "/host-telemetry/v1/hosts?actorRoles=hosts", nil)

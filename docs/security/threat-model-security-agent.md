@@ -1,6 +1,6 @@
 # Modèle de menace du Security Agent
 
-**Portée** : la conception d'[ADR-0251](../adr/0251-le-security-agent-dit-qui-entre-sur-un-hote-sans-passer-par-le-bastion.md), revue le 1ᵉʳ janvier 2027 sur sa conception, puis le même jour **sur le code de l'incrément (a)**. Chaque incrément suivant fera de même. L'agent des sites isolés a le sien : [`threat-model-agents.md`](threat-model-agents.md).
+**Portée** : la conception d'[ADR-0251](../adr/0251-le-security-agent-dit-qui-entre-sur-un-hote-sans-passer-par-le-bastion.md), revue le 1ᵉʳ janvier 2027 sur sa conception, puis le même jour **sur le code des incréments (a) et (b)**. Chaque incrément suivant fera de même. L'agent des sites isolés a le sien : [`threat-model-agents.md`](threat-model-agents.md).
 
 ## Ce qui est protégé
 
@@ -24,12 +24,13 @@ Les données personnelles et les secrets qui traînent dans le journal d'un hôt
 | F2 | Agent | Port public de Host Telemetry | TLS 1.3, clé enregistrée ou jeton, tailles et débit bornés |
 | F3 | Host Telemetry | Agent | Identité `host-telemetry` ; la réponse est un accusé, aucun ordre n'existe |
 | F4 | Host Telemetry | Audit Service | Identité mTLS ; seuls les noms `host.*` |
+| F7 | Host Telemetry | Session Broker | Identité mTLS, une seule route ; elle répond oui, ou pourquoi non, et ne change rien |
 | F5 | Gateway | Host Telemetry | mTLS et règle par route ; Authorization décide, l'audit précède |
 | F6 | Assistant privilégié | Agent | Un tube local ; des empreintes de clés publiques, rien d'autre |
 
 ## Menaces
 
-La dernière colonne nomme l'essai. **(b)**, **(c)** ou **(d)** : il reste à écrire, et cet incrément le doit. « Vraie machine » : `TestRealHost`, sur de vrais systemd, `sshd` et `sudo` (`make test-security-agent`, et en CI). **Mesuré** : l'attaque a été jouée sur de vrais programmes le 1ᵉʳ janvier 2027.
+La dernière colonne nomme l'essai. **(c)** ou **(d)** : il reste à écrire, et cet incrément le doit. « Vraie machine » : `TestRealHost`, sur de vrais systemd, `sshd` et `sudo` (`make test-security-agent`, et en CI). **Mesuré** : l'attaque a été jouée sur de vrais programmes le 1ᵉʳ janvier 2027.
 
 | ID | Attaque | Protection | Essai |
 |---|---|---|---|
@@ -38,7 +39,9 @@ La dernière colonne nomme l'essai. **(b)**, **(c)** ou **(d)** : il reste à é
 | **S3** | Se faire passer pour Host Telemetry | L'agent exige cette identité ; un autre service de l'installation est refusé | `TestPorts_AnAgentOfOneKindOpensNothingAtTheOther` : Agent Control, sous le protocole de Host Telemetry, est refusé |
 | **S4** | Un hôte parle d'un autre | L'hôte vient de la clé ; un hôte nommé dans le corps est refusé | `TestDecode_IsStrictAndBounded` (un hôte nommé refuse le lot) ; sur processus réels |
 | **T1** | `logger -t sshd` annonce une connexion. **Mesuré : accepté par le journal** | Le programme et le compte de l'émetteur | Vraie machine : vrai `logger`, vrai journald |
-| **T2** | Un utilisateur lance son propre `sshd`. **Mesuré : bon programme, bon format, numéro de session inventé** | `sshd` n'est cru que sous le compte 0 ; le Broker confirme le numéro | Vraie machine : vrai `sshd` d'un utilisateur, avec un numéro inventé. **(b)** numéro inconnu, d'un autre hôte, d'une session finie |
+| **T2** | Un utilisateur lance son propre `sshd`. **Mesuré : bon programme, bon format, numéro de session inventé** | `sshd` n'est cru que sous le compte 0 ; le Broker confirme le numéro | Vraie machine : vrai `sshd` d'un utilisateur, avec un numéro inventé. Numéro inconnu, d'un autre hôte, d'un autre compte, d'une session finie ou refusée : `TestRecogniseLogin`, et sur processus réels avec de vraies sessions |
+| **T7** | Une connexion directe se donne l'adresse, ou le numéro, d'OpenBastion | Un numéro est jugé seul : faux, l'adresse ne le sauve pas. Un réseau d'OpenBastion trop large arrête le service. Une machine qui partage l'adresse reste crue (ci-dessous) | `TestWhereALoginCameFrom`, `TestParseBastion` |
+| **T8** | Couper le Session Broker pour qu'une connexion ne soit jamais jugée | Elle reste « en attente », visible, et se juge à son retour ; les autres alertes n'attendent pas | Broker suspendu puis repris, sur processus réels |
 | **T3** | Le nom tapé contient `from 10.0.0.1 port 22`. **Mesuré** | La ligne est lue depuis la fin ; une ligne ambiguë est comptée, pas devinée | `TestReadSSH`, fuzz de chaque lecture, et vraie machine |
 | **T4** | Forger une ligne par un caractère de contrôle | Champs bornés, caractères de contrôle refusés | `TestEvent_WhatIsNotOneIsRefusedWithoutBeingRepeated` |
 | **T5** | Rejouer un vieux lot, ou cloner la machine | Numéros qui se suivent ; même numéro et autre contenu signalés | `TestPostgresStore`, `TestAgent_ACentreThatDisagrees`, et sur processus réels |
@@ -55,7 +58,8 @@ La dernière colonne nomme l'essai. **(b)**, **(c)** ou **(d)** : il reste à é
 | **D3** | Une attaque par mots de passe remplit la base | Échecs groupés par minute, compte et adresse | `TestAgent_TenThousandFailuresAreAFewEvents` ; 30 001 échecs sur la vraie machine |
 | **D4** | Remplir le journal pour effacer une connexion. **Mesuré : 128 Mio en 4,3 s, et la reprise ne dit rien** | La première entrée relue est comparée au repère ; `collection.lost` | Vraie machine : entrées effacées pendant un arrêt ; `TestAgent_AnErasedJournalIsSaid` |
 | **D5** | Couper l'agent, ou son réseau | `host.agent_silent` après 5 minutes ; les sessions continuent | `TestPostgresStore` et sur processus réels ; pour les sessions, voir E3 |
-| **D6** | Noyer l'équipe sous de fausses alertes | Une alerte par hôte toutes les 10 minutes, avec le nombre | (b) |
+| **D6** | Noyer l'équipe sous de fausses alertes | Une alerte par hôte toutes les 10 minutes, avec le nombre ; ce qu'un hôte fait demander au Broker est borné | `TestPostgresStore` (première aussitôt, suite groupée et comptée) |
+| **I6** | Host Telemetry compromis interroge le Broker sur des sessions | La réponse ne rend rien de la session ; un numéro a 64 bits tirés au hasard | `TestRecogniseLogin_RefusesWhatIsNotALogin`, `TestCallerRules` du Broker |
 | **E1** | Une faille de lecture dans l'agent donne l'hôte | Compte sans capacité, système de fichiers en lecture seule, aucun port, rien d'exécuté que `journalctl` | Vraie machine : l'unité installée tourne sans capacité, lit le journal et rien de plus. **(d)** le paquet |
 | **E2** | La clé de l'agent ouvre une route interne | Elle n'est pas de l'autorité interne | Sur processus réels : la clé de l'agent est refusée au port interne |
 | **E3** | Host Telemetry tombe et bloque le PAM | Aucun service du chemin d'une session ne l'appelle | `TestCallerRules_TheGatewayAlone` : aucun proxy, ni le Broker, ni le Vault ne peut l'appeler. Tous les essais de session de la suite tournent sans lui |

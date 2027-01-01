@@ -54,8 +54,8 @@ func TestHosts_AreForwardedUnderTheVerifiedIdentity(t *testing.T) {
 		{"POST", "/hosts/web/enrollment", `{"actorId":"x"}`, "/hosts/web/enrollment", nil},
 		{"POST", "/hosts/web/revocation", "", "/hosts/web/revocation", nil},
 		{"GET", "/host-events", "", "/events/search", nil},
-		{"GET", "/host-events?host=web&kind=ssh.login&account=alice&address=2001:db8::1&limit=10&cursor=1.2&from=2027-01-01T00:00:00Z&to=2027-01-01T02:00:00%2B01:00", "", "/events/search",
-			map[string]any{"host": "web", "kind": "ssh.login", "account": "alice", "address": "2001:db8::1", "limit": 10.0, "cursor": "1.2", "from": "2027-01-01T00:00:00Z", "to": "2027-01-01T02:00:00+01:00"}},
+		{"GET", "/host-events?host=web&kind=ssh.login&account=alice&address=2001:db8::1&origin=outside&limit=10&cursor=1.2&from=2027-01-01T00:00:00Z&to=2027-01-01T02:00:00%2B01:00", "", "/events/search",
+			map[string]any{"host": "web", "kind": "ssh.login", "account": "alice", "address": "2001:db8::1", "origin": "outside", "limit": 10.0, "cursor": "1.2", "from": "2027-01-01T00:00:00Z", "to": "2027-01-01T02:00:00+01:00"}},
 	} {
 		rec := call(tc.method, tc.path, tc.sent, token)
 		want := map[string]any{}

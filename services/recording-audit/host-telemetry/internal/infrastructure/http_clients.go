@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -59,6 +60,36 @@ func (c *AuditHTTPClient) Emit(ctx context.Context, e domain.Event) error {
 		return fmt.Errorf("emit-event: %w", err)
 	}
 	return nil
+}
+
+// BrokerHTTPClient implements application.Broker.
+type BrokerHTTPClient struct {
+	BaseURL string
+	Client  *http.Client
+}
+
+type recogniseLoginRequest struct {
+	SessionID string    `json:"session_id"`
+	Site      string    `json:"site"`
+	Addresses []string  `json:"addresses"`
+	Account   string    `json:"account"`
+	At        time.Time `json:"at"`
+}
+
+type recogniseLoginResponse struct {
+	Recognised *bool  `json:"recognised"`
+	Reason     string `json:"reason"`
+}
+
+func (c *BrokerHTTPClient) Recognise(ctx context.Context, l domain.Claim) (bool, string, error) {
+	var out recogniseLoginResponse
+	if err := post(ctx, c.Client, c.BaseURL+"/internal/v1/recognise-login", recogniseLoginRequest{SessionID: l.Session, Site: l.Site, Addresses: l.Addresses, Account: l.Account, At: l.At}, &out); err != nil {
+		return false, "", fmt.Errorf("recognise-login: %w", err)
+	}
+	if out.Recognised == nil || *out.Recognised != (out.Reason == "") {
+		return false, "", errors.New("recognise-login: not an answer")
+	}
+	return *out.Recognised, out.Reason, nil
 }
 
 func post(ctx context.Context, client *http.Client, url string, in, out any) error {

@@ -227,6 +227,21 @@ message ReportShadowEndedResponse {
   uint32 overrun_seconds = 3; // non nul si le proxy a dépassé le créneau réservé
 }
 
+// RecogniseLogin : une connexion vue par un Security Agent est-elle la session que son certificat nomme (ADR-0251 (b)) ?
+// Host Telemetry uniquement, en HTTP/JSON sous mTLS (ADR-0050). La réponse ne dit rien de la session.
+message RecogniseLoginRequest {
+  string session_id = 1;
+  string site = 2;                  // de l'hôte, vide s'il est joint directement
+  repeated string addresses = 3;    // de l'hôte, sans port, telles que ses comptes les nomment
+  string account = 4;               // sous lequel la connexion a été ouverte
+  google.protobuf.Timestamp at = 5; // à l'horloge de l'hôte
+}
+
+message RecogniseLoginResponse {
+  bool recognised = 1;
+  string reason = 2; // sinon : unknown_session, not_open, account_gone, other_host, other_account
+}
+
 // CommandReviews : revue d'une ligne de commande (ADR-0228 (c)). SSH Proxy et Kubernetes Proxy uniquement, en HTTP/JSON
 // sous mTLS (ADR-0050). Aucun message ne porte la ligne, ni rien à exécuter.
 service CommandReviews {

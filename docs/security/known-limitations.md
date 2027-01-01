@@ -109,7 +109,11 @@
 ### Hôtes surveillés (ADR-0251)
 
 - **Qui est root sur l'hôte peut mentir, ou se taire.** L'arrêt se voit en 5 minutes, le mensonge jamais. Ces événements ne prouvent rien et ne sont pas dans la chaîne d'audit.
-- **Le numéro de session d'un certificat n'est pas vérifié** : `claimedSession` est ce que dit le certificat. Le rapprochement, et l'alerte d'une connexion hors du bastion, sont l'incrément (b).
+- **Sans certificat éphémère, une connexion n'est rattachée que par son adresse.** Une machine qui partage celle d'OpenBastion passe pour lui, sans alerte. Et l'adresse doit être renseignée (`HOST_TELEMETRY_BASTION_ADDRESSES`), sinon toute session à mot de passe alerte à tort.
+- **Une connexion hors du bastion est vue, pas empêchée.** Son alerte tient en une par hôte et par 10 minutes : elle décrit la première, et compte les autres.
+- **« Session » dit que la session existe, était ouverte et visait cet hôte et ce compte**, pas que la connexion est la sienne : qui volerait un certificat éphémère pendant sa courte validité passerait pour elle.
+- L'horloge d'un hôte décalée de plus de 2 minutes fait dire « pas ouverte » d'une vraie session.
+- Une connexion classée ne l'est plus jamais autrement, même si les adresses d'OpenBastion sont corrigées ensuite.
 - **Un utilisateur peut mentir sur lui-même**, là où le système lui laisse créer un espace de noms : il peut annoncer un `sudo` qu'il n'a pas fait. Jamais au nom d'un autre compte de l'hôte.
 - **Un refus de `sudo` peut n'être que compté.** `sudo` se termine aussitôt qu'il a refusé. Sur une machine au repos, 60 refus sur 60 ont été reconnus ; sous une forte charge, 58 sur 60 : les deux autres sont dans `collection.unverified`, sans nom.
 - `sudo -n` qui demanderait un mot de passe n'écrit rien dans le journal : l'agent ne peut pas le voir. Ni `su`, ni `doas`, ni un programme setuid ne sont lus.
@@ -118,7 +122,7 @@
 - Une connexion par un autre serveur SSH que celui du système (Dropbear, un `sshd` ailleurs que dans les dossiers habituels) n'est pas crue.
 - Le groupe `systemd-journal` donne à l'agent tout le journal de l'hôte. Il n'en envoie que ce que le [guide](../administration/host-monitoring.md#4-lire) liste.
 - Un journal trop petit, ou rempli exprès, perd des entrées avant qu'elles soient lues. La perte est dite, son contenu est perdu.
-- Ni chart, ni Docker Compose, ni paquet, ni écran ; Linux avec systemd seulement.
+- Ni chart, ni Docker Compose, ni paquet ; Linux avec systemd seulement.
 - **Non éprouvé** : Debian, Red Hat et leurs dérivés, OpenSSH 9.8 et suivants (`sshd-session`, lu d'après sa documentation), des centaines d'hôtes, un annuaire (`sssd`) à la place des comptes locaux.
 
 ### Sites isolés (ADR-0250)

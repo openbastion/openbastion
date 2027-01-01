@@ -867,6 +867,14 @@ Deux interfaces, aucune en gRPC. Le contrat est `proto/agent/v1/host_events.prot
 
 **Gateway → Host Telemetry.** Appelable par `api-gateway` seule, qui ajoute `actorId` et `actorRoles` depuis le jeton : `GET` et `POST /host-telemetry/v1/hosts`, `POST /host-telemetry/v1/hosts/{host}/enrollment` et `/revocation`, mêmes réponses que l'API publique ; `POST /host-telemetry/v1/events/search`, dont le corps porte les filtres de `GET /host-events`. Host Telemetry demande chaque droit à Authorization.
 
+**Host Telemetry → Session Broker.** `POST /internal/v1/recognise-login`, appelable par `host-telemetry` seul, et seule route du Broker qui lui réponde. Messages `RecogniseLoginRequest` et `RecogniseLoginResponse` de `proto/access/v1/session_orchestration.proto`.
+
+| Corps | Réponse |
+|---|---|
+| `{session_id, site, addresses, account, at}` : ce que dit le certificat, l'hôte d'après son registre, le compte et l'heure d'après l'agent | `200 {recognised, reason}` ; `400` champ manquant ou inconnu ; `503` le Vault ou la base ne répond pas : l'appelant redemandera |
+
+`reason` vaut `unknown_session` (ou ligne altérée, ou pas du SSH), `not_open` (à 2 minutes près), `account_gone`, `other_host` ou `other_account`. Rien d'autre n'est rendu de la session, et rien n'est changé.
+
 ## 14. Authentication ↔ Session Broker — `MFAActionStepUp` (ADR-0097)
 
 Contrat Protobuf source : `proto/authentication/v1/action_step_up.proto`. Transport : HTTP/JSON sous mTLS (ADR-0050), avec les champs JSON `snake_case` de ces messages. Ces routes sont internes : aucune route Gateway/public ne les relaie.

@@ -1,6 +1,6 @@
 # ADR-0251 — Le Security Agent dit qui entre sur un hôte sans passer par le bastion, en lecture seule
 
-**Statut** `Accepté` · 1ᵉʳ janvier 2027 · accepté par le propriétaire du projet le même jour (« Accepter ADR-0251 »), avec les trois choix recommandés en fin de document. Mise en œuvre : incrément (a) livré, voir l'additif. La revue des menaces l'accompagne : [`../security/threat-model-security-agent.md`](../security/threat-model-security-agent.md).
+**Statut** `Accepté` · 1ᵉʳ janvier 2027 · accepté par le propriétaire du projet le même jour (« Accepter ADR-0251 »), avec les trois choix recommandés en fin de document. Mise en œuvre : incréments (a) et (b) livrés, voir les additifs. La revue des menaces l'accompagne : [`../security/threat-model-security-agent.md`](../security/threat-model-security-agent.md).
 
 **Contexte** — OpenBastion enregistre ce qui passe par ses proxys. Il ne voit pas une connexion directe à la cible, un `sudo`, un compte ajouté à la main. Or c'est par là qu'on contourne un bastion.
 
@@ -150,3 +150,12 @@ Le Security Agent est accepté depuis le 1ᵉʳ janvier 2027 (ADR-0102, ADR-0106
 Les attaques T1, T2, T3, I1 et I2 sont rejouées par cet essai, à chaque changement, sur Ubuntu 22.04 et 24.04, `amd64` et `arm64` (`.github/workflows/agent.yml`).
 
 **Reste non mesuré** : Debian, Red Hat et leurs dérivés ; OpenSSH 9.8 et suivants ; le débit de réception et le volume réel, en (d).
+
+**Additif du 1ᵉʳ janvier 2027 — incrément (b) livré**
+
+- **Défaut de (a), corrigé.** L'agent attendait un numéro de la forme `sess_…`, celle de la sonde. Un vrai numéro est `session_` suivi de 16 chiffres hexadécimaux. Il n'aurait donc reconnu aucun certificat d'OpenBastion. Trouvé en reliant une vraie session, sur processus réels.
+- **Point 18, précisé.** Le Session Broker compare le site, l'adresse, **le compte** et l'heure, à 2 minutes près pour l'écart des horloges. Un numéro qu'il ne reconnaît pas reste hors du bastion, même venu d'une adresse d'OpenBastion. Un quatrième état existe, **en attente** : le Broker n'a pas encore répondu. Il se voit, et se règle seul.
+- **Les adresses d'OpenBastion se donnent par site** (`HOST_TELEMETRY_BASTION_ADDRESSES`) : une même adresse privée est une autre machine dans un autre site. Un réseau plus large que `/8` est refusé.
+- **Point 19** : la première connexion alerte aussitôt ; les suivantes sont comptées, et dites 10 minutes plus tard en une fois.
+- **Un appel de plus entre services** : Host Telemetry vers le Session Broker, une seule route, en lecture. L'inverse n'existe pas : Host Telemetry arrêté, les sessions continuent.
+- **Écrans** : « Hôtes surveillés » et « Activité des hôtes ». Le second ne se relit pas seul, parce que chaque lecture est auditée.

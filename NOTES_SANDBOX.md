@@ -9144,3 +9144,13 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : un jeton par hôte, préfixé `obh_` ; 20 000 événements d'avance par hôte, puis 10 par seconde ; une alerte de perte par heure au plus ; une lecture couvre 366 jours au plus.
 - **Limites** : `docs/security/known-limitations.md`, « Hôtes surveillés ». Ni écran, ni chart, ni Compose, ni paquet ; l'essai réel n'a tourné ici que sur Ubuntu 24.04.
 - **Reste** : (b) lien avec les sessions, alerte hors du bastion, écrans ; (c) comptes, fichiers, clés autorisées ; (d) installation ; (e) Windows.
+
+## 1ᵉʳ janvier 2027 — Une connexion qui n'est pas passée par OpenBastion se dit, et alerte (ADR-0251 b)
+
+- **Livré** : chaque connexion SSH réussie est rattachée à sa session, à OpenBastion par l'adresse, ou dite hors du bastion ; l'alerte `host.login_outside_bastion` ; les écrans « Hôtes surveillés » et « Activité des hôtes ».
+- **Défaut de (a) trouvé** : l'agent ne reconnaissait pas la forme d'un vrai numéro de session (`session_…`). Les essais de (a) employaient celle de la sonde. Corrigé ; les agents installés sont à mettre à jour.
+- **Sur processus réels** : `TestPostgresFlow_ALoginOnAHostIsRelatedToItsSession`, avec de vraies sessions, un numéro volé à un autre hôte, et le Session Broker suspendu puis repris.
+- **Contre-épreuves** : 11 protections retirées dans le Session Broker, 18 dans Host Telemetry, 13 dans les écrans ; toutes vues.
+- **Choix renversables** : 2 minutes d'écart d'horloge ; une alerte par hôte et par 10 minutes ; 20 questions au Broker par hôte et par tour ; aucune relecture automatique à l'écran.
+- **Limites** : `docs/security/known-limitations.md`, « Hôtes surveillés ».
+- **Reste** : (c) comptes, groupes, fichiers, clés autorisées ; (d) installation ; (e) Windows ; macOS.

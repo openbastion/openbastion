@@ -184,6 +184,59 @@ export interface RemoteAgentEnrollment {
   enrollment: { server: string; trustDomain: string; authority: string; token: string; expiresAt: string };
 }
 
+// A host whose Security Agent says who enters it (ADR-0251).
+export interface MonitoredHost {
+  id: string;
+  name: string;
+  site: string;
+  addresses: string[];
+  status: "pending" | "reporting" | "silent" | "revoked";
+  keySha256?: string;
+  createdBy: string;
+  createdAt: string;
+  enrolledAt?: string;
+  revokedBy?: string;
+  revokedAt?: string;
+  lastSeenAt?: string;
+  // What the agent says of itself.
+  agentVersion?: string;
+  agentArch?: string;
+  behindSeconds: number;
+}
+
+export interface MonitoredHostEnrollment {
+  host: MonitoredHost;
+  enrollment: RemoteAgentEnrollment["enrollment"];
+}
+
+// What a Security Agent saw: its word, which proves nothing. origin is OpenBastion's.
+export interface HostEvent {
+  id: number;
+  host: string;
+  receivedAt: string;
+  kind: string;
+  at: string;
+  until?: string;
+  account?: string;
+  target?: string;
+  method?: string;
+  address?: string;
+  port?: number;
+  key?: string;
+  origin?: "session" | "bastion" | "outside" | "pending";
+  claimedSession?: string;
+  claimRefused?: string;
+  program?: string;
+  refused?: boolean;
+  reason?: string;
+  count?: number;
+}
+
+export interface HostEventPage {
+  items: HostEvent[];
+  nextCursor: string;
+}
+
 export interface Account {
   id: string;
   name: string;
