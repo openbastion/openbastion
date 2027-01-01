@@ -77,7 +77,7 @@ Changer `subject_attribute` change le compte de chacun : faites-le avant les pre
 
 Affectez les groupes à l'application, puis poussez-les dans *Push Groups*. Okta les annonce par leur nom : écrivez **le nom exact** dans la table des rôles. Renommer un groupe chez Okta retire alors les rôles qu'il valait.
 
-Okta ne supprime pas une personne : il l'annonce inactive, ce qui suffit.
+Okta ne supprime pas une personne : il l'annonce inactive, ce qui suffit. **Il n'annonce pas une personne seulement suspendue** (*suspended*) : désactivez-la, retirez-la de l'application, ou coupez-la ici avec `openbastion-cli user disable`.
 
 ## Vérifier
 
@@ -103,4 +103,5 @@ Les pages de Microsoft et d'Okta n'étaient pas lisibles depuis l'environnement 
 - [Microsoft : créer un point SCIM pour Entra ID](https://learn.microsoft.com/en-us/entra/identity/app-provisioning/use-scim-to-provision-users-and-groups) et [écarts connus à la norme](https://learn.microsoft.com/en-us/entra/identity/app-provisioning/application-provisioning-config-problem-scim-compatibility)
 - [Google Cloud : SCIM depuis Entra ID](https://docs.cloud.google.com/iam/docs/configure-scim-ms-entra)
 - [Optimizely : SCIM dans Entra ID](https://support.optimizely.com/hc/en-us/articles/24790806016269-Create-a-SCIM-provisioning-app-in-Microsoft-Entra-ID) et [dans Okta](https://support.optimizely.com/hc/en-us/articles/24494074021261-Create-a-SCIM-provisioning-app-in-Okta)
+- [Okta : une personne suspendue n'est pas annoncée](https://support.okta.com/help/s/article/differentiate-scim-update-methods-for-okta-app-integration-wizard-and-okta-integration-network-applications)
 - [Scalekit : SCIM avec Okta](https://www.scalekit.com/blog/scim-implementation-using-okta)
