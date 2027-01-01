@@ -191,6 +191,24 @@ To know who enters your servers without OpenBastion: a Security Agent installed 
 
 Keep the second `-f` in every later command, `down` included. Open that port to your hosts only, and let nothing terminate its TLS. Then give the rights, declare each host and install its agent: [`docs/administration/host-monitoring.md`](../../docs/administration/host-monitoring.md).
 
+## Identity providers
+
+To let people sign in with your company's OIDC, LDAP/AD or SAML provider, and to hear of departures over SCIM. The fields are in [`docs/administration/identity-providers.md`](../../docs/administration/identity-providers.md); a first trial with Entra ID or Okta, step by step, in [`identity-provider-trial.md`](../../docs/administration/identity-provider-trial.md).
+
+1. In one directory of this host, outside the repository, put `providers.json` and every file it names: certificates, role maps, secrets. In `providers.json`, write their paths as the container sees them: `/etc/openbastion/identity/<name>`.
+2. Only their owner may write them (`chmod 644`). A secret must also be readable by the container's user alone: `chown 65532 <file> && chmod 400 <file>`.
+3. Say where the directory is in `.env`, as an absolute path, and start with the file:
+
+   ```sh
+   IDENTITY_PROVIDERS_DIR=/etc/openbastion/identity
+   ```
+
+   ```sh
+   docker compose -f deploy/docker-compose/docker-compose.yml -f deploy/docker-compose/docker-compose.identity-providers.yml up -d --build --wait
+   ```
+
+Keep the second `-f` in every later command: **without it, the providers are gone at the next `up`**. After a change in the directory, `restart authentication`; an entry it refuses stops it, and its log names the entry.
+
 ## Internal addresses
 
 The internal services open no port. Each listens on `/run/openbastion/<service>/internal.sock` (the Video Recorder's gRPC on `grpc.sock`), under the same mutual TLS as before, and a container sees only the sockets of the services whose `callers.go` admits it.
@@ -415,6 +433,7 @@ available Redis endpoint with the same TLS, ACL, namespace and no-fallback guara
 | `AGENT_PUBLIC_ENDPOINT`, `OB_AGENTS_BIND`, `OB_AGENTS_PORT` | required, `127.0.0.1`, `8443` | [remote sites](#remote-sites-adr-0250): what the agents call, and where it listens |
 | `HOST_AGENT_PUBLIC_ENDPOINT`, `OB_HOSTS_BIND`, `OB_HOSTS_PORT` | required, `127.0.0.1`, `8444` | [monitored hosts](#monitored-hosts-adr-0251): what their agents call, and where it listens |
 | `HOST_TELEMETRY_BASTION_ADDRESSES`, `HOST_TELEMETRY_RETENTION_DAYS` | unset, `30` | with them: [the addresses OpenBastion comes from, and the days kept](../../docs/deployment/configuration.md) |
+| `IDENTITY_PROVIDERS_DIR` | required | with `docker-compose.identity-providers.yml`: [the directory of `providers.json`](#identity-providers) |
 | `OB_CERT_TTL` | `720h` | lifetime of the services' certificates |
 | `AUDIT_ARCHIVE_DIR`, `AUDIT_RETENTION_MONTHS` | off | audit retention (ADR-0032): `/var/lib/openbastion/archives` and a number of months |
 | `WEB_SSH_TERMINAL_ENABLED` | `false` | enable the browser terminals, SSH and Kubernetes, after Redis secrets are initialized |

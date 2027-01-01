@@ -423,7 +423,7 @@ adr-index-check: ## Index des ADR cohérent avec docs/adr (catégories, compteur
 ## y joue le parcours du MVP sur les seuls ports publiés. Docker requis ; quelques minutes.
 test-compose: proto-gen ## Pile docker-compose réelle et parcours du MVP (Docker requis, ADR-0033)
 	deploy/docker-compose/test-redis-config.sh
-	COMPOSE_TEST=1 $(GO) test ./test/integration/ -run TestCompose -v -count=1 -timeout=900s
+	COMPOSE_TEST=1 $(GO) test ./test/integration/ -run TestCompose -v -count=1 -timeout=1200s
 
 ## Lance les tests PostgreSQL réels (postgres_store_test.go +
 ## postgres_flow_test.go). Nécessite une base PostgreSQL accessible via

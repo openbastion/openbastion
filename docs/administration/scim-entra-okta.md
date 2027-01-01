@@ -2,7 +2,7 @@
 
 Ce guide complète [« Recevoir les départs par SCIM »](identity-providers.md#recevoir-les-départs-par-scim-adr-0244), qui dit ce que SCIM fait et ne fait pas (ADR-0244). Commencez par ses étapes 1 et 2 : `scim` déclaré, secret créé.
 
-**Rien ici n'a été essayé contre un vrai tenant.** Les requêtes des deux fournisseurs sont éprouvées d'après leur documentation ; les noms des menus et les valeurs par défaut viennent de sources publiques et peuvent avoir changé. Faites l'essai de la dernière section avant de compter sur SCIM.
+**Rien ici n'a été essayé contre un vrai tenant.** Les requêtes des deux fournisseurs sont éprouvées d'après leur documentation ; les noms des menus et les valeurs par défaut viennent de sources publiques et peuvent avoir changé. Faites l'essai de la dernière section avant de compter sur SCIM ; [`identity-provider-trial.md`](identity-provider-trial.md) le mène de bout en bout.
 
 Deux réglages décident de tout :
 
@@ -45,7 +45,7 @@ Pour les groupes, gardez `externalId` lié à `objectId` : c'est l'identifiant �
 
 ### La portée
 
-*Settings*, *Scope* : *Sync only assigned users and groups*. Affectez les groupes à l'application, puis *Start provisioning*. Entra ID n'annonce pas les membres d'un groupe placé dans un groupe affecté : affectez chaque groupe qui vaut un rôle.
+*Settings*, *Scope* : *Sync only assigned users and groups*. Affectez les groupes à l'application (licence Entra ID P1 ou P2), puis *Start provisioning*. Entra ID n'annonce pas les membres d'un groupe placé dans un groupe affecté : affectez chaque groupe qui vaut un rôle.
 
 Entra ID synchronise par cycles, de l'ordre de 40 minutes. Si vous voyez « Dernière requête » avancer même sans changement, `"silence_alert_hours": 4` dit une panne bien plus tôt que les 7 jours par défaut. *Provision on demand* envoie une personne tout de suite : utile pour l'essai. Si la plupart de ses appels échouent, il se met en quarantaine : ses cycles ralentissent jusqu'à un par jour, et **il s'arrête au bout de quatre semaines**. Corrigez la cause, puis *Restart provisioning*.
 

@@ -60,13 +60,15 @@ func (s *composeStack) compose(args ...string) *exec.Cmd {
 	return exec.Command("docker", append(files, args...)...)
 }
 
-func (s *composeStack) run(stdin string, args ...string) {
+func (s *composeStack) run(stdin string, args ...string) string {
 	s.t.Helper()
 	cmd := s.compose(args...)
 	cmd.Stdin = strings.NewReader(stdin)
-	if out, err := cmd.CombinedOutput(); err != nil {
+	out, err := cmd.CombinedOutput()
+	if err != nil {
 		s.t.Fatalf("docker compose %s: %v\n%s", strings.Join(args, " "), err, out)
 	}
+	return string(out)
 }
 
 func (s *composeStack) up() {
@@ -90,7 +92,17 @@ func (s *composeStack) add(settings string) {
 	if after, _ := os.ReadFile(s.envFile); string(after) != string(before) {
 		s.t.Errorf("init-%s.sh, run twice, changes the file twice", s.name)
 	}
-	if err := os.WriteFile(s.envFile, append(before, settings...), 0o600); err != nil {
+	s.addFile(settings)
+}
+
+// addFile is add, for a file that needs no script.
+func (s *composeStack) addFile(settings string) {
+	s.t.Helper()
+	before, err := os.ReadFile(s.envFile)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	if err := os.WriteFile(s.envFile, append(before, "\n"+settings...), 0o600); err != nil {
 		s.t.Fatal(err)
 	}
 	s.added = true
