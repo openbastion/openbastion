@@ -13,7 +13,7 @@
 | Okta | quand une personne ou un groupe change, pas à intervalles | [documentation d'Okta](https://developer.okta.com/docs/concepts/scim/) |
 | Entra ID | par cycles d'environ 40 minutes ; en quarantaine, jusqu'à un par jour | [fonctionnement](https://learn.microsoft.com/en-us/entra/identity/app-provisioning/how-provisioning-works), [quarantaine](https://learn.microsoft.com/en-us/entra/identity/app-provisioning/application-provisioning-quarantine-status) |
 
-Ces pages n'étaient pas joignables d'ici : elles sont connues par des extraits de recherche. **Aucune ne dit si un cycle d'Entra ID sans changement nous appelle.** Une petite entreprise sous Okta peut donc se taire des semaines sans aucune panne.
+Les pages de Microsoft ont été lues le 1ᵉʳ janvier 2027 ; celles d'Okta ne sont connues que par des extraits de recherche. Microsoft dit qu'Entra ID demande une personne et un groupe au hasard « pour s'assurer que l'adresse et le secret sont valables » ([guide SCIM](https://learn.microsoft.com/en-us/entra/identity/app-provisioning/use-scim-to-provision-users-and-groups)), mais **pas qu'il le fait à chaque cycle, même sans changement**. Une petite entreprise sous Okta peut donc se taire des semaines sans aucune panne.
 
 Invariants touchés : ADR-0017 (réduire un accès n'attend pas l'audit), ADR-0027 et ADR-0045 (alertes et leur seul émetteur), ADR-0229 (coupures), ADR-0244.
 
@@ -34,7 +34,7 @@ Invariants touchés : ADR-0017 (réduire un accès n'attend pas l'audit), ADR-00
 
 *Une alerte par silence*
 
-4. **Dite une fois**, puis une seconde seulement si la cause devient plus certaine, dans l'ordre `no_request`, `secret_refused`, `no_secret`. Une requête valable clôt le silence et écrit `auth.scim_provider_heard`, poussée elle aussi, avec la durée. Elle rappelle de vérifier les départs de cette période chez le fournisseur : rien ne prouve qu'il les renvoie.
+4. **Dite une fois**, puis une seconde seulement si la cause devient plus certaine, dans l'ordre `no_request`, `secret_refused`, `no_secret`. Une requête valable clôt le silence et écrit `auth.scim_provider_heard`, poussée elle aussi, avec la durée. Elle rappelle de vérifier les départs de cette période chez le fournisseur : Entra ID réessaie au cycle suivant une opération échouée ; pour Okta, nous ne l'avons pas trouvé écrit.
 5. **Un redémarrage ne remet rien à zéro.** L'état est en base. Après un démarrage, l'alerte attend une heure, pour laisser au fournisseur le temps de réessayer. Un arrêt d'OpenBastion plus long que le seuil est donc dit : là aussi, aucun départ n'est arrivé.
 6. **Plusieurs instances n'en disent qu'une** : le changement d'état et l'événement dû sont dans la même transaction, comme `auth.scim_token_expiring`.
 
@@ -67,6 +67,7 @@ Invariants touchés : ADR-0017 (réduire un accès n'attend pas l'audit), ADR-00
 
 - (+) Attendu, rien n'est mesuré : les deux pannes certaines sont dites en une heure environ, ou au premier appel refusé. Aujourd'hui, aucune ne l'est.
 - (−) **Une panne sans trace attend 7 jours** : pare-feu, application supprimée, approvisionnement mis en pause chez le fournisseur. Chaque départ manqué dans l'intervalle laisse jusqu'à neuf heures d'accès.
+- (−) **Entra ID s'arrête de lui-même** après quatre semaines de quarantaine : réparer ici ne suffit alors plus, il faut relancer l'approvisionnement chez lui. L'alerte le rappelle.
 - (−) **Fausse alerte possible** pour un fournisseur qui n'appelle qu'au changement, dans une entreprise calme : une par silence. Le remède est de relever le seuil, ou `0`.
 - (−) **Un fournisseur qui appelle sans annoncer ses départs n'est pas vu** : application mal affectée, *Deactivate Users* éteint chez Okta, `externalId` faux, erreurs de notre part qu'il abandonne. Une requête prouve un appel, pas une synchronisation complète.
 - (−) Une personne **suspendue** chez Okta n'est pas annoncée, [d'après Okta](https://support.okta.com/help/s/article/differentiate-scim-update-methods-for-okta-app-integration-wizard-and-okta-integration-network-applications) : aucune alerte n'y change rien.
@@ -74,7 +75,7 @@ Invariants touchés : ADR-0017 (réduire un accès n'attend pas l'audit), ADR-00
 
 **Alternatives envisagées**
 
-- **Un seuil court pour tous, 2 heures par exemple** : juste pour Entra ID si ses cycles vides appellent, ce que rien ne confirme ; une fausse alerte par jour calme pour Okta. Une alerte ignorée ne protège plus.
+- **Un seuil court pour tous, 2 heures par exemple** : juste pour Entra ID si ses cycles vides appellent, ce que Microsoft n'écrit pas (qui le constate chez lui peut régler ce seuil) ; une fausse alerte par jour calme pour Okta. Une alerte ignorée ne protège plus.
 - **Éteindre `no_request` par défaut** : aucune fausse alerte, mais qui ne lit pas le guide ne saura rien.
 - **Apprendre le rythme de chaque fournisseur** : un seuil que personne ne peut prévoir ni expliquer, et qu'un changement d'habitude fausse.
 - **Interroger le fournisseur** : un client par fournisseur, et un secret qui lit son annuaire ; déjà écarté par ADR-0244.
