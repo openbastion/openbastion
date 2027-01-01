@@ -158,7 +158,7 @@ Une connexion `outside` déclenche l'alerte `host.login_outside_bastion` : aussi
 |---|---|
 | `ssh.login` | Une connexion réussie : compte, méthode, adresse, empreinte de la clé. `origin` dit d'où elle vient, ci-dessus |
 | `ssh.login_failed` | Les échecs d'une minute, pour un compte et une adresse, avec leur nombre. Sans `account`, ce nom n'existe pas sur l'hôte : il n'est pas envoyé, parce que c'est parfois un mot de passe |
-| `remote.login` | Windows. `method` : `rdp`, un bureau ouvert ou repris ; `network`, un **administrateur** entré par le réseau, une minute à la fois avec leur nombre. Un administrateur qui ouvre un bureau produit souvent les deux. Un compte ordinaire qui ouvre un partage n'est pas dit |
+| `remote.login` | Windows. `method` : `rdp`, un bureau ouvert ou repris ; `network`, un **administrateur** entré par le réseau, une minute à la fois avec leur nombre. Un administrateur qui ouvre un bureau entre aussi par le réseau : dans la même minute et depuis la même adresse, seul le bureau est dit, même s'il a aussi ouvert un partage. Un compte ordinaire qui ouvre un partage n'est pas dit |
 | `remote.login_failed` | Comme `ssh.login_failed`. Windows dit `network` même pour un bureau, parce qu'il vérifie le mot de passe avant de l'ouvrir |
 | `sudo.command` | Qui, avec les droits de qui, quel programme, accepté ou refusé. **Jamais les arguments** |
 | `account.added`, `account.changed`, `account.removed` | Un compte local créé, renuméroté ou supprimé. `uid` est son numéro : **0 a tous les droits de root**, quel que soit son nom. Sous Windows, c'est la fin de son SID |

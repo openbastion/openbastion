@@ -109,6 +109,10 @@ Enter-Ssh other bob`))
 			}
 		}
 	}
+	// Before any desktop: in the same minute and from the same address, only the desktop would be said.
+	until("an administrator by the network", hostevents.KindRemote, 100*time.Second, some(func(e hostEvent) bool {
+		return e.Account == "alice" && e.Method == "network" && e.Address == address && e.Count >= 1
+	}))
 	if desktops != "" {
 		sh(`
 $cert = New-SelfSignedCertificate -DnsName win.test -CertStoreLocation Cert:\LocalMachine\My -KeyAlgorithm RSA -KeyLength 2048 -KeyExportPolicy Exportable -Provider 'Microsoft RSA SChannel Cryptographic Provider' -KeySpec KeyExchange
@@ -136,9 +140,6 @@ foreach ($case in @('alice', (Get-Content "$W\password")), @('bob', (Get-Content
 			t.Logf("a desktop: %+v", e)
 		}
 	}
-	until("an administrator by the network", hostevents.KindRemote, 100*time.Second, some(func(e hostEvent) bool {
-		return e.Account == "alice" && e.Method == "network" && e.Address == address && e.Count >= 1
-	}))
 	until("whom Windows refused", hostevents.KindRemoteFailed, 100*time.Second, func(e []hostEvent) bool {
 		return some(func(e hostEvent) bool { return e.Account == "bob" && e.Count >= 1 })(e) && some(func(e hostEvent) bool { return e.Account == "" && e.Count >= 1 })(e)
 	})
