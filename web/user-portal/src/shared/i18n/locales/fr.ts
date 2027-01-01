@@ -820,6 +820,8 @@ const fr = {
       "agent.lost": "Agent déconnecté",
       "agent.replaced": "Agent remplacé par un autre processus de même clé",
       "agent.site_unreachable": "Site injoignable",
+      "agent.site_down": "Site sans agent connecté depuis deux minutes",
+      "agent.site_up": "Site de nouveau joignable",
       "agent.tunnel_requested": "Connexion demandée à l'agent d'un site",
       "agent.tunnel_failed": "Connexion non ouverte par l'agent d'un site",
       "agent.tunnel_closed": "Connexion par un site fermée",

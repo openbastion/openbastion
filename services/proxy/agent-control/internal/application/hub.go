@@ -157,6 +157,10 @@ func (h *Hub) Refresh(ctx context.Context) {
 // Run keeps the register and the presence of this instance up to date until ctx ends, then cuts
 // everything.
 func (h *Hub) Run(ctx context.Context) {
+	// On its own: an audit that does not answer must not delay the register.
+	watched := make(chan struct{})
+	go func() { defer close(watched); h.watchSites(ctx) }()
+	defer func() { <-watched }()
 	tick := time.NewTicker(RegisterInterval)
 	defer tick.Stop()
 	for {
@@ -444,7 +448,8 @@ func (t *Tunnel) Done(toTarget, fromTarget int64) {
 		"bytes_to_target": strconv.FormatInt(toTarget, 10), "bytes_from_target": strconv.FormatInt(fromTarget, 10)}, true))
 }
 
-// Open is a tunnel to a target of a site, or a *agentlink.TunnelError. The aud// goes through. A link that turns out to be lost is replaced by another: nothing had gone through it.
+// Open is a tunnel to a target of a site, or a *agentlink.TunnelError. The audit event is written before
+// the agent is asked. A link that turns out to be lost is replaced by another: nothing had gone through it.
 func (h *Hub) Open(ctx context.Context, in agentlink.TunnelRequest) (*Tunnel, error) {
 	host, port, ok := address(in.Address)
 	if !ok || !agentlink.ValidName(in.Site) || !in.ValidPurpose() || len(in.SessionID) > 128 || len(in.ActorID) > 256 || len(in.AccountID) > 256 {

@@ -31,6 +31,8 @@ func (a *trail) Emit(_ context.Context, e domain.Event) error {
 	return nil
 }
 
+func (a *trail) set(down bool) { a.mu.Lock(); a.down = down; a.mu.Unlock() }
+
 func (a *trail) actions() (out []string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()

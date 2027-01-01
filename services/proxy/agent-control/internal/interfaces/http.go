@@ -83,11 +83,13 @@ type agentResponse struct {
 }
 
 type siteResponse struct {
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	CreatedBy   string          `json:"createdBy"`
-	CreatedAt   time.Time       `json:"createdAt"`
-	Agents      []agentResponse `json:"agents"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	CreatedBy   string    `json:"createdBy"`
+	CreatedAt   time.Time `json:"createdAt"`
+	// UnreachableSince: none of its enrolled agents has been connected since. Absent: one is, or none enrolled.
+	UnreachableSince *time.Time      `json:"unreachableSince,omitempty"`
+	Agents           []agentResponse `json:"agents"`
 }
 
 type enrollmentResponse struct {
@@ -125,6 +127,9 @@ func toAgent(a application.AgentState) agentResponse {
 
 func toSite(in application.SiteState) siteResponse {
 	out := siteResponse{Name: in.Name, Description: in.Description, CreatedBy: in.CreatedBy, CreatedAt: in.CreatedAt, Agents: []agentResponse{}}
+	if !in.DownSince.IsZero() {
+		out.UnreachableSince = &in.DownSince
+	}
 	for _, a := range in.Agents {
 		out.Agents = append(out.Agents, toAgent(a))
 	}

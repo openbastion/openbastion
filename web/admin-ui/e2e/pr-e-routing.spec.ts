@@ -13,11 +13,11 @@ test("a deep link signs in and then lands on the requested address, not the defa
 
   // Back/Forward follow the address.
   await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Infrastructure", exact: true }).click();
-  await expect.poll(() => pathnameOf(page, basePath)).toBe("/infrastructure");
+  await expect.poll(() => pathnameOf(page, basePath)).toBe("/infrastructure/overview");
   await page.goBack();
   await expect.poll(() => pathnameOf(page, basePath)).toBe("/sessions/live");
   await page.goForward();
-  await expect.poll(() => pathnameOf(page, basePath)).toBe("/infrastructure");
+  await expect.poll(() => pathnameOf(page, basePath)).toBe("/infrastructure/overview");
 
   // Every destination is its own address, taken from navigation.ts.
   for (const [label, path] of [["Vue d’ensemble", "/overview"], ["Accès privilégiés", "/access"], ["Audit & conformité", "/audit/journal"], ["Sécurité", "/security"], ["Paramètres", "/settings"]]) {
@@ -45,6 +45,6 @@ test("the router and the palette share the one navigation table", async ({ brows
   await expect(palette).toBeVisible();
   await page.keyboard.type("Infra");
   await page.keyboard.press("Enter");
-  await expect.poll(() => pathnameOf(page, basePath)).toBe("/infrastructure");
+  await expect.poll(() => pathnameOf(page, basePath)).toBe("/infrastructure/overview");
   await page.close();
 });

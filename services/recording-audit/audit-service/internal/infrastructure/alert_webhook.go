@@ -114,6 +114,10 @@ func alertText(e domain.Event) string {
 		return fmt.Sprintf("OpenBastion alert: the SCIM secret of identity provider %s ends within 30 days; once it has ended, a departure there is no longer seen here (audit event %s).", res, id)
 	case "auth.scim_departures_held":
 		return fmt.Sprintf("OpenBastion alert: identity provider %s announces so many departures that they wait for an administrator; until then its departures may have no effect here (audit event %s).", res, id)
+	case "agent.site_down":
+		return fmt.Sprintf("OpenBastion alert: no agent of site %s is connected; none of its targets can be reached (audit event %s).", res, id)
+	case "agent.site_up":
+		return fmt.Sprintf("OpenBastion: an agent of site %s is connected again; its targets can be reached (audit event %s).", res, id)
 	case "audit.chain_unverified":
 		return fmt.Sprintf("OpenBastion alert: the audit chain no longer verifies, or could not be verified for too long; sessions are not recorded any more, so they end (audit event %s).", id)
 	case "audit.export_failing":

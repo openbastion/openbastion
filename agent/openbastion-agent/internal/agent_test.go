@@ -1,11 +1,19 @@
 package internal
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/openbastion/openbastion/pkg/agentlink"
 )
 
 func TestAllowList(t *testing.T) {
@@ -41,6 +49,34 @@ func TestReadEnrollment(t *testing.T) {
 		if _, err := ReadEnrollment([]byte(in)); err == nil || strings.Contains(err.Error(), "SECRET") {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+func TestReadEnrollment_InTheShortLinesOfTheScreen(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certificate, err := agentlink.SelfSigned(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Enrollment{Server: "a:1", TrustDomain: "t", Token: "oba_x", Authority: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificate.Certificate[0]}))}
+	whole, err := json.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := base64.StdEncoding.EncodeToString(whole)
+	var lines []string
+	for ; len(text) > 76; text = text[76:] {
+		lines = append(lines, text[:76])
+	}
+	lines = append(lines, text)
+	if got, err := ReadEnrollment([]byte(strings.Join(lines, "\r\n") + "\r\n")); err != nil || got != want {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if _, err := ReadEnrollment([]byte(strings.Join(lines[:len(lines)-1], "\n"))); err == nil {
+		t.Fatal("a part of an enrolment is taken for one")
 	}
 }
 

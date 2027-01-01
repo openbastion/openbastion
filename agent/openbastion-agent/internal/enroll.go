@@ -1,12 +1,14 @@
 package internal
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -55,14 +57,20 @@ type Config struct {
 	Agent       string `json:"agent"`
 }
 
-// ReadEnrollment understands what the API answers: the enrolment itself, or the whole answer.
+// ReadEnrollment understands what the API answers, the enrolment itself or the whole answer, and what the
+// screen of the administrator shows: the same in base64, in lines a terminal does not cut.
 func ReadEnrollment(data []byte) (Enrollment, error) {
+	if text := bytes.Join(bytes.Fields(data), nil); len(text) > 0 && text[0] != '{' {
+		if decoded, err := base64.StdEncoding.DecodeString(string(text)); err == nil {
+			data = decoded
+		}
+	}
 	var in struct {
 		Enrollment
 		Whole Enrollment `json:"enrollment"`
 	}
 	if err := json.Unmarshal(data, &in); err != nil {
-		return Enrollment{}, errors.New("not the JSON of an enrolment") // the error could quote the token
+		return Enrollment{}, errors.New("not an enrolment, or only a part of one") // the error could quote the token
 	}
 	e := in.Enrollment
 	if e.Token == "" {

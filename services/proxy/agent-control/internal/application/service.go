@@ -142,7 +142,8 @@ type AgentState struct {
 // SiteState is a site and its agents.
 type SiteState struct {
 	domain.Site
-	Agents []AgentState
+	DownSince time.Time // zero: an agent is connected, or none ever enrolled
+	Agents    []AgentState
 }
 
 // Sites are all the sites, with their agents.
@@ -162,6 +163,10 @@ func (s *Service) Sites(ctx context.Context, by Actor) ([]SiteState, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
+	down, err := s.store.Down(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
 	presence := map[string][]domain.Presence{}
 	for _, p := range connected {
 		presence[p.AgentID] = append(presence[p.AgentID], p)
@@ -176,7 +181,7 @@ func (s *Service) Sites(ctx context.Context, by Actor) ([]SiteState, error) {
 	}
 	out := make([]SiteState, 0, len(sites))
 	for _, site := range sites {
-		out = append(out, SiteState{Site: site, Agents: bySite[site.Name]})
+		out = append(out, SiteState{Site: site, DownSince: down[site.Name], Agents: bySite[site.Name]})
 	}
 	return out, nil
 }

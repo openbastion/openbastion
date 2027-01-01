@@ -125,6 +125,22 @@ func pushedOnAuthenticationsWordOnly(t *testing.T, action string) {
 	}
 }
 
+// ADR-0250: a site nobody can reach, and its return, on Agent Control's word only.
+func TestAlerts_ASiteDownOrBackIsPushed_OnAgentControlsWordOnly(t *testing.T) {
+	for _, action := range []string{"agent.site_down", "agent.site_up"} {
+		rec := &alertRecorder{}
+		svc := application.NewAuditService(infrastructure.NewInMemoryStore()).WithAlertNotifier(rec, false)
+		for _, emitter := range []string{mtls.SSHProxy, "", mtls.AgentControl} {
+			if _, err := svc.EmitEventAs(t.Context(), emitter, "", action, "agent_site", "paris", false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := rec.got(); len(got) != 1 || got[0].Emitter != mtls.AgentControl {
+			t.Fatalf("%s: pushed: %+v, want Agent Control's alone", action, got)
+		}
+	}
+}
+
 func TestAlerts_WithoutInternalTLSNoEmitterIsNamed_AndTheAlertIsPushedOnlyIfAllowed(t *testing.T) {
 	ctx := context.Background()
 	rec := &alertRecorder{}

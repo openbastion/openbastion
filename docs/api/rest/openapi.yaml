@@ -7581,6 +7581,7 @@ components:
         description: { type: string }
         createdBy: { type: string }
         createdAt: { type: string, format: date-time }
+        unreachableSince: { type: string, format: date-time, description: "Aucun de ses agents enrôlés n'est connecté depuis ; absent : l'un l'est, ou aucun n'est enrôlé" }
         agents:
           type: array
           items: { $ref: "#/components/schemas/RemoteAgent" }
@@ -7615,7 +7616,7 @@ components:
 
     RemoteAgentEnrollment:
       type: object
-      description: À donner tel quel à `openbastion-agent enroll`. Contient un jeton à usage unique, valable dix minutes.
+      description: À donner tel quel, ou en base64, à `openbastion-agent enroll`. Contient un jeton à usage unique, valable dix minutes.
       required: [agent, enrollment]
       properties:
         agent: { $ref: "#/components/schemas/RemoteAgent" }

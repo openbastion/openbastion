@@ -22,6 +22,8 @@ import (
 	"github.com/openbastion/openbastion/pkg/targetdial"
 )
 
+const endOfInput = "Ctrl-D"
+
 const defaultDir = "/etc/openbastion-agent"
 
 func newRootCommand() *cobra.Command {
@@ -49,7 +51,7 @@ func newRootCommand() *cobra.Command {
 				defer f.Close()
 				in = f
 			} else {
-				fmt.Fprintln(cmd.ErrOrStderr(), "Collez l'enrôlement (JSON), puis Ctrl-D :")
+				fmt.Fprintln(cmd.ErrOrStderr(), "Collez le texte d'enrôlement, puis terminez la saisie ("+endOfInput+") :")
 			}
 			text, err := io.ReadAll(io.LimitReader(in, 1<<20))
 			if err != nil {

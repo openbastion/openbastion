@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Select, cn } from "@openbastion/ui";
+import { Select, Tabs, TabsContent, TabsList, TabsTrigger, cn } from "@openbastion/ui";
 import { ChevronDown, Search } from "@openbastion/icons";
 import { Account, ApiError, Page } from "../../shared/api";
 import { useSignedIn } from "../../shared/session";
@@ -9,22 +9,30 @@ import { Button } from "../../shared/ui/Button";
 import { ReferenceMetric } from "../../shared/ui/ReferenceMetric";
 import { ReferenceCard, ReferenceFact, ReferenceFacts, ReferenceState } from "../../shared/ui/ReferenceCard";
 import { useAppTranslation } from "../../shared/i18n";
+import { useCapabilities } from "../../shared/capabilities";
+import { useRoutedView } from "../../shared/useRoutedView";
+import { SitesPanel } from "./SitesPanel";
 import { clusterHealthClass, clusterHealthHeadClass, clusterHealthLatencyClass, clusterHealthRowClass, clusterHealthTrackClass, infrastructureConnectorsClass, infrastructureMetricsClass, infrastructurePanelsClass, infrastructureTableClass, infrastructureTableEmptyClass, topologyBranchClass, topologyFlowClass, topologyLinkClass, topologyNodeBastionClass, topologyNodeClass, topologyNodeTargetClass, topologyTargetsClass } from "./infrastructure-classes";
-import { referenceCardInsetHeadAndFootClass, referenceInlineNoteClass, referenceLinkButtonClass, referenceMetricsClass, referenceSelectClass, referenceSelectUnavailableClass, referenceTableClass, referenceTableNarrowClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
+import { referenceCardInsetHeadAndFootClass, referenceInlineNoteClass, referenceLinkButtonClass, referenceMetricsClass, referenceSelectClass, referenceSelectUnavailableClass, referenceTableClass, referenceTableNarrowClass, referenceTableWrapClass, referenceTabsClass } from "../../shared/ui/reference-classes";
 
 // Infrastructure (docs/ui/reference-screens/openbastion-infrastructure.svg). The Vault is the only
 // system of this deployment the public API describes: the resource count and the topology's
 // target side come from GET /vault/accounts. Connectors, cluster health and availability have no
 // public route today, so their cards keep the reference's shape and name what is missing instead
-// of showing plausible figures.
-export function Infrastructure({ onNavigate }: { onNavigate?: (tab: "accounts") => void } = {}) {
+// of showing plausible figures. The remote sites (ADR-0250) have their own tab and their own routes.
+export type InfrastructureView = "overview" | "sites";
+
+export function Infrastructure({ onNavigate, view: routedView, onViewChange }: { onNavigate?: (tab: "accounts") => void; view?: InfrastructureView; onViewChange?: (view: InfrastructureView) => void } = {}) {
   const { t } = useAppTranslation();
+  const { visible } = useCapabilities();
+  const [view, setView] = useRoutedView<InfrastructureView>("overview", routedView, onViewChange);
   const { api } = useSignedIn();
   const [data, setData] = useState<Page<Account>>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>();
 
   useEffect(() => {
+    if (view !== "overview") return;
     let current = true;
     setLoading(true);
     api.request<Page<Account>>("GET", "/vault/accounts?page=1&pageSize=1")
@@ -32,7 +40,7 @@ export function Infrastructure({ onNavigate }: { onNavigate?: (tab: "accounts") 
       .catch((reason: unknown) => { if (current) { setData(undefined); setError(reason); } })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
-  }, [api]);
+  }, [api, view]);
 
   const unavailable = t("common.noApiContract");
   const targets = ["cloud", "kubernetes", "onPremise"] as const;
@@ -48,6 +56,13 @@ export function Infrastructure({ onNavigate }: { onNavigate?: (tab: "accounts") 
         </Button>
       }
     >
+      <Tabs value={view} onValueChange={(next) => setView(next as InfrastructureView)} className={referenceTabsClass}>
+      <TabsList aria-label={t("infrastructure.tabsAria")}>
+        <TabsTrigger value="overview">{t("infrastructure.tabs.overview")}</TabsTrigger>
+        {visible("sites.read") ? <TabsTrigger value="sites">{t("infrastructure.tabs.sites")}</TabsTrigger> : null}
+      </TabsList>
+      <TabsContent value="sites"><SitesPanel /></TabsContent>
+      <TabsContent value="overview">
       <Notice
         error={error instanceof ApiError ? `${error.status} — ${error.message}` : error ? String((error as Error)?.message ?? error) : undefined}
       />
@@ -156,6 +171,8 @@ export function Infrastructure({ onNavigate }: { onNavigate?: (tab: "accounts") 
           </table>
         </div>
       </ReferenceCard>
+      </TabsContent>
+      </Tabs>
     </AdminPage>
   );
 }
