@@ -1,0 +1,89 @@
+# Targets in isolated networks (ADR-0250): Agent Control, where the agents installed there come. Added to
+# docker-compose.yml, with the profiles in use; see README.md, "Remote sites". A test (compose_sockets_test.go)
+# holds the sockets mounted here to those its callers.go admits.
+services:
+  agent-control:
+    image: openbastion:dev
+    entrypoint: ["/usr/local/bin/agent-control"]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [internal]
+    # It holds the sessions of the sites: as for a proxy, at least 30 s more than PROXY_DRAIN_SECONDS.
+    stop_grace_period: ${PROXY_STOP_GRACE_PERIOD:-30s}
+    environment:
+      INSTALLATION_NAME: ${INSTALLATION_NAME:-}
+      INTERNAL_TLS: required
+      TLS_TRUST_DOMAIN: ${OB_TRUST_DOMAIN:-openbastion.local}
+      TLS_CERT_FILE: /pki/cert.pem
+      TLS_KEY_FILE: /pki/key.pem
+      TLS_CA_FILE: /pki/ca.pem
+      AUTHORIZATION_URL: unix:///run/openbastion/authorization/internal.sock
+      AUDIT_URL: unix:///run/openbastion/audit-service/internal.sock
+      DATABASE_URL: postgres://agent_control:${PG_PASSWORD_AGENT_CONTROL:?run init-remote-sites.sh first}@postgres:5432/agent_control?sslmode=verify-full&sslrootcert=/pki/ca.pem
+      DB_POOL_MAX_OPEN_CONNS: ${AGENT_CONTROL_DB_POOL_MAX_OPEN_CONNS-5}
+      DB_POOL_MAX_IDLE_CONNS: ${AGENT_CONTROL_DB_POOL_MAX_IDLE_CONNS-5}
+      AGENT_LISTEN: ":8443"
+      AGENT_PUBLIC_ENDPOINT: ${AGENT_PUBLIC_ENDPOINT:?host:port, as the sites reach this machine}
+      AGENT_CONTROL_INSTANCE: agent-control
+      PROXY_DRAIN_SECONDS: ${PROXY_DRAIN_SECONDS:-0}
+    depends_on:
+      pki: {condition: service_completed_successfully}
+      postgres: {condition: service_healthy}
+      authorization: {condition: service_healthy}
+      audit-service: {condition: service_healthy}
+    ports:
+      - "${OB_AGENTS_BIND:-127.0.0.1}:${OB_AGENTS_PORT:-8443}:8443"
+    volumes:
+      - {type: volume, source: pki, target: /pki, read_only: true, volume: {subpath: agent-control}}
+      - {type: volume, source: sockets, target: /run/openbastion/agent-control, volume: {subpath: agent-control}}
+      - {type: volume, source: sockets, target: /run/openbastion/authorization, read_only: true, volume: {subpath: authorization}}
+      - {type: volume, source: sockets, target: /run/openbastion/audit-service, read_only: true, volume: {subpath: audit-service}}
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/agent-control", "probe", "--path", "/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 10s
+
+  # postgres-start.sh makes its role and its database, on an installation that exists as on a new one.
+  postgres:
+    environment:
+      PG_PASSWORD_AGENT_CONTROL: ${PG_PASSWORD_AGENT_CONTROL:?run init-remote-sites.sh first}
+
+  ssh-proxy:
+    environment:
+      AGENT_CONTROL_URL: unix:///run/openbastion/agent-control/internal.sock
+    volumes:
+      - {type: volume, source: sockets, target: /run/openbastion/agent-control, read_only: true, volume: {subpath: agent-control}}
+
+  rdp-vnc-proxy:
+    environment:
+      AGENT_CONTROL_URL: unix:///run/openbastion/agent-control/internal.sock
+    volumes:
+      - {type: volume, source: sockets, target: /run/openbastion/agent-control, read_only: true, volume: {subpath: agent-control}}
+
+  database-proxy:
+    environment:
+      AGENT_CONTROL_URL: unix:///run/openbastion/agent-control/internal.sock
+    volumes:
+      - {type: volume, source: sockets, target: /run/openbastion/agent-control, read_only: true, volume: {subpath: agent-control}}
+
+  kubernetes-proxy:
+    environment:
+      AGENT_CONTROL_URL: unix:///run/openbastion/agent-control/internal.sock
+    volumes:
+      - {type: volume, source: sockets, target: /run/openbastion/agent-control, read_only: true, volume: {subpath: agent-control}}
+
+  password-vault:
+    environment:
+      AGENT_CONTROL_URL: unix:///run/openbastion/agent-control/internal.sock
+    volumes:
+      - {type: volume, source: sockets, target: /run/openbastion/agent-control, read_only: true, volume: {subpath: agent-control}}
+
+  api-gateway:
+    environment:
+      AGENT_CONTROL_URL: unix:///run/openbastion/agent-control/internal.sock
+    volumes:
+      - {type: volume, source: sockets, target: /run/openbastion/agent-control, read_only: true, volume: {subpath: agent-control}}

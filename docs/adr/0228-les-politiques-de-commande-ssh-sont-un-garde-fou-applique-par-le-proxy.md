@@ -192,3 +192,11 @@ Le garde-fou est devenu un paquet, `pkg/cmdguard`, commun au SSH Proxy et au Kub
 **Précision au point 6, trouvée avec un vrai busybox.** Un changement de taille de la fenêtre peut faire perdre au shell la ligne en cours : ce qui est tapé ensuite s'exécutait seul, sans avoir été jugé seul. Aucun changement de taille ne passe plus entre la décision et l'Entrée, et une ligne commencée avant lui est effacée puis retapée entière. Une politique qui ne fait que signaler écrit `session.command_unverified` à la place.
 
 **Précisé, renversable** : un proxy ne demande, ne réclame et n'abandonne que la revue d'une session de son protocole ; pour une autre, le Broker répond comme si elle n'existait pas.
+
+## Ctrl-C juste après Entrée (1ᵉʳ janvier 2027)
+
+**Précision au point 6, trouvée avec un vrai bash.** Interrompu pendant qu'il lit une ligne, bash peut l'exécuter sans sa première lettre : `xreboot`, permis, puis Ctrl-C aussitôt, exécutait `reboot`. L'espace mise devant la ligne qui *suit* un Ctrl-C ne protégeait pas celle qui le *précède*. Un Ctrl-C attend donc que 100 ms soient passées depuis l'Entrée, comme un changement de taille.
+
+**Écarté** : mettre une espace devant chaque ligne. La perte n'aurait jamais d'effet, mais bash peut ne pas garder ces lignes dans son historique (`HISTCONTROL=ignorespace`), et un programme qui lit une réponse recevrait l'espace.
+
+**Prouvé** : voir `NOTES_SANDBOX.md`, 1ᵉʳ janvier 2027.

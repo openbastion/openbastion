@@ -271,3 +271,78 @@ func (s *PostgresStore) Connected(ctx context.Context) ([]domain.Presence, error
 	}
 	return out, rows.Err()
 }
+
+// The sites with an enrolled agent, and those with one that is connected to an instance that runs.
+const (
+	sitesInUse     = `SELECT site FROM agents WHERE key_sha256 <> '' AND revoked_at IS NULL`
+	sitesConnected = `SELECT a.site FROM agent_presence p
+		JOIN agent_control_instances i ON i.name = p.instance AND i.seen_at > now() - interval '` + instanceAlive + `'
+		JOIN agents a ON a.id = p.agent_id AND a.revoked_at IS NULL`
+)
+
+func (s *PostgresStore) WatchSites(ctx context.Context, after time.Duration, tell func(domain.Outage) error) error {
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO agent_site_outages (site) SELECT DISTINCT site FROM agents
+		WHERE site IN (`+sitesInUse+`) AND site NOT IN (`+sitesConnected+`) ON CONFLICT (site) DO NOTHING`); err != nil {
+		return err
+	}
+	// Nothing to say of a site that came back before the alert, nor of one whose agents were all revoked.
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM agent_site_outages
+		WHERE (NOT told AND site IN (`+sitesConnected+`)) OR site NOT IN (`+sitesInUse+`)`); err != nil {
+		return err
+	}
+	for {
+		said, err := s.tellOne(ctx, after, tell)
+		if err != nil || !said {
+			return err
+		}
+	}
+}
+
+// tellOne holds the row of one site while it is told: another instance passes over it.
+func (s *PostgresStore) tellOne(ctx context.Context, after time.Duration, tell func(domain.Outage) error) (bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	var o domain.Outage
+	err = tx.QueryRowContext(ctx, `SELECT site, since, told FROM agent_site_outages
+		WHERE (told AND site IN (`+sitesConnected+`))
+		   OR (NOT told AND $1::float8 > 0 AND since <= now() - $1::float8 * interval '1 second' AND site NOT IN (`+sitesConnected+`))
+		ORDER BY since LIMIT 1 FOR UPDATE SKIP LOCKED`, after.Seconds()).Scan(&o.Site, &o.Since, &o.Over)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if err := tell(o); err != nil {
+		return false, err
+	}
+	change := `UPDATE agent_site_outages SET told = true WHERE site = $1`
+	if o.Over {
+		change = `DELETE FROM agent_site_outages WHERE site = $1`
+	}
+	if _, err := tx.ExecContext(ctx, change, o.Site); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}
+
+func (s *PostgresStore) Down(ctx context.Context) (map[string]time.Time, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT site, since FROM agent_site_outages WHERE site IN (`+sitesInUse+`) AND site NOT IN (`+sitesConnected+`)`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]time.Time{}
+	for rows.Next() {
+		var site string
+		var since time.Time
+		if err := rows.Scan(&site, &since); err != nil {
+			return nil, err
+		}
+		out[site] = since
+	}
+	return out, rows.Err()
+}

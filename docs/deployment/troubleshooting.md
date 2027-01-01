@@ -230,11 +230,18 @@ Le journal de l'agent et `GET /sites` répondent à la plupart des questions.
 | L'opérateur attend 10 secondes, puis lit `site_unreachable` | Aucun agent du site n'est connecté, ou tous ont 256 tunnels | `GET /sites`, puis le journal de l'agent |
 | L'opérateur lit `target_unreachable`, et l'audit porte `agent.tunnel_failed` | `category` dit pourquoi : `not_allowed_by_site`, la liste locale ne permet pas cette adresse et ce port ; une autre valeur, la garde d'adresse ; sans `category`, la cible ne répond pas | Corriger `allowed-targets`, prise en compte à la connexion suivante, ou la cible |
 | L'agent écrit « the link is refused: this agent is revoked, or was enrolled a few seconds ago » | Révoqué, ou l'instance n'a pas encore relu son registre | Attendre 5 secondes ; sinon, déclarer un nouvel agent |
+| Le service de l'agent s'arrête aussitôt, et son journal dit « agent.key can be read by others » | Les droits de sa clé ont été élargis | Linux, macOS : `chmod 600`. Windows : `icacls` sur `agent.key`, retirer le compte que le journal nomme |
+| Le service de l'agent ne démarre pas sous Linux, sans erreur | Il n'est pas encore enrôlé : `agent.json` manque | `enroll`, puis `systemctl start openbastion-agent` |
+| Windows ou macOS bloque le programme de l'agent | Il n'est ni signé pour Windows, ni notarisé par Apple | Comparer son empreinte avec `SHA256SUMS`, puis l'autoriser |
+| `helm upgrade` refuse avec « remoteSites.publicEndpoint is required », ou nomme `agentClients` | Une valeur obligatoire des sites isolés manque | [Le guide](kubernetes.md#11-sites-isolés) |
 | `enroll` refuse le jeton | Déjà utilisé, ou plus de 10 minutes | `POST /sites/{site}/agents/{agent}/enrollment` en donne un autre |
 | L'agent écrit une erreur de certificat | Un équipement ou un répartiteur termine le TLS, ou l'autorité de l'installation a changé | Laisser passer le TCP tel quel ; ou lui donner la nouvelle autorité |
 | L'agent écrit « another process has the key of this agent » | Son dossier a été copié | Révoquer, déclarer un agent par hôte |
 | L'agent n'est connecté qu'à une instance sur deux | Le répartiteur garde un même client sur la même instance | Désactiver l'affinité par adresse |
 | `POST /vault/accounts` répond `501` ou « no such site » | `AGENT_CONTROL_URL` manque à la Gateway, ou le site n'est pas déclaré | L'ajouter, ou déclarer le site |
+| Un protocole s'ouvre dans un site, et pas un autre | `AGENT_CONTROL_URL` manque au proxy de ce protocole ; son journal dit au démarrage s'il joint les sites | La lui donner |
+| Une rotation répond « the Vault reaches no remote site » | `AGENT_CONTROL_URL` manque au Password Vault | La lui donner |
+| RDP : `kerberos_failed` sur un compte de site | L'agent ne joint pas le contrôleur de domaine : voir `agent.tunnel_failed` | Permettre son port 88 dans `allowed-targets` |
 
 ### Registre des rattachements SSH Web (ADR-0215)
 

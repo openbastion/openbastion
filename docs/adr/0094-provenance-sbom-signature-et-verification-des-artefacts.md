@@ -137,3 +137,7 @@ Aucune phase ne s'active automatiquement du seul fait de l'acceptation de cet AD
 - **Faire confiance aux étiquettes OCI** : écartée par ADR-0051 ; seule l'identité par digest est stable.
 - **Autoriser le déploiement si la vérification échoue** : écartée. Une panne ou une preuve absente ne doit pas se transformer en autorisation implicite.
 - **Revendiquer SLSA L3 dès l'ajout d'une attestation** : écartée. Le niveau doit être démontré par les propriétés du builder et de son isolation, pas par le format du document.
+
+**Additif du 1ᵉʳ janvier 2027 — les archives de l'agent (ADR-0250 d)**
+
+Les six archives de `openbastion-agent`, contrôlées contre leur `SHA256SUMS`, reçoivent une attestation de provenance, par le même workflow de confiance que les images et sur `main` seulement. Elles ne sont pas publiées : ADR-0063 garde la publication au propriétaire. Une attestation ne remplace ni la signature Authenticode, ni la notarisation Apple, que les systèmes vérifient seuls.

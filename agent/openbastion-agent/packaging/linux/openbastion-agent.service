@@ -1,0 +1,47 @@
+# The agent of a remote site (ADR-0250). It opens no port and needs no privilege: it calls OpenBastion, and
+# the targets that /etc/openbastion-agent/allowed-targets permits.
+[Unit]
+Description=OpenBastion agent: the connections to the targets of this site
+Documentation=https://github.com/openbastion/openbastion/blob/main/docs/administration/remote-sites.md
+Wants=network-online.target
+After=network-online.target
+# Not before it is enrolled.
+ConditionPathExists=/etc/openbastion-agent/agent.json
+
+[Service]
+User=openbastion-agent
+Group=openbastion-agent
+ExecStart=/usr/local/bin/openbastion-agent run
+# TARGET_ALLOWED_CIDRS and TARGET_DENIED_CIDRS, if this site needs them.
+EnvironmentFile=-/etc/openbastion-agent/environment
+Restart=always
+RestartSec=5
+LimitNOFILE=4096
+UMask=0077
+
+CapabilityBoundingSet=
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+# It changes nothing on this host, its own list of targets included.
+ProtectSystem=strict
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

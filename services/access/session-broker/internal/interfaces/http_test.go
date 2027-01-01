@@ -515,7 +515,7 @@ type nativeProxy struct {
 	err error
 }
 
-func (p nativeProxy) EstablishNativeDatabaseSession(context.Context, string, string, string, string, time.Duration) (string, string, time.Time, error) {
+func (p nativeProxy) EstablishNativeDatabaseSession(context.Context, string, string, string, string, string, time.Duration) (string, string, time.Time, error) {
 	return "bastion.example.org:5433", "native-ticket", time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC), p.err
 }
 
@@ -555,7 +555,7 @@ type podProxy struct {
 	err error
 }
 
-func (p podProxy) EstablishVaultTargetSession(context.Context, string, string, string, string, time.Duration, domain.AccountCommands) (string, string, error) {
+func (p podProxy) EstablishVaultTargetSession(context.Context, string, string, string, string, string, time.Duration, domain.AccountCommands) (string, string, error) {
 	return "kubernetes-proxy:8093", "pod-ticket", p.err
 }
 

@@ -18,20 +18,17 @@ import (
 	"github.com/openbastion/openbastion/agent/openbastion-agent/internal"
 	"github.com/openbastion/openbastion/pkg/buildinfo"
 	"github.com/openbastion/openbastion/pkg/command"
-	"github.com/openbastion/openbastion/pkg/processsecurity"
 	"github.com/openbastion/openbastion/pkg/targetdial"
 )
-
-const defaultDir = "/etc/openbastion-agent"
 
 func newRootCommand() *cobra.Command {
 	var dir string
 	root := &cobra.Command{Use: "openbastion-agent", Short: "Ouvre, depuis un site isolé, les connexions qu'OpenBastion demande vers ses cibles",
 		SilenceUsage: true, Args: cobra.NoArgs, CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true}}
-	root.PersistentFlags().StringVar(&dir, "dir", defaultDir, "Dossier de l'agent : sa clé, son installation, sa liste de cibles permises")
+	root.PersistentFlags().StringVar(&dir, "dir", internal.DefaultDir(), "Dossier de l'agent : sa clé, son installation, sa liste de cibles permises")
 
 	harden := func(*cobra.Command, []string) error { // both hold the key
-		if err := processsecurity.HardenSecretProcess(); err != nil {
+		if err := internal.Harden(); err != nil {
 			return fmt.Errorf("process hardening: %w", err)
 		}
 		return nil
@@ -49,7 +46,7 @@ func newRootCommand() *cobra.Command {
 				defer f.Close()
 				in = f
 			} else {
-				fmt.Fprintln(cmd.ErrOrStderr(), "Collez l'enrôlement (JSON), puis Ctrl-D :")
+				fmt.Fprintln(cmd.ErrOrStderr(), "Collez le texte d'enrôlement, puis terminez la saisie ("+endOfInput+") :")
 			}
 			text, err := io.ReadAll(io.LimitReader(in, 1<<20))
 			if err != nil {
@@ -70,25 +67,41 @@ func newRootCommand() *cobra.Command {
 	// Not the token itself: an argument is read by every process of the host.
 	enroll.Flags().StringVar(&file, "file", "", "Fichier de l'enrôlement ; sans lui, l'entrée standard")
 
+	var logFile string
+	work := func(ctx context.Context) error {
+		config, identity, err := internal.Load(dir)
+		if err != nil {
+			return err
+		}
+		// The same guard as the proxies (ADR-0222), without the services of a cluster.
+		policy, err := targetdial.ParsePolicy(os.Getenv("TARGET_ALLOWED_CIDRS"), os.Getenv("TARGET_DENIED_CIDRS"))
+		if err != nil {
+			return err
+		}
+		list, err := internal.ReadAllowList(filepath.Join(dir, internal.AllowedFile))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("%s: %w", internal.AllowedFile, err)
+		}
+		log.Printf("openbastion-agent %s: agent %s of site %s, to %s; it permits %s", buildinfo.String(), config.Agent, config.Site, config.Server, list)
+		(&internal.Agent{Config: config, Identity: identity, Dir: dir, Policy: policy}).Run(ctx)
+		return nil
+	}
 	run := &cobra.Command{Use: "run", Short: "Se connecte à OpenBastion et attend", Args: cobra.NoArgs, PreRunE: harden,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			config, identity, err := internal.Load(dir)
+			if logFile == "" {
+				return internal.RunService(cmd.Context(), work)
+			}
+			journal, err := internal.OpenLog(logFile)
 			if err != nil {
 				return err
 			}
-			// The same guard as the proxies (ADR-0222), without the services of a cluster.
-			policy, err := targetdial.ParsePolicy(os.Getenv("TARGET_ALLOWED_CIDRS"), os.Getenv("TARGET_DENIED_CIDRS"))
-			if err != nil {
-				return err
+			log.SetOutput(journal)
+			if err = internal.RunService(cmd.Context(), work); err != nil {
+				log.Printf("openbastion-agent: %v", err)
 			}
-			list, err := internal.ReadAllowList(filepath.Join(dir, internal.AllowedFile))
-			if err != nil && !errors.Is(err, os.ErrNotExist) {
-				return fmt.Errorf("%s: %w", internal.AllowedFile, err)
-			}
-			log.Printf("openbastion-agent %s: agent %s of site %s, to %s; it permits %s", buildinfo.String(), config.Agent, config.Site, config.Server, list)
-			(&internal.Agent{Config: config, Identity: identity, Dir: dir, Policy: policy}).Run(cmd.Context())
-			return nil
+			return err
 		}}
+	run.Flags().StringVar(&logFile, "log-file", "", "Fichier du journal ; sans lui, la sortie d'erreur")
 	root.AddCommand(enroll, run, command.NewVersionCommand())
 	return root
 }

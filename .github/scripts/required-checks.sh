@@ -9,8 +9,8 @@
 set -euo pipefail
 
 failed=0
-workflows=(GO INTEGRATION COMPOSE HELM POSTGRES FRONTEND SECURITY CONTAINERS)
-declare -A names=([GO]="Go" [INTEGRATION]="Integration" [COMPOSE]="Docker Compose" [HELM]="Kubernetes chart" [POSTGRES]="PostgreSQL"
+workflows=(GO INTEGRATION COMPOSE HELM AGENT POSTGRES FRONTEND SECURITY CONTAINERS)
+declare -A names=([GO]="Go" [INTEGRATION]="Integration" [COMPOSE]="Docker Compose" [HELM]="Kubernetes chart" [AGENT]="Agent" [POSTGRES]="PostgreSQL"
   [FRONTEND]="Frontend" [SECURITY]="Security" [CONTAINERS]="Containers")
 
 require() {

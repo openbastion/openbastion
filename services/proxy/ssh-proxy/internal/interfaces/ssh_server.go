@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/openbastion/openbastion/pkg/agentlink"
 	"github.com/openbastion/openbastion/pkg/cmdguard"
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/pkg/targetdial"
@@ -55,7 +56,7 @@ type SSHServer struct {
 	Targets *targetdial.Dialer
 	// Sites opens the connections to the targets of remote sites, through their agents (ADR-0250). Nil: no
 	// session on such a target is accepted.
-	Sites SiteDialer
+	Sites agentlink.SiteDialer
 	// TargetAudit writes session.target_refused.
 	TargetAudit  TargetRefusalAuditor
 	tunnelMu     sync.Mutex
@@ -212,6 +213,7 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 	meta := proxycore.SessionMetadata{
 		SessionID:  resolved.SessionID,
 		TargetHost: resolved.TargetHost,
+		Site:       resolved.Site,
 		ScopeToken: resolved.ScopeToken,
 		ExpiresAt:  resolved.ExpiresAt,
 		BreakGlass: resolved.BreakGlass,

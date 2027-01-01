@@ -19,6 +19,8 @@ type PendingScreenSession struct {
 	ScopeToken string
 	Protocol   screenstream.Protocol
 	ExpiresAt  time.Time
+	// Site whose agents reach the target (ADR-0250): the secret of the target of another is not used.
+	Site string
 
 	// The clipboard directions the Broker granted at creation (ADR-0096 §1): RDP only.
 	ClipboardToTarget, ClipboardFromTarget bool

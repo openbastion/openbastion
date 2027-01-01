@@ -95,7 +95,7 @@ func (s *VaultService) accountToOnboard(ctx context.Context, in OnboardInput) (*
 	if err := s.checkSSHAuthentication(&in); err != nil {
 		return nil, err
 	}
-	if err := checkSite(in); err != nil {
+	if err := checkSite(in.Site); err != nil {
 		return nil, err
 	}
 	if !domain.IsDatabase(in.Protocol) && in.DatabaseName != "" {

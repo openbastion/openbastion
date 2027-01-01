@@ -204,6 +204,10 @@ func TestHelmChart_RefusesWhatIsMissingAndSaysWhich(t *testing.T) {
 		{"Transit is not said", "networkPolicies.transit.to is required", append(full, "--set", "networkPolicies.transit.to=null")},
 		{"the targets are not said", "network.targetCIDRs is required", []string{"--set", "network.targetCIDRs=null"}},
 		{"the cluster's API is not said", "networkPolicies.kubernetesApi.to is required", append(full, "--set", "networkPolicies.kubernetesApi.to=null")},
+		{"the agents' address is not said", "remoteSites.publicEndpoint is required", append(full, "--set", "remoteSites.publicEndpoint=")},
+		{"an address that is none", "publicEndpoint", append(full, "--set", "remoteSites.publicEndpoint=https://agents.test")},
+		{"nobody may reach Agent Control", "networkPolicies.agentClients is required", append(full, "--set", "networkPolicies.agentClients=null")},
+		{"its drain from the settings", "the chart sets it itself", append(full, "--set", "services.agent-control.settings.PROXY_DRAIN_SECONDS=0")},
 		{"no namespace to read", "targetDiscovery.namespaces is required", append(full, "--set", "targetDiscovery.namespaces=null")},
 		{"every namespace", "namespaces/0", append(full, "--set", "targetDiscovery.namespaces={*}")},
 		{"targets declared beside OpenBastion", "own namespace declares nothing", append(full, "--set", "targetDiscovery.namespaces={shop}", "--namespace", "shop")},
@@ -236,10 +240,6 @@ func TestHelmChart_RefusesWhatIsMissingAndSaysWhich(t *testing.T) {
 }
 
 // The chart's table is a second list of who calls whom: this is what keeps it from being an older one.
-// notYetInstalled is the one service neither the chart nor the Compose file starts: increment (d) of
-// ADR-0250 does. The tests that leave it out fail once either knows it, so that this goes away with it.
-const notYetInstalled = "agent-control"
-
 func TestHelmChart_OpensTheFlowsOfTheCallersTablesAndNoOther(t *testing.T) {
 	root := repoRoot(t)
 	objects := mustRender(t, fullValues(t)...)
@@ -264,13 +264,7 @@ func TestHelmChart_OpensTheFlowsOfTheCallersTablesAndNoOther(t *testing.T) {
 	identities := mtlsConstants(t, root)
 	for _, path := range files {
 		service := filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(path))))
-		if service == notYetInstalled {
-			if policies["openbastion-"+service] != nil {
-				t.Errorf("the chart knows %s: compare it as the others", service)
-			}
-			continue
-		}
-		want := slices.DeleteFunc(callersOf(t, path, identities), func(caller string) bool { return caller == notYetInstalled })
+		want := callersOf(t, path, identities)
 		slices.Sort(want)
 		for _, caller := range want {
 			out[caller] = append(out[caller], service)
@@ -340,8 +334,22 @@ func TestHelmChart_OpensTheFlowsOfTheCallersTablesAndNoOther(t *testing.T) {
 			t.Errorf("%s reaches the API of the cluster: %d", service, cluster)
 		}
 	}
-	if len(policies) != 16 { // 14 services, the CLI, the default
-		t.Errorf("%d network policies, want 16", len(policies))
+	outside := map[string]string{} // what somebody else than OpenBastion may reach, and on which ports
+	for name, policy := range policies {
+		for _, rule := range policy.list("spec", "ingress") {
+			if len(peers(rule, "from")) != len(rule.list("from")) {
+				outside[strings.TrimPrefix(name, "openbastion-")] += fmt.Sprint(rule["from"], rule["ports"])
+			}
+		}
+	}
+	if got, want := outside["agent-control"], "[map[ipBlock:map[cidr:198.51.100.0/24]]] [map[port:8443]]"; got != want {
+		t.Errorf("the sites reach %s, want %s", got, want)
+	}
+	if got := slices.Sorted(maps.Keys(outside)); !slices.Equal(got, []string{"agent-control", "api-gateway", "database-proxy", "ssh-proxy"}) {
+		t.Errorf("the outside reaches %v", got)
+	}
+	if len(policies) != 17 { // 15 services, the CLI, the default
+		t.Errorf("%d network policies, want 17", len(policies))
 	}
 	for service, w := range workloads(objects) { // and each address it is given is one it may call
 		for variable, value := range environment(w) {
@@ -472,8 +480,8 @@ func TestHelmChart_TargetDiscoveryMayListTheDeclarationsOfItsNamespacesOnly(t *t
 func TestHelmChart_TheInstancesAndTheAddressesOfEachService(t *testing.T) {
 	objects := mustRender(t, fullValues(t)...)
 	all := workloads(objects)
-	if len(all) != 14 {
-		t.Fatalf("%d services, want 14", len(all))
+	if len(all) != 15 {
+		t.Fatalf("%d services, want 15", len(all))
 	}
 	for service, w := range all {
 		replicas := w.at("spec", "replicas").(int)
@@ -495,7 +503,7 @@ func TestHelmChart_TheInstancesAndTheAddressesOfEachService(t *testing.T) {
 			t.Errorf("%s spreads on the nodes: %s", service, spread)
 		}
 		drain, _ := strconv.Atoi(environment(w)["PROXY_DRAIN_SECONDS"])
-		if grace := w.at("spec", "template", "spec", "terminationGracePeriodSeconds").(int); proxy && (drain != 300 || grace < drain+30) {
+		if grace := w.at("spec", "template", "spec", "terminationGracePeriodSeconds").(int); (proxy || service == "agent-control") && (drain != 300 || grace < drain+30) {
 			t.Errorf("%s drains for %d s and is killed after %d s (rule 17)", service, drain, grace)
 		}
 		if service == "target-discovery" { // it listens on nothing
@@ -531,6 +539,12 @@ func TestHelmChart_TheInstancesAndTheAddressesOfEachService(t *testing.T) {
 			}
 			continue
 		}
+		if component == "agent-control" { // but for the agents, which join every instance by one address (ADR-0250)
+			if name != "agent-control-public" || index != "" || s.str("spec", "externalTrafficPolicy") != "Local" || s.str("spec", "ports", 0, "targetPort") != "agents" {
+				t.Errorf("%s: %v", name, s["spec"])
+			}
+			continue
+		}
 		public++
 		if name != component+"-public-"+index || s.str("spec", "externalTrafficPolicy") != "Local" {
 			t.Errorf("%s stands before %v, traffic %s", name, s.at("spec", "selector"), s.str("spec", "externalTrafficPolicy"))
@@ -538,6 +552,19 @@ func TestHelmChart_TheInstancesAndTheAddressesOfEachService(t *testing.T) {
 	}
 	if public != 4 {
 		t.Errorf("%d addresses for native clients, want 4: two SSH proxies, two database proxies", public)
+	}
+	if e := environment(all["agent-control"]); e["AGENT_PUBLIC_ENDPOINT"] != "agents.bastion.test:443" || e["AGENT_CONTROL_INSTANCE"] != "$(POD_NAME)" {
+		t.Errorf("Agent Control: %v", e)
+	}
+	// Without the sites, nobody is told of a service that is not there, and nothing is opened to it.
+	without := mustRender(t, append(fullValues(t), "--set", "remoteSites.enabled=false")...)
+	for service, w := range workloads(without) {
+		if e, ok := environment(w)["AGENT_CONTROL_URL"]; ok || service == "agent-control" {
+			t.Errorf("%s: AGENT_CONTROL_URL=%s without remoteSites", service, e)
+		}
+	}
+	if without["NetworkPolicy"]["openbastion-agent-control"] != nil {
+		t.Error("a policy for a service that is not there")
 	}
 	if e := environment(all["ssh-proxy"])["SSH_PUBLIC_ENDPOINT"]; e != "ssh-$(POD_INDEX).bastion.test:2222" {
 		t.Errorf("SSH_PUBLIC_ENDPOINT=%s", e)
@@ -552,8 +579,8 @@ func TestHelmChart_TheInstancesAndTheAddressesOfEachService(t *testing.T) {
 		t.Errorf("the Gateway's own TLS and its proxies: %v", gateway)
 	}
 	certificates := objects["Certificate"]
-	if len(certificates) != 15 { // 14 services and the CLI
-		t.Errorf("%d certificates, want 15", len(certificates))
+	if len(certificates) != 16 { // 15 services and the CLI
+		t.Errorf("%d certificates, want 16", len(certificates))
 	}
 	for name, c := range certificates {
 		service := strings.TrimPrefix(name, "openbastion-")
@@ -605,10 +632,8 @@ func TestHelmChart_EveryVariableIsReadByItsService(t *testing.T) {
 	seen := 0
 	for _, dir := range directories {
 		service := filepath.Base(filepath.Dir(dir))
-		if (all[service] == nil) != (service == notYetInstalled) {
-			t.Errorf("%s: in the chart %t", service, all[service] != nil)
-		}
 		if all[service] == nil {
+			t.Errorf("%s is not in the chart", service)
 			continue
 		}
 		seen++
@@ -630,7 +655,7 @@ func TestHelmChart_EveryVariableIsReadByItsService(t *testing.T) {
 			t.Errorf("%s: nothing reads %s", service, name)
 		}
 	}
-	if seen != len(all) || seen != 14 {
+	if seen != len(all) || seen != 15 {
 		t.Errorf("%d services checked, the chart has %d", seen, len(all))
 	}
 }

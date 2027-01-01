@@ -488,6 +488,8 @@ func screenEndStatus(err error) (uint16, string) {
 			return screenstream.EndCodeSessionRevoked, "session_revoked"
 		case "target_unreachable":
 			return screenstream.EndCodeTargetUnreachable, "target_unreachable"
+		case "site_unreachable":
+			return screenstream.EndCodeSiteUnreachable, "site_unreachable"
 		case "target_auth_failed":
 			return screenstream.EndCodeTargetAuthFailed, "target_auth_failed"
 		case "kerberos_failed":
@@ -614,7 +616,7 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 	}
 	// Capture target identity before Open/Purge: registration binds a later one-use Vault scope
 	// to the exact target authenticated by this screen session.
-	targetHost, targetUser := cred.TargetHost, cred.TargetUser
+	targetHost, targetUser, site := cred.TargetHost, cred.TargetUser, cred.Site
 	// The clipboard opens only with a right for it, a codec that can, and an audit to write its
 	// transfers to (ADR-0096): otherwise the session is the one it always was.
 	var session ScreenSession
@@ -638,7 +640,7 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 	if secretInputs != nil {
 		if typer, ok := session.(SecretTyper); ok {
 			if secretRecorder, ok := recorder.(SecretInputRecorder); ok {
-				unregister := secretInputs.Register(ctx, meta.SessionID, screenProtocolName(meta.ScreenProtocol), targetHost, targetUser, typer, secretRecorder)
+				unregister := secretInputs.Register(ctx, meta.SessionID, screenProtocolName(meta.ScreenProtocol), targetHost, targetUser, site, typer, secretRecorder)
 				defer unregister()
 				paste = newScreenPaste(secretInputs, meta, typer, secretRecorder)
 			}

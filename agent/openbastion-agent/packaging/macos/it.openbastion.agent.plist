@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The agent of a remote site (ADR-0250), under an account of its own that owns nothing else. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>it.openbastion.agent</string>
+	<key>UserName</key>
+	<string>_openbastion-agent</string>
+	<key>GroupName</key>
+	<string>_openbastion-agent</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/local/bin/openbastion-agent</string>
+		<string>run</string>
+		<string>--log-file</string>
+		<string>/var/log/openbastion-agent/agent.log</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>ThrottleInterval</key>
+	<integer>10</integer>
+	<key>Umask</key>
+	<integer>63</integer>
+	<key>SoftResourceLimits</key>
+	<dict>
+		<key>NumberOfFiles</key>
+		<integer>4096</integer>
+	</dict>
+	<key>HardResourceLimits</key>
+	<dict>
+		<key>NumberOfFiles</key>
+		<integer>4096</integer>
+	</dict>
+</dict>
+</plist>

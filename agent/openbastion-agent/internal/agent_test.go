@@ -1,11 +1,21 @@
 package internal
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/openbastion/openbastion/pkg/agentlink"
 )
 
 func TestAllowList(t *testing.T) {
@@ -44,6 +54,34 @@ func TestReadEnrollment(t *testing.T) {
 	}
 }
 
+func TestReadEnrollment_InTheShortLinesOfTheScreen(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certificate, err := agentlink.SelfSigned(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Enrollment{Server: "a:1", TrustDomain: "t", Token: "oba_x", Authority: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificate.Certificate[0]}))}
+	whole, err := json.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := base64.StdEncoding.EncodeToString(whole)
+	var lines []string
+	for ; len(text) > 76; text = text[76:] {
+		lines = append(lines, text[:76])
+	}
+	lines = append(lines, text)
+	if got, err := ReadEnrollment([]byte(strings.Join(lines, "\r\n") + "\r\n")); err != nil || got != want {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if _, err := ReadEnrollment([]byte(strings.Join(lines[:len(lines)-1], "\n"))); err == nil {
+		t.Fatal("a part of an enrolment is taken for one")
+	}
+}
+
 func TestLoad_RefusesAKeyOthersCanRead(t *testing.T) {
 	dir := t.TempDir()
 	if _, _, err := Load(dir); err == nil || !strings.Contains(err.Error(), "enroll") {
@@ -55,7 +93,12 @@ func TestLoad_RefusesAKeyOthersCanRead(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, keyFile), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := Load(dir); err == nil || !strings.Contains(err.Error(), "0600") {
+	if runtime.GOOS == "windows" { // where a mode says nothing: the group of the ordinary users
+		if out, err := exec.Command("icacls", filepath.Join(dir, keyFile), "/grant", "*S-1-5-32-545:R").CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	if _, _, err := Load(dir); err == nil || !strings.Contains(err.Error(), "can be read by others") {
 		t.Errorf("a key everybody can read: %v", err)
 	}
 }

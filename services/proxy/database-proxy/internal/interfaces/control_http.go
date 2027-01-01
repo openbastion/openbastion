@@ -79,10 +79,15 @@ type establishSessionRequest struct {
 	TTLSeconds      int    `json:"ttl_seconds"`
 	// Native asks for the ticket of a native client (ADR-0139), and not of the Gateway.
 	Native bool `json:"native"`
+	// Site whose agents reach the target (ADR-0250); absent: this proxy reaches it itself.
+	Site string `json:"site,omitempty"`
 }
 
 // NativeDisabled is what the Broker is told when this instance takes no native client of the engine.
 const NativeDisabled = "native database clients disabled"
+
+// NoSite is what the Broker is told when this instance has no Agent Control.
+const NoSite = "this proxy reaches no remote site (AGENT_CONTROL_URL)"
 
 // EngineDisabled is what the Broker is told of an engine DATABASE_ENGINES does not name.
 const EngineDisabled = "database engine disabled"
@@ -94,6 +99,8 @@ type establishSessionResponse struct {
 	TicketExpiresAt time.Time `json:"ticket_expires_at"`
 	// Native says that the ticket is for a native client, as it was asked.
 	Native bool `json:"native,omitempty"`
+	// Site this proxy will go through: the Broker gives nobody the ticket without it.
+	Site string `json:"site,omitempty"`
 }
 
 func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Request) {
@@ -117,6 +124,10 @@ func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Reque
 	}
 	if _, ok := s.databases.Engines[req.Protocol]; !ok {
 		http.Error(w, EngineDisabled, http.StatusConflict)
+		return
+	}
+	if req.Site != "" && !s.databases.Sites {
+		http.Error(w, NoSite, http.StatusServiceUnavailable)
 		return
 	}
 	endpoint := s.proxyEndpoint
@@ -149,6 +160,7 @@ func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Reque
 		ScopeToken: []byte(req.VaultScopeToken),
 		ExpiresAt:  expiresAt,
 		Native:     req.Native,
+		Site:       req.Site,
 	})
 	if err != nil {
 		if errors.Is(err, domain.ErrTicketCapacity) {
@@ -165,7 +177,7 @@ func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(establishSessionResponse{ProxyEndpoint: endpoint, ConnectionTicket: ticket, TicketExpiresAt: ends, Native: req.Native})
+	_ = json.NewEncoder(w).Encode(establishSessionResponse{ProxyEndpoint: endpoint, ConnectionTicket: ticket, TicketExpiresAt: ends, Native: req.Native, Site: req.Site})
 }
 
 type revokeSessionRequest struct {

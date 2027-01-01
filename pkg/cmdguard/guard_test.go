@@ -805,3 +805,40 @@ func TestGuard_ASecretWhoseRestIsRefusedIsTypedAgain(t *testing.T) {
 		t.Errorf("a long one: %d bytes sent, want %d", len(b.sent()), len(want))
 	}
 }
+
+// bash, interrupted while it reads a line, can run it without its first character: the line is left the time
+// to be read.
+func TestGuard_CtrlCWaitsForTheLineBeforeIt(t *testing.T) {
+	sent := func(b *guardBench) (out []string) {
+		for _, l := range b.journal {
+			if strings.HasPrefix(l, "sent ") || strings.HasPrefix(l, "waited ") {
+				out = append(out, l)
+			}
+		}
+		return out
+	}
+	for name, tc := range map[string]struct {
+		chunks []string
+		after  time.Duration
+		want   []string
+	}{
+		"in one go":      {[]string{"xreboot\r\x03"}, 0, []string{`sent "xreboot\r"`, "waited 100ms", `sent "\x03"`}},
+		"at once":        {[]string{"xreboot\r", "\x03"}, 0, []string{`sent "xreboot\r"`, "waited 100ms", `sent "\x03"`}},
+		"soon":           {[]string{"xreboot\r", "\x03"}, 30 * time.Millisecond, []string{`sent "xreboot\r"`, "waited 70ms", `sent "\x03"`}},
+		"with keys":      {[]string{"xreboot\r", "ab\x03"}, 0, []string{`sent "xreboot\r"`, "waited 100ms", `sent "ab\x03"`}},
+		"later":          {[]string{"xreboot\r", "\x03"}, 100 * time.Millisecond, []string{`sent "xreboot\r"`, `sent "\x03"`}},
+		"without a line": {[]string{"xreboot\x03"}, 0, []string{`sent "xreboot\x03"`}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newGuardBench(t, rules("allow", "deny reboot"))
+			for _, c := range tc.chunks {
+				if err := b.enter(c, tc.after); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := sent(b); !slices.Equal(got, tc.want) {
+				t.Errorf("%q, want %q", got, tc.want)
+			}
+		})
+	}
+}

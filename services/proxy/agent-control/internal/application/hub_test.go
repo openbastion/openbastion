@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/openbastion/openbastion/pkg/agentlink"
@@ -30,6 +31,8 @@ func (a *trail) Emit(_ context.Context, e domain.Event) error {
 	a.events = append(a.events, e)
 	return nil
 }
+
+func (a *trail) set(down bool) { a.mu.Lock(); a.down = down; a.mu.Unlock() }
 
 func (a *trail) actions() (out []string) {
 	a.mu.Lock()
@@ -235,6 +238,24 @@ func TestOpen_IsAuditedBeforeTheAgentIsAsked(t *testing.T) {
 	b.wait("k1", "r1", l)
 	if _, err := b.hub.Open(context.Background(), asked); code(err) != agentlink.CodeUnavailable || l.opened != 0 {
 		t.Errorf("without the audit: %v, the agent was asked %d times", err, l.opened)
+	}
+}
+
+// A rotation is of no session: the trail names the account, and why.
+func TestOpen_ForAnAccount(t *testing.T) {
+	b := newBench(t)
+	b.enrolled(t, "a1", "k1")
+	b.wait("k1", "r1", newFakeLink(opens(t)))
+	tunnel, err := b.hub.Open(context.Background(), agentlink.TunnelRequest{Site: "paris", Address: "10.0.0.1:22", AccountID: "acc", Purpose: agentlink.PurposeRotation})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tunnel.Done(0, 0)
+	b.trail.await(t, "agent.tunnel_closed")
+	for _, action := range []string{"agent.tunnel_requested", "agent.tunnel_closed"} {
+		if e := b.trail.last(action); e.ResourceType != "account" || e.ResourceID != "acc" || e.Details["purpose"] != "rotation" || e.Details["account_id"] != "acc" || e.Details["site"] != "paris" {
+			t.Errorf("%+v", e)
+		}
 	}
 }
 
@@ -491,6 +512,78 @@ func TestStopping_AccountsForEveryTunnel(t *testing.T) {
 	}
 	if p, _ := b.store.Connected(context.Background()); len(p) != 0 {
 		t.Errorf("an instance that stopped is still said to hold %v", p)
+	}
+}
+
+// An update of this service must not cut whoever works in a remote site.
+func TestStopping_LeavesTheOpenTunnelsTheirTime(t *testing.T) {
+	for _, c := range []struct {
+		what   string
+		after  func(*testing.T, *bench, *Tunnel)
+		reason string
+		took   time.Duration
+	}{
+		{"it finishes", func(_ *testing.T, _ *bench, tunnel *Tunnel) {
+			time.Sleep(time.Minute)
+			_ = tunnel.Conn.Close()
+		}, ReasonEnded, time.Minute},
+		{"its time is over", func(*testing.T, *bench, *Tunnel) {}, ReasonStopping, 5 * time.Minute},
+		{"its agent is revoked", func(t *testing.T, b *bench, tunnel *Tunnel) {
+			time.Sleep(30 * time.Second)
+			if err := b.store.Revoke(t.Context(), tunnel.agent.ID, "alice"); err != nil { // by another instance
+				t.Error(err)
+			}
+		}, ReasonRevoked, 30 * time.Second},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				b := newBench(t)
+				b.enrolled(t, "a1", "k1")
+				b.hub.Drain = 5 * time.Minute
+				ctx, cancel := context.WithCancel(t.Context())
+				stopped := make(chan struct{})
+				go func() { b.hub.Run(ctx); close(stopped) }()
+				used, idle := newFakeLink(opens(t)), newFakeLink(opens(t))
+				b.wait("k1", "r", used)
+				b.waiting(t, 1)
+				tunnel, err := b.hub.Open(t.Context(), asked)
+				if err != nil {
+					t.Fatal(err)
+				}
+				b.wait("k1", "r", idle)
+				b.waiting(t, 1)
+				go func() { // as the relay does
+					for buf := make([]byte, 1); ; {
+						if _, err := tunnel.Conn.Read(buf); err != nil {
+							tunnel.Done(1, 2)
+							return
+						}
+					}
+				}()
+				began := time.Now()
+				cancel()
+				synctest.Wait()
+				select {
+				case <-idle.Lost():
+				default:
+					t.Error("the agent is left waiting on an instance that stops")
+				}
+				if _, err := b.hub.Open(t.Context(), asked); code(err) != agentlink.CodeUnavailable {
+					t.Errorf("a new tunnel: %v", err)
+				}
+				if err := b.hub.Wait(t.Context(), "k1", "r", "v", "a", newFakeLink(opens(t))); !errors.Is(err, ErrNotRegistered) {
+					t.Errorf("a new link: %v", err)
+				}
+				c.after(t, b, tunnel)
+				<-stopped
+				if took := time.Since(began); took < c.took || took > c.took+RegisterInterval+2*time.Second {
+					t.Errorf("stopped after %s, want %s", took, c.took)
+				}
+				if e := b.trail.last("agent.tunnel_closed"); e.Details["reason"] != c.reason {
+					t.Errorf("%+v, want %s", e, c.reason)
+				}
+			})
+		})
 	}
 }
 

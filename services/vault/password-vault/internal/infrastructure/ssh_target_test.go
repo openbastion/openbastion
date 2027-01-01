@@ -153,19 +153,19 @@ func TestSSHTargetChanger_SetsThePasswordAsRootOrThroughSudo_AndVerifies(t *test
 	tgt := startSSHTarget(t)
 	c := infrastructure.SSHTargetChanger{Policy: loopback(t)}
 	ctx := context.Background()
-	if err := c.SetPassword(ctx, tgt.addr, tgt.hostKey, "root", []byte("root-pw"), "app", []byte("new-1")); err != nil {
+	if err := c.SetPassword(ctx, application.RotationTarget{Host: tgt.addr, HostKey: tgt.hostKey}, "root", []byte("root-pw"), "app", []byte("new-1")); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Verify(ctx, tgt.addr, tgt.hostKey, "app", []byte("new-1")); err != nil {
+	if err := c.Verify(ctx, application.RotationTarget{Host: tgt.addr, HostKey: tgt.hostKey}, "app", []byte("new-1")); err != nil {
 		t.Fatalf("verify the new secret: %v", err)
 	}
-	if err := c.Verify(ctx, tgt.addr, tgt.hostKey, "app", []byte("old-pw")); err == nil {
+	if err := c.Verify(ctx, application.RotationTarget{Host: tgt.addr, HostKey: tgt.hostKey}, "app", []byte("old-pw")); err == nil {
 		t.Fatal("the old secret still opens the target")
 	}
-	if err := c.SetPassword(ctx, tgt.addr, tgt.hostKey, "ops", []byte("ops-pw"), "app", []byte("new-2")); err != nil {
+	if err := c.SetPassword(ctx, application.RotationTarget{Host: tgt.addr, HostKey: tgt.hostKey}, "ops", []byte("ops-pw"), "app", []byte("new-2")); err != nil {
 		t.Fatalf("through sudo: %v", err)
 	}
-	if err := c.Verify(ctx, tgt.addr, tgt.hostKey, "app", []byte("new-2")); err != nil {
+	if err := c.Verify(ctx, application.RotationTarget{Host: tgt.addr, HostKey: tgt.hostKey}, "app", []byte("new-2")); err != nil {
 		t.Fatal(err)
 	}
 	for _, cmd := range tgt.commands {
@@ -181,15 +181,17 @@ func TestSSHTargetChanger_ARefusalIsAnError(t *testing.T) {
 	ctx := context.Background()
 	for name, try := range map[string]func() error{
 		"a wrong reconciliation secret": func() error {
-			return c.SetPassword(ctx, tgt.addr, tgt.hostKey, "root", []byte("nope"), "app", []byte("x"))
+			return c.SetPassword(ctx, application.RotationTarget{Host: tgt.addr, HostKey: tgt.hostKey}, "root", []byte("nope"), "app", []byte("x"))
 		},
 		"an account that may not sudo": func() error {
-			return c.SetPassword(ctx, tgt.addr, tgt.hostKey, "nobody", []byte("n-pw"), "app", []byte("x"))
+			return c.SetPassword(ctx, application.RotationTarget{Host: tgt.addr, HostKey: tgt.hostKey}, "nobody", []byte("n-pw"), "app", []byte("x"))
 		},
 		"nothing listening": func() error {
-			return c.SetPassword(ctx, "127.0.0.1:1", tgt.hostKey, "root", []byte("root-pw"), "app", []byte("x"))
+			return c.SetPassword(ctx, application.RotationTarget{Host: "127.0.0.1:1", HostKey: tgt.hostKey}, "root", []byte("root-pw"), "app", []byte("x"))
 		},
-		"a secret the target refuses": func() error { return c.Verify(ctx, tgt.addr, tgt.hostKey, "app", []byte("wrong")) },
+		"a secret the target refuses": func() error {
+			return c.Verify(ctx, application.RotationTarget{Host: tgt.addr, HostKey: tgt.hostKey}, "app", []byte("wrong"))
+		},
 	} {
 		if err := try(); err == nil {
 			t.Fatalf("%s: no error", name)
@@ -207,10 +209,10 @@ func TestSSHTargetChanger_AnotherHostKeyIsOfferedNoSecret(t *testing.T) {
 	impostor := startSSHTarget(t) // same accounts, another host key
 	c := infrastructure.SSHTargetChanger{Policy: loopback(t)}
 	ctx := context.Background()
-	if err := c.SetPassword(ctx, impostor.addr, tgt.hostKey, "root", []byte("root-pw"), "app", []byte("new-secret")); err == nil {
+	if err := c.SetPassword(ctx, application.RotationTarget{Host: impostor.addr, HostKey: tgt.hostKey}, "root", []byte("root-pw"), "app", []byte("new-secret")); err == nil {
 		t.Fatal("a server with another host key took the change")
 	}
-	if err := c.Verify(ctx, impostor.addr, tgt.hostKey, "app", []byte("old-pw")); err == nil {
+	if err := c.Verify(ctx, application.RotationTarget{Host: impostor.addr, HostKey: tgt.hostKey}, "app", []byte("old-pw")); err == nil {
 		t.Fatal("a server with another host key was verified")
 	}
 	impostor.mu.Lock()
@@ -218,7 +220,7 @@ func TestSSHTargetChanger_AnotherHostKeyIsOfferedNoSecret(t *testing.T) {
 	if len(impostor.logins) != 0 || impostor.pw["app"] != "old-pw" {
 		t.Fatalf("the impostor was offered %d password(s): %q", len(impostor.logins), impostor.logins)
 	}
-	if err := c.SetPassword(ctx, tgt.addr, "not a key", "root", []byte("root-pw"), "app", []byte("x")); err == nil {
+	if err := c.SetPassword(ctx, application.RotationTarget{Host: tgt.addr, HostKey: "not a key"}, "root", []byte("root-pw"), "app", []byte("x")); err == nil {
 		t.Fatal("no usable pinned key, and the change went through")
 	}
 }
@@ -249,10 +251,10 @@ func TestSSHTargetChanger_ByAuthority_TheCertifiedTargetRotates_NoImpostorIsOffe
 	ctx := context.Background()
 
 	tgt := startSSHTargetWith(t, hostCertSigner(t, ca, "target.example"))
-	if err := c.SetPassword(ctx, tgt.addr, authority, "root", []byte("root-pw"), "app", []byte("new-1")); err != nil {
+	if err := c.SetPassword(ctx, application.RotationTarget{Host: tgt.addr, HostKey: authority}, "root", []byte("root-pw"), "app", []byte("new-1")); err != nil {
 		t.Fatalf("the certified target refused the change: %v", err)
 	}
-	if err := c.Verify(ctx, tgt.addr, authority, "app", []byte("new-1")); err != nil {
+	if err := c.Verify(ctx, application.RotationTarget{Host: tgt.addr, HostKey: authority}, "app", []byte("new-1")); err != nil {
 		t.Fatalf("the certified target: %v", err)
 	}
 	for name, signer := range map[string]ssh.Signer{
@@ -261,7 +263,7 @@ func TestSSHTargetChanger_ByAuthority_TheCertifiedTargetRotates_NoImpostorIsOffe
 		"the authority, another name": hostCertSigner(t, ca, "other.example"),
 	} {
 		imp := startSSHTargetWith(t, signer)
-		if err := c.SetPassword(ctx, imp.addr, authority, "root", []byte("root-pw"), "app", []byte("x")); err == nil {
+		if err := c.SetPassword(ctx, application.RotationTarget{Host: imp.addr, HostKey: authority}, "root", []byte("root-pw"), "app", []byte("x")); err == nil {
 			t.Fatalf("%s: the change went through", name)
 		}
 		imp.mu.Lock()
@@ -290,12 +292,12 @@ func TestSSHTargetChanger_ARefusedAddressReceivesNothing(t *testing.T) {
 	c := infrastructure.SSHTargetChanger{}
 	_, port, _ := net.SplitHostPort(tgt.addr)
 	for _, host := range []string{tgt.addr, "localhost:" + port} {
-		err := c.SetPassword(context.Background(), host, tgt.hostKey, "root", []byte("root-pw"), "app", []byte("new-1"))
+		err := c.SetPassword(context.Background(), application.RotationTarget{Host: host, HostKey: tgt.hostKey}, "root", []byte("root-pw"), "app", []byte("new-1"))
 		var refused application.AddressRefusal
 		if !errors.As(err, &refused) || refused.RefusalDetails()["category"] != "loopback" {
 			t.Errorf("SetPassword on %s: %v", host, err)
 		}
-		if err := c.Verify(context.Background(), host, tgt.hostKey, "root", []byte("root-pw")); !errors.As(err, &refused) {
+		if err := c.Verify(context.Background(), application.RotationTarget{Host: host, HostKey: tgt.hostKey}, "root", []byte("root-pw")); !errors.As(err, &refused) {
 			t.Errorf("Verify on %s: %v", host, err)
 		}
 	}
@@ -312,7 +314,7 @@ func TestSSHTargetChanger_AnErrorSaysWhatIsKnown(t *testing.T) {
 	ctx := context.Background()
 	c := infrastructure.SSHTargetChanger{Policy: loopback(t)}
 	set := func(ctx context.Context, tgt *sshTarget, admin, secret string) error {
-		return c.SetPassword(ctx, tgt.addr, tgt.hostKey, admin, []byte(secret), "app", []byte("new-pw"))
+		return c.SetPassword(ctx, application.RotationTarget{Host: tgt.addr, HostKey: tgt.hostKey}, admin, []byte(secret), "app", []byte("new-pw"))
 	}
 	tgt := startSSHTarget(t)
 	if err := set(ctx, tgt, "root", "wrong"); !errors.Is(err, domain.ErrTargetUnreached) {

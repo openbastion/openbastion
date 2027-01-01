@@ -35,7 +35,7 @@ RECORDER_URL ?= unix://$(SOCKET_DIR)/command-recorder/internal.sock
 tls = mkdir -p -m 0750 $(SOCKET_DIR)/$(1) && INTERNAL_SOCKET_DIR=$(SOCKET_DIR) INTERNAL_TLS=$(INTERNAL_TLS) TLS_CERT_FILE=$(PKI_DIR)/$(1)/cert.pem TLS_KEY_FILE=$(PKI_DIR)/$(1)/key.pem TLS_CA_FILE=$(PKI_DIR)/ca.pem
 endif
 
-.PHONY: build version version-check test fuzz test-rdp-interop test-rsync-interop test-rdp-recording test-rdp-windows test-video-restore test-integration test-postgres test-compose helm-tool test-helm vuln scan-images scan-postgres-image ui-build ui-build-takeover ui-build-terminal ui-test ui-icons ui-tokens-test vet pki proto-tools proto-gen proto-lint db-pool-budget-check run-vault run-audit run-authorization run-authentication run-broker run-ssh-proxy run-rdp-vnc-proxy run-database-proxy run-kubernetes-proxy run-agent-control run-recorder run-video-recorder run-workflow-service run-gateway clean license-check adr-index-check help help-check agent-tooling-test
+.PHONY: build version version-check test fuzz test-rdp-interop test-rsync-interop test-rdp-recording test-rdp-windows test-video-restore test-integration test-postgres test-compose helm-tool test-helm agent-packages vuln scan-images scan-postgres-image ui-build ui-build-takeover ui-build-terminal ui-test ui-icons ui-tokens-test vet pki proto-tools proto-gen proto-lint db-pool-budget-check run-vault run-audit run-authorization run-authentication run-broker run-ssh-proxy run-rdp-vnc-proxy run-database-proxy run-kubernetes-proxy run-agent-control run-recorder run-video-recorder run-workflow-service run-gateway clean license-check adr-index-check help help-check agent-tooling-test
 
 ## `make` seul affiche l'aide. Chaque cible se décrit sur sa propre ligne (`cible: … ## description`),
 ## et `make help-check` (lancé par `make agent-tooling-test`, en CI) refuse une cible sans description.
@@ -373,6 +373,10 @@ ui-build-terminal: ## User Portal avec le terminal web et l'explorateur de fichi
 ## (une vulnérabilité dont le code est appelé fait échouer), puis audit npm strict sur les lockfiles (Admin UI, User Portal, icônes).
 ## scripts/npm-audit-gate.mjs refuse tout constat npm ; aucune exception n'est configurée.
 GOVULNCHECK ?= golang.org/x/vuln/cmd/govulncheck@v1.9.0
+AGENT_PACKAGES ?= $(CURDIR)/dist/agent
+agent-packages: ## Les paquets de l'agent des sites isolés, Linux, macOS et Windows, dans AGENT_PACKAGES (ADR-0250)
+	bash agent/openbastion-agent/packaging/build.sh "$(BUILD_VERSION)" "$(AGENT_PACKAGES)"
+
 ## Le chart Kubernetes (ADR-0241). Helm est épinglé ; les bancs demandent Docker et les images de
 ## scripts/ci/fetch-helm-test-images.sh.
 HELM_VERSION ?= v4.3.3

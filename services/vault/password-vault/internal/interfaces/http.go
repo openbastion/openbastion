@@ -235,7 +235,7 @@ func writeAdminError(w http.ResponseWriter, what string, err error) {
 		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, domain.ErrInvalidShadowPolicy), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH), errors.Is(err, application.ErrNoShell),
 		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, application.ErrKerberosNeedsName), errors.Is(err, sshtunnel.ErrInvalidPolicy), errors.Is(err, cmdpolicy.ErrInvalidPolicy), errors.Is(err, judge.ErrInvalidTrial),
 		errors.Is(err, domain.ErrInvalidDatabaseName), errors.Is(err, domain.ErrInvalidDatabaseMode), errors.Is(err, application.ErrNotDatabase), errors.Is(err, domain.ErrInvalidDatabaseProfile), errors.Is(err, application.ErrPerSessionEngine), errors.Is(err, application.ErrPerSessionOff), errors.As(err, new(*application.CreatorRefused)),
-		errors.Is(err, kubetarget.ErrInvalid), errors.Is(err, kubetarget.ErrInvalidToken), errors.Is(err, application.ErrBadClusterAddress), errors.Is(err, application.ErrNotKubernetes), errors.Is(err, domain.ErrBadOwner), errors.Is(err, application.ErrBadSite), errors.Is(err, application.ErrSiteUnsupported), errors.Is(err, application.ErrSiteRotation):
+		errors.Is(err, kubetarget.ErrInvalid), errors.Is(err, kubetarget.ErrInvalidToken), errors.Is(err, application.ErrBadClusterAddress), errors.Is(err, application.ErrNotKubernetes), errors.Is(err, domain.ErrBadOwner), errors.Is(err, application.ErrBadSite), errors.Is(err, application.ErrSitesOff):
 		msg = err.Error()
 	default:
 		status, msg = http.StatusServiceUnavailable, "a dependency of the Vault is unavailable: nothing was changed, try again shortly"
@@ -281,7 +281,7 @@ func adminErrorStatus(err error) int {
 		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, domain.ErrInvalidShadowPolicy), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH), errors.Is(err, application.ErrNoShell),
 		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, sshtunnel.ErrInvalidPolicy), errors.Is(err, cmdpolicy.ErrInvalidPolicy), errors.Is(err, judge.ErrInvalidTrial),
 		errors.Is(err, domain.ErrInvalidDatabaseName), errors.Is(err, domain.ErrInvalidDatabaseMode), errors.Is(err, application.ErrNotDatabase), errors.Is(err, domain.ErrInvalidDatabaseProfile), errors.Is(err, application.ErrPerSessionEngine),
-		errors.Is(err, kubetarget.ErrInvalid), errors.Is(err, kubetarget.ErrInvalidToken), errors.Is(err, application.ErrBadClusterAddress), errors.Is(err, application.ErrNotKubernetes), errors.Is(err, domain.ErrBadOwner), errors.Is(err, application.ErrBadSite), errors.Is(err, application.ErrSiteUnsupported), errors.Is(err, application.ErrSiteRotation):
+		errors.Is(err, kubetarget.ErrInvalid), errors.Is(err, kubetarget.ErrInvalidToken), errors.Is(err, application.ErrBadClusterAddress), errors.Is(err, application.ErrNotKubernetes), errors.Is(err, domain.ErrBadOwner), errors.Is(err, application.ErrBadSite), errors.Is(err, application.ErrSitesOff):
 		return http.StatusBadRequest
 	case errors.Is(err, application.ErrAccessDenied):
 		return http.StatusForbidden

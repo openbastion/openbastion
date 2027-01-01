@@ -35,6 +35,8 @@ type Databases struct {
 	Limits    *domain.ConnectionLimiter
 	Workbench *application.Workbench
 	Audit     Auditor
+	// Sites: the targets of remote sites are reached here (ADR-0250).
+	Sites bool
 
 	mu       sync.Mutex
 	next     uint64
@@ -121,7 +123,7 @@ func (s socket) Write(ctx context.Context, data []byte) error {
 
 // serve runs one connection, from the credential to the end of what it opened.
 func (d *Databases) serve(ctx context.Context, stream application.Stream, pending domain.PendingSession) error {
-	meta := proxycore.SessionMetadata{SessionID: pending.SessionID, ActorID: pending.ActorID, ScopeToken: string(pending.ScopeToken), ExpiresAt: pending.ExpiresAt}
+	meta := proxycore.SessionMetadata{SessionID: pending.SessionID, ActorID: pending.ActorID, Site: pending.Site, ScopeToken: string(pending.ScopeToken), ExpiresAt: pending.ExpiresAt}
 	return d.Listener.ServeRecorded(ctx, meta, func(ctx context.Context, cred *proxycore.Credential) error {
 		ctx, leave, err := d.enter(ctx, pending, cred)
 		if err != nil {
@@ -165,7 +167,7 @@ func (d *Databases) enter(ctx context.Context, pending domain.PendingSession, cr
 	if err != nil {
 		return nil, nil, err
 	}
-	release, err := d.Limits.Acquire(cred.TargetHost, pending.ActorID, pending.SessionID)
+	release, err := d.Limits.Acquire(cred.Site+"/"+cred.TargetHost, pending.ActorID, pending.SessionID)
 	if err != nil {
 		leave()
 		return nil, nil, &proxycore.ScreenFailure{Code: codeTooManyConnections, Err: err}

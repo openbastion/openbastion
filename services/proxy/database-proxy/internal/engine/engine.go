@@ -6,7 +6,9 @@ import (
 	"context"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/agentlink"
 	"github.com/openbastion/openbastion/pkg/proxycore"
+	"github.com/openbastion/openbastion/pkg/targetdial"
 	"github.com/openbastion/openbastion/pkg/workbench"
 )
 
@@ -97,4 +99,15 @@ type Connection interface {
 // whose code the operator may be told. It does not keep the secret.
 type Engine interface {
 	Open(ctx context.Context, cred *proxycore.Credential) (Connection, error)
+}
+
+// reach is how the target of cred is connected to, and how long its opening may take.
+func reach(cred *proxycore.Credential, direct agentlink.DialFunc, sites agentlink.SiteDialer, timeout time.Duration) (agentlink.DialFunc, time.Duration) {
+	if timeout <= 0 {
+		timeout = targetdial.DefaultTimeout
+	}
+	if cred.Site != "" {
+		timeout = max(timeout, agentlink.ConnectTimeout)
+	}
+	return agentlink.Through(direct, sites, agentlink.TunnelRequest{Site: cred.Site, SessionID: cred.SessionID, ActorID: cred.ActorID, AccountID: cred.AccountID}), timeout
 }

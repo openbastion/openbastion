@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -251,7 +252,9 @@ func TestATunnelThatIsNotOpened(t *testing.T) {
 		t.Fatalf("no upgrade: %d", w.Code)
 	}
 	for body, want := range map[string]int{`{`: 400, `{"site":"paris","address":"no-port","session_id":"s"}`: 400, `{"site":"paris","address":"a:22"}`: 400,
-		`{"site":"paris","address":"a:22","session_id":"s"}`: 404} {
+		`{"site":"paris","address":"a:22","account_id":"acc"}`: 400, `{"site":"paris","address":"a:22","purpose":"rotation"}`: 400, `{"site":"paris","address":"a:22","account_id":"acc","purpose":"other"}`: 400,
+		`{"site":"paris","address":"a:22","account_id":"acc","purpose":"rotation"}`: 404,
+		`{"site":"paris","address":"a:22","session_id":"s"}`:                        404} {
 		req := httptest.NewRequest(http.MethodPost, agentlink.TunnelPath, strings.NewReader(body))
 		req.Header.Set("Upgrade", agentlink.UpgradeProtocol)
 		w := httptest.NewRecorder()
@@ -308,11 +311,34 @@ func TestCallerRules_AgentsAndProxiesAdministerNothing(t *testing.T) {
 		for _, caller := range r.Callers {
 			switch {
 			case r.Path == "/healthz":
-			case r.Path == agentlink.TunnelPath && caller == mtls.SSHProxy:
+			case r.Path == agentlink.TunnelPath && slices.Contains([]string{mtls.SSHProxy, mtls.RDPVNCProxy, mtls.DatabaseProxy, mtls.KubernetesProxy, mtls.PasswordVault}, caller):
 			case r.Path != agentlink.TunnelPath && caller == mtls.APIGateway:
 			default:
 				t.Errorf("%s %s is open to %s", r.Method, r.Path, caller)
 			}
+		}
+	}
+}
+
+// The Vault says what it connects for, and a proxy that would pass for it is refused: what it does is
+// always for a session.
+func TestATunnelOutsideOfASession_IsTheVaultsAlone(t *testing.T) {
+	b := newBench(t)
+	rotation, session := `{"site":"paris","address":"a:22","account_id":"acc","purpose":"rotation"}`, `{"site":"paris","address":"a:22","session_id":"s"}`
+	both := `{"site":"paris","address":"a:22","session_id":"s","account_id":"acc","purpose":"database_account"}`
+	for _, tc := range []struct {
+		caller, body string
+		want         int // 404: it was asked of the site, which nobody declared
+	}{
+		{mtls.PasswordVault, rotation, 404}, {mtls.PasswordVault, both, 404}, {mtls.PasswordVault, session, 400},
+		{mtls.SSHProxy, session, 404}, {mtls.SSHProxy, rotation, 400}, {mtls.DatabaseProxy, both, 400},
+	} {
+		req := httptest.NewRequest(http.MethodPost, agentlink.TunnelPath, strings.NewReader(tc.body))
+		req.Header.Set("Upgrade", agentlink.UpgradeProtocol)
+		w := httptest.NewRecorder()
+		b.internal.ServeHTTP(w, req.WithContext(mtls.WithCaller(req.Context(), tc.caller)))
+		if w.Code != tc.want {
+			t.Errorf("%s, %s: %d %s", tc.caller, tc.body, w.Code, w.Body)
 		}
 	}
 }

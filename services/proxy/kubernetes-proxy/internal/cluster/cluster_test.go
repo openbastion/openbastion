@@ -401,7 +401,7 @@ func TestCodes_AreKnownToTheGateway(t *testing.T) {
 		t.Fatal(err)
 	}
 	codes := regexp.MustCompile(`(?m)^\s+Code\w+\s+= "(\w+)"`).FindAllStringSubmatch(string(source), -1)
-	if len(codes) != 13 {
+	if len(codes) != 14 {
 		t.Fatalf("%d codes read", len(codes))
 	}
 	for _, code := range codes {

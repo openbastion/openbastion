@@ -218,7 +218,7 @@ type fakeSecretInputRegistrar struct {
 	registered, unregistered                    bool
 }
 
-func (r *fakeSecretInputRegistrar) Register(_ context.Context, sessionID, protocol, targetHost, targetUser string, typer SecretTyper, recorder SecretInputRecorder) func() {
+func (r *fakeSecretInputRegistrar) Register(_ context.Context, sessionID, protocol, targetHost, targetUser, site string, typer SecretTyper, recorder SecretInputRecorder) func() {
 	r.sessionID, r.protocol, r.targetHost, r.targetUser = sessionID, protocol, targetHost, targetUser
 	r.typer, r.recorder, r.registered = typer, recorder, true
 	return func() { r.unregistered = true }

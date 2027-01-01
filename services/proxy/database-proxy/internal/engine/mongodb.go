@@ -4,13 +4,13 @@ import (
 	"context"
 	"crypto/x509"
 	"errors"
-	"net"
 	"slices"
 	"strings"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 
+	"github.com/openbastion/openbastion/pkg/agentlink"
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/pkg/targetdial"
 	"github.com/openbastion/openbastion/pkg/tlspin"
@@ -21,7 +21,8 @@ import (
 type MongoDB struct {
 	// Roots are the authorities a target's certificate may come from; it must be the pinned one too.
 	Roots   *x509.CertPool
-	Dial    func(ctx context.Context, network, address string) (net.Conn, error)
+	Dial    agentlink.DialFunc
+	Sites   agentlink.SiteDialer // the targets of remote sites (ADR-0250); nil: none is opened
 	Timeout time.Duration
 }
 
@@ -34,13 +35,10 @@ func (e *MongoDB) Open(ctx context.Context, cred *proxycore.Credential) (Connect
 	if err != nil {
 		return nil, failure(CodeConfiguration, err)
 	}
-	timeout := e.Timeout
-	if timeout <= 0 {
-		timeout = targetdial.DefaultTimeout
-	}
+	dial, timeout := reach(cred, e.Dial, e.Sites, e.Timeout)
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	conn, err := mongoclient.Open(ctx, mongoclient.Config{Address: cred.TargetHost, User: cred.TargetUser, Database: cred.TargetDatabase, TLS: config, Dial: e.Dial}, cred.Material())
+	conn, err := mongoclient.Open(ctx, mongoclient.Config{Address: cred.TargetHost, User: cred.TargetUser, Database: cred.TargetDatabase, TLS: config, Dial: dial}, cred.Material())
 	if err != nil {
 		return nil, failure(mongoOpenCode(err), err)
 	}
@@ -52,6 +50,8 @@ func mongoOpenCode(err error) string {
 	switch {
 	case errors.Is(err, targetdial.ErrRefused):
 		return CodeAddressRefused
+	case errors.Is(err, agentlink.ErrSiteUnreachable):
+		return CodeSiteUnreachable
 	case errors.Is(err, mongoclient.ErrTLSRequired):
 		return CodeTLSRequired
 	case errors.Is(err, mongoclient.ErrTLSVerification):

@@ -20,6 +20,7 @@ type screenSecretInputSession struct {
 	protocol   string
 	targetHost string
 	targetUser string
+	site       string
 	typer      proxycore.SecretTyper
 	recorder   proxycore.SecretInputRecorder
 }
@@ -109,12 +110,12 @@ func (r *SecretInputRegistry) PasteAuditor() proxycore.SecretInputAuditor {
 	return r.Auditor
 }
 
-func (r *SecretInputRegistry) Register(ctx context.Context, sessionID, protocol, targetHost, targetUser string, typer proxycore.SecretTyper, recorder proxycore.SecretInputRecorder) func() {
+func (r *SecretInputRegistry) Register(ctx context.Context, sessionID, protocol, targetHost, targetUser, site string, typer proxycore.SecretTyper, recorder proxycore.SecretInputRecorder) func() {
 	if r == nil || ctx == nil || ctx.Err() != nil || sessionID == "" ||
 		(protocol != "vnc" && protocol != "rdp") || targetHost == "" || targetUser == "" || typer == nil || recorder == nil {
 		return func() {}
 	}
-	entry := &screenSecretInputSession{ctx: ctx, protocol: protocol, targetHost: targetHost, targetUser: targetUser, typer: typer, recorder: recorder}
+	entry := &screenSecretInputSession{ctx: ctx, protocol: protocol, targetHost: targetHost, targetUser: targetUser, site: site, typer: typer, recorder: recorder}
 	r.mu.Lock()
 	entries := r.sessions[sessionID]
 	if entries == nil {
@@ -169,7 +170,7 @@ func (r *SecretInputRegistry) InjectVaultScope(ctx context.Context, sessionID, a
 		return err
 	}
 	defer credential.Purge()
-	if credential.Type != "password" || credential.TargetHost != entry.targetHost || credential.TargetUser != entry.targetUser {
+	if credential.Type != "password" || credential.TargetHost != entry.targetHost || credential.Site != entry.site || credential.TargetUser != entry.targetUser {
 		return proxycore.ErrSecretInjectionInvalid
 	}
 	return proxycore.InjectSecret(injectCtx, sessionID, entry.protocol, proxycore.SecretInputVault, accountID,

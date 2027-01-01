@@ -9088,3 +9088,47 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Limites** : `docs/security/known-limitations.md`, « Sites isolés ».
 - **Reste** : (b) autres protocoles et rotations, (c) écrans et alerte, (d) installation et pannes sur k3s.
 - **Non joué** : un vrai lien avec des pertes, un vrai répartiteur, arm64 ; fichiers, terminal web et clients natifs à travers un agent, couverts par les tests de la fonction de connexion commune seulement.
+
+## 1ᵉʳ janvier 2027 — Tous les protocoles passent par un agent (ADR-0250 b)
+
+- **Livré** : RDP, VNC, bases de données, Kubernetes, rotations et comptes par session vers un site isolé. Par l'API, éteint par défaut ; `AGENT_CONTROL_URL` se donne aussi aux autres proxies et au Password Vault.
+- **Prouvé sur processus réels**, où ni les proxies ni le Vault n'ont le droit de joindre l'adresse eux-mêmes : PostgreSQL par l'atelier et par `psql`, un compte créé pour une session puis retiré, une rotation SSH, un écran VNC, un shell dans un pod k3s, la liste locale qui refuse, et l'arrêt de l'agent, qui coupe ou se lit `site_unreachable`.
+- **Contre-épreuves** : 28 protections retirées une à une, un test échoue pour chacune. Une avait d'abord survécu (le site d'un compte Kubernetes rendu par le Vault) ; son test est ajouté.
+- **Choix renversables** : voir l'additif d'ADR-0250.
+- **Security Agent accepté** le même jour par le propriétaire (ADR-0107 et ADR-0110, et sa part d'ADR-0102 et ADR-0106). Rien de codé ; un ADR d'incréments et une revue des menaces viennent d'abord.
+- **Reste** : (c) écrans et alerte, (d) installation et pannes sur k3s à trois nœuds.
+- **Non joué** : RDP et Kerberos, MySQL, Redis, MongoDB et SQL Server à travers un agent réel ; couverts par les tests de leur connexion.
+
+## 1ᵉʳ janvier 2027 — Les écrans des sites isolés, et leur alerte (ADR-0250 c)
+
+- **Livré** : Infrastructure › Sites isolés (déclarer un site, ajouter, enrôler et révoquer un agent, voir l'état), le site dans le formulaire et les listes de comptes, et l'alerte `agent.site_down` / `agent.site_up`.
+- **Alerte prouvée sur processus réels**, une fois et hors de la suite : deux minutes sans agent, l'événement est à l'audit ; l'agent revient, le retour aussi. La suite, elle, vérifie en 10 secondes que l'API dit depuis quand le site est injoignable. L'envoi vers le canal est couvert par les tests de l'Audit Service, pas par cet essai.
+- **Contre-épreuves** : 11 protections de l'alerte retirées une à une. Deux avaient d'abord survécu (une panne finie datait la suivante ; une instance qui démarre alertait aussitôt) ; leurs tests sont ajoutés. Une troisième survit parce qu'elle est redondante : un site connecté noté par erreur est effacé par la requête suivante.
+- **Trouvé en route** : un terminal macOS coupe une ligne collée à 1 024 caractères. Le texte d'enrôlement de l'écran est donc en lignes de 76.
+- **Écrans regardés** dans Chromium, en 1 440 et 420 pixels, avec une API simulée.
+
+## 1ᵉʳ janvier 2027 — Installer les sites isolés, sous Linux, Windows et macOS (ADR-0250 d, ADR complet)
+
+- **Livré** : Agent Control dans le chart et dans Docker Compose, éteint par défaut ; l'exemple Traefik ; les six archives de l'agent avec leur script ; l'arrêt progressif d'Agent Control. Windows et macOS à la demande du propriétaire.
+- **Installé pour de vrai** par le gestionnaire de services de sept machines de GitHub : Ubuntu 24.04 (amd64, arm64), macOS 15 (amd64, arm64), Windows Server 2022 et 2025, Windows 11 arm64. Chaque essai installe, enrôle, relaie, tue l'agent, élargit les droits de sa clé, met à jour et retire.
+- **Trouvé par ces machines** : sous Windows, la clé appartenait à la personne qui enrôle, et le service la refusait ; et un redémarrage programmé par Windows pouvait tomber au milieu d'une mise à jour. Les deux sont corrigés.
+- **Sur k3s à trois nœuds**, en 307 s : arrêt brutal d'une instance, d'un agent, d'un nœud, et mise à jour. Durées dans `docs/deployment/kubernetes.md` §11. Derrière le Traefik de k3s, l'agent passe sur le port 443.
+- **Trouvé en route, pas propre aux sites** : quand un nœud est perdu sans l'Audit Service, le Broker continue de confier des sessions au proxy SSH de ce nœud, et elles sont refusées jusqu'à ce qu'il soit marqué. C'était vrai avant ; le guide le dit maintenant.
+- **Docker Compose** : un site ajouté à une installation qui existait, en 76 s, agent en conteneur dans un réseau que la pile ne joint pas.
+- **Lien lointain simulé** (ce noyau n'a pas `netem` : deux interfaces TUN et un programme qui retarde et perd) : tableau dans l'additif d'ADR-0250.
+- **Contre-épreuves** : 20 protections retirées une à une, dix de l'arrêt progressif, dix du chart. Deux du chart avaient d'abord survécu (la règle réseau du port des agents) ; leur test est ajouté.
+- **Prévisualisation Base44** : inchangée, Agent Control n'y tourne pas.
+- **Limites** : `docs/security/known-limitations.md`, « Sites isolés ». Aucune signature Windows ni notarisation Apple.
+
+## 1ᵉʳ janvier 2027 — Ctrl-C juste après Entrée n'exécute plus une commande refusée (ADR-0228)
+
+- **Faille** : sous bash, une ligne permise (`xforbid`) suivie aussitôt d'un Ctrl-C pouvait s'exécuter sans sa première lettre (`forbid`, refusée). Trouvée en répétant les essais de la garde, présente avant ce jour.
+- **Corrigé** : un Ctrl-C attend que 100 ms soient passées depuis l'Entrée. C'est le seul effet visible, et seulement sous une politique qui refuse ou demande une revue.
+- **Mesuré avec un vrai bash**, sans délai entre les deux touches : 10 exécutions sur 2 340 avant, aucune sur 2 100 après. Cette mesure est hors de la suite, trop longue pour elle ; la suite vérifie l'attente, avec une horloge simulée.
+- **Limite** : un réseau qui retarde la ligne de 100 ms peut encore rapprocher les deux touches chez la cible (`docs/security/known-limitations.md`).
+
+## 1ᵉʳ janvier 2027 — Rédigé, non codé : les incréments du Security Agent (ADR-0251)
+
+- **Mesuré avant d'écrire**, avec de vrais journald, `sshd` et `sudo` dans cet environnement, hors de systemd : un utilisateur sans privilège fabrique une connexion au bon format et au bon programme, et seul `_UID` la trahit ; un mot de passe tapé à la place du nom est dans le journal ; `journalctl`, repris depuis un repère effacé, continue plus loin sans erreur.
+- **Rien n'est livré** : la sonde n'est pas dans le dépôt. Les essais dus sont nommés dans `docs/security/threat-model-security-agent.md`.
+- **Accepté par le propriétaire** le même jour, avec les trois recommandations. L'une change un point d'ADR-0107, qui reçoit un additif.

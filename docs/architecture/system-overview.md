@@ -108,7 +108,7 @@ Neuf domaines fonctionnels structurent le système : **Périmètre & Accès**, *
 | Hyperviseurs / cloud privé | Consoles VMware, Hyper-V, Proxmox, OpenStack | **Hypervisor Console Proxy** |
 | Consoles web | HTTP/HTTPS avec injection de credential côté proxy | **HTTP/HTTPS Web Proxy** |
 
-**Sites isolés** : **Agent Control** et l'agent installé dans le site ouvrent les connexions du proxy vers un réseau qu'OpenBastion ne joint pas (ADR-0250, SSH livré ; [`agent-framework.md`](agent-framework.md)).
+**Sites isolés** : **Agent Control** et l'agent installé dans le site ouvrent les connexions du proxy vers un réseau qu'OpenBastion ne joint pas (ADR-0250, tous les protocoles, agent sous Linux, Windows et macOS ; [`agent-framework.md`](agent-framework.md)).
 
 Tous ces proxies partagent un **pipeline commun** (ADR-0006 ; l'invariant qu'il tient : `docs/architecture/principles.md`) : ils sont les seuls composants du système autorisés à détenir un secret en mémoire, de façon transitoire.
 

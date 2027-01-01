@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/openbastion/openbastion/pkg/agentlink"
+	"github.com/openbastion/openbastion/pkg/mtls"
 	"github.com/openbastion/openbastion/services/proxy/agent-control/internal/application"
 	"github.com/openbastion/openbastion/services/proxy/agent-control/internal/domain"
 )
@@ -82,11 +83,13 @@ type agentResponse struct {
 }
 
 type siteResponse struct {
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	CreatedBy   string          `json:"createdBy"`
-	CreatedAt   time.Time       `json:"createdAt"`
-	Agents      []agentResponse `json:"agents"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	CreatedBy   string    `json:"createdBy"`
+	CreatedAt   time.Time `json:"createdAt"`
+	// UnreachableSince: none of its enrolled agents has been connected since. Absent: one is, or none enrolled.
+	UnreachableSince *time.Time      `json:"unreachableSince,omitempty"`
+	Agents           []agentResponse `json:"agents"`
 }
 
 type enrollmentResponse struct {
@@ -124,6 +127,9 @@ func toAgent(a application.AgentState) agentResponse {
 
 func toSite(in application.SiteState) siteResponse {
 	out := siteResponse{Name: in.Name, Description: in.Description, CreatedBy: in.CreatedBy, CreatedAt: in.CreatedAt, Agents: []agentResponse{}}
+	if !in.DownSince.IsZero() {
+		out.UnreachableSince = &in.DownSince
+	}
 	for _, a := range in.Agents {
 		out.Agents = append(out.Agents, toAgent(a))
 	}
@@ -242,6 +248,11 @@ func (s *HTTPServer) handleTunnel(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, agentlink.TunnelError{Code: agentlink.CodeInvalid})
 		return
 	}
+	// A rotation is the Vault's to ask for, and a proxy always connects for a session.
+	if caller, known := mtls.CallerFrom(r.Context()); known && (caller == mtls.PasswordVault) != (in.Purpose != "") {
+		writeJSON(w, http.StatusBadRequest, agentlink.TunnelError{Code: agentlink.CodeInvalid})
+		return
+	}
 	tunnel, err := s.hub.Open(r.Context(), in)
 	if err != nil {
 		refused := &agentlink.TunnelError{Code: agentlink.CodeUnavailable}
@@ -251,7 +262,7 @@ func (s *HTTPServer) handleTunnel(w http.ResponseWriter, r *http.Request) {
 	}
 	conn, buffered, err := http.NewResponseController(w).Hijack()
 	if err != nil || buffered.Reader.Buffered() > 0 { // the proxy waits for the answer before it sends
-		log.Printf("agent-control: session %s: its connection could not become a tunnel: %v", in.SessionID, err)
+		log.Printf("agent-control: %s: its connection could not become a tunnel: %v", in.For(), err)
 		_ = tunnel.Conn.Close()
 		if conn != nil {
 			_ = conn.Close()

@@ -197,13 +197,10 @@ func runService() {
 	}
 
 	// The agents of remote sites (ADR-0250): unset, no session on such a target is accepted here.
-	if address := os.Getenv("AGENT_CONTROL_URL"); address != "" {
-		if _, err := rt.Origin(mtls.Peer{URL: address, Service: mtls.AgentControl}); err != nil {
-			log.Fatalf("ssh-proxy: AGENT_CONTROL_URL: %v — refusing to start", err)
-		}
-		server.Sites = &agentlink.Dialer{Runtime: rt, Address: address}
-		log.Printf("ssh-proxy: the targets of remote sites are reached through agent-control at %s", address)
+	if server.Sites, err = agentlink.SitesFromEnv(rt, os.Getenv); err != nil {
+		log.Fatalf("ssh-proxy: %v — refusing to start", err)
 	}
+	log.Printf("ssh-proxy: the targets of remote sites are reached: %t (AGENT_CONTROL_URL)", server.Sites != nil)
 
 	var asyncRecorder *infrastructure.AsyncRecorder
 	switch policy {

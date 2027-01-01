@@ -36,7 +36,7 @@ func TestEstablishVaultTargetSession_SendsFiveFieldsAndReadsTheRefusals(t *testi
 	}
 	var commands domain.AccountCommands
 	establish := func(protocol string) (string, string, error) {
-		return router.EstablishVaultTargetSession(context.Background(), "s1", "alice", protocol, "scope", time.Minute, commands)
+		return router.EstablishVaultTargetSession(context.Background(), "s1", "alice", protocol, "", "scope", time.Minute, commands)
 	}
 	if endpoint, ticket, err := establish("postgresql"); err != nil || endpoint != "db:8092" || ticket != "t" {
 		t.Fatalf("%q %q %v", endpoint, ticket, err)
@@ -45,7 +45,7 @@ func TestEstablishVaultTargetSession_SendsFiveFieldsAndReadsTheRefusals(t *testi
 		t.Fatalf("sent %v", sent)
 	}
 	native := func(protocol string) (string, string, time.Time, error) {
-		return router.EstablishNativeDatabaseSession(context.Background(), "s1", "alice", protocol, "scope", time.Minute)
+		return router.EstablishNativeDatabaseSession(context.Background(), "s1", "alice", protocol, "", "scope", time.Minute)
 	}
 	// The proxy of an earlier version answers with a ticket of the workbench: nobody is given it.
 	if _, _, _, err := native("postgresql"); err == nil || sent["native"] != true || len(sent) != 6 {

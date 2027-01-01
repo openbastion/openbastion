@@ -23,6 +23,8 @@ var alertEmitters = map[string]string{
 	"auth.directory_resync_failed":     "authentication", // ADR-0229
 	"auth.scim_token_expiring":         "authentication", // ADR-0244
 	"auth.scim_departures_held":        "authentication", // ADR-0244
+	"agent.site_down":                  "agent-control",  // ADR-0250
+	"agent.site_up":                    "agent-control",  // ADR-0250
 	ActionExportFailing:                selfEmitter,      // ADR-0227
 	ActionChainUnverified:              selfEmitter,      // ADR-0248
 }

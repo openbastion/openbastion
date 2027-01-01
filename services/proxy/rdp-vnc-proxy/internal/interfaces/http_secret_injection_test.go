@@ -41,7 +41,7 @@ func TestInjectVaultSecret_RequiresLiveScreenAndNoStore(t *testing.T) {
 	registry := infrastructure.NewSecretInputRegistry()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	unregister := registry.Register(ctx, "session-1", "rdp", "rdp.example:3389", "operator", screenInjectionTyper{}, screenInjectionAudit{})
+	unregister := registry.Register(ctx, "session-1", "rdp", "rdp.example:3389", "operator", "", screenInjectionTyper{}, screenInjectionAudit{})
 	defer unregister()
 	fetcher := proxycore.NewCredentialFetcher(screenInjectionVault{fetched: proxycore.Fetched{
 		Type: "password", Material: []byte("vault-secret"), TargetHost: "rdp.example:3389", TargetUser: "operator",
@@ -81,7 +81,7 @@ func TestAuthorizePaste_TheBrokersGrant(t *testing.T) {
 	registry := infrastructure.NewSecretInputRegistry()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	unregister := registry.Register(ctx, "session-1", "rdp", "rdp.example:3389", "operator", screenInjectionTyper{}, screenInjectionAudit{})
+	unregister := registry.Register(ctx, "session-1", "rdp", "rdp.example:3389", "operator", "", screenInjectionTyper{}, screenInjectionAudit{})
 	defer unregister()
 	server := interfaces.NewHTTPServer(nil, nil, nil, nil, "", nil).WithSecretInputs(registry, nil, screenInjectionAudit{})
 	token := strings.Repeat("ab", 32)

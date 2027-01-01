@@ -717,8 +717,9 @@ Le Command Recorder n'a **pas de nouvelle table** : une requête et son issue so
 | `agents` | Site, nom, `key_sha256` (empreinte de la clé publique, vide avant l'enrôlement), `token_sha256` et son échéance (vide une fois servi), enrôlement, révocation. Un nom est unique parmi les agents non révoqués d'un site ; une empreinte l'est pour toujours. |
 | `agent_control_instances` | Les instances en marche et leur dernier signe |
 | `agent_presence` | Par instance et par agent : liaisons en attente, tunnels, version, architecture |
+| `agent_site_outages` | Migration 002 : les sites sans agent connecté, depuis quand, et si l'alerte est partie. Une instance à la fois la dit : la ligne est tenue pendant l'écriture à l'audit. |
 
-Les deux dernières se réécrivent toutes les 5 secondes : elles disent l'état, pas l'histoire, qui est dans l'audit. Côté Vault, la migration 028 ajoute `privileged_accounts.site` et remplace l'unicité `(target_host, name)` par `(site, target_host, name)`.
+`agent_control_instances` et `agent_presence` se réécrivent toutes les 5 secondes : elles disent l'état, pas l'histoire, qui est dans l'audit. Côté Vault, la migration 028 ajoute `privileged_accounts.site` et remplace l'unicité `(target_host, name)` par `(site, target_host, name)`.
 
 ### Politique de commande (ADR-0228)
 

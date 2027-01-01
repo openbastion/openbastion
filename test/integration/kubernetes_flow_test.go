@@ -132,6 +132,13 @@ type kubernetesRig struct {
 
 func startKubernetesRig(t *testing.T, base int, adminUI, portal string) *kubernetesRig {
 	t.Helper()
+	return startKubernetesRigIn(t, base, "127.0.0.0/8", nil, adminUI, portal)
+}
+
+// startKubernetesRigIn is that installation, whose own network holds the cluster if reached does. With site,
+// the cluster is in that remote site instead (ADR-0250).
+func startKubernetesRigIn(t *testing.T, base int, reached string, site *remoteSite, adminUI, portal string) *kubernetesRig {
+	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("TEST_DATABASE_URL not set — skipping PostgreSQL-backed integration test (see /NOTES_SANDBOX.md)")
@@ -170,17 +177,18 @@ func startKubernetesRig(t *testing.T, base int, adminUI, portal string) *kuberne
 			"DATABASE_URL="+dsn, "KMS_KEY_HEX="+recorderKey, "AUTHORIZATION_URL="+at(2), "AUDIT_URL="+at(1))
 	}
 	recorder := startRecorder()
-	proxy := host.start(t, bin("./services/proxy/kubernetes-proxy/cmd/kubernetes-proxy", "kubernetes-proxy"), mtls.KubernetesProxy,
-		"VAULT_URL="+at(4), "AUDIT_URL="+at(1), "COMMAND_RECORDER_URL="+at(5), "SESSION_BROKER_URL="+at(8), "KUBERNETES_ENABLED=true", "TARGET_ALLOWED_CIDRS=127.0.0.0/8", "PROXY_DRAIN_SECONDS=600")
+	siteEnv := site.start(t, root, p, base, dsn)
+	proxy := host.start(t, bin("./services/proxy/kubernetes-proxy/cmd/kubernetes-proxy", "kubernetes-proxy"), mtls.KubernetesProxy, append(siteEnv,
+		"VAULT_URL="+at(4), "AUDIT_URL="+at(1), "COMMAND_RECORDER_URL="+at(5), "SESSION_BROKER_URL="+at(8), "KUBERNETES_ENABLED=true", "TARGET_ALLOWED_CIDRS="+reached, "PROXY_DRAIN_SECONDS=600")...)
 	workflow := startMTLSService(t, root, bin("./services/access/workflow-service/cmd/workflow-service", "workflow-service"), port(6), p, mtls.WorkflowService,
 		"AUTHENTICATION_URL="+at(3), "AUTHORIZATION_URL="+at(2), "AUDIT_URL="+at(1))
 	broker := startMTLSService(t, root, bin("./services/access/session-broker/cmd/session-broker", "session-broker"), port(8), p, mtls.SessionBroker,
 		"AUTHORIZATION_URL="+at(2), "AUTHENTICATION_URL="+at(3), "VAULT_URL="+at(4), "AUDIT_URL="+at(1), "WORKFLOW_SERVICE_URL="+at(6),
 		"INTERNAL_SOCKET_DIR="+host.dir, "BREAKGLASS_MAX_MINUTES=30", "BREAKGLASS_APPROVAL=disabled")
-	gateway := workbenchAPI{t, startService(t, root, bin("./services/access/api-gateway/cmd/api-gateway", "api-gateway"), port(9), p.env(mtls.APIGateway, "INTERNAL_SOCKET_DIR="+host.dir,
+	gateway := workbenchAPI{t, startService(t, root, bin("./services/access/api-gateway/cmd/api-gateway", "api-gateway"), port(9), p.env(mtls.APIGateway, append(siteEnv, "INTERNAL_SOCKET_DIR="+host.dir,
 		"AUTHENTICATION_URL="+at(3), "AUTHORIZATION_URL="+at(2), "SESSION_BROKER_URL="+at(8), "WORKFLOW_SERVICE_URL="+at(6), "VAULT_URL="+at(4), "COMMAND_RECORDER_URL="+at(5), "AUDIT_URL="+at(1),
 		"WEB_SSH_TERMINAL_ENABLED=true", "WEB_SSH_TERMINAL_STORE=memory", "OPENBASTION_ENV=test",
-		"CLIENT_LOGIN_BURST=100", "CLIENT_REQUEST_BURST=600", "SESSION_ACTION_BURST=100", "SESSION_REQUEST_BURST=100", "VAULT_ACCOUNT_ACTION_BURST=50", "ADMIN_UI_DIR="+adminUI, "USER_PORTAL_DIR="+portal)...).baseURL}
+		"CLIENT_LOGIN_BURST=100", "CLIENT_REQUEST_BURST=600", "SESSION_ACTION_BURST=100", "SESSION_REQUEST_BURST=100", "VAULT_ACCOUNT_ACTION_BURST=50", "ADMIN_UI_DIR="+adminUI, "USER_PORTAL_DIR="+portal)...)...).baseURL}
 
 	asCLI := p.clientAs(t, mtls.AdminCLI)
 	login := func(name, role string) string {
@@ -193,19 +201,21 @@ func startKubernetesRig(t *testing.T, base int, adminUI, portal string) *kuberne
 	admin, alice, auditor, oncall := login("admin", "adm"), login("alice", "ops"), login("auditor", "aud"), login("oncall", "sre")
 	for i, rule := range [][3]string{
 		{"adm", "vault:account-admin:*", "*"}, {"ops", "vault:account:*", "session:create"}, {"ops", "breakglass:account:*", "session:breakglass"}, {"aud", "recording:session:*", "*"},
-		{"ops", "command-review:account:*", "*"}, {"sre", "command-review:account:*", "*"},
+		{"ops", "command-review:account:*", "*"}, {"sre", "command-review:account:*", "*"}, {"adm", "agent-site:*", "*"},
 	} {
 		if _, err := db.Exec(`INSERT INTO policies (id, name, role, resource_pattern, action_pattern, effect) VALUES ($1, 'it', $2, $3, $4, 'allow')`, fmt.Sprintf("it238-%d-%s", i, run), rule[0]+run, rule[1], rule[2]); err != nil {
 			t.Fatal(err)
 		}
 	}
+	site.join(t, gateway, admin)
+	site.allow(t, cluster.addr)
 	rig := &kubernetesRig{db: db, cluster: cluster, gateway: gateway, admin: admin, alice: alice, auditor: auditor, oncall: oncall, run: run, token: cluster.token(t, "openbastion"),
 		audit: audit, vault: vault, recorder: recorder, proxy: proxy, broker: broker, workflow: workflow, startRecorder: startRecorder, startAudit: startAudit}
 	rig.account = func(name string, change func(body, kubernetes map[string]any)) string {
 		t.Helper()
 		id := "acc_k8s_" + name + "_" + run
 		kubernetes := map[string]any{"certificateAuthority": cluster.authority, "serverName": "kubernetes", "namespace": "shop", "pod": "web-0", "container": "app", "command": []string{"/bin/sh"}}
-		body := map[string]any{"id": id, "name": id, "username": "openbastion", "targetHost": cluster.addr, "protocol": "kubernetes", "rotationPolicy": "manual", "initialSecret": []byte(rig.token), "kubernetes": kubernetes}
+		body := map[string]any{"id": id, "name": id, "username": "openbastion", "targetHost": cluster.addr, "site": site.called(), "protocol": "kubernetes", "rotationPolicy": "manual", "initialSecret": []byte(rig.token), "kubernetes": kubernetes}
 		if change != nil {
 			change(body, kubernetes)
 		}

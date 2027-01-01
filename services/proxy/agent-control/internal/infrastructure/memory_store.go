@@ -15,10 +15,16 @@ type MemoryStore struct {
 	sites    map[string]domain.Site
 	agents   map[string]*domain.Agent
 	presence map[string][]domain.Presence // by instance
+	outages  map[string]*outage
+}
+
+type outage struct {
+	since time.Time
+	told  bool
 }
 
 func NewMemoryStore() *MemoryStore {
-	return &MemoryStore{sites: map[string]domain.Site{}, agents: map[string]*domain.Agent{}, presence: map[string][]domain.Presence{}}
+	return &MemoryStore{sites: map[string]domain.Site{}, agents: map[string]*domain.Agent{}, presence: map[string][]domain.Presence{}, outages: map[string]*outage{}}
 }
 
 func (s *MemoryStore) CreateSite(_ context.Context, site domain.Site) error {
@@ -189,6 +195,64 @@ func (s *MemoryStore) Connected(context.Context) ([]domain.Presence, error) {
 	var out []domain.Presence
 	for _, p := range s.presence {
 		out = append(out, p...)
+	}
+	return out, nil
+}
+
+// watched are the sites with an enrolled agent: true if one of them is connected. s.mu is held.
+func (s *MemoryStore) watched() map[string]bool {
+	connected := map[string]bool{}
+	for _, list := range s.presence {
+		for _, p := range list {
+			connected[p.AgentID] = true
+		}
+	}
+	out := map[string]bool{}
+	for _, a := range s.agents {
+		if a.KeySHA256 != "" && a.RevokedAt == nil {
+			out[a.Site] = out[a.Site] || connected[a.ID]
+		}
+	}
+	return out
+}
+
+func (s *MemoryStore) WatchSites(_ context.Context, after time.Duration, tell func(domain.Outage) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sites := s.watched()
+	for site, reached := range sites {
+		if !reached && s.outages[site] == nil {
+			s.outages[site] = &outage{since: time.Now()}
+		}
+	}
+	for site, o := range s.outages {
+		reached, inUse := sites[site]
+		switch {
+		case !inUse, reached && !o.told:
+			delete(s.outages, site)
+		case reached:
+			if err := tell(domain.Outage{Site: site, Since: o.since, Over: true}); err != nil {
+				return err
+			}
+			delete(s.outages, site)
+		case !o.told && after > 0 && time.Since(o.since) >= after:
+			if err := tell(domain.Outage{Site: site, Since: o.since}); err != nil {
+				return err
+			}
+			o.told = true
+		}
+	}
+	return nil
+}
+
+func (s *MemoryStore) Down(context.Context) (map[string]time.Time, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out, sites := map[string]time.Time{}, s.watched()
+	for site, o := range s.outages {
+		if reached, inUse := sites[site]; inUse && !reached {
+			out[site] = o.since
+		}
 	}
 	return out, nil
 }

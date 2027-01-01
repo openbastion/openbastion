@@ -2,7 +2,7 @@ import { Account } from "../../shared/api";
 import { useAppTranslation } from "../../shared/i18n";
 import { AccountStatePill, EnvironmentCell } from "./AccountTable";
 import { Badge, Button, cn, dataTableClass, tableWrapClass, visuallyHiddenClass } from "@openbastion/ui";
-import { referenceAddressClass, referenceCellMutedClass, referenceIdentifierClass, referenceLinkButtonClass, referenceOpenCellClass, referencePillClass, referenceRowActionsClass, referenceTableClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
+import { referenceAddressClass, referenceCellMutedClass, referenceCellNoteClass, referenceIdentifierClass, referenceLinkButtonClass, referenceOpenCellClass, referencePillClass, referenceRowActionsClass, referenceTableClass, referenceTableWrapClass } from "../../shared/ui/reference-classes";
 import { useCapabilities } from "../../shared/capabilities";
 import { GatedButton } from "../../shared/ui/GatedButton";
 
@@ -31,7 +31,7 @@ export function ResourceTable({ accounts, onOpen, onRequest }: { accounts: Accou
           {accounts.map((account) => (
             <tr key={account.id}>
               <td><strong className={referenceIdentifierClass}>{account.name || account.id}</strong></td>
-              <td><code className={referenceAddressClass}>{account.targetHost}</code></td>
+              <td><code className={referenceAddressClass}>{account.targetHost}</code>{account.site ? <span className={referenceCellNoteClass}>{t("sites.ofAccount", { site: account.site })}</span> : null}</td>
               <td><Badge className={referencePillClass} tone="neutral">{account.protocol.toUpperCase()}</Badge></td>
               <td><EnvironmentCell /></td>
               <td>

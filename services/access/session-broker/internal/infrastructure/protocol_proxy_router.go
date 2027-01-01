@@ -57,7 +57,7 @@ func (r *ProtocolProxyRouter) RevokeTakeover(ctx context.Context, protocol, sess
 
 // EstablishScreenSession routes RDP/VNC to the screen pool and requires a proxy client that
 // persists the server-resolved requester identity in its one-use screen ticket.
-func (r *ProtocolProxyRouter) EstablishScreenSession(ctx context.Context, sessionID, requesterID, accountID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (string, string, error) {
+func (r *ProtocolProxyRouter) EstablishScreenSession(ctx context.Context, sessionID, requesterID, accountID, protocol, targetHost, targetUser, site, scopeToken string, ttl time.Duration, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (string, string, error) {
 	if protocol != "rdp" && protocol != "vnc" {
 		return "", "", fmt.Errorf("screen actor binding is not supported for protocol %q", protocol)
 	}
@@ -65,27 +65,27 @@ func (r *ProtocolProxyRouter) EstablishScreenSession(ctx context.Context, sessio
 	if pool == nil {
 		return "", "", fmt.Errorf("RDP/VNC screen proxy pool unavailable")
 	}
-	return pool.EstablishScreenSession(ctx, sessionID, requesterID, accountID, protocol, targetHost, targetUser, scopeToken, ttl, clipboard, screen)
+	return pool.EstablishScreenSession(ctx, sessionID, requesterID, accountID, protocol, targetHost, targetUser, site, scopeToken, ttl, clipboard, screen)
 }
 
 // EstablishVaultTargetSession routes to the pool of the protocol, whose proxy learns the target from the
 // Vault, and to no other family.
-func (r *ProtocolProxyRouter) EstablishVaultTargetSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration, commands domain.AccountCommands) (string, string, error) {
+func (r *ProtocolProxyRouter) EstablishVaultTargetSession(ctx context.Context, sessionID, holderID, protocol, site, scopeToken string, ttl time.Duration, commands domain.AccountCommands) (string, string, error) {
 	pool := r.pools[protocol]
 	if pool == nil || protocol == "ssh" || protocol == "rdp" || protocol == "vnc" {
 		return "", "", fmt.Errorf("no such proxy pool for protocol %q", protocol)
 	}
-	return pool.EstablishVaultTargetSession(ctx, sessionID, holderID, protocol, scopeToken, ttl, commands)
+	return pool.EstablishVaultTargetSession(ctx, sessionID, holderID, protocol, site, scopeToken, ttl, commands)
 }
 
 // EstablishNativeDatabaseSession routes to the pool of the protocol, whose proxy knows which engines
 // have native clients.
-func (r *ProtocolProxyRouter) EstablishNativeDatabaseSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration) (string, string, time.Time, error) {
+func (r *ProtocolProxyRouter) EstablishNativeDatabaseSession(ctx context.Context, sessionID, holderID, protocol, site, scopeToken string, ttl time.Duration) (string, string, time.Time, error) {
 	pool := r.pools[protocol]
 	if pool == nil {
 		return "", "", time.Time{}, fmt.Errorf("no proxy available for protocol %q", protocol)
 	}
-	return pool.EstablishNativeDatabaseSession(ctx, sessionID, holderID, protocol, scopeToken, ttl)
+	return pool.EstablishNativeDatabaseSession(ctx, sessionID, holderID, protocol, site, scopeToken, ttl)
 }
 
 // SupportsBrowserSFTPPolicy checks the SSH pool's deterministic owner.

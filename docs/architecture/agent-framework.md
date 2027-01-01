@@ -1,6 +1,6 @@
 # Agents installés dans les sites isolés
 
-**Décision** : [ADR-0250](../adr/0250-un-agent-installe-dans-un-site-isole-ouvre-les-connexions-vers-ses-cibles.md) · **Livré** : l'incrément (a), pour SSH et par l'API · **Mode d'emploi** : [`../administration/remote-sites.md`](../administration/remote-sites.md) · **Menaces** : [`../security/threat-model-agents.md`](../security/threat-model-agents.md)
+**Décision** : [ADR-0250](../adr/0250-un-agent-installe-dans-un-site-isole-ouvre-les-connexions-vers-ses-cibles.md) · **Livré** : les quatre incréments · **Mode d'emploi** : [`../administration/remote-sites.md`](../administration/remote-sites.md) · **Menaces** : [`../security/threat-model-agents.md`](../security/threat-model-agents.md)
 
 Un agent relaie des connexions depuis un réseau qu'OpenBastion ne joint pas. Il n'ouvre aucun port, n'exécute aucune commande, et ne reçoit ni secret ni contenu : le proxy central reste le seul à parler le protocole de la cible, à tenir le secret et à enregistrer.
 
@@ -9,7 +9,8 @@ Un agent relaie des connexions depuis un réseau qu'OpenBastion ne joint pas. Il
 ~~~mermaid
 flowchart LR
   GW[API Gateway] -->|sites et agents| AC[Agent Control]
-  PX[SSH Proxy] -->|demande un tunnel| AC
+  PX[Proxies SSH, RDP/VNC, bases, Kubernetes] -->|un tunnel pour une session| AC
+  PV[Password Vault] -->|un tunnel pour une rotation ou un compte de base| AC
   AC --> AZ[Authorization]
   AC --> AU[Audit Service]
   AC --> DB[(Sites, agents, présence)]
@@ -23,9 +24,9 @@ flowchart LR
 |---|---|---|
 | **Agent Control** (`services/proxy/agent-control`) | Tient le registre des sites et des agents, reçoit leurs liaisons, en fait des tunnels à la demande d'un proxy | Aucun accès au Vault ; ne voit que du trafic chiffré |
 | **`openbastion-agent`** (`agent/openbastion-agent`) | Garde des liaisons en attente ; joint la cible demandée si sa liste locale le permet | N'écoute sur aucun port, n'exécute rien |
-| **`pkg/agentlink`** | Les messages, les deux identités, le relais, et le client qu'emploie un proxy | |
+| **`pkg/agentlink`** | Les messages, les deux identités, le relais, et le client qu'emploient les proxies et le Vault | |
 
-Agent Control a deux ports qui ne partagent rien : l'un public, pour les agents ; l'autre interne, sous mTLS, pour la Gateway et le SSH Proxy.
+Agent Control a deux ports qui ne partagent rien : l'un public, pour les agents ; l'autre interne, sous mTLS, pour la Gateway, les proxies et le Password Vault.
 
 ## Une session vers un site
 
@@ -33,7 +34,7 @@ Agent Control a deux ports qui ne partagent rien : l'un public, pour les agents 
 sequenceDiagram
   participant B as Session Broker
   participant V as Password Vault
-  participant P as SSH Proxy
+  participant P as Proxy du protocole
   participant C as Agent Control
   participant A as Agent
   participant T as Cible
@@ -48,12 +49,29 @@ sequenceDiagram
   A->>T: connexion
   A-->>C: ouvert
   C-->>P: la connexion devient le tunnel
-  P->>T: SSH de bout en bout : clé d'hôte vérifiée, puis secret
+  P->>T: protocole de bout en bout : clé d'hôte ou certificat vérifié, puis secret
 ~~~
 
 - **Une connexion par tunnel.** La liaison qui attendait devient le tunnel ; l'agent en ouvre une autre. Rien n'est multiplexé : une session lente n'en bloque pas une autre.
 - **Le site suit le compte.** Le Vault refuse un scope dont le site n'est pas celui du compte, le Broker refuse un proxy qui ne confirme pas, et le proxy refuse un secret d'un autre site. Un composant plus ancien fait donc échouer la connexion, jamais partir le secret ailleurs.
 - **Pas de repli.** Sans agent, la session échoue au bout de 10 secondes (`site_unreachable`).
+
+Deux connexions n'appartiennent à aucune session : une rotation, et la création ou le retrait d'un compte de base. Le Vault les demande lui-même, en disant laquelle ; l'audit l'écrit sous le compte. Un proxy ne peut pas le faire.
+
+## Arrêter une instance d'Agent Control
+
+Elle ne prend plus rien, ferme les liaisons qui attendent et quitte la liste des instances : les agents vont sur les autres. Elle laisse finir les tunnels ouverts pendant `PROXY_DRAIN_SECONDS`, puis coupe. Elle relit le registre pendant ce temps : une révocation coupe toujours en 5 secondes.
+
+## L'agent sur chaque système
+
+| | Linux | Windows | macOS |
+|---|---|---|---|
+| Lancé par | systemd | le gestionnaire de services | launchd |
+| Compte | `openbastion-agent`, sans capacité | `NT SERVICE\openbastion-agent`, sans privilège ni mot de passe | `_openbastion-agent` |
+| Sa clé | `0600`, refusée si d'autres la lisent | propriétaire : les administrateurs ; refusée si un autre compte que le système, les administrateurs et le service peut l'ouvrir | `0600`, refusée si d'autres la lisent |
+| Sa mémoire | pas de copie mémoire ni de débogueur | hors des rapports d'erreur de Windows | pas de copie mémoire ni de débogueur |
+
+Un administrateur de l'hôte lit toujours la clé, sur les trois.
 
 ## Identités
 
@@ -90,9 +108,9 @@ Le 31 décembre 2026, sur une machine de 4 cœurs, 14 processus réels sous mTLS
 - 200 tunnels demandés d'un coup : la moitié ouverts en 396 ms, tous en 610 ms ;
 - une session coupée 5 ms après la demande de révocation.
 
-L'effet d'un lien lent est mesuré dans l'ADR. **Non mesuré** : un vrai lien avec des pertes, un vrai répartiteur de charge.
+Un lien lointain avec pertes, des coupures et un répartiteur de charge sont mesurés dans l'ADR, chaque panne sur Kubernetes dans [le guide](../deployment/kubernetes.md#11-sites-isolés). **Non mesuré** : un vrai lien entre deux lieux, un site de centaines de sessions ouvertes.
 
 ## Ce qui n'existe pas
 
-- La suite d'ADR-0250 : (b) les autres protocoles et les rotations, (c) les écrans, (d) chart, compose et paquet Linux.
-- Le **Security Agent** (collecte sur les hôtes, ADR-0106, ADR-0107, ADR-0110) reste une proposition : ni code, ni service.
+- Une mise à jour automatique de l'agent, et la signature de ses programmes pour Windows et macOS.
+- Le **Security Agent** (collecte sur les hôtes, ADR-0106, ADR-0107, ADR-0110) est accepté depuis le 1ᵉʳ janvier 2027, mais n'a ni code, ni service. Ses incréments sont fixés par [ADR-0251](../adr/0251-le-security-agent-dit-qui-entre-sur-un-hote-sans-passer-par-le-bastion.md).

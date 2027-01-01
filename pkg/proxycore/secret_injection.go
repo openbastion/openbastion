@@ -82,7 +82,7 @@ type SecretInputRecorder interface {
 // SecretInputRegistrar exposes a live protocol input handle to the proxy's internal
 // Session Broker route. Registrations are scoped to the relay lifetime and hold no secret bytes.
 type SecretInputRegistrar interface {
-	Register(ctx context.Context, sessionID, protocol, targetHost, targetUser string, typer SecretTyper, recorder SecretInputRecorder) func()
+	Register(ctx context.Context, sessionID, protocol, targetHost, targetUser, site string, typer SecretTyper, recorder SecretInputRecorder) func()
 }
 
 // InjectSecret enforces the shared ADR-0097 ordering for every protocol:

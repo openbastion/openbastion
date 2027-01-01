@@ -48,3 +48,8 @@ replace github.com/openbastion/openbastion/pkg/buildinfo => ../../../pkg/buildin
 replace github.com/openbastion/openbastion/pkg/pgclient => ../../../pkg/pgclient
 
 replace github.com/openbastion/openbastion/pkg/command => ../../../pkg/command
+
+// The targets of remote sites, through their agents (ADR-0250).
+require github.com/openbastion/openbastion/pkg/agentlink v0.0.0
+
+replace github.com/openbastion/openbastion/pkg/agentlink => ../../../pkg/agentlink

@@ -7275,7 +7275,7 @@ components:
             closed, revoked, expired, recording_lost, unavailable, target_lost,
             malformed_message, too_many_connections, audit_unavailable, proxy_stopping ; à l'ouverture :
             pin_missing, pin_mismatch, tls_required, target_auth_failed, target_auth_method,
-            target_unreachable, target_refused, account_too_powerful, target_error,
+            target_unreachable, site_unreachable (ADR-0250), target_refused, account_too_powerful, target_error,
             session_account_failed, session_accounts_pending, session_accounts_limit (ADR-0240) ; de la Gateway : unsupported, ticket_invalid, rate_limited,
             proxy_unavailable. Un code inconnu se lit comme une fin.
 
@@ -7581,6 +7581,7 @@ components:
         description: { type: string }
         createdBy: { type: string }
         createdAt: { type: string, format: date-time }
+        unreachableSince: { type: string, format: date-time, description: "Aucun de ses agents enrôlés n'est connecté depuis ; absent : l'un l'est, ou aucun n'est enrôlé" }
         agents:
           type: array
           items: { $ref: "#/components/schemas/RemoteAgent" }
@@ -7615,7 +7616,7 @@ components:
 
     RemoteAgentEnrollment:
       type: object
-      description: À donner tel quel à `openbastion-agent enroll`. Contient un jeton à usage unique, valable dix minutes.
+      description: À donner tel quel, ou en base64, à `openbastion-agent enroll`. Contient un jeton à usage unique, valable dix minutes.
       required: [agent, enrollment]
       properties:
         agent: { $ref: "#/components/schemas/RemoteAgent" }
@@ -7657,7 +7658,7 @@ components:
         name: { type: string }
         username: { type: string, description: "Compte sur la cible — distinct de name, qui identifie l'enregistrement (docs/architecture/data-architecture.md §3)." }
         targetHost: { type: string }
-        site: { type: string, pattern: '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)?$', default: "", description: "Site isolé dont les agents atteignent targetHost (ADR-0250) ; absent : OpenBastion l'atteint lui-même. SSH et rotationPolicy manual seulement ; doit être déclaré (400 sinon) ; ne change plus." }
+        site: { type: string, pattern: '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)?$', default: "", description: "Site isolé dont les agents atteignent targetHost (ADR-0250) ; absent : OpenBastion l'atteint lui-même. Tous les protocoles ; doit être déclaré (400 sinon) ; ne change plus." }
         protocol: { type: string, enum: [ssh, vnc, rdp, postgresql, mysql, redis, mongodb, sqlserver, kubernetes], description: "kubernetes : un shell dans un pod (ADR-0238) ; postgresql, mysql pour MySQL comme pour MariaDB, redis pour Redis comme pour Valkey, mongodb, sqlserver : une base, atteinte par le Database Proxy (ADR-0237)" }
         databaseName: { type: string, maxLength: 128, description: "Obligatoire pour postgresql, mysql, redis, mongodb et sqlserver, refusé pour les autres : la base que le compte ouvre ; 63 octets au plus pour postgresql, 64 caractères pour mysql ; pour redis, le numéro de la base, 0 le plus souvent ; 63 octets au plus pour mongodb, sans espace ni / \\ . \" $ * < > : | ? ; 128 caractères au plus pour sqlserver (ADR-0237)" }
         kubernetes:

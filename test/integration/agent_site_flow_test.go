@@ -358,16 +358,7 @@ func TestPostgresFlow_ATargetOfARemoteSite_IsReachedThroughItsAgentAndNeverOther
 	direct, _ := open("acc_direct_" + run)
 	ended("the same address, directly", direct, 5*time.Second)
 
-	// What the other identities can do with it: nothing.
-	for _, service := range pki.StandardServices {
-		if service == mtls.SSHProxy || service == mtls.AgentControl {
-			continue
-		}
-		status, raw := mustCall(t, p.clientAs(t, service), http.MethodPost, "https://"+internal.addr+"/agents/v1/tunnels", map[string]any{"site": site, "address": target, "session_id": "s", "actor_id": "a", "account_id": "c"})
-		if status != http.StatusForbidden || raw != guardRefusal {
-			t.Fatalf("%s opens a tunnel: %d %s", service, status, raw)
-		}
-	}
+	// Who else opens a tunnel: remote_site_test.go.
 	status, raw = mustCall(t, p.clientAs(t, mtls.SSHProxy), http.MethodPost, "https://"+internal.addr+"/agents/v1/sites", map[string]any{"name": "rome", "actorRoles": []string{"site-admin"}, "actorId": "x"})
 	if status != http.StatusForbidden || raw != guardRefusal {
 		t.Fatalf("a proxy declares a site: %d %s", status, raw)
@@ -495,8 +486,27 @@ func TestPostgresFlow_ATargetOfARemoteSite_IsReachedThroughItsAgentAndNeverOther
 	ended("a site without an agent", sh, 15*time.Second) // ten seconds for an agent to come back
 	sh.waitFor("site_unreachable")
 	waitUntil(t, 5*time.Second, "the unreachable site on the trail", func() bool { return len(events("agent.site_unreachable")) == 1 })
+	downSince := func() (since string) {
+		_, raw := api(adminToken, "GET", "/sites", nil)
+		var list struct {
+			Items []struct{ Name, UnreachableSince string }
+		}
+		if err := json.Unmarshal([]byte(raw), &list); err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range list.Items {
+			if s.Name == site {
+				since = s.UnreachableSince
+			}
+		}
+		return since
+	}
+	waitUntil(t, 10*time.Second, "since when the site is down", func() bool { return downSince() != "" })
 	_, agentOut = startAgent()
 	ready(1)
+	if got := downSince(); got != "" {
+		t.Fatalf("the site is down since %s with an agent connected", got)
+	}
 	sh, _ = open(account)
 	works(sh, "after-the-restart")
 

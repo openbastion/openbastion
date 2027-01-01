@@ -1,7 +1,7 @@
 {{/* The table of services.yaml, without those of a family that is off; the values of each beside it. */}}
 {{- define "ob.services" -}}
 {{- $out := dict -}}
-{{- $families := merge (dict "discovery" .Values.targetDiscovery) .Values.proxies -}}
+{{- $families := merge (dict "discovery" .Values.targetDiscovery "sites" .Values.remoteSites) .Values.proxies -}}
 {{- range $name, $s := .Files.Get "services.yaml" | fromYaml -}}
 {{- if or (not $s.family) (index $families (default "" $s.family) | default dict).enabled -}}
 {{- $_ := set $out $name (merge (dict "values" (index $.Values.services $name | default dict)) $s) -}}
@@ -68,8 +68,9 @@ imagePullPolicy: IfNotPresent
       "TLS_CERT_FILE" "/pki/tls.crt" "TLS_KEY_FILE" "/pki/tls.key" "TLS_CA_FILE" "/pki/ca.crt" -}}
 {{- if or $s.port $s.public }}{{ $_ := set $env "PORT" (toString ($s.port | default 8443)) }}{{ end -}}
 {{- $all := $root.Files.Get "services.yaml" | fromYaml -}}
+{{- $on := include "ob.services" $root | fromYaml -}}
 {{- range $variable, $callee := $s.calls -}}
-{{- $_ := set $env $variable (printf "https://%s:%v" $callee (hasSuffix "_GRPC_URL" $variable | ternary (index $all $callee).grpcPort (index $all $callee).port)) -}}
+{{- if or (hasKey $on $callee) (not (index $all $callee).family) }}{{ $_ := set $env $variable (printf "https://%s:%v" $callee (hasSuffix "_GRPC_URL" $variable | ternary (index $all $callee).grpcPort (index $all $callee).port)) }}{{ end -}}
 {{- end -}}
 {{- if $s.grpcPort }}{{ $_ := set $env "GRPC_PORT" (toString $s.grpcPort) }}{{ end -}}
 {{- if $s.database -}}
@@ -94,7 +95,10 @@ imagePullPolicy: IfNotPresent
 {{- $_ := set $env "TARGET_DISCOVERY_CLUSTER_CA_FILE" "/cluster/ca.crt" -}}
 {{- end -}}
 {{- end -}}
-{{- if $s.proxy }}{{ $_ := set $env "PROXY_DRAIN_SECONDS" (toString $v.proxies.drainSeconds) }}{{ end -}}
+{{- if or $s.proxy $s.drains }}{{ $_ := set $env "PROXY_DRAIN_SECONDS" (toString $v.proxies.drainSeconds) }}{{ end -}}
+{{- if eq $name "agent-control" -}}
+{{- $_ := set $env "AGENT_LISTEN" ":8443" }}{{ $_ := set $env "AGENT_PUBLIC_ENDPOINT" $v.remoteSites.publicEndpoint }}{{ $_ := set $env "AGENT_CONTROL_INSTANCE" "$(POD_NAME)" -}}
+{{- end -}}
 {{- if and $s.proxy (ne $name "ssh-proxy") -}}
 {{- $_ := set $env (printf "%s_PROXY_PUBLIC_ENDPOINT" $s.proxy) (printf "$(POD_NAME).%s:%v" $name $s.port) -}}
 {{- end -}}

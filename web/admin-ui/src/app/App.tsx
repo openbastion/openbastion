@@ -8,7 +8,7 @@ import { Accounts } from "../pages/accounts/Accounts";
 import { Overview } from "../pages/overview/Overview";
 import { AuditCompliance } from "../pages/audit/AuditCompliance";
 import { SecurityCenter } from "../pages/security/SecurityCenter";
-import { Infrastructure } from "../pages/infrastructure/Infrastructure";
+import { Infrastructure, type InfrastructureView } from "../pages/infrastructure/Infrastructure";
 import { Settings } from "../pages/settings/Settings";
 import { Sessions } from "../pages/sessions/Sessions";
 import type { View as AccountsView } from "../pages/accounts/Accounts";
@@ -164,7 +164,7 @@ function SignedInRoutes({ api, who, capabilities, onSignOut }: { api: Api; who: 
       view={view as SessionsView}
       onViewChange={toView("sessions")}
     />,
-    infrastructure: () => <Infrastructure onNavigate={goTo} />,
+    infrastructure: (view) => <Infrastructure onNavigate={goTo} view={view as InfrastructureView} onViewChange={toView("infrastructure")} />,
     security: (view) => <AuditCompliance onNavigate={goTo} view={view as AuditView} onViewChange={toView("security")} />,
     posture: () => <SecurityCenter />,
     settings: (view) => <Settings view={view as SettingsTab} onViewChange={toView("settings")} />,
