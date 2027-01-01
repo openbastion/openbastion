@@ -236,13 +236,17 @@ func TestHelmChart_RefusesWhatIsMissingAndSaysWhich(t *testing.T) {
 }
 
 // The chart's table is a second list of who calls whom: this is what keeps it from being an older one.
+// notYetInstalled is the one service neither the chart nor the Compose file starts: increment (d) of
+// ADR-0250 does. The tests that leave it out fail once either knows it, so that this goes away with it.
+const notYetInstalled = "agent-control"
+
 func TestHelmChart_OpensTheFlowsOfTheCallersTablesAndNoOther(t *testing.T) {
 	root := repoRoot(t)
 	objects := mustRender(t, fullValues(t)...)
 	policies := objects["NetworkPolicy"]
 	files, err := filepath.Glob(filepath.Join(root, "services/*/*/internal/interfaces/callers.go"))
-	if err != nil || len(files) != 12 {
-		t.Fatalf("%d callers.go (%v), want 12: one is lost, or new", len(files), err)
+	if err != nil || len(files) != 13 {
+		t.Fatalf("%d callers.go (%v), want 13: one is lost, or new", len(files), err)
 	}
 	peers := func(o object, field string) []string {
 		var names []string
@@ -260,7 +264,13 @@ func TestHelmChart_OpensTheFlowsOfTheCallersTablesAndNoOther(t *testing.T) {
 	identities := mtlsConstants(t, root)
 	for _, path := range files {
 		service := filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(path))))
-		want := callersOf(t, path, identities)
+		if service == notYetInstalled {
+			if policies["openbastion-"+service] != nil {
+				t.Errorf("the chart knows %s: compare it as the others", service)
+			}
+			continue
+		}
+		want := slices.DeleteFunc(callersOf(t, path, identities), func(caller string) bool { return caller == notYetInstalled })
 		slices.Sort(want)
 		for _, caller := range want {
 			out[caller] = append(out[caller], service)
@@ -595,8 +605,10 @@ func TestHelmChart_EveryVariableIsReadByItsService(t *testing.T) {
 	seen := 0
 	for _, dir := range directories {
 		service := filepath.Base(filepath.Dir(dir))
+		if (all[service] == nil) != (service == notYetInstalled) {
+			t.Errorf("%s: in the chart %t", service, all[service] != nil)
+		}
 		if all[service] == nil {
-			t.Errorf("%s is a service the chart does not know", service)
 			continue
 		}
 		seen++
