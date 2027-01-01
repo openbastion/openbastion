@@ -19,12 +19,13 @@ type databaseProxy struct {
 	err      error
 }
 
-func (p *databaseProxy) EstablishVaultTargetSession(_ context.Context, sessionID, holderID, protocol, scopeToken string, _ time.Duration, commands domain.AccountCommands) (string, string, error) {
-	p.told, p.commands = append(p.told, sessionID, holderID, protocol, scopeToken), commands
+func (p *databaseProxy) EstablishVaultTargetSession(_ context.Context, sessionID, holderID, protocol, site, scopeToken string, _ time.Duration, commands domain.AccountCommands) (string, string, error) {
+	p.site, p.told, p.commands = site, append(p.told, sessionID, holderID, protocol, scopeToken), commands
 	return "database-proxy:8092", "ticket", p.err
 }
 
-func (p *databaseProxy) EstablishNativeDatabaseSession(_ context.Context, sessionID, holderID, protocol, scopeToken string, _ time.Duration) (string, string, time.Time, error) {
+func (p *databaseProxy) EstablishNativeDatabaseSession(_ context.Context, sessionID, holderID, protocol, site, scopeToken string, _ time.Duration) (string, string, time.Time, error) {
+	p.site = site
 	p.told = append(p.told, "native", sessionID, holderID, protocol, scopeToken)
 	return "bastion.example.org:5433", "native-ticket", time.Unix(1700000300, 0), p.err
 }

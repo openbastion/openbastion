@@ -32,6 +32,8 @@ type authorizeScopeRequestBody struct {
 	// Of an account that makes one for each session (ADR-0240).
 	OperatorID    string     `json:"operator_id,omitempty"`
 	SessionEndsAt *time.Time `json:"session_ends_at,omitempty"`
+	// Site the session goes through (ADR-0250).
+	Site string `json:"site,omitempty"`
 }
 
 type authorizeScopeResponseBody struct {
@@ -40,7 +42,7 @@ type authorizeScopeResponseBody struct {
 }
 
 func (c *VaultAuthorizationHTTPClient) AuthorizeScope(ctx context.Context, in application.ScopeRequest) (string, time.Time, error) {
-	asked := authorizeScopeRequestBody{SessionID: in.SessionID, PrivilegedAccountID: in.AccountID, ProxyServiceID: in.ProxyServiceID, TTLSeconds: int(in.TTL.Seconds()), OperatorID: in.OperatorID}
+	asked := authorizeScopeRequestBody{SessionID: in.SessionID, PrivilegedAccountID: in.AccountID, ProxyServiceID: in.ProxyServiceID, TTLSeconds: int(in.TTL.Seconds()), OperatorID: in.OperatorID, Site: in.Site}
 	if !in.SessionEndsAt.IsZero() {
 		asked.SessionEndsAt = &in.SessionEndsAt
 	}

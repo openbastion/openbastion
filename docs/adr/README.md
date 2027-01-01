@@ -23,11 +23,11 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 | 9 | [Proxy écran RDP et VNC](#9-proxy-écran-rdp-et-vnc) | 41 |
 | 10 | [Proxy base de données](#10-proxy-base-de-données) | 4 |
 | 11 | [Chaîne d'audit](#11-chaîne-daudit) | 16 |
-| 12 | [Lectures auditées](#12-lectures-auditées) | 6 |
-| 13 | [Enregistrement et relecture](#13-enregistrement-et-relecture) | 11 |
+| 12 | [Lectures auditées](#12-lectures-auditées) | 7 |
+| 13 | [Enregistrement et relecture](#13-enregistrement-et-relecture) | 15 |
 | 14 | [Interfaces et notifications](#14-interfaces-et-notifications) | 19 |
 | 15 | [Déploiement, CI et chaîne d'approvisionnement](#15-déploiement-ci-et-chaîne-dapprovisionnement) | 16 |
-| 16 | [Agents distribués](#16-agents-distribués) | 9 |
+| 16 | [Agents distribués](#16-agents-distribués) | 11 |
 | 17 | [Posture de sécurité](#17-posture-de-sécurité) | 3 |
 | 18 | [Alignement UI, contrats et roadmap](#18-alignement-ui-contrats-et-roadmap) | 22 |
 | 19 | [Gouvernance et workflows](#19-gouvernance-et-workflows) | 1 |
@@ -102,8 +102,8 @@ Qui se connecte, par quel fournisseur, avec quel second facteur ; l'audit des co
 | 18 | [ADR-0186](0186-les-refus-d-une-connexion-federee-sont-ecrits-a-l-audit.md) | Les refus d'une connexion fédérée sont écrits à l'audit, sous un nom que l'attaquant ne choisit pas | Accepté |
 | 19 | [ADR-0200](0200-l-enrolement-webauthn-se-fait-en-quatre-etapes.md) | L'enrôlement WebAuthn se fait en quatre étapes, avec le contrat existant | Accepté |
 | 20 | [ADR-0229](0229-un-utilisateur-se-desactive-et-ses-roles-se-reverifient-tant-que-son-jeton-vit.md) | Un utilisateur se crée, change de rôles et se désactive par l'API publique ; un compte désactivé n'entre plus, et ses rôles se revérifient tant que son jeton vit | Accepté, mis en œuvre |
-| 21 | [ADR-0243](0243-une-connexion-saml-commence-ici-et-seule-l-assertion-signee-dit-qui-se-connecte.md) | Une connexion SAML commence chez OpenBastion, et seule l'assertion signée dit qui se connecte | Proposé |
-| 22 | [ADR-0244](0244-un-fournisseur-pousse-les-departs-par-scim-et-ne-donne-jamais-un-acces.md) | Un fournisseur pousse les départs par SCIM, et ne donne jamais un accès | Proposé |
+| 21 | [ADR-0243](0243-une-connexion-saml-commence-ici-et-seule-l-assertion-signee-dit-qui-se-connecte.md) | Une connexion SAML commence chez OpenBastion, et seule l'assertion signée dit qui se connecte | Accepté |
+| 22 | [ADR-0244](0244-un-fournisseur-pousse-les-departs-par-scim-et-ne-donne-jamais-un-acces.md) | Un fournisseur pousse les départs par SCIM, et ne donne jamais un accès | Accepté |
 
 ### 5. Coffre, secrets et confiance dans les cibles
 
@@ -278,6 +278,7 @@ Toute lecture servie (session, enregistrement, demandes) est écrite avant d'êt
 | 4 | [ADR-0023](0023-chaque-demande-servie-par-la-liste-des-demandes-en-attente-s.md) | Chaque demande servie par la liste des demandes en attente s'enregistre avant d'être servie — et sans enregistrement, la liste n'est pas servie | Accepté |
 | 5 | [ADR-0024](0024-auditer-les-refus-de-lecture-d-un-enregistrement-dans-un.md) | Auditer les refus de lecture d'un enregistrement, dans un budget par identité — et un seul seau à jetons, partagé (`pkg/refusalbudget`) | Accepté |
 | 6 | [ADR-0212](0212-le-journal-d-audit-se-lit-par-la-gateway.md) | Le journal d'audit se lit par la Gateway, vérifié, borné et lui-même audité | Accepté, mis en œuvre |
+| 7 | [ADR-0249](0249-les-lectures-de-l-audit-ne-verifient-que-ce-qu-elles-servent.md) | Une lecture de l'audit ne vérifie plus toute la chaîne, seulement ce qu'elle sert | Accepté |
 
 ### 13. Enregistrement et relecture
 
@@ -296,6 +297,10 @@ Le stockage des sessions enregistrées, leur relecture et leur recherche.
 | 9 | [ADR-0219](0219-le-video-recorder-ecrit-dans-un-bucket-s3-verrouille-en-compliance.md) | Le Video Recorder écrit dans un bucket S3 verrouillé en mode Compliance | Accepté |
 | 10 | [ADR-0220](0220-les-segments-video-sont-prepares-par-une-intention-durable-avant-ecriture-s3.md) | Les segments vidéo sont préparés par une intention durable avant écriture S3 | Accepté |
 | 11 | [ADR-0221](0221-la-restauration-video-verifie-la-coherence-postgresql-et-des-versions-s3.md) | La restauration vidéo vérifie la cohérence PostgreSQL et des versions S3 | Accepté |
+| 12 | [ADR-0245](0245-une-commande-attend-le-retour-de-l-audit-et-ne-s-enregistre-qu-une-fois.md) | Une commande attend le retour de l'audit au lieu de couper la session, et ne s'enregistre qu'une fois | Accepté |
+| 13 | [ADR-0246](0246-un-transfert-de-fichiers-ssh-attend-le-retour-de-l-audit.md) | Un transfert de fichiers SSH attend le retour de l'audit au lieu de couper la session | Accepté |
+| 14 | [ADR-0247](0247-l-explorateur-de-fichiers-du-portail-attend-le-retour-de-l-audit.md) | L'explorateur de fichiers du portail attend le retour de l'audit, et l'Audit Service reconnaît un événement renvoyé | Accepté |
+| 15 | [ADR-0248](0248-l-enregistrement-ne-reverifie-plus-toute-la-chaine-d-audit-a-chaque-ligne.md) | L'enregistrement ne revérifie plus toute la chaîne d'audit à chaque ligne | Accepté |
 
 ### 14. Interfaces et notifications
 
@@ -351,15 +356,17 @@ Identité, transport, autorisations locales, durcissement, télémétrie, mise �
 
 | Ordre | ID | Titre | Statut |
 |---|---|---|---|
-| 1 | [ADR-0102](0102-framework-d-agents-distribues-a-deux-plans-de-capacites.md) | Le framework d'agents sépare le transport réseau de la télémétrie de sécurité | Proposé |
-| 2 | [ADR-0104](0104-chaque-agent-possede-une-identite-pki-individuelle.md) | Chaque agent possède une identité PKI individuelle et enrôlée une seule fois | Proposé |
-| 3 | [ADR-0103](0103-le-network-agent-etablit-un-tunnel-sortant-multiplexe.md) | Le Network Agent établit un tunnel sortant multiplexé sans terminer le protocole PAM | Proposé |
-| 4 | [ADR-0105](0105-les-tunnels-exigent-des-capacites-signees-ephemeres.md) | Chaque tunnel exige une capacité signée, éphémère et bornée | Proposé |
-| 5 | [ADR-0106](0106-les-agents-sont-isoles-et-fonctionnent-avec-des-privileges-minimaux.md) | Les agents sont isolés et fonctionnent avec des privilèges minimaux | Proposé |
-| 6 | [ADR-0107](0107-le-security-agent-collecte-une-telemetrie-structuree.md) | Le Security Agent collecte une télémétrie structurée en lecture seule | Proposé |
-| 7 | [ADR-0110](0110-les-evenements-agent-sont-attribues-et-separes-de-la-preuve-daudit-pam.md) | Les événements agent sont attribués et séparés de la preuve d'audit PAM | Proposé |
-| 8 | [ADR-0108](0108-les-binaires-et-politiques-agent-sont-signes-et-anti-retour.md) | Les binaires et politiques agent sont signés et protégés contre le retour arrière | Proposé |
-| 9 | [ADR-0109](0109-la-haute-disponibilite-des-agents-ne-reprend-pas-une-session-a-l-aveugle.md) | La haute disponibilité des agents ne reprend pas une session à l'aveugle | Proposé |
+| 1 | [ADR-0102](0102-framework-d-agents-distribues-a-deux-plans-de-capacites.md) | Le framework d'agents sépare le transport réseau de la télémétrie de sécurité | Accepté |
+| 2 | [ADR-0104](0104-chaque-agent-possede-une-identite-pki-individuelle.md) | Chaque agent possède une identité PKI individuelle et enrôlée une seule fois | Remplacé par ADR-0250 |
+| 3 | [ADR-0103](0103-le-network-agent-etablit-un-tunnel-sortant-multiplexe.md) | Le Network Agent établit un tunnel sortant multiplexé sans terminer le protocole PAM | Remplacé par ADR-0250 |
+| 4 | [ADR-0105](0105-les-tunnels-exigent-des-capacites-signees-ephemeres.md) | Chaque tunnel exige une capacité signée, éphémère et bornée | Remplacé par ADR-0250 |
+| 5 | [ADR-0106](0106-les-agents-sont-isoles-et-fonctionnent-avec-des-privileges-minimaux.md) | Les agents sont isolés et fonctionnent avec des privilèges minimaux | Accepté sous Linux |
+| 6 | [ADR-0107](0107-le-security-agent-collecte-une-telemetrie-structuree.md) | Le Security Agent collecte une télémétrie structurée en lecture seule | Accepté |
+| 7 | [ADR-0110](0110-les-evenements-agent-sont-attribues-et-separes-de-la-preuve-daudit-pam.md) | Les événements agent sont attribués et séparés de la preuve d'audit PAM | Accepté |
+| 8 | [ADR-0108](0108-les-binaires-et-politiques-agent-sont-signes-et-anti-retour.md) | Les binaires et politiques agent sont signés et protégés contre le retour arrière | Accepté en partie |
+| 9 | [ADR-0109](0109-la-haute-disponibilite-des-agents-ne-reprend-pas-une-session-a-l-aveugle.md) | La haute disponibilité des agents ne reprend pas une session à l'aveugle | Accepté |
+| 10 | [ADR-0250](0250-un-agent-installe-dans-un-site-isole-ouvre-les-connexions-vers-ses-cibles.md) | Un agent installé dans un site isolé ouvre les connexions vers ses cibles, sans rien voir des secrets | Accepté |
+| 11 | [ADR-0251](0251-le-security-agent-dit-qui-entre-sur-un-hote-sans-passer-par-le-bastion.md) | Le Security Agent dit qui entre sur un hôte sans passer par le bastion, en lecture seule | Accepté |
 
 ### 17. Posture de sécurité
 
@@ -524,15 +531,15 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0099](0099-la-licence-rds-complete-est-geree-sans-consommer-une-cal-par-connexion.md) | Le client RDP gère la licence RDS complète, sans consommer une licence d'accès par connexion | Accepté | Proxy écran RDP et VNC |
 | [ADR-0100](0100-credssp-accepte-kerberos-a-cote-de-ntlmv2-pour-les-domaines-sans-ntlm.md) | CredSSP accepte Kerberos à côté de NTLMv2, pour les domaines qui ferment NTLM | Accepté | Proxy écran RDP et VNC |
 | [ADR-0101](0101-le-proxy-rdp-annonce-le-pipeline-graphique-avec-des-codecs-sans-perte.md) | Le proxy RDP annonce le pipeline graphique (RDPGFX) avec des codecs sans perte seulement | Accepté | Proxy écran RDP et VNC |
-| [ADR-0102](0102-framework-d-agents-distribues-a-deux-plans-de-capacites.md) | Le framework d'agents sépare le transport réseau de la télémétrie de sécurité | Proposé | Agents distribués |
-| [ADR-0103](0103-le-network-agent-etablit-un-tunnel-sortant-multiplexe.md) | Le Network Agent établit un tunnel sortant multiplexé sans terminer le protocole PAM | Proposé | Agents distribués |
-| [ADR-0104](0104-chaque-agent-possede-une-identite-pki-individuelle.md) | Chaque agent possède une identité PKI individuelle et enrôlée une seule fois | Proposé | Agents distribués |
-| [ADR-0105](0105-les-tunnels-exigent-des-capacites-signees-ephemeres.md) | Chaque tunnel exige une capacité signée, éphémère et bornée | Proposé | Agents distribués |
-| [ADR-0106](0106-les-agents-sont-isoles-et-fonctionnent-avec-des-privileges-minimaux.md) | Les agents sont isolés et fonctionnent avec des privilèges minimaux | Proposé | Agents distribués |
-| [ADR-0107](0107-le-security-agent-collecte-une-telemetrie-structuree.md) | Le Security Agent collecte une télémétrie structurée en lecture seule | Proposé | Agents distribués |
-| [ADR-0108](0108-les-binaires-et-politiques-agent-sont-signes-et-anti-retour.md) | Les binaires et politiques agent sont signés et protégés contre le retour arrière | Proposé | Agents distribués |
-| [ADR-0109](0109-la-haute-disponibilite-des-agents-ne-reprend-pas-une-session-a-l-aveugle.md) | La haute disponibilité des agents ne reprend pas une session à l'aveugle | Proposé | Agents distribués |
-| [ADR-0110](0110-les-evenements-agent-sont-attribues-et-separes-de-la-preuve-daudit-pam.md) | Les événements agent sont attribués et séparés de la preuve d'audit PAM | Proposé | Agents distribués |
+| [ADR-0102](0102-framework-d-agents-distribues-a-deux-plans-de-capacites.md) | Le framework d'agents sépare le transport réseau de la télémétrie de sécurité | Accepté | Agents distribués |
+| [ADR-0103](0103-le-network-agent-etablit-un-tunnel-sortant-multiplexe.md) | Le Network Agent établit un tunnel sortant multiplexé sans terminer le protocole PAM | Remplacé par ADR-0250 | Agents distribués |
+| [ADR-0104](0104-chaque-agent-possede-une-identite-pki-individuelle.md) | Chaque agent possède une identité PKI individuelle et enrôlée une seule fois | Remplacé par ADR-0250 | Agents distribués |
+| [ADR-0105](0105-les-tunnels-exigent-des-capacites-signees-ephemeres.md) | Chaque tunnel exige une capacité signée, éphémère et bornée | Remplacé par ADR-0250 | Agents distribués |
+| [ADR-0106](0106-les-agents-sont-isoles-et-fonctionnent-avec-des-privileges-minimaux.md) | Les agents sont isolés et fonctionnent avec des privilèges minimaux | Accepté sous Linux | Agents distribués |
+| [ADR-0107](0107-le-security-agent-collecte-une-telemetrie-structuree.md) | Le Security Agent collecte une télémétrie structurée en lecture seule | Accepté | Agents distribués |
+| [ADR-0108](0108-les-binaires-et-politiques-agent-sont-signes-et-anti-retour.md) | Les binaires et politiques agent sont signés et protégés contre le retour arrière | Accepté en partie | Agents distribués |
+| [ADR-0109](0109-la-haute-disponibilite-des-agents-ne-reprend-pas-une-session-a-l-aveugle.md) | La haute disponibilité des agents ne reprend pas une session à l'aveugle | Accepté | Agents distribués |
+| [ADR-0110](0110-les-evenements-agent-sont-attribues-et-separes-de-la-preuve-daudit-pam.md) | Les événements agent sont attribués et séparés de la preuve d'audit PAM | Accepté | Agents distribués |
 | [ADR-0111](0111-les-marqueurs-de-relecture-video-sont-des-evenements-lateraux.md) | Les marqueurs de relecture vidéo sont des événements latéraux, indépendants des images | Accepté | Enregistrement et relecture |
 | [ADR-0112](0112-rapprocher-les-injections-de-secrets-depuis-la-chaine-d-audit-sans-la-modifier.md) | Rapprocher les injections de secrets depuis la chaîne d’audit, sans la modifier | Accepté | Chaîne d'audit |
 | [ADR-0113](0113-exposer-le-rapprochement-des-injections-a-l-admin-ui-sous-autorisation-explicite.md) | Exposer le rapprochement des injections à l’Admin UI sous autorisation explicite | Accepté | Chaîne d'audit |
@@ -665,5 +672,12 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0240](0240-un-compte-de-base-de-donnees-peut-etre-cree-pour-une-session-puis-supprime.md) | Un compte de base de données peut être créé pour une session, puis supprimé | Accepté | Proxy base de données |
 | [ADR-0241](0241-openbastion-s-installe-sur-kubernetes-par-un-chart-et-l-effet-de-chaque-panne-est-eprouve.md) | OpenBastion s'installe sur Kubernetes par un chart Helm, et l'effet de chaque panne est éprouvé | Accepté | Déploiement, CI et chaîne d'approvisionnement |
 | [ADR-0242](0242-une-cible-se-declare-dans-kubernetes-et-un-administrateur-l-adopte.md) | Une cible se déclare dans Kubernetes, et n'ouvre aucun accès tant qu'un administrateur ne l'a pas adoptée | Accepté | Coffre, secrets et confiance dans les cibles |
-| [ADR-0243](0243-une-connexion-saml-commence-ici-et-seule-l-assertion-signee-dit-qui-se-connecte.md) | Une connexion SAML commence chez OpenBastion, et seule l'assertion signée dit qui se connecte | Proposé | Identité et authentification |
-| [ADR-0244](0244-un-fournisseur-pousse-les-departs-par-scim-et-ne-donne-jamais-un-acces.md) | Un fournisseur pousse les départs par SCIM, et ne donne jamais un accès | Proposé | Identité et authentification |
+| [ADR-0243](0243-une-connexion-saml-commence-ici-et-seule-l-assertion-signee-dit-qui-se-connecte.md) | Une connexion SAML commence chez OpenBastion, et seule l'assertion signée dit qui se connecte | Accepté | Identité et authentification |
+| [ADR-0244](0244-un-fournisseur-pousse-les-departs-par-scim-et-ne-donne-jamais-un-acces.md) | Un fournisseur pousse les départs par SCIM, et ne donne jamais un accès | Accepté | Identité et authentification |
+| [ADR-0245](0245-une-commande-attend-le-retour-de-l-audit-et-ne-s-enregistre-qu-une-fois.md) | Une commande attend le retour de l'audit au lieu de couper la session, et ne s'enregistre qu'une fois | Accepté | Enregistrement et relecture |
+| [ADR-0246](0246-un-transfert-de-fichiers-ssh-attend-le-retour-de-l-audit.md) | Un transfert de fichiers SSH attend le retour de l'audit au lieu de couper la session | Accepté | Enregistrement et relecture |
+| [ADR-0247](0247-l-explorateur-de-fichiers-du-portail-attend-le-retour-de-l-audit.md) | L'explorateur de fichiers du portail attend le retour de l'audit, et l'Audit Service reconnaît un événement renvoyé | Accepté | Enregistrement et relecture |
+| [ADR-0248](0248-l-enregistrement-ne-reverifie-plus-toute-la-chaine-d-audit-a-chaque-ligne.md) | L'enregistrement ne revérifie plus toute la chaîne d'audit à chaque ligne | Accepté | Enregistrement et relecture |
+| [ADR-0249](0249-les-lectures-de-l-audit-ne-verifient-que-ce-qu-elles-servent.md) | Une lecture de l'audit ne vérifie plus toute la chaîne, seulement ce qu'elle sert | Accepté | Lectures auditées |
+| [ADR-0250](0250-un-agent-installe-dans-un-site-isole-ouvre-les-connexions-vers-ses-cibles.md) | Un agent installé dans un site isolé ouvre les connexions vers ses cibles, sans rien voir des secrets | Accepté | Agents distribués |
+| [ADR-0251](0251-le-security-agent-dit-qui-entre-sur-un-hote-sans-passer-par-le-bastion.md) | Le Security Agent dit qui entre sur un hôte sans passer par le bastion, en lecture seule | Accepté | Agents distribués |

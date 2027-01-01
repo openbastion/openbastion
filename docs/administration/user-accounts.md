@@ -8,6 +8,7 @@ Pour l'administrateur qui crée un compte, traite un départ ou change des rôle
 
 - **Créer un compte ou `Donner un code`** montre le code une seule fois. S'il est perdu, donnez-en un autre.
 - **Les rôles se saisissent** : l'écran ne connaît pas la liste des rôles. Relisez ce qu'il annonce donner et retirer.
+- **« Chez son fournisseur »** (compte OIDC ou SAML dont le fournisseur déclare SCIM, ADR-0244) : active, inactive, supprimée ou non annoncée. Inactive ou supprimée, la personne ne se connecte pas, même si son compte est actif ici.
 - **« Le changement a peut-être été fait »** : la réponse s'est perdue. L'écran montre le compte relu ; vérifiez-le avant de recommencer.
 - **Votre propre compte ne se change pas ici**, comme par l'API.
 
@@ -116,9 +117,11 @@ Un compte OIDC n'est pas relu : son départ agit à sa connexion suivante, ou au
 | `auth.user_roles_changed` | avant, si un rôle est donné ; après, si des rôles sont seulement retirés | donner : rien n'est fait ; retirer : fait, l'événement suit |
 | `auth.user_disabled` | après | fait, l'événement suit |
 | `auth.user_directory_revoked` | après : l'annuaire ne donne plus aucun rôle (`reason` : `absent_or_disabled` ou `no_mapped_group`) | fait, l'événement suit |
+| `auth.scim_user_revoked` | après : le fournisseur annonce la personne inactive ou supprimée, ou plus aucun groupe qui vaille un rôle (`reason` : `inactive`, `deleted` ou `no_mapped_group` ; ADR-0244) | fait, l'événement suit |
+| `auth.scim_roles_reduced` | après : le fournisseur a retiré la personne d'un groupe, et il lui reste des rôles (`roles_removed`, `roles_left` ; ADR-0244) | fait, l'événement suit |
 | `auth.directory_resync_failed` | un annuaire n'est plus relu (`reason` : `directory_unavailable` ou `mass_revocation`) ; poussé comme [alerte](notifications.md) | réessayé à la passe suivante |
 
-Par l'API, l'acteur est la personne du jeton. Par la CLI, c'est le certificat (`admin-cli`) : dites dans le motif qui l'a utilisé si cela compte. Un changement venu de l'annuaire n'a pas d'acteur. Le motif fait 10 caractères à 256 octets, sans saut de ligne, et reste **pour toujours** dans la chaîne : ni secret, ni donnée personnelle inutile. Un événement envoyé après coup porte l'heure du geste dans `changed_at`.
+Par l'API, l'acteur est la personne du jeton. Par la CLI, c'est le certificat (`admin-cli`) : dites dans le motif qui l'a utilisé si cela compte. Un changement venu de l'annuaire n'a pas d'acteur ; venu de SCIM, c'est `scim:<fournisseur>`. Le motif fait 10 caractères à 256 octets, sans saut de ligne, et reste **pour toujours** dans la chaîne : ni secret, ni donnée personnelle inutile. Un événement envoyé après coup porte l'heure du geste dans `changed_at`.
 
 Des événements en attente se voient dans la base : `SELECT count(*) FROM authentication_audit_owed`. Le journal d'Authentication le signale une fois par panne.
 

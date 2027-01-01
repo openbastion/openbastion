@@ -103,18 +103,29 @@ func runService() {
 		log.Printf("api-gateway: DATABASE_URL not set; personal snippets are unavailable")
 	}
 
-	// One HTTP client for the five HTTP upstreams, each known by the identity it must
+	// One HTTP client for the HTTP upstreams, each known by the identity it must
 	// answer with: the Gateway forwards a user's request, and a user's identity
 	// header, only to the service it is meant for.
-	upstreams, err := rt.Client(
-		mtls.Peer{URL: authenticationURL, Service: mtls.Authentication},
-		mtls.Peer{URL: sessionBrokerURL, Service: mtls.SessionBroker},
-		mtls.Peer{URL: vaultURL, Service: mtls.PasswordVault},
-		mtls.Peer{URL: authorizationURL, Service: mtls.Authorization},
-		mtls.Peer{URL: workflowServiceURL, Service: mtls.WorkflowService},
-		mtls.Peer{URL: commandRecorderURL, Service: mtls.CommandRecorder},
-		mtls.Peer{URL: auditURL, Service: mtls.AuditService},
-	)
+	peers := []mtls.Peer{
+		{URL: authenticationURL, Service: mtls.Authentication},
+		{URL: sessionBrokerURL, Service: mtls.SessionBroker},
+		{URL: vaultURL, Service: mtls.PasswordVault},
+		{URL: authorizationURL, Service: mtls.Authorization},
+		{URL: workflowServiceURL, Service: mtls.WorkflowService},
+		{URL: commandRecorderURL, Service: mtls.CommandRecorder},
+		{URL: auditURL, Service: mtls.AuditService},
+	}
+	// Remote sites (ADR-0250): unset, this installation has none.
+	agentControlURL := os.Getenv("AGENT_CONTROL_URL")
+	if agentControlURL != "" {
+		peers = append(peers, mtls.Peer{URL: agentControlURL, Service: mtls.AgentControl})
+	}
+	// The hosts a Security Agent watches (ADR-0251): unset, this installation watches none.
+	hostTelemetryURL := os.Getenv("HOST_TELEMETRY_URL")
+	if hostTelemetryURL != "" {
+		peers = append(peers, mtls.Peer{URL: hostTelemetryURL, Service: mtls.HostTelemetry})
+	}
+	upstreams, err := rt.Client(peers...)
 	if err != nil {
 		log.Fatalf("api-gateway: %v", err)
 	}
@@ -159,6 +170,8 @@ func runService() {
 	// session actions that write — an audit event, a Vault scope, a proxy ticket — on every call.
 	actionBurst := boundedIntEnv("SESSION_ACTION_BURST", application.DefaultSessionActionBurst, 1, application.MaxSessionActionBurst)
 	actionRate := boundedIntEnv("SESSION_ACTION_RATE_PER_MINUTE", application.DefaultSessionActionRatePerMinute, 1, application.MaxSessionActionRatePerMinute)
+	scimBurst := boundedIntEnv("SCIM_REQUEST_BURST", application.DefaultSCIMBurst, 1, application.MaxSCIMBurst)
+	scimRate := boundedIntEnv("SCIM_REQUEST_RATE_PER_MINUTE", application.DefaultSCIMRatePerMinute, 1, application.MaxSCIMRatePerMinute)
 	vaultActionBurst := boundedIntEnv("VAULT_ACCOUNT_ACTION_BURST", application.DefaultVaultAccountActionBurst, 1, application.MaxVaultAccountActionBurst)
 	vaultActionRate := boundedIntEnv("VAULT_ACCOUNT_ACTION_RATE_PER_MINUTE", application.DefaultVaultAccountActionRatePerMinute, 1, application.MaxVaultAccountActionRatePerMinute)
 
@@ -182,11 +195,20 @@ func runService() {
 		WithSessionRequestLimiter(application.NewSessionRequestLimiter(sessionBurst, sessionRate)).
 		WithSessionActionLimiter(application.NewSessionActionLimiter(actionBurst, actionRate)).
 		WithVaultAccountActionLimiter(application.NewVaultAccountActionLimiter(vaultActionBurst, vaultActionRate)).
+		WithSCIMLimiter(application.NewSCIMLimiter(scimBurst, scimRate)).
 		WithProxyTrust(trust).
 		WithVideoRecorderClient(videoRecorderClient).
 		WithAuditServiceURL(origin(auditURL, mtls.AuditService)).
 		WithWorkflowServiceURL(origin(workflowServiceURL, mtls.WorkflowService)).
 		WithSnippetStore(snippetStore)
+	if agentControlURL != "" {
+		srv.WithAgentControlURL(origin(agentControlURL, mtls.AgentControl))
+		log.Printf("api-gateway: remote sites are administered through agent-control at %s", agentControlURL)
+	}
+	if hostTelemetryURL != "" {
+		srv.WithHostTelemetryURL(origin(hostTelemetryURL, mtls.HostTelemetry))
+		log.Printf("api-gateway: watched hosts are read through host-telemetry at %s", hostTelemetryURL)
+	}
 
 	// The screens and the workbenches: in memory for one Gateway, in Redis for several (ADR-0241 §16).
 	// Redis chosen and not usable stops the start; there is no way back to memory.
@@ -409,6 +431,7 @@ func runService() {
 		log.Printf("  client address: not sure, so not given to the conditions of access: a policy that names a network gives nothing until TRUSTED_PROXY_CIDRS lists the reverse proxies, or says %s (ADR-0236)", application.NoProxy)
 		log.Printf("  client address: the address of the peer (TRUSTED_PROXY_CIDRS is not set): behind a reverse proxy, every user then shares one bucket of the limits below")
 	}
+	log.Printf("  /scim/v2/: at most %d at once per client address, then %d per minute (this process only)", scimBurst, scimRate)
 	log.Printf("  per client address: login %d at once, then %d per minute; authenticated requests %d at once, then %d per minute (this process only)", loginBurst, loginRate, requestBurst, requestRate)
 	// The public listener: its clients are users with bearer tokens, and no certificate is asked of them.
 	serveErr := rt.ServePublic(":"+port, srv.Routes(), public)

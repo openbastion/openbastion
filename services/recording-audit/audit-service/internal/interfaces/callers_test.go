@@ -34,6 +34,10 @@ func TestCallerRules(t *testing.T) {
 		mtlstest.Deny("command-recorder", "GET", "/audit/v1/verify-chain"),
 		mtlstest.Allow("api-gateway", "POST", "/audit/v1/emit-event"), // ADR-0214: the Gateway audits directory reads
 		mtlstest.Deny("api-gateway", "GET", "/audit/v1/emit-event"),
+		// Host Telemetry writes the gestures on its hosts and their alerts (ADR-0251), and reads nothing.
+		mtlstest.Allow("host-telemetry", "POST", "/audit/v1/emit-event"),
+		mtlstest.Deny("host-telemetry", "GET", "/audit/v1/verify-chain"),
+		mtlstest.Deny("host-telemetry", "POST", "/audit/v1/journal/search"),
 		mtlstest.Deny("admin-cli", "POST", "/audit/v1/emit-event"),
 		mtlstest.Deny("agent", "POST", "/audit/v1/emit-event"),
 		mtlstest.Deny("session-broker", "GET", "/audit/v1/emit-event"),

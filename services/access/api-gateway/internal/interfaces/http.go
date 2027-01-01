@@ -63,6 +63,8 @@ type GatewayServer struct {
 	// session actions that write on every call (ADR-0016, ADR-0017). Never nil either.
 	actionLimiter             *application.RateLimiter
 	vaultAccountActionLimiter *application.RateLimiter
+	// scimLimiter is the per-address budget of the SCIM routes (ADR-0244), never nil either.
+	scimLimiter *application.RateLimiter
 	// proxyTrust says whose X-Forwarded-For is believed when the per-address limiters
 	// look for the client (ADR-0015). It is never nil: a Gateway built by hand trusts
 	// nobody, and keys on the address of the peer.
@@ -70,6 +72,8 @@ type GatewayServer struct {
 	authenticationURL  string
 	sessionBrokerURL   string
 	workflowServiceURL string
+	agentControlURL    string // empty: no remote sites (ADR-0250)
+	hostTelemetryURL   string // empty: no watched hosts (ADR-0251)
 	vaultURL           string
 	authorizationURL   string
 	// commandRecorderURL is where GET /sessions/{id}/recording is routed.
@@ -109,6 +113,7 @@ type GatewayServer struct {
 	ldapInfo providersCache
 	// oidcInfo remembers, a short while, which OIDC providers are on (ADR-0076).
 	oidcInfo providersCache
+	samlInfo providersCache // ADR-0243
 	// passkeyInfo remembers, a short while, whether a passkey signs in (ADR-0176).
 	passkeyInfo flagCache
 }
@@ -119,6 +124,7 @@ func NewGatewayServer(authClient application.TokenVerifier, requestLimiter, logi
 		sessionLimiter:            application.NewSessionRequestLimiter(0, 0),
 		actionLimiter:             application.NewSessionActionLimiter(0, 0),
 		vaultAccountActionLimiter: application.NewVaultAccountActionLimiter(0, 0),
+		scimLimiter:               application.NewSCIMLimiter(0, 0),
 		proxyTrust:                &application.ProxyTrust{},
 		authenticationURL:         authenticationURL, sessionBrokerURL: sessionBrokerURL,
 		vaultURL: vaultURL, authorizationURL: authorizationURL, commandRecorderURL: commandRecorderURL,
@@ -148,6 +154,14 @@ func (g *GatewayServer) WithSessionActionLimiter(l *application.RateLimiter) *Ga
 func (g *GatewayServer) WithVaultAccountActionLimiter(l *application.RateLimiter) *GatewayServer {
 	if l != nil {
 		g.vaultAccountActionLimiter = l
+	}
+	return g
+}
+
+// WithSCIMLimiter sets the per-address budget of the SCIM routes (ADR-0244). A nil limiter keeps the default.
+func (g *GatewayServer) WithSCIMLimiter(l *application.RateLimiter) *GatewayServer {
+	if l != nil {
+		g.scimLimiter = l
 	}
 	return g
 }
@@ -340,6 +354,12 @@ func (g *GatewayServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/auth/oidc/start", g.handleOIDC("/auth/v1/oidc/start"))
 	mux.HandleFunc("/auth/discover", g.handleDiscover) // ADR-0180, public, in the request budget
 	mux.HandleFunc("/auth/oidc/callback", g.handleOIDC("/auth/v1/oidc/callback"))
+	// Login with a SAML provider (ADR-0243), public; every step but the listing in the login budget.
+	mux.HandleFunc("/auth/saml", g.handleSAMLInfo)
+	mux.HandleFunc("POST /auth/saml/start", g.handleSAMLStart)
+	mux.HandleFunc("POST /auth/saml/{provider}/acs", g.handleSAMLResponse)
+	mux.HandleFunc("POST /auth/saml/finish", g.handleSAMLFinish)
+	g.scimRoutes(mux) // ADR-0244, public, in a budget of its own
 	// Directory login (ADR-0061): the login is public and in the login budget; whether it is on,
 	// public, answered from a short cache.
 	mux.HandleFunc("/auth/ldap/login", g.handleLDAPLogin)
@@ -386,6 +406,7 @@ func (g *GatewayServer) Routes() *http.ServeMux {
 		}
 		g.requireAuth(g.handleDirectoryUsers)(w, r)
 	}) // ADR-0214
+	mux.HandleFunc("GET /directory/scim", g.requireAuth(g.handleSCIMStatus))                           // ADR-0244
 	mux.HandleFunc("/directory/users/", g.requireAuth(g.handleUserAccounts))                           // ADR-0229
 	mux.HandleFunc("/auth/activate", g.handleMFA("/auth/v1/activate", "username", "code", "password")) // ADR-0229, public
 	mux.HandleFunc("/sessions", g.requireAuth(g.handleSessionsCollection))
@@ -410,6 +431,12 @@ func (g *GatewayServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/sessions/", g.handleSessionRoute)
 	mux.HandleFunc("/vault/accounts", g.requireAuth(g.handleVaultAccountsCollection))
 	mux.HandleFunc("/vault/accounts/", g.requireAuth(g.handleVaultAccountItem))
+	mux.HandleFunc("/sites", g.requireAuth(g.handleSites))
+	mux.HandleFunc("/sites/{site}/agents", g.requireAuth(g.handleSiteAgents))
+	mux.HandleFunc("/sites/{site}/agents/{agent}/{action}", g.requireAuth(g.handleSiteAgents))
+	mux.HandleFunc("/hosts", g.requireAuth(g.handleHosts))
+	mux.HandleFunc("/hosts/{host}/{action}", g.requireAuth(g.handleHost))
+	mux.HandleFunc("/host-events", g.requireAuth(g.handleHostEvents))
 	mux.HandleFunc("/vault/target-declarations", g.requireAuth(g.handleTargetDeclarations))
 	mux.HandleFunc("/vault/target-declarations/{namespace}/{name}/{decision}", g.requireAuth(g.handleTargetDeclarationDecision))
 	mux.HandleFunc("/policies", g.requireAuth(g.handlePoliciesCollection))
@@ -504,6 +531,8 @@ func (g *GatewayServer) handleOIDC(upstream string) http.HandlerFunc {
 				Application string `json:"application,omitempty"`
 				// The identifier typed, the provider's login_hint (ADR-0180 §4).
 				LoginHint string `json:"loginHint,omitempty"`
+				// The digest of the browser tab's secret (ADR-0243 rule 6), checked by the service.
+				BrowserChallenge string `json:"browserChallenge,omitempty"`
 			}
 			if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&in); err != nil && !errors.Is(err, io.EOF) {
 				http.Error(w, "the body is not a start", http.StatusBadRequest)
@@ -524,6 +553,8 @@ func (g *GatewayServer) handleOIDC(upstream string) http.HandlerFunc {
 				Code        string `json:"code"`
 				State       string `json:"state"`
 				Application string `json:"application,omitempty"`
+				// The browser tab's secret (ADR-0243 rule 6).
+				BrowserSecret string `json:"browserSecret,omitempty"`
 			}
 			if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&in); err != nil {
 				http.Error(w, "the body is not a callback", http.StatusBadRequest)
@@ -2387,7 +2418,7 @@ func (g *GatewayServer) handleVaultAccountsCollection(w http.ResponseWriter, r *
 	case http.MethodPost:
 		// The Vault writes the creation, and who asked for it, to the audit first (ADR-0242).
 		body, ok := bodyWithIdentity(w, r, map[string]any{"actorRoles": id.Roles, "actorId": id.UserID})
-		if !ok {
+		if !ok || !g.siteExists(w, r.Context(), body) {
 			return
 		}
 		g.forwardJSON(w, r.Context(), http.MethodPost, g.vaultURL+"/vault/v1/onboard-account", body)

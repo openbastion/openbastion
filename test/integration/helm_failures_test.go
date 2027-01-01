@@ -12,13 +12,17 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/pkg/sftp"
 
 	"github.com/openbastion/openbastion/pkg/mtls"
 )
@@ -142,18 +146,23 @@ func (l *helmLab) request(j *helmJourney, token, method, path string, body any) 
 // newSession asks for a session and its connection: it goes through the Gateway, Authentication, the
 // Broker, Authorization, the Vault, the proxy and the Audit Service.
 func (l *helmLab) newSession(j *helmJourney) (id string, err error) {
-	status, body := l.request(j, j.operator, http.MethodPost, "/sessions", object{"targetAccountId": "acc_ssh", "protocol": "ssh", "justification": "bench", "durationMinutes": 60})
+	if id, err = l.sessionOn(j, "acc_ssh"); err != nil {
+		return "", err
+	}
+	if status, body := l.request(j, j.operator, http.MethodPost, "/sessions/"+id+"/connect", nil); status != http.StatusOK {
+		return id, fmt.Errorf("connect: %d %.120s", status, body)
+	}
+	return id, nil
+}
+
+func (l *helmLab) sessionOn(j *helmJourney, account string) (id string, err error) {
+	status, body := l.request(j, j.operator, http.MethodPost, "/sessions", object{"targetAccountId": account, "protocol": "ssh", "justification": "bench", "durationMinutes": 60})
 	if status != http.StatusCreated {
 		return "", fmt.Errorf("create: %d %.120s", status, body)
 	}
 	var session struct{ ID string }
-	if err := json.Unmarshal([]byte(body), &session); err != nil {
-		return "", err
-	}
-	if status, body = l.request(j, j.operator, http.MethodPost, "/sessions/"+session.ID+"/connect", nil); status != http.StatusOK {
-		return session.ID, fmt.Errorf("connect: %d %.120s", status, body)
-	}
-	return session.ID, nil
+	err = json.Unmarshal([]byte(body), &session)
+	return session.ID, err
 }
 
 // prober opens sessions one after the other, and remembers when one opened.
@@ -166,11 +175,15 @@ type prober struct {
 }
 
 func (l *helmLab) probe(j *helmJourney) *prober {
+	return probeWith(func() error { _, err := l.newSession(j); return err })
+}
+
+func probeWith(open func() error) *prober {
 	p := &prober{stop: make(chan struct{}), done: make(chan struct{}), opened: []time.Time{time.Now()}}
 	go func() {
 		defer close(p.done)
 		for {
-			_, err := l.newSession(j)
+			err := open()
 			p.mu.Lock()
 			if err == nil {
 				p.opened = append(p.opened, time.Now())
@@ -219,11 +232,13 @@ func (l *helmLab) nodeNamed(t *testing.T, pod string) string {
 	return l.kube(t, "get", "pod", pod, "-o", "jsonpath={.spec.nodeName}")
 }
 
-func (s *shell) answers(command string) error {
+func (s *shell) answers(command string) error { return s.answersWithin(command, 5*time.Second) }
+
+func (s *shell) answersWithin(command string, limit time.Duration) error {
 	if _, err := fmt.Fprint(s.stdin, command+"\r"); err != nil {
 		return err
 	}
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(limit); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		if strings.Contains(s.output(), "out:"+command) {
 			return nil
 		}
@@ -241,7 +256,7 @@ func TestHelm_EveryFailureOfTheTableOnThreeNodes(t *testing.T) {
 	// k3s has one DNS pod: with the node that has it, every name is lost. The guide asks for two.
 	l.kube(t, "-n", "kube-system", "scale", "deployment/coredns", "--replicas=2")
 	several, onboardScreen := l.withScreens(t)
-	several["features"], several["proxies"].(object)["drainSeconds"] = object{"webTerminal": true, "shadow": true}, 20
+	several["features"], several["proxies"].(object)["drainSeconds"] = object{"webTerminal": true, "webSFTP": true, "shadow": true}, 20
 	l.install(t, "install", l.values(2, several))
 	j := l.begin(t)
 	report := func(what string, d time.Duration, failures []string) {
@@ -371,13 +386,16 @@ func TestHelm_EveryFailureOfTheTableOnThreeNodes(t *testing.T) {
 
 	t.Run("a crash of the Audit Service", func(t *testing.T) {
 		_, _, atRest := l.open(t, j)
-		_, _, typing := l.open(t, j)
+		id, _, typing := l.open(t, j)
 		p := l.probe(j)
 		time.Sleep(time.Second)
 		l.crash(t, l.nodeNamed(t, "audit-service-0"), "audit-service")
-		if err := typing.answers("never-run"); err == nil {
-			t.Error("a command ran that the Audit Service had not confirmed")
+		typed := time.Now()
+		if err := typing.answersWithin("typed-during-the-crash", 35*time.Second); err != nil { // ADR-0245
+			t.Errorf("the command typed meanwhile: %v", err)
 		}
+		report("crash of the audit-service: a command typed meanwhile runs", time.Since(typed), nil)
+		l.commandsOf(t, j, id, "typed-during-the-crash")
 		longest, failures := p.steady(t, 25, 2*time.Minute)
 		report("crash of the audit-service", longest, failures)
 		if len(failures) == 0 {
@@ -416,31 +434,182 @@ func TestHelm_EveryFailureOfTheTableOnThreeNodes(t *testing.T) {
 	}
 
 	t.Run("an update lets the open sessions go on", func(t *testing.T) {
-		shells, _ := onEach(t)
-		p := l.probe(j)
-		start := time.Now()
-		done := make(chan error, 1)
-		go func() {
-			out, err := l.helm(t, "upgrade", l.values(2, several, object{"proxies": object{"drainSeconds": 21}, "gateway": object{"service": object{"annotations": object{"x": "y"}}},
-				"nodeSelector": object{"kubernetes.io/os": "linux"}}))
-			if err != nil {
-				err = fmt.Errorf("%w: %s", err, out)
-			}
-			done <- err
-		}()
-		time.Sleep(12 * time.Second) // the first proxy is leaving, and waits for its session
-		if phase := l.kube(t, "get", "pod", "ssh-proxy-1", "-o", "jsonpath={.metadata.deletionTimestamp}"); phase == "" {
-			t.Error("ssh-proxy-1 is not leaving: this proves nothing")
+		// upgrade returns once the first proxy is leaving, and waits for its session.
+		leaving := func() bool {
+			return l.kube(t, "get", "pod", "ssh-proxy-1", "--ignore-not-found", "-o", "jsonpath={.metadata.deletionTimestamp}") != ""
 		}
+		upgrade := func(more ...object) chan error {
+			done := make(chan error, 1)
+			go func() {
+				out, err := l.helm(t, "upgrade", l.values(2, append([]object{several, {"proxies": object{"drainSeconds": 45}}}, more...)...))
+				if err != nil {
+					err = fmt.Errorf("%w: %s", err, out)
+				}
+				done <- err
+			}()
+			waitUntil(t, time.Minute, "ssh-proxy-1 to be leaving", leaving)
+			return done
+		}
+
+		// The proxies alone: whoever is working goes on working.
+		shells, _ := onEach(t)
+		done := upgrade()
+		time.Sleep(12 * time.Second) // well into the drain: a proxy that does not wait has left by now
 		for instance, sh := range shells {
 			if err := sh.answers("during-the-update"); err != nil {
 				t.Errorf("the session of %s: %v", instance, err)
 			}
 		}
+		if !leaving() {
+			t.Error("ssh-proxy-1 is no longer leaving: this proves nothing")
+		}
 		if err := <-done; err != nil {
 			t.Fatal(err)
 		}
-		report("an update of every service, 20 s of drain", time.Since(start), nil)
+
+		// Every service. The Audit Service is alone: a command typed before each node reaches it again waits
+		// for it (ADR-0245). One session types each second, and one that rests goes on.
+		var typing []*shell
+		for range 12 {
+			_, _, sh := l.open(t, j)
+			typing = append(typing, sh)
+		}
+		shells, _ = onEach(t)
+		// Transfers too (ADR-0246): each client puts small files one after the other, until the update is past.
+		files := t.TempDir()
+		_, port, _ := net.SplitHostPort(startTransferTargetOn(t, "0.0.0.0:0", "root", "the-secret-of-the-files"))
+		if got := gatewayOnboardAccount(t, j.gateway, j.admin, "acc_files", "acc_files", "root", net.JoinHostPort(l.ip(1), port), "the-secret-of-the-files"); got != http.StatusCreated {
+			t.Fatalf("onboarding the files: %d", got)
+		}
+		const clients = 4
+		var past atomic.Bool
+		var transfers sync.WaitGroup
+		slowest, moved := make([]time.Duration, clients), make([]int, clients)
+		var putters []*sftp.Client
+		for range clients {
+			_, _, address, ticket := l.connect(t, j, "acc_files")
+			putters = append(putters, openTransfer(t, address, ticket, "").sftp(t))
+		}
+		// And the file explorer of the portal (ADR-0247). Its connection goes through a Gateway, which is
+		// replaced as well: it is then opened again, and nothing but the Gateways may ask for it.
+		remote := t.TempDir()
+		_, port, _ = net.SplitHostPort(startTransferTargetOn(t, "0.0.0.0:0", "root", "the-secret-of-the-portal", remote))
+		if got := gatewayOnboardAccount(t, j.gateway, j.admin, "acc_portal_files", "acc_portal_files", "root", net.JoinHostPort(l.ip(1), port), "the-secret-of-the-portal"); got != http.StatusCreated {
+			t.Fatalf("onboarding the portal's files: %d", got)
+		}
+		if status, raw := l.request(j, j.admin, http.MethodPut, "/vault/accounts/acc_portal_files/browser-sftp-policy",
+			object{"browserSftpPolicy": object{"uploadEnabled": true, "downloadEnabled": true}}); status/100 != 2 {
+			t.Fatalf("the policy of the portal's files: %d %s", status, raw)
+		}
+		explore := func() (*portalFiles, error) {
+			id, err := l.sessionOn(j, "acc_portal_files")
+			if err != nil {
+				return nil, err
+			}
+			return openPortalFiles(j.gateway, j.operator, id)
+		}
+		explorers, explored, opened := make([]*portalFiles, 3), make([]int, 3), make([][]string, 3)
+		for i := range explorers {
+			var err error
+			if explorers[i], err = explore(); err != nil {
+				t.Fatal(err)
+			}
+			opened[i] = []string{explorers[i].session}
+		}
+		p := l.probe(j)
+		start := time.Now()
+		for i, f := range explorers {
+			transfers.Go(func() {
+				for ; !past.Load(); explored[i]++ {
+					name := fmt.Sprintf("%d-%d", i, explored[i])
+					err := f.put(name, name)
+					if got, _ := os.ReadFile(filepath.Join(remote, name)); err == nil && string(got) != name {
+						t.Errorf("explorer %d said that file %d was sent: the target has %q", i, explored[i], got)
+					}
+					for err != nil {
+						if time.Since(start) > 3*time.Minute {
+							t.Errorf("explorer %d, file %d: %v", i, explored[i], err)
+							return
+						}
+						t.Logf("explorer %d, %s after the start: %v (%v)", i, time.Since(start).Round(100*time.Millisecond), err, f.ends.why.Load())
+						time.Sleep(500 * time.Millisecond)
+						var again *portalFiles
+						if again, err = explore(); err == nil {
+							f, opened[i] = again, append(opened[i], again.session)
+						}
+					}
+				}
+				_ = f.ws.CloseNow()
+			})
+		}
+		for i, client := range putters {
+			transfers.Go(func() {
+				for ; !past.Load(); moved[i]++ {
+					path := filepath.Join(files, fmt.Sprintf("%d-%d", i, moved[i]))
+					begun := time.Now()
+					f, err := client.Create(path)
+					if err == nil {
+						_, err = io.WriteString(f, path)
+						err = errors.Join(err, f.Close())
+					}
+					if got, _ := os.ReadFile(path); err != nil || string(got) != path {
+						t.Errorf("transfer %d, file %d, %s after the start: %v, %q", i, moved[i], time.Since(start), err, got)
+						return
+					}
+					slowest[i] = max(slowest[i], time.Since(begun).Round(100*time.Millisecond))
+				}
+			})
+		}
+		done = upgrade(object{"gateway": object{"service": object{"annotations": object{"x": "y"}}}, "nodeSelector": object{"kubernetes.io/os": "linux"}})
+		took := make([]time.Duration, len(typing))
+		var answered sync.WaitGroup
+		for i, sh := range typing {
+			answered.Go(func() {
+				time.Sleep(time.Duration(i) * time.Second)
+				typed := time.Now()
+				if err := sh.answersWithin("typed-during-the-update", 35*time.Second); err != nil {
+					t.Errorf("the session that typed %d s after the start: %v", i, err)
+				}
+				took[i] = time.Since(typed).Round(100 * time.Millisecond)
+			})
+		}
+		l.kube(t, "rollout", "status", "statefulset/audit-service", "--timeout=60s")
+		answered.Wait()
+		t.Logf("each second, a command waited %v", took)
+		report("an update of every service: the longest wait of a command", slices.Max(took), nil)
+		time.Sleep(5 * time.Second)
+		past.Store(true)
+		transfers.Wait()
+		t.Logf("%v files were put, the slowest of each client in %v", moved, slowest)
+		report("an update of every service: the longest wait of a transfer", slices.Max(slowest), nil)
+		t.Logf("%v files were sent by the explorers, over sessions %v", explored, opened)
+		for i, sessions := range opened {
+			if explored[i] < 10 || len(sessions) > 1+2 {
+				t.Errorf("explorer %d sent %d files over %d sessions: two Gateways were replaced", i, explored[i], len(sessions))
+			}
+			// The proxy settles what a cut left once the session is over: one start, one end.
+			var last string
+			waitUntil(t, time.Minute, "one end for each start of explorer "+fmt.Sprint(i), func() bool {
+				last = l.sql(t, "audit_service", `SELECT count(*) FROM (SELECT details::jsonb ->> 'transfer_id' FROM audit_events WHERE action LIKE 'session.sftp_transfer%'
+					AND resource_id IN ('`+strings.Join(sessions, "','")+`') GROUP BY 1
+					HAVING count(*) FILTER (WHERE action = 'session.sftp_transfer_started') <> 1 OR count(*) <> 2) t`)
+				return strings.TrimSpace(last) == "0"
+			})
+		}
+		for instance, sh := range shells {
+			select {
+			case <-sh.closed:
+				t.Errorf("the session of %s, at rest, is closed", instance)
+			default:
+			}
+		}
+		if !leaving() {
+			t.Error("ssh-proxy-1 is no longer leaving: this proves nothing")
+		}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		report("an update of every service, 45 s of drain", time.Since(start), nil)
 		longest, failures := p.steady(t, 25, 2*time.Minute)
 		report("an update of every service: no new session", longest, failures)
 		l.verifyChain(t)

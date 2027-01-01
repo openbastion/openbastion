@@ -105,7 +105,7 @@ func TestSSHCodec_InjectsSecretOutsideOperatorRecording(t *testing.T) {
 		TargetUser: "root", DialTimeout: 5 * time.Second,
 		Recorder: tap, OutputObserver: tap.Output(), Events: tap,
 		SessionID: sessionID, SecretInputRecorder: tap,
-		SecretTyperReady: func(_ context.Context, gotSessionID, protocol, targetHost, targetUser string, typer proxycore.SecretTyper, evidence proxycore.SecretInputRecorder) func() {
+		SecretTyperReady: func(_ context.Context, gotSessionID, protocol, targetHost, targetUser, _ string, typer proxycore.SecretTyper, evidence proxycore.SecretInputRecorder) func() {
 			if gotSessionID != sessionID {
 				t.Errorf("registered session = %q", gotSessionID)
 			}

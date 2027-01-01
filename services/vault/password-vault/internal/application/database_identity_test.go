@@ -127,7 +127,7 @@ func TestSetDatabasePerSession_AsksTheTarget_ThenTheAudit_ThenChanges(t *testing
 	if err := svc.SetDatabasePerSession(ctx, "ann", adminRoles, id, "app_ro"); err != nil {
 		t.Fatal(err)
 	}
-	want := application.CreatorTarget{Host: "10.0.0.7:5432", TLSCertificateSHA256: databasePin, ServerName: "db.internal", Database: "Sales 2026", Creator: "reader", Profile: "app_ro"}
+	want := application.CreatorTarget{Host: "10.0.0.7:5432", TLSCertificateSHA256: databasePin, ServerName: "db.internal", Database: "Sales 2026", Creator: "reader", Profile: "app_ro", AccountID: id, ActorID: "ann"}
 	if creators.asked[len(creators.asked)-1] != want || creators.secret != "pw" {
 		t.Errorf("asked %+v with %q", creators.asked, creators.secret)
 	}

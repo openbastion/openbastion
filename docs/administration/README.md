@@ -6,12 +6,15 @@ Pour l'administrateur de la plateforme, une fois l'installation faite ([`../depl
 |---|---|
 | [`initial-setup.md`](initial-setup.md) | Les premiers gestes après l'installation |
 | [`privileged-accounts.md`](privileged-accounts.md) | Comptes privilégiés au Vault : onboarding, clé d'hôte, rotation, SFTP et SCP |
+| [`remote-sites.md`](remote-sites.md) | Sites isolés : installer un agent, dire ce qu'il peut joindre, le révoquer (ADR-0250) |
+| [`host-monitoring.md`](host-monitoring.md) | Surveiller un hôte : installer le Security Agent, lire qui s'y connecte et qui utilise `sudo` (ADR-0251) |
 | [`ssh-certificates.md`](ssh-certificates.md) | Sessions SSH par certificat : mise en place sur la cible, changement d'autorité, dépannage (ADR-0226) |
 | [`access-policies.md`](access-policies.md) | Politiques RBAC |
 | [`approval-workflows.md`](approval-workflows.md) | Accès d'urgence (break-glass) : bornes, double validation, notification |
 | [`session-recording.md`](session-recording.md) | Politique d'enregistrement : enregistrer ou refuser (ADR-0008) |
 | [`session-takeover.md`](session-takeover.md) | Prise en main d'une session RDP ou VNC par un administrateur : activer, autoriser, surveiller, désactiver (ADR-0206) |
 | [`identity-providers.md`](identity-providers.md) | Fédération d'identité (OIDC, ADR-0035) et annuaire LDAP/AD (ADR-0061) |
+| [`scim-entra-okta.md`](scim-entra-okta.md) | Régler SCIM dans Entra ID et Okta, vérifier qu'un départ coupe l'accès (ADR-0244) |
 | [`user-accounts.md`](user-accounts.md) | Créer, désactiver, réactiver un compte, changer ses rôles, donner un code d'activation : par l'Admin UI, la CLI ou l'API (ADR-0229) |
 | [`login-lockout.md`](login-lockout.md) | Verrou d'un identifiant après trop d'échecs de connexion, et sa levée (ADR-0181) |
 | [`second-factor.md`](second-factor.md) | Second facteur TOTP exigé par rôle, enrôlement par code d'administrateur, remise à zéro (ADR-0062) |

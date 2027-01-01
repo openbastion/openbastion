@@ -562,7 +562,10 @@ func TestNative_WhatABindRunsIsRecordedFirst(t *testing.T) {
 	r := newNativeRig(t, "read_write")
 	w := r.open("s1")
 	table := r.p.user + ".items"
-	w.query(`CREATE FUNCTION ` + r.p.user + `.writes() RETURNS int LANGUAGE plpgsql VOLATILE AS $$ BEGIN INSERT INTO ` + table + ` VALUES (99, 'planned'); RETURN 1; END $$`)
+	// A sequence keeps what was taken from it, even by a transaction that is undone.
+	w.query(`CREATE SEQUENCE ` + r.p.user + `.calls`)
+	calls := func() string { return target.Psql(t, "SELECT last_value, is_called FROM "+r.p.user+".calls") }
+	w.query(`CREATE FUNCTION ` + r.p.user + `.writes() RETURNS int LANGUAGE plpgsql VOLATILE AS $$ BEGIN PERFORM nextval('` + r.p.user + `.calls'); INSERT INTO ` + table + ` VALUES (99, 'planned'); RETURN 1; END $$`)
 	w.query(`CREATE FUNCTION ` + r.p.user + `.pure() RETURNS int LANGUAGE plpgsql IMMUTABLE AS $$ DECLARE v int; BEGIN SELECT ` + r.p.user + `.writes() INTO v; RETURN v; END $$`)
 	statement := "SELECT " + r.p.user + ".pure()"
 	contains(t, "only bound", w.series(parse("", statement), bind("", "")), "1|2|ZI")
@@ -573,8 +576,9 @@ func TestNative_WhatABindRunsIsRecordedFirst(t *testing.T) {
 	r.p.mu.Lock()
 	r.p.down = true
 	r.p.mu.Unlock()
+	before := calls()
 	w.series(parse("", "SELECT 'unrecorded', "+r.p.user+".pure()"), bind("", ""))
-	if n := target.Psql(t, "SELECT count(*) FROM "+table+" WHERE id = 99"); n != "1" {
+	if n := target.Psql(t, "SELECT count(*) FROM "+table+" WHERE id = 99"); n != "1" || calls() != before {
 		t.Fatal("what a Bind runs ran without a record")
 	}
 }
@@ -608,21 +612,64 @@ func TestNative_WithoutARecorderNothingRunsAndNothingIsShown(t *testing.T) {
 	}
 }
 
+func (r *nativeRig) askToStop(key [8]byte) {
+	r.t.Helper()
+	raw, err := net.Dial("tcp", r.addr)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer raw.Close()
+	_, _ = raw.Write(packet(pgwire.CancelRequestCode, key[:]))
+	_ = raw.SetDeadline(time.Now().Add(5 * time.Second))
+	if rest, _ := io.ReadAll(raw); len(rest) != 0 {
+		r.t.Errorf("a cancel request was answered: %q", rest)
+	}
+}
+
+// heldRecorder makes the next entries wait, and gives what waits for the first and what lets them go.
+func (r *nativeRig) heldRecorder() (waiting, release func()) {
+	hold := make(chan struct{})
+	r.p.mu.Lock()
+	r.p.hold = hold
+	before := strings.Count(strings.Join(r.p.events, " "), "waits")
+	r.p.mu.Unlock()
+	return func() {
+			r.t.Helper()
+			waitFor(r.t, "the statement to wait for its recording", func() bool { return strings.Count(r.audited(), "waits") > before })
+		}, func() {
+			r.p.mu.Lock()
+			r.p.hold = nil
+			r.p.mu.Unlock()
+			close(hold)
+		}
+}
+
+// Stopped while it waits for its recording, a statement never reaches the target (ADR-0245).
+func TestNative_ACancelRequestStopsWhatWaitsForItsRecording(t *testing.T) {
+	r := newNativeRig(t, "read_write")
+	w := r.open("s1")
+	insert := func(id string) string { return "INSERT INTO " + r.p.user + ".items VALUES (" + id + ", 'never')" }
+	for name, say := range map[string]func(){
+		"a simple query": func() { w.say('Q', insert("70")+"\x00") },
+		"a series":       func() { w.raw([]byte(parse("", insert("71")) + bind("", "") + execute("", allRows) + syncMessage)) },
+	} {
+		waiting, release := r.heldRecorder()
+		say()
+		waiting()
+		r.askToStop(w.key)
+		release()
+		contains(t, name, w.until('Z'), "C57014", "ZI")
+		if got := r.entries(); !strings.HasSuffix(got, "'never') | outcome refused") {
+			t.Errorf("%s: recorded %s", name, got)
+		}
+	}
+	contains(t, "after", w.query("SELECT 'left ' || count(*) FROM "+r.p.user+".items"), "left 2")
+}
+
 func TestNative_ACancelRequestStopsWhatItsOwnConnectionRuns(t *testing.T) {
 	r := newNativeRig(t, "read_write")
 	w := r.open("s1")
-	ask := func(key [8]byte) {
-		raw, err := net.Dial("tcp", r.addr)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer raw.Close()
-		_, _ = raw.Write(packet(pgwire.CancelRequestCode, key[:]))
-		_ = raw.SetDeadline(time.Now().Add(5 * time.Second))
-		if rest, _ := io.ReadAll(raw); len(rest) != 0 {
-			t.Errorf("a cancel request was answered: %q", rest)
-		}
-	}
+	ask := r.askToStop
 	w.say('Q', "SELECT pg_sleep(60), '"+r.p.user+"'\x00")
 	running := func() string {
 		return target.Psql(t, "SELECT count(*) FROM pg_stat_activity WHERE usename = '"+r.p.user+"' AND state = 'active'")
@@ -763,7 +810,10 @@ func TestNative_WhatAConnectionMayPrepare(t *testing.T) {
 	for range domain.MaxSessionStatements {
 		r.budgets.Spend("s2", 0)
 	}
-	contains(t, "too many", long.query("SELECT 'one more'"), "C53400", "ZI")
+	contains(t, "too many", long.query("SELECT 'one-more-"+r.p.user+"'"), "C53400", "ZI")
+	if target.Received(t, "one-more-"+r.p.user) {
+		t.Error("a statement beyond what a session records reached the target")
+	}
 }
 
 // Every portal that was recorded has its end in the record, whichever way it goes.

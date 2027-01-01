@@ -734,7 +734,7 @@ func TestPostgresStore_RecordingCheckpointOutboxIsDurable(t *testing.T) {
 	store := testPostgresStore(t, db, kekHexA)
 	ctx := context.Background()
 	sessionID := uniqueID("checkpoint")
-	checkpoints, err := store.AppendBatchWithCheckpoints(ctx, []domain.CommandEntry{{SessionID: sessionID, Timestamp: time.Now().UTC(), Command: "id"}})
+	checkpoints, err := store.AppendBatchWithCheckpoints(ctx, "", []domain.CommandEntry{{SessionID: sessionID, Timestamp: time.Now().UTC(), Command: "id"}})
 	if err != nil {
 		t.Fatalf("AppendBatchWithCheckpoints: %v", err)
 	}
@@ -784,7 +784,7 @@ func TestPostgresStore_ConcurrentCheckpointedAppendsKeepOneOrderedChain(t *testi
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			checkpoints, err := store.AppendBatchWithCheckpoints(ctx, []domain.CommandEntry{{SessionID: sessionID, Timestamp: time.Now().UTC(), Command: fmt.Sprintf("command-%02d", i)}})
+			checkpoints, err := store.AppendBatchWithCheckpoints(ctx, "", []domain.CommandEntry{{SessionID: sessionID, Timestamp: time.Now().UTC(), Command: fmt.Sprintf("command-%02d", i)}})
 			if err != nil {
 				errs <- err
 				return

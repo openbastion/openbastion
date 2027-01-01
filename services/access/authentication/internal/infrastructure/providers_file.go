@@ -18,13 +18,14 @@ import (
 	"github.com/openbastion/openbastion/services/access/authentication/internal/application"
 )
 
-// MaxIdentityProviders bounds the entries of the file, OIDC and directories together.
+// MaxIdentityProviders bounds the entries of the file, OIDC, SAML and directories together.
 const MaxIdentityProviders = 16
 
 // ProvidersFile is IDENTITY_PROVIDERS_FILE, checked.
 type ProvidersFile struct {
 	OIDC        []OIDCEntryConfig      `json:"oidc"`
 	Directories []DirectoryEntryConfig `json:"directories"`
+	SAML        []SAMLEntryConfig      `json:"saml"` // ADR-0243
 }
 
 // OIDCEntryConfig is one OIDC provider: the fields of ADR-0035, its ID, label and role map.
@@ -47,7 +48,22 @@ type OIDCEntryConfig struct {
 	Profile  string `json:"profile"`
 	TenantID string `json:"tenant_id"`
 	// Domains are those whose identifiers the login page orients to this provider (ADR-0180).
-	Domains []string `json:"domains"`
+	Domains []string    `json:"domains"`
+	SCIM    *SCIMConfig `json:"scim"`
+}
+
+// SCIMConfig declares that a provider announces its persons by SCIM (ADR-0244).
+type SCIMConfig struct {
+	// RequireProvisioned refuses the login of whoever was not announced.
+	RequireProvisioned bool `json:"require_provisioned"`
+}
+
+// Options is what the declaration asks for; nil without one.
+func (c *SCIMConfig) Options() *application.SCIMOptions {
+	if c == nil {
+		return nil
+	}
+	return &application.SCIMOptions{RequireProvisioned: c.RequireProvisioned}
 }
 
 // DirectoryEntryConfig is one directory: the fields of ADR-0061, its ID, label and role map.
@@ -97,7 +113,7 @@ func LoadProvidersFile(path string) (*ProvidersFile, error) {
 }
 
 func (f *ProvidersFile) check() error {
-	n := len(f.OIDC) + len(f.Directories)
+	n := len(f.OIDC) + len(f.Directories) + len(f.SAML)
 	if n == 0 {
 		return errors.New("IDENTITY_PROVIDERS_FILE declares no provider: remove the variable to turn federation off")
 	}
@@ -158,6 +174,19 @@ func (f *ProvidersFile) check() error {
 	}
 	if err := application.ValidateOIDCDomains(domains); err != nil {
 		return fmt.Errorf("IDENTITY_PROVIDERS_FILE: %v", err)
+	}
+	for _, e := range f.SAML {
+		if err := checkID("saml", e.ID, e.Label); err != nil {
+			return err
+		}
+		if err := checkSAMLEntry(e); err != nil {
+			return fmt.Errorf("IDENTITY_PROVIDERS_FILE: saml %q: %v", e.ID, err)
+		}
+		// Two entries for one provider would be two accounts per person; so would its OIDC side.
+		if other, ok := issuers[e.EntityID]; ok {
+			return fmt.Errorf("IDENTITY_PROVIDERS_FILE: saml %q and %q are the same provider", other, e.ID)
+		}
+		issuers[e.EntityID] = e.ID
 	}
 	dirs, adopted := map[string]string{}, 0
 	for _, e := range f.Directories {

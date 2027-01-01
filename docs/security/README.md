@@ -7,7 +7,8 @@ Pour le responsable sécurité, l'auditeur et le contributeur qui touche à une 
 | [`security-overview.md`](security-overview.md) | Les trois invariants, la sécurité transverse |
 | [`threat-model.md`](threat-model.md) | Modèle de menace global |
 | [`threat-model-installation-isolation.md`](threat-model-installation-isolation.md) | Plusieurs clients : ce qui sépare leurs installations, les preuves, et ce qui revient à l'exploitant (ADR-0239) |
-| [`threat-model-agents.md`](threat-model-agents.md) | Analyse STRIDE/DREAD des Network Agent et Security Agent, frontières de confiance et plan de vérification v0.0.3 |
+| [`threat-model-agents.md`](threat-model-agents.md) | Menaces des agents de sites isolés, protection et test de chacune, risques restants (ADR-0250) |
+| [`threat-model-security-agent.md`](threat-model-security-agent.md) | Menaces du Security Agent, revues sur le code de (a), (b) et (c) : protection et test de chacune, et l'essai que les incréments suivants doivent (ADR-0251) |
 | [`network-security.md`](network-security.md) | Sécurité du transport (mTLS interne, TLS en bordure) |
 | [`authentication.md`](authentication.md) | Authentification |
 | [`authorization-rbac-abac.md`](authorization-rbac-abac.md) | Autorisation (RBAC dans le MVP) |

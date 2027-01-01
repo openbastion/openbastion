@@ -32,6 +32,8 @@ tags:
   - name: sessions
   - name: approval-hierarchy
   - name: vault
+  - name: sites
+  - name: hosts
   - name: policies
   - name: audit
   - name: snippets
@@ -146,6 +148,7 @@ paths:
                   enum: [admin-ui, user-portal]
                   description: "L'application où la connexion revient (ADR-0169) ; absente, `admin-ui`"
                 loginHint: { type: string, maxLength: 256, description: "ADR-0180 : l'identifiant saisi, transmis au fournisseur comme `login_hint` (256 octets au plus, sans caractère de contrôle, `400` sinon). Une indication : le compte reste celui que le fournisseur garantit" }
+                browserChallenge: { type: string, pattern: "^[A-Za-z0-9_-]{43}$", description: "ADR-0243 : l'empreinte SHA-256, en base64url sans remplissage, d'un secret que l'onglet garde. Le retour doit alors apporter ce secret. Les pages d'OpenBastion l'envoient toujours" }
       responses:
         "200":
           description: L'URL d'autorisation
@@ -156,7 +159,7 @@ paths:
                 required: [authorizationUrl]
                 properties:
                   authorizationUrl: { type: string, format: uri }
-        "400": { description: "Plusieurs fournisseurs et aucun nommé, un identifiant inconnu, une application inconnue, ou un `loginHint` de plus de 256 octets ou avec un caractère de contrôle" }
+        "400": { description: "Plusieurs fournisseurs et aucun nommé, un identifiant inconnu, une application inconnue, ou un `loginHint` de plus de 256 octets ou avec un caractère de contrôle, ou un `browserChallenge` qui n'est pas une empreinte" }
         "404": { description: La connexion fédérée n'est pas configurée, ou le fournisseur n'est pas offert à cette application (pas d'URL de retour déclarée pour elle ; rien n'est enregistré) }
         "429": { description: Budget de connexion de l'adresse épuisé (`Retry-After`) }
 
@@ -187,6 +190,7 @@ paths:
                   type: string
                   enum: [admin-ui, user-portal]
                   description: "L'application dont la page de retour reçoit le code (ADR-0169) ; absente, `admin-ui`"
+                browserSecret: { type: string, description: "ADR-0243 : le secret de l'onglet qui a commencé la connexion. Absent alors qu'une empreinte a été donnée, présent sans empreinte, ou différent : `401`, tentative consommée" }
       responses:
         "200":
           description: Le jeton OpenBastion, comme `/auth/login`
@@ -198,6 +202,461 @@ paths:
         "404": { description: La connexion fédérée n'est pas configurée }
         "429": { description: Budget de connexion de l'adresse épuisé (`Retry-After`) }
         "503": { description: Le fournisseur ou la base ne répond pas — la cause reste dans le journal }
+
+  /auth/saml:
+    get:
+      tags: [auth]
+      summary: Les fournisseurs SAML déclarés (ADR-0243)
+      description: >
+        Pour la page de connexion : l'identifiant, le libellé et les applications
+        de chaque fournisseur, dans l'ordre déclaré, jamais son `entityID`.
+        Publique ; la Gateway garde la réponse 30 s.
+      security: []
+      responses:
+        "200":
+          description: La liste, vide si aucun fournisseur SAML n'est déclaré
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled, providers]
+                properties:
+                  enabled: { type: boolean }
+                  providers:
+                    type: array
+                    items: { $ref: "#/components/schemas/IdentityProviderInfo" }
+        "503": { description: L'Authentication Service ne répond pas }
+
+  /auth/saml/start:
+    post:
+      tags: [auth]
+      summary: Commence une connexion SAML (ADR-0243)
+      description: >
+        Rend l'URL du fournisseur où envoyer le navigateur, avec une demande
+        d'authentification à usage unique, valable 10 minutes. La connexion
+        appartient à l'onglet qui donne `browserChallenge`, obligatoire ici.
+        Compte dans le budget de connexion par adresse.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider, browserChallenge]
+              properties:
+                provider: { type: string, pattern: "^[a-z0-9-]{1,32}$", description: "L'identifiant d'une entrée de `GET /auth/saml`" }
+                application:
+                  type: string
+                  enum: [admin-ui, user-portal]
+                  description: "L'application où la connexion revient ; absente, `admin-ui`"
+                browserChallenge: { type: string, pattern: "^[A-Za-z0-9_-]{43}$", description: "L'empreinte SHA-256, en base64url sans remplissage, d'un secret que l'onglet garde" }
+      responses:
+        "200":
+          description: L'URL où envoyer le navigateur
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [authorizationUrl]
+                properties:
+                  authorizationUrl: { type: string, format: uri }
+        "400": { description: "Fournisseur ou application inconnus, ou `browserChallenge` absent ou qui n'est pas une empreinte" }
+        "404": { description: "Aucun fournisseur SAML, ou un fournisseur qui n'est pas offert à cette application" }
+        "429": { description: Budget de connexion de l'adresse épuisé (`Retry-After`) }
+
+  /auth/saml/{provider}/acs:
+    post:
+      tags: [auth]
+      summary: Reçoit la réponse du fournisseur SAML (ADR-0243)
+      description: >
+        L'adresse à déclarer chez le fournisseur ; c'est le navigateur qui y
+        poste la réponse, jamais un client. La Gateway ne la lit pas :
+        l'Authentication Service la vérifie. Le navigateur est toujours renvoyé
+        vers `/ui/saml/callback` ou `/portal/saml/callback`, jamais ailleurs :
+        `RelayState` est ignoré. Compte dans le budget de connexion par adresse.
+      security: []
+      parameters:
+        - { name: provider, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9-]{1,32}$" } }
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [SAMLResponse]
+              properties:
+                SAMLResponse: { type: string, description: "La réponse en base64 ; 256 Kio au plus pour le formulaire" }
+      responses:
+        "303":
+          description: >
+            Vers la page de l'application, avec `code` (usage unique, une minute)
+            ou `error` : `refused`, `no_role` ou `unavailable`. La raison précise
+            est dans l'audit.
+          headers:
+            Location: { schema: { type: string } }
+        "400": { description: Pas une réponse SAML et une seule }
+        "404": { description: Fournisseur inconnu }
+        "413": { description: Plus de 256 Kio }
+        "415": { description: Autre chose qu'un formulaire }
+        "429": { description: Budget de connexion de l'adresse épuisé (`Retry-After`) }
+        "503": { description: L'Authentication Service ne répond pas }
+
+  /auth/saml/finish:
+    post:
+      tags: [auth]
+      summary: Termine une connexion SAML (ADR-0243)
+      description: >
+        La page de retour échange son code contre un jeton, avec le secret de
+        l'onglet qui a commencé. Le code est consommé même refusé. Compte dans le
+        budget de connexion par adresse.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, browserSecret]
+              properties:
+                code: { type: string }
+                application: { type: string, enum: [admin-ui, user-portal], description: "L'application de la page ; absente, `admin-ui`" }
+                browserSecret: { type: string, description: "Le secret dont `/auth/saml/start` a reçu l'empreinte" }
+      responses:
+        "200":
+          description: Le jeton OpenBastion, comme `/auth/login`
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TokenPair" }
+        "400": { description: Application inconnue }
+        "401": { description: "Code inconnu, déjà utilisé ou de plus d'une minute, autre onglet, autre application, ou compte désactivé — sans détail" }
+        "404": { description: Aucun fournisseur SAML }
+        "429": { description: Budget de connexion de l'adresse épuisé (`Retry-After`) }
+        "503": { description: La base ou l'audit ne répond pas }
+
+  /scim/v2/Users:
+    servers: [ { url: "https://{host}", variables: { host: { default: bastion.example.com } } } ]
+    get:
+      tags: [auth]
+      summary: Cherche des personnes annoncées par ce fournisseur (ADR-0244)
+      description: >
+        Le secret dit de quel fournisseur ; il ne voit que ses personnes.
+      security: [ { scimSecret: [] } ]
+      parameters:
+        - { name: filter, in: query, schema: { type: string }, description: '`userName`, `externalId` ou `displayName`, `eq`, et une valeur entre guillemets ; rien d''autre' }
+        - { name: startIndex, in: query, schema: { type: integer, default: 1 } }
+        - { name: count, in: query, schema: { type: integer, default: 100, maximum: 200 }, description: "0 : le total seul" }
+      responses:
+        "200":
+          description: Une page (`ListResponse`)
+          content:
+            application/scim+json:
+              schema:
+                type: object
+                properties:
+                  schemas: { type: array, items: { type: string } }
+                  totalResults: { type: integer }
+                  startIndex: { type: integer }
+                  itemsPerPage: { type: integer }
+                  Resources: { type: array, items: { $ref: "#/components/schemas/SCIMUser" } }
+        "400": { $ref: "#/components/responses/SCIMInvalid" }
+        "401": { $ref: "#/components/responses/SCIMRefused" }
+        "404": { $ref: "#/components/responses/SCIMNotFound" }
+        "429": { $ref: "#/components/responses/SCIMTooMany" }
+        "503": { $ref: "#/components/responses/SCIMUnavailable" }
+    post:
+      tags: [auth]
+      summary: Annonce une personne (ADR-0244)
+      description: >
+        Ne crée aucun compte et ne donne aucun rôle. Annoncée inactive, elle perd
+        tout accès aussitôt.
+      security: [ { scimSecret: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema: { $ref: "#/components/schemas/SCIMUser" }
+      responses:
+        "201":
+          description: Annoncée ; `Location` donne son adresse
+          content:
+            application/scim+json:
+              schema: { $ref: "#/components/schemas/SCIMUser" }
+        "400": { $ref: "#/components/responses/SCIMInvalid" }
+        "409": { $ref: "#/components/responses/SCIMConflict" }
+        "413": { $ref: "#/components/responses/SCIMTooLarge" }
+        "401": { $ref: "#/components/responses/SCIMRefused" }
+        "404": { $ref: "#/components/responses/SCIMNotFound" }
+        "429": { $ref: "#/components/responses/SCIMTooMany" }
+        "503": { $ref: "#/components/responses/SCIMUnavailable" }
+
+  /scim/v2/Users/{id}:
+    servers: [ { url: "https://{host}", variables: { host: { default: bastion.example.com } } } ]
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^person_[0-9a-f]{16}$" } }
+    get:
+      tags: [auth]
+      summary: Lit une personne annoncée (ADR-0244)
+      description: >
+        Une personne supprimée répond `404`.
+      security: [ { scimSecret: [] } ]
+      responses:
+        "200":
+          description: La personne
+          content:
+            application/scim+json:
+              schema: { $ref: "#/components/schemas/SCIMUser" }
+        "401": { $ref: "#/components/responses/SCIMRefused" }
+        "404": { $ref: "#/components/responses/SCIMNotFound" }
+        "429": { $ref: "#/components/responses/SCIMTooMany" }
+        "503": { $ref: "#/components/responses/SCIMUnavailable" }
+    put:
+      tags: [auth]
+      summary: Remplace une personne annoncée (ADR-0244)
+      description: >
+        Un attribut absent garde sa valeur : un `PUT` sans `active` ne réactive
+        personne. `active: false` a l'effet du `PATCH`.
+      security: [ { scimSecret: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema: { $ref: "#/components/schemas/SCIMUser" }
+      responses:
+        "200":
+          description: La personne, après
+          content:
+            application/scim+json:
+              schema: { $ref: "#/components/schemas/SCIMUser" }
+        "400": { $ref: "#/components/responses/SCIMInvalid" }
+        "409": { $ref: "#/components/responses/SCIMConflict" }
+        "413": { $ref: "#/components/responses/SCIMTooLarge" }
+        "401": { $ref: "#/components/responses/SCIMRefused" }
+        "404": { $ref: "#/components/responses/SCIMNotFound" }
+        "429": { $ref: "#/components/responses/SCIMTooMany" }
+        "503": { $ref: "#/components/responses/SCIMUnavailable" }
+    patch:
+      tags: [auth]
+      summary: Change une personne annoncée, par exemple inactive (ADR-0244)
+      description: >
+        Inactive, elle perd ses rôles, son jeton et ses sessions, et ne peut plus se
+        connecter, sans attendre l'Audit Service. De nouveau active, elle peut se
+        reconnecter ; rien n'est rendu, et un compte désactivé ici le reste.
+      security: [ { scimSecret: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema: { $ref: "#/components/schemas/SCIMPatch" }
+      responses:
+        "200":
+          description: La personne, après
+          content:
+            application/scim+json:
+              schema: { $ref: "#/components/schemas/SCIMUser" }
+        "400": { $ref: "#/components/responses/SCIMInvalid" }
+        "409": { $ref: "#/components/responses/SCIMConflict" }
+        "413": { $ref: "#/components/responses/SCIMTooLarge" }
+        "401": { $ref: "#/components/responses/SCIMRefused" }
+        "404": { $ref: "#/components/responses/SCIMNotFound" }
+        "429": { $ref: "#/components/responses/SCIMTooMany" }
+        "503": { $ref: "#/components/responses/SCIMUnavailable" }
+    delete:
+      tags: [auth]
+      summary: Supprime une personne annoncée (ADR-0244)
+      description: >
+        Mêmes effets qu'inactive. Elle reste refusée jusqu'à être annoncée de
+        nouveau. Aucun compte n'est effacé.
+      security: [ { scimSecret: [] } ]
+      responses:
+        "204": { description: Supprimée }
+        "401": { $ref: "#/components/responses/SCIMRefused" }
+        "404": { $ref: "#/components/responses/SCIMNotFound" }
+        "429": { $ref: "#/components/responses/SCIMTooMany" }
+        "503": { $ref: "#/components/responses/SCIMUnavailable" }
+
+  /scim/v2/Groups:
+    servers: [ { url: "https://{host}", variables: { host: { default: bastion.example.com } } } ]
+    get:
+      tags: [auth]
+      summary: Cherche des groupes annoncés par ce fournisseur (ADR-0244)
+      description: >
+        Sans leurs membres : chaque groupe se lit par son identifiant.
+      security: [ { scimSecret: [] } ]
+      parameters:
+        - { name: filter, in: query, schema: { type: string }, description: '`externalId` ou `displayName`, `eq`, et une valeur entre guillemets ; rien d''autre' }
+        - { name: startIndex, in: query, schema: { type: integer, default: 1 } }
+        - { name: count, in: query, schema: { type: integer, default: 100, maximum: 200 }, description: "0 : le total seul" }
+      responses:
+        "200":
+          description: Une page (`ListResponse`)
+          content:
+            application/scim+json:
+              schema:
+                type: object
+                properties:
+                  schemas: { type: array, items: { type: string } }
+                  totalResults: { type: integer }
+                  startIndex: { type: integer }
+                  itemsPerPage: { type: integer }
+                  Resources: { type: array, items: { $ref: "#/components/schemas/SCIMGroup" } }
+        "400": { $ref: "#/components/responses/SCIMInvalid" }
+        "401": { $ref: "#/components/responses/SCIMRefused" }
+        "404": { $ref: "#/components/responses/SCIMNotFound" }
+        "429": { $ref: "#/components/responses/SCIMTooMany" }
+        "503": { $ref: "#/components/responses/SCIMUnavailable" }
+    post:
+      tags: [auth]
+      summary: Annonce un groupe (ADR-0244)
+      description: >
+        Ne donne aucun rôle à ses membres. Un membre inconnu est passé.
+      security: [ { scimSecret: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema: { $ref: "#/components/schemas/SCIMGroup" }
+      responses:
+        "201":
+          description: Annoncé ; `Location` donne son adresse
+          content:
+            application/scim+json:
+              schema: { $ref: "#/components/schemas/SCIMGroup" }
+        "400": { $ref: "#/components/responses/SCIMInvalid" }
+        "409": { $ref: "#/components/responses/SCIMConflict" }
+        "413": { $ref: "#/components/responses/SCIMTooLarge" }
+        "401": { $ref: "#/components/responses/SCIMRefused" }
+        "404": { $ref: "#/components/responses/SCIMNotFound" }
+        "429": { $ref: "#/components/responses/SCIMTooMany" }
+        "503": { $ref: "#/components/responses/SCIMUnavailable" }
+
+  /scim/v2/Groups/{id}:
+    servers: [ { url: "https://{host}", variables: { host: { default: bastion.example.com } } } ]
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^group_[0-9a-f]{16}$" } }
+    get:
+      tags: [auth]
+      summary: Lit un groupe (ADR-0244)
+      description: >
+        Avec ses membres, sauf `excludedAttributes=members`.
+      security: [ { scimSecret: [] } ]
+      parameters:
+        - { name: excludedAttributes, in: query, schema: { type: string }, description: "Seul `members` compte" }
+      responses:
+        "200":
+          description: Le groupe
+          content:
+            application/scim+json:
+              schema: { $ref: "#/components/schemas/SCIMGroup" }
+        "401": { $ref: "#/components/responses/SCIMRefused" }
+        "404": { $ref: "#/components/responses/SCIMNotFound" }
+        "429": { $ref: "#/components/responses/SCIMTooMany" }
+        "503": { $ref: "#/components/responses/SCIMUnavailable" }
+    put:
+      tags: [auth]
+      summary: Remplace un groupe (ADR-0244)
+      description: >
+        Ce que le corps ne dit pas reste : sans `members`, personne ne sort. Qui sort
+        perd aussitôt les rôles que ce groupe seul valait.
+      security: [ { scimSecret: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema: { $ref: "#/components/schemas/SCIMGroup" }
+      responses:
+        "200":
+          description: Le groupe
+          content:
+            application/scim+json:
+              schema: { $ref: "#/components/schemas/SCIMGroup" }
+        "400": { $ref: "#/components/responses/SCIMInvalid" }
+        "409": { $ref: "#/components/responses/SCIMConflict" }
+        "413": { $ref: "#/components/responses/SCIMTooLarge" }
+        "401": { $ref: "#/components/responses/SCIMRefused" }
+        "404": { $ref: "#/components/responses/SCIMNotFound" }
+        "429": { $ref: "#/components/responses/SCIMTooMany" }
+        "503": { $ref: "#/components/responses/SCIMUnavailable" }
+    patch:
+      tags: [auth]
+      summary: Change un groupe ou ses membres (ADR-0244)
+      description: >
+        Qui sort du groupe, ou d'un groupe renommé, perd aussitôt les rôles que lui seul
+        valait ; sans rôle, il perd tout accès. Qui entre ne gagne rien avant sa
+        prochaine connexion. `503` avec `Retry-After` : trop de départs à la fois, un
+        administrateur doit confirmer ; rien n'est fait.
+      security: [ { scimSecret: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema: { $ref: "#/components/schemas/SCIMPatch" }
+      responses:
+        "204": { description: Fait }
+        "400": { $ref: "#/components/responses/SCIMInvalid" }
+        "409": { $ref: "#/components/responses/SCIMConflict" }
+        "413": { $ref: "#/components/responses/SCIMTooLarge" }
+        "401": { $ref: "#/components/responses/SCIMRefused" }
+        "404": { $ref: "#/components/responses/SCIMNotFound" }
+        "429": { $ref: "#/components/responses/SCIMTooMany" }
+        "503": { $ref: "#/components/responses/SCIMUnavailable" }
+    delete:
+      tags: [auth]
+      summary: Supprime un groupe (ADR-0244)
+      description: >
+        Tous ses membres en sortent, avec les mêmes effets qu'un `PATCH`.
+      security: [ { scimSecret: [] } ]
+      responses:
+        "204": { description: Supprimé }
+        "401": { $ref: "#/components/responses/SCIMRefused" }
+        "404": { $ref: "#/components/responses/SCIMNotFound" }
+        "429": { $ref: "#/components/responses/SCIMTooMany" }
+        "503": { $ref: "#/components/responses/SCIMUnavailable" }
+
+  /scim/v2/ServiceProviderConfig:
+    servers: [ { url: "https://{host}", variables: { host: { default: bastion.example.com } } } ]
+    get:
+      tags: [auth]
+      summary: Ce que ce SCIM sait faire (ADR-0244)
+      description: >
+        RFC 7643 et 7644.
+      security: [ { scimSecret: [] } ]
+      responses:
+        "200": { description: En `application/scim+json` }
+        "401": { $ref: "#/components/responses/SCIMRefused" }
+        "404": { $ref: "#/components/responses/SCIMNotFound" }
+        "429": { $ref: "#/components/responses/SCIMTooMany" }
+        "503": { $ref: "#/components/responses/SCIMUnavailable" }
+
+  /scim/v2/ResourceTypes:
+    servers: [ { url: "https://{host}", variables: { host: { default: bastion.example.com } } } ]
+    get:
+      tags: [auth]
+      summary: Les ressources servies, `User` et `Group` (ADR-0244)
+      description: >
+        RFC 7643 et 7644.
+      security: [ { scimSecret: [] } ]
+      responses:
+        "200": { description: En `application/scim+json` }
+        "401": { $ref: "#/components/responses/SCIMRefused" }
+        "404": { $ref: "#/components/responses/SCIMNotFound" }
+        "429": { $ref: "#/components/responses/SCIMTooMany" }
+        "503": { $ref: "#/components/responses/SCIMUnavailable" }
+
+  /scim/v2/Schemas:
+    servers: [ { url: "https://{host}", variables: { host: { default: bastion.example.com } } } ]
+    get:
+      tags: [auth]
+      summary: Les attributs gardés (ADR-0244)
+      description: >
+        RFC 7643 et 7644.
+      security: [ { scimSecret: [] } ]
+      responses:
+        "200": { description: En `application/scim+json` }
+        "401": { $ref: "#/components/responses/SCIMRefused" }
+        "404": { $ref: "#/components/responses/SCIMNotFound" }
+        "429": { $ref: "#/components/responses/SCIMTooMany" }
+        "503": { $ref: "#/components/responses/SCIMUnavailable" }
 
   /auth/ldap:
     get:
@@ -3499,8 +3958,8 @@ paths:
                         result_event_id: { type: string }
                   coverage: { type: string, enum: [retained_audit_chain, verified_archives_and_retained_chain] }
                   archived_history_excluded: { type: boolean, enum: [false] }
-                  scanned_events: { type: integer, minimum: 0 }
-                  archived_events: { type: integer, minimum: 0 }
+                  scanned_events: { type: integer, minimum: 0, description: "Événements relus et vérifiés pour cette réponse, archives comprises (ADR-0249)" }
+                  archived_events: { type: integer, minimum: 0, description: "Parmi eux, ceux relus dans une archive" }
                   has_more: { type: boolean }
                   next_before: { type: string, pattern: '^[0-9a-f]{32}$' }
         '400': { description: Paramètre de pagination invalide }
@@ -3748,6 +4207,30 @@ paths:
               schema: { $ref: '#/components/schemas/UserActionChallenge' }
         '429': { description: "Budget des actions épuisé, ou trop de preuves fausses (`second_factor_locked`) ; réessayer après Retry-After" }
         '503': { description: "Authorization, Authentication ou sa base indisponible ; Audit indisponible pour un geste qui donne un accès. Rien n'est fait" }
+  /directory/scim:
+    get:
+      tags: [identity]
+      summary: Où en est le SCIM de chaque fournisseur (ADR-0244)
+      description: >-
+        Requiert `directory:user:read` sur `directory:user-admin`. Un fournisseur par entrée qui déclare `scim` ;
+        aucune personne n'est nommée. Aucun paramètre n'est accepté.
+      operationId: getScimStatus
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Les fournisseurs
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ScimStatus' }
+        '400': { description: "Paramètre de requête refusé" }
+        '401': { description: "Jeton absent, invalide ou révoqué" }
+        '403': { description: "Permission directory:user:read absente" }
+        '429': { description: "Limite de requêtes de la Gateway atteinte ; réessayer après Retry-After" }
+        '503': { description: "Authorization ou Authentication indisponible" }
   /directory/users/search:
     get:
       tags: [identity]
@@ -3783,6 +4266,7 @@ paths:
       summary: Lit un compte (ADR-0229)
       description: >-
         Mêmes droit et audit que la recherche. `revision` est à renvoyer pour changer le compte.
+        `scim` n'est donné qu'ici, et si le fournisseur du compte déclare SCIM (ADR-0244).
       operationId: getUser
       security:
         - bearerAuth: []
@@ -4367,6 +4851,266 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
         "503":
           description: "L'audit ne répond pas : le retrait y est écrit d'abord (`vault.account_withdrawn`, ADR-0242), le compte reste actif"
+
+  /sites:
+    get:
+      tags: [sites]
+      summary: Les sites isolés, leurs agents et leur état
+      description: Demande `agent:site:read` sur `agent-site:*` (ADR-0250).
+      responses:
+        "200":
+          description: Tous les sites
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/RemoteSite" }
+        "401": { description: Jeton absent ou invalide }
+        "403": { description: Refusé par l'Authorization Service }
+        "501": { description: Cette installation n'a pas de sites (AGENT_CONTROL_URL) }
+        "503": { description: Une dépendance ne répond pas }
+    post:
+      tags: [sites]
+      summary: Déclare un site isolé
+      description: Demande `agent:site:manage` sur `agent-site:<nom>`. Écrit `agent.site_created` à l'audit d'abord. Un site ne se renomme pas (ADR-0250).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { $ref: "#/components/schemas/RemoteSiteName" }
+                description: { type: string, maxLength: 256, description: "Une ligne, 256 octets au plus" }
+      responses:
+        "201":
+          description: Site déclaré
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RemoteSite" }
+        "400": { description: Nom ou description invalide }
+        "401": { description: Jeton absent ou invalide }
+        "403": { description: Refusé par l'Authorization Service }
+        "409": { description: Ce site existe }
+        "429": { description: Trop d'actions sur les comptes }
+        "501": { description: Cette installation n'a pas de sites (AGENT_CONTROL_URL) }
+        "503": { description: "L'audit ou une autre dépendance ne répond pas ; rien n'est fait" }
+
+  /sites/{site}/agents:
+    parameters:
+      - { name: site, in: path, required: true, schema: { $ref: "#/components/schemas/RemoteSiteName" } }
+    post:
+      tags: [sites]
+      summary: Déclare un agent, et donne de quoi l'enrôler
+      description: Demande `agent:site:manage`. Écrit `agent.declared` à l'audit d'abord. Le jeton n'est rendu que cette fois.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { $ref: "#/components/schemas/RemoteSiteName" }
+      responses:
+        "201":
+          description: Agent déclaré
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RemoteAgentEnrollment" }
+        "400": { description: Nom invalide }
+        "401": { description: Jeton absent ou invalide }
+        "403": { description: Refusé par l'Authorization Service }
+        "404": { description: Site inconnu }
+        "409": { description: "Un agent de ce nom existe, ou le site en a déjà huit" }
+        "429": { description: Trop d'actions sur les comptes }
+        "501": { description: Cette installation n'a pas de sites (AGENT_CONTROL_URL) }
+        "503": { description: "L'audit ou une autre dépendance ne répond pas ; rien n'est fait" }
+
+  /sites/{site}/agents/{agent}/enrollment:
+    parameters:
+      - { name: site, in: path, required: true, schema: { $ref: "#/components/schemas/RemoteSiteName" } }
+      - { name: agent, in: path, required: true, schema: { $ref: "#/components/schemas/RemoteSiteName" } }
+    post:
+      tags: [sites]
+      summary: Donne un nouveau jeton à un agent pas encore enrôlé
+      description: Demande `agent:site:manage`, sans corps. Annule le jeton précédent. Écrit `agent.token_issued` à l'audit d'abord.
+      responses:
+        "200":
+          description: Nouveau jeton
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RemoteAgentEnrollment" }
+        "401": { description: Jeton absent ou invalide }
+        "403": { description: Refusé par l'Authorization Service }
+        "404": { description: "Site ou agent inconnu, ou agent révoqué" }
+        "409": { description: "Déjà enrôlé : le révoquer, puis en déclarer un autre" }
+        "429": { description: Trop d'actions sur les comptes }
+        "501": { description: Cette installation n'a pas de sites (AGENT_CONTROL_URL) }
+        "503": { description: "L'audit ou une autre dépendance ne répond pas ; rien n'est fait" }
+
+  /sites/{site}/agents/{agent}/revocation:
+    parameters:
+      - { name: site, in: path, required: true, schema: { $ref: "#/components/schemas/RemoteSiteName" } }
+      - { name: agent, in: path, required: true, schema: { $ref: "#/components/schemas/RemoteSiteName" } }
+    post:
+      tags: [sites]
+      summary: Révoque un agent, et coupe ce qu'il porte
+      description: >-
+        Demande `agent:site:manage`, sans corps. Écrit `agent.revoked` à l'audit d'abord. Ses sessions se
+        coupent, en 5 secondes au plus sur les autres instances. Sa clé ne sert plus jamais ; son nom peut resservir.
+      responses:
+        "204": { description: Révoqué }
+        "401": { description: Jeton absent ou invalide }
+        "403": { description: Refusé par l'Authorization Service }
+        "404": { description: "Site ou agent inconnu, ou agent déjà révoqué" }
+        "429": { description: Trop d'actions sur les comptes }
+        "501": { description: Cette installation n'a pas de sites (AGENT_CONTROL_URL) }
+        "503": { description: "L'audit ou une autre dépendance ne répond pas ; rien n'est fait" }
+
+  /hosts:
+    get:
+      tags: [hosts]
+      summary: Les hôtes surveillés par un Security Agent, et leur état
+      description: Demande `host:agent:read` sur `host-agent:*` (ADR-0251). Les hôtes révoqués y sont.
+      responses:
+        "200":
+          description: Tous les hôtes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/MonitoredHost" }
+        "401": { description: Jeton absent ou invalide }
+        "403": { description: Refusé par l'Authorization Service }
+        "501": { description: Cette installation ne surveille aucun hôte (HOST_TELEMETRY_URL) }
+        "502": { description: Host Telemetry ne répond pas }
+        "503": { description: Une dépendance ne répond pas }
+    post:
+      tags: [hosts]
+      summary: Déclare un hôte, et donne de quoi enrôler son agent
+      description: >-
+        Demande `host:agent:manage` sur `host-agent:<nom>`. Écrit `host.declared` à l'audit d'abord. Le jeton
+        n'est rendu que cette fois. Un hôte a un seul agent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, addresses]
+              properties:
+                name: { $ref: "#/components/schemas/MonitoredHostName" }
+                site: { type: string, description: "Site isolé des comptes qui visent cet hôte ; absent : joint directement" }
+                addresses:
+                  type: array
+                  minItems: 1
+                  maxItems: 16
+                  items: { type: string }
+                  description: Les adresses de l'hôte, sans port, telles que les comptes les écrivent
+      responses:
+        "201":
+          description: Hôte déclaré
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MonitoredHostEnrollment" }
+        "400": { description: Nom ou adresses invalides }
+        "401": { description: Jeton absent ou invalide }
+        "403": { description: Refusé par l'Authorization Service }
+        "409": { description: "Ce nom, ou l'une de ces adresses dans ce site, est à un autre hôte" }
+        "429": { description: Trop d'actions sur les comptes }
+        "501": { description: Cette installation ne surveille aucun hôte (HOST_TELEMETRY_URL) }
+        "502": { description: Host Telemetry ne répond pas }
+        "503": { description: "L'audit ou une autre dépendance ne répond pas ; rien n'est fait" }
+
+  /hosts/{host}/enrollment:
+    parameters:
+      - { name: host, in: path, required: true, schema: { $ref: "#/components/schemas/MonitoredHostName" } }
+    post:
+      tags: [hosts]
+      summary: Donne un nouveau jeton à un hôte dont l'agent n'est pas encore enrôlé
+      description: Demande `host:agent:manage`, sans corps. Annule le jeton précédent. Écrit `host.token_issued` à l'audit d'abord.
+      responses:
+        "200":
+          description: Nouveau jeton
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MonitoredHostEnrollment" }
+        "401": { description: Jeton absent ou invalide }
+        "403": { description: Refusé par l'Authorization Service }
+        "404": { description: Hôte inconnu ou révoqué }
+        "409": { description: "Déjà enrôlé : le révoquer, puis déclarer l'hôte de nouveau" }
+        "429": { description: Trop d'actions sur les comptes }
+        "501": { description: Cette installation ne surveille aucun hôte (HOST_TELEMETRY_URL) }
+        "502": { description: Host Telemetry ne répond pas }
+        "503": { description: "L'audit ou une autre dépendance ne répond pas ; rien n'est fait" }
+
+  /hosts/{host}/revocation:
+    parameters:
+      - { name: host, in: path, required: true, schema: { $ref: "#/components/schemas/MonitoredHostName" } }
+    post:
+      tags: [hosts]
+      summary: Révoque l'agent d'un hôte
+      description: >-
+        Demande `host:agent:manage`, sans corps. Écrit `host.revoked` à l'audit d'abord. L'agent est refusé dès son
+        prochain envoi, et sa clé ne sert plus jamais ; le nom de l'hôte peut resservir. Ce qu'il a déjà dit reste
+        jusqu'à son terme.
+      responses:
+        "204": { description: Révoqué }
+        "401": { description: Jeton absent ou invalide }
+        "403": { description: Refusé par l'Authorization Service }
+        "404": { description: Hôte inconnu ou déjà révoqué }
+        "429": { description: Trop d'actions sur les comptes }
+        "501": { description: Cette installation ne surveille aucun hôte (HOST_TELEMETRY_URL) }
+        "502": { description: Host Telemetry ne répond pas }
+        "503": { description: "L'audit ou une autre dépendance ne répond pas ; rien n'est fait" }
+
+  /host-events:
+    get:
+      tags: [hosts]
+      summary: Ce que les Security Agents ont vu sur les hôtes
+      description: >-
+        Demande `host:telemetry:read`, sur `host-telemetry:<hôte>` si `host` est donné, sur `host-telemetry:*` sinon.
+        Aucun rôle ne l'a d'office. `host.telemetry_read` est écrit à l'audit avant la réponse. Le plus récent d'abord.
+        Ce sont les dires d'un agent, pas une preuve : qui est root sur l'hôte peut mentir (ADR-0251).
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date-time }, description: "Par défaut, 24 heures avant `to`" }
+        - { name: to, in: query, schema: { type: string, format: date-time }, description: "Par défaut, maintenant ; 366 jours au plus entre les deux" }
+        - { name: host, in: query, schema: { $ref: "#/components/schemas/MonitoredHostName" } }
+        - { name: kind, in: query, schema: { $ref: "#/components/schemas/HostEventKind" } }
+        - { name: account, in: query, schema: { type: string }, description: "Le compte sur l'hôte, exactement" }
+        - { name: address, in: query, schema: { type: string }, description: "L'adresse d'où vient la connexion, exactement" }
+        - { name: origin, in: query, schema: { $ref: "#/components/schemas/HostLoginOrigin" } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { name: cursor, in: query, schema: { type: string }, description: "`nextCursor` de la page précédente" }
+      responses:
+        "200":
+          description: Une page d'événements
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/HostEvent" }
+                  nextCursor: { type: string, description: "Vide : il n'y a plus rien" }
+        "400": { description: Filtre inconnu, répété ou invalide }
+        "401": { description: Jeton absent ou invalide }
+        "403": { description: Refusé par l'Authorization Service }
+        "501": { description: Cette installation ne surveille aucun hôte (HOST_TELEMETRY_URL) }
+        "502": { description: Host Telemetry ne répond pas }
+        "503": { description: "L'audit ou une autre dépendance ne répond pas ; rien n'est rendu" }
 
   /vault/target-declarations:
     get:
@@ -5645,6 +6389,10 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+    scimSecret:
+      type: http
+      scheme: bearer
+      description: "Le secret SCIM d'un fournisseur (`openbastion-cli scim create-token`). Il n'ouvre aucune autre route"
 
   parameters:
     Page:
@@ -5672,7 +6420,93 @@ components:
       required: true
       schema: { type: string, format: uuid }
 
+  responses:
+    SCIMRefused:
+      description: "Secret absent, inconnu, révoqué ou fini"
+      content:
+        application/scim+json:
+          schema: { $ref: "#/components/schemas/SCIMError" }
+    SCIMNotFound:
+      description: "Aucun fournisseur ne déclare SCIM, ou personne inconnue de celui-ci"
+      content:
+        application/scim+json:
+          schema: { $ref: "#/components/schemas/SCIMError" }
+    SCIMTooMany:
+      description: "Budget SCIM de l'adresse épuisé (`Retry-After`)"
+      content:
+        application/scim+json:
+          schema: { $ref: "#/components/schemas/SCIMError" }
+    SCIMUnavailable:
+      description: "À réessayer : la base ou l'Authentication Service ne répond pas, ou trop de départs à la fois attendent un administrateur (`Retry-After`)"
+      content:
+        application/scim+json:
+          schema: { $ref: "#/components/schemas/SCIMError" }
+    SCIMInvalid:
+      description: "Corps, valeur, chemin ou filtre refusé ; `scimType` dit lequel. Rien n'est changé"
+      content:
+        application/scim+json:
+          schema: { $ref: "#/components/schemas/SCIMError" }
+    SCIMConflict:
+      description: "`externalId` ou `userName` d'une autre personne (`uniqueness`)"
+      content:
+        application/scim+json:
+          schema: { $ref: "#/components/schemas/SCIMError" }
+    SCIMTooLarge:
+      description: "Plus de 64 Kio"
+      content:
+        application/scim+json:
+          schema: { $ref: "#/components/schemas/SCIMError" }
+
   schemas:
+    SCIMUser:
+      type: object
+      description: "Quatre attributs sont gardés ; les autres sont acceptés et oubliés (ADR-0244)"
+      required: [userName, externalId]
+      properties:
+        schemas: { type: array, items: { type: string } }
+        id: { type: string, readOnly: true }
+        externalId: { type: string, maxLength: 256, description: "Ce que le fournisseur signe de la personne à la connexion : `oid` (Entra ID), `sub`, ou l'identifiant SAML" }
+        userName: { type: string, maxLength: 256 }
+        displayName: { type: string }
+        active: { type: boolean, default: true }
+        meta: { type: object, readOnly: true, properties: { resourceType: { type: string }, created: { type: string, format: date-time }, lastModified: { type: string, format: date-time }, location: { type: string } } }
+    SCIMGroup:
+      type: object
+      description: "Reconnu dans la table des rôles par `externalId` ou par `displayName` (ADR-0244)"
+      required: [displayName]
+      properties:
+        schemas: { type: array, items: { type: string } }
+        id: { type: string, readOnly: true }
+        externalId: { type: string, maxLength: 256 }
+        displayName: { type: string, maxLength: 256 }
+        members:
+          type: array
+          maxItems: 20000
+          items: { type: object, required: [value], properties: { value: { type: string, description: "L'`id` d'une personne ; un inconnu ou un groupe est passé" } } }
+        meta: { type: object, readOnly: true, properties: { resourceType: { type: string }, created: { type: string, format: date-time }, lastModified: { type: string, format: date-time }, location: { type: string } } }
+    SCIMPatch:
+      type: object
+      required: [Operations]
+      properties:
+        schemas: { type: array, items: { type: string } }
+        Operations:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            required: [op]
+            properties:
+              op: { type: string, description: "`add`, `replace` ou `remove`, sans casse" }
+              path: { type: string, description: "Un attribut, ou `members[value eq \"…\"]` d'un groupe, à retirer ; absent, `value` est un objet d'attributs" }
+              value: {}
+    SCIMError:
+      type: object
+      properties:
+        schemas: { type: array, items: { type: string } }
+        status: { type: string }
+        scimType: { type: string }
+        detail: { type: string }
     MyProfile:
       type: object
       additionalProperties: false
@@ -5681,7 +6515,7 @@ components:
         id: { type: string }
         username: { type: string, maxLength: 1024 }
         displayName: { type: string, maxLength: 1024 }
-        identitySource: { type: string, enum: [local, oidc, ldap] }
+        identitySource: { type: string, enum: [local, oidc, saml, ldap] }
         roles: { type: array, maxItems: 256, items: { type: string, maxLength: 1024 } }
         mfa:
           type: object
@@ -5723,12 +6557,43 @@ components:
         id: { type: string }
         username: { type: string }
         displayName: { type: string }
-        identitySource: { type: string, enum: [local, ldap, oidc] }
+        identitySource: { type: string, enum: [local, ldap, oidc, saml] }
         identityProvider: { type: string, description: "Le fournisseur, s'il a un nom." }
         roles: { type: array, items: { type: string } }
         state: { type: string, enum: [active, pending, disabled], description: "`pending` : compte local sans mot de passe, qui attend son code d'activation." }
         disabledAt: { type: string, format: date-time }
         revision: { type: string, description: "Opaque. Change avec les rôles, la désactivation, la réactivation et le mot de passe." }
+        scim:
+          type: object
+          additionalProperties: false
+          required: [state]
+          description: "Ce que le fournisseur annonce du titulaire (ADR-0244). `not_announced` : son départ ne serait pas vu."
+          properties:
+            state: { type: string, enum: [active, inactive, removed, not_announced] }
+            changedAt: { type: string, format: date-time }
+    ScimStatus:
+      type: object
+      additionalProperties: false
+      required: [providers]
+      properties:
+        providers:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, label, source, requireProvisioned, activePersons, inactivePersons, groups]
+            properties:
+              id: { type: string }
+              label: { type: string }
+              source: { type: string, enum: [oidc, saml] }
+              requireProvisioned: { type: boolean, description: "Une personne non annoncée est refusée." }
+              lastRequestAt: { type: string, format: date-time, description: "Dernière requête faite avec un secret valable, à la minute près." }
+              activePersons: { type: integer, minimum: 0 }
+              inactivePersons: { type: integer, minimum: 0 }
+              groups: { type: integer, minimum: 0 }
+              secretExpiresAt: { type: string, format: date-time, description: "Fin du dernier secret en vigueur. Absent : aucun, les départs n'arrivent plus." }
+              heldSince: { type: string, format: date-time, description: "Depuis quand des départs trop nombreux attendent un administrateur." }
+              confirmedUntil: { type: string, format: date-time, description: "Jusqu'à quand un administrateur les laisse passer." }
     UserAccountsPage:
       type: object
       additionalProperties: false
@@ -5832,8 +6697,8 @@ components:
         report_digest: { type: string, pattern: '^[0-9a-f]{64}$', description: SHA-256 de l'encodage JSON de report }
         as_of: { type: string, format: date-time }
         coverage: { type: string, enum: [retained_audit_chain, verified_archives_and_retained_chain] }
-        scanned_events: { type: integer, minimum: 0 }
-        archived_events: { type: integer, minimum: 0 }
+        scanned_events: { type: integer, minimum: 0, description: "Événements relus et vérifiés pour cette réponse, archives comprises (ADR-0249)" }
+        archived_events: { type: integer, minimum: 0, description: "Parmi eux, ceux relus dans une archive" }
         served_event_id: { type: string, description: L'événement audit.activity_report.served de cette lecture }
     PrivilegedActivityReport:
       type: object
@@ -6294,13 +7159,18 @@ components:
             users.enable: false
             users.reset: false
             users.assignRoles: false
+            sites.read: false
+            sites.manage: false
+            hosts.read: false
+            hosts.manage: false
+            hosts.telemetry: false
     User:
       type: object
       properties:
         id: { type: string, format: uuid }
         username: { type: string }
         displayName: { type: string }
-        identitySource: { type: string, enum: [local, oidc] }
+        identitySource: { type: string, enum: [local, oidc, saml, ldap] }
         roles:
           type: array
           items: { type: string }
@@ -6548,7 +7418,7 @@ components:
             closed, revoked, expired, recording_lost, unavailable, target_lost,
             malformed_message, too_many_connections, audit_unavailable, proxy_stopping ; à l'ouverture :
             pin_missing, pin_mismatch, tls_required, target_auth_failed, target_auth_method,
-            target_unreachable, target_refused, account_too_powerful, target_error,
+            target_unreachable, site_unreachable (ADR-0250), target_refused, account_too_powerful, target_error,
             session_account_failed, session_accounts_pending, session_accounts_limit (ADR-0240) ; de la Gateway : unsupported, ticket_invalid, rate_limited,
             proxy_unavailable. Un code inconnu se lit comme une fin.
 
@@ -6841,6 +7711,166 @@ components:
         command: { type: array, items: { type: string }, description: "Le shell et ses arguments ; [\"/bin/sh\"] par défaut" }
         nodeAccessAllowed: { type: boolean, description: "Faux à la création ; se change par /kubernetes-node-access" }
 
+    RemoteSiteName:
+      type: string
+      pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
+      example: paris
+
+    RemoteSite:
+      type: object
+      required: [name, description, createdBy, createdAt, agents]
+      properties:
+        name: { $ref: "#/components/schemas/RemoteSiteName" }
+        description: { type: string }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        unreachableSince: { type: string, format: date-time, description: "Aucun de ses agents enrôlés n'est connecté depuis ; absent : l'un l'est, ou aucun n'est enrôlé" }
+        agents:
+          type: array
+          items: { $ref: "#/components/schemas/RemoteAgent" }
+
+    RemoteAgent:
+      type: object
+      required: [id, site, name, status, createdBy, createdAt, presence]
+      properties:
+        id: { type: string }
+        site: { $ref: "#/components/schemas/RemoteSiteName" }
+        name: { $ref: "#/components/schemas/RemoteSiteName" }
+        status: { type: string, enum: [pending, connected, disconnected, revoked], description: "pending : pas encore enrôlé" }
+        keySha256: { type: string, description: "Empreinte de sa clé publique ; absente avant l'enrôlement" }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        enrolledAt: { type: string, format: date-time }
+        revokedBy: { type: string }
+        revokedAt: { type: string, format: date-time }
+        presence:
+          type: array
+          description: Une entrée par instance d'Agent Control où il est connecté
+          items:
+            type: object
+            required: [instance, waitingLinks, tunnels, version, arch, since]
+            properties:
+              instance: { type: string }
+              waitingLinks: { type: integer, description: "Liaisons prêtes à servir, 4 au plus" }
+              tunnels: { type: integer }
+              version: { type: string, description: "Ce que l'agent dit de lui-même" }
+              arch: { type: string, description: "Ce que l'agent dit de lui-même" }
+              since: { type: string, format: date-time }
+
+    RemoteAgentEnrollment:
+      type: object
+      description: À donner tel quel, ou en base64, à `openbastion-agent enroll`. Contient un jeton à usage unique, valable dix minutes.
+      required: [agent, enrollment]
+      properties:
+        agent: { $ref: "#/components/schemas/RemoteAgent" }
+        enrollment:
+          type: object
+          required: [server, trustDomain, authority, token, expiresAt]
+          properties:
+            server: { type: string, example: "agents.bastion.example.com:8443" }
+            trustDomain: { type: string }
+            authority: { type: string, description: "Autorité de l'installation, en PEM" }
+            token: { type: string }
+            expiresAt: { type: string, format: date-time }
+
+    MonitoredHostName:
+      type: string
+      pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
+      example: web-1
+
+    MonitoredHost:
+      type: object
+      required: [id, name, site, addresses, status, createdBy, createdAt, behindSeconds]
+      properties:
+        id: { type: string }
+        name: { $ref: "#/components/schemas/MonitoredHostName" }
+        site: { type: string, description: "Vide : joint directement" }
+        addresses: { type: array, items: { type: string } }
+        status: { type: string, enum: [pending, reporting, silent, revoked], description: "pending : agent pas encore enrôlé ; silent : rien reçu depuis 5 minutes" }
+        keySha256: { type: string, description: "Empreinte de la clé publique de l'agent ; absente avant l'enrôlement" }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        enrolledAt: { type: string, format: date-time }
+        revokedBy: { type: string }
+        revokedAt: { type: string, format: date-time }
+        lastSeenAt: { type: string, format: date-time }
+        agentVersion: { type: string, description: "Ce que l'agent dit de lui-même" }
+        agentArch: { type: string, description: "Ce que l'agent dit de lui-même" }
+        behindSeconds: { type: integer, description: "Retard de l'agent sur le journal de l'hôte, d'après lui" }
+
+    MonitoredHostEnrollment:
+      type: object
+      description: À donner tel quel à `openbastion-security-agent enroll`. Contient un jeton à usage unique, valable dix minutes.
+      required: [host, enrollment]
+      properties:
+        host: { $ref: "#/components/schemas/MonitoredHost" }
+        enrollment:
+          type: object
+          required: [server, trustDomain, authority, token, expiresAt]
+          properties:
+            server: { type: string, example: "hosts.bastion.example.com:8444" }
+            trustDomain: { type: string }
+            authority: { type: string, description: "Autorité de l'installation, en PEM" }
+            token: { type: string }
+            expiresAt: { type: string, format: date-time }
+
+    HostEventKind:
+      type: string
+      enum: [ssh.login, ssh.login_failed, sudo.command, account.added, account.changed, account.removed, group.joined, group.left, ssh_key.added, ssh_key.removed, file.changed, watch.started, watch.stopped, collection.started, collection.lost, collection.unparsed, collection.unverified]
+
+    HostLoginOrigin:
+      type: string
+      enum: [session, bastion, outside, pending]
+      description: >-
+        D'où vient une connexion SSH réussie ; absent des autres événements et de ceux reçus avant ce champ. `session` : le
+        Session Broker reconnaît la session ; `bastion` : aucun numéro, mais l'adresse est l'une de celles d'OpenBastion
+        (HOST_TELEMETRY_BASTION_ADDRESSES) ; `outside` : tout le reste, y compris un numéro non reconnu ; `pending` : le
+        Broker n'a pas encore répondu.
+
+    HostEvent:
+      type: object
+      description: Les champs présents dépendent de `kind`. Jamais une ligne du journal, ni les arguments d'une commande.
+      required: [id, host, receivedAt, kind, at]
+      properties:
+        id: { type: integer, format: int64 }
+        host: { $ref: "#/components/schemas/MonitoredHostName" }
+        receivedAt: { type: string, format: date-time, description: "L'heure d'OpenBastion" }
+        kind: { $ref: "#/components/schemas/HostEventKind" }
+        at: { type: string, format: date-time, description: "L'heure de l'hôte, comme `until`. file.changed : celle où son système dit que le fichier a changé" }
+        until: { type: string, format: date-time, description: "Fin de la minute d'échecs, ou de la période perdue" }
+        account: { type: string, description: "Absent après un échec : aucun compte de ce nom sur l'hôte, et ce qui a été tapé n'est pas envoyé" }
+        target: { type: string, description: "sudo : le compte dont les droits sont demandés ; group.* : le groupe" }
+        method: { type: string, example: publickey }
+        address: { type: string }
+        port: { type: integer }
+        key: { type: string, description: "Empreinte de la clé présentée, ou de celle qui ouvre le compte" }
+        claimedSession: { type: string, description: "Le numéro de session que dit porter un certificat éphémère. Il n'est vrai que si `origin` vaut `session`" }
+        origin: { $ref: "#/components/schemas/HostLoginOrigin" }
+        claimRefused:
+          type: string
+          enum: [unknown_session, not_open, account_gone, other_host, other_account]
+          description: >-
+            Pourquoi le Session Broker n'a pas reconnu `claimedSession` : elle n'existe pas ; elle n'était pas ouverte à cette
+            heure, à 2 minutes près ; son compte n'existe plus ; elle visait un autre hôte ; un autre compte.
+        program: { type: string, description: "Le chemin du programme, sans ses arguments ; sshd ou sudo pour les lignes comptées" }
+        refused: { type: boolean }
+        reason: { type: string, enum: [journal_erased, position_lost, centre_went_back, journal_rate_limit] }
+        count: { type: integer }
+        uid: { type: integer, format: int64, description: "Comptes : leur numéro, le nouveau s'il a changé. 0 : ce compte a tous les droits" }
+        watch: { type: string, enum: [accounts, files, keys], description: "Ce que l'agent commence, ou cesse, de surveiller" }
+        file:
+          type: object
+          description: Ce que le système de l'hôte dit d'un fichier surveillé, jamais son contenu. Retiré, seuls `path` et `state`.
+          required: [path, state, size]
+          properties:
+            path: { type: string, example: /etc/ssh/sshd_config }
+            state: { type: string, enum: [created, changed, removed] }
+            owner: { type: string, description: "Son numéro, s'il n'a pas de nom" }
+            mode: { type: string, example: "0640" }
+            size: { type: integer, format: int64 }
+            modifiedAt: { type: string, format: date-time, description: "Date qu'un programme peut choisir. Celle du système est `at`" }
+            sha256: { type: string, description: "Absente si l'agent ne peut pas lire le fichier" }
+
     TargetDeclaration:
       type: object
       description: >
@@ -6869,6 +7899,7 @@ components:
         name: { type: string }
         username: { type: string, description: "Compte sur la cible — distinct de name, qui identifie l'enregistrement (docs/architecture/data-architecture.md §3)." }
         targetHost: { type: string }
+        site: { type: string, pattern: '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)?$', default: "", description: "Site isolé dont les agents atteignent targetHost (ADR-0250) ; absent : OpenBastion l'atteint lui-même. Tous les protocoles ; doit être déclaré (400 sinon) ; ne change plus." }
         protocol: { type: string, enum: [ssh, vnc, rdp, postgresql, mysql, redis, mongodb, sqlserver, kubernetes], description: "kubernetes : un shell dans un pod (ADR-0238) ; postgresql, mysql pour MySQL comme pour MariaDB, redis pour Redis comme pour Valkey, mongodb, sqlserver : une base, atteinte par le Database Proxy (ADR-0237)" }
         databaseName: { type: string, maxLength: 128, description: "Obligatoire pour postgresql, mysql, redis, mongodb et sqlserver, refusé pour les autres : la base que le compte ouvre ; 63 octets au plus pour postgresql, 64 caractères pour mysql ; pour redis, le numéro de la base, 0 le plus souvent ; 63 octets au plus pour mongodb, sans espace ni / \\ . \" $ * < > : | ? ; 128 caractères au plus pour sqlserver (ADR-0237)" }
         kubernetes:

@@ -121,7 +121,7 @@ func (g *GatewayServer) handleExplainPolicies(w http.ResponseWriter, r *http.Req
 	if !g.mayAdministerUsers(w, r, id, "", userAdminRead) {
 		return
 	}
-	account, ok := g.userAccount(w, r, *req.UserID)
+	account, ok := g.userAccount(w, r, *req.UserID, "")
 	if !ok {
 		return
 	}

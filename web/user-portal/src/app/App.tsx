@@ -6,7 +6,7 @@ import { text } from "../shared/text";
 import { LoginApprovalInbox } from "@openbastion/auth-ui";
 import { useLanguage } from "../shared/i18n/language";
 import { Login } from "../pages/login/Login";
-import { OidcCallback } from "../pages/login/OidcCallback";
+import { FederatedCallback } from "../pages/login/FederatedCallback";
 import { Home } from "../pages/home/Home";
 import { Resources } from "../pages/resources/Resources";
 import { ResourceDetail } from "../pages/resources/ResourceDetail";
@@ -33,7 +33,7 @@ const SFTPExplorer = lazy(() => import("../pages/sessions/SFTPExplorer").then((m
 
 const WorkbenchView = lazy(() => import("../pages/sessions/WorkbenchView").then((module) => ({ default: module.WorkbenchView })));
 
-const oidcCallbackPath = "/oidc/callback";
+const callbackPaths: Readonly<Record<string, "oidc" | "saml">> = { "/oidc/callback": "oidc", "/saml/callback": "saml" };
 const webTerminalEnabled = import.meta.env.VITE_OPENBASTION_WEB_TERMINAL === "true";
 const webSFTPEnabled = import.meta.env.VITE_OPENBASTION_WEB_SFTP === "true";
 const pageRoutes: ReadonlyArray<{ path: string; destination: Destination }> = [
@@ -100,7 +100,7 @@ export function AppRouter({ api, navigate: externalNavigate }: { api: Api; navig
   const signIn = (value: string) => {
     api.setToken(value);
     setToken(value);
-    const asked = location.pathname === oidcCallbackPath || location.pathname === "" ? "/" : location.pathname;
+    const asked = location.pathname in callbackPaths || location.pathname === "" ? "/" : location.pathname;
     routerNavigate(asked, { replace: true });
   };
   const signOut = () => {
@@ -115,8 +115,9 @@ export function AppRouter({ api, navigate: externalNavigate }: { api: Api; navig
   };
 
   if (!token) {
-    if (location.pathname === oidcCallbackPath) {
-      return <OidcCallback api={api} onToken={signIn} location={location} />;
+    const protocol = callbackPaths[location.pathname];
+    if (protocol) {
+      return <FederatedCallback api={api} onToken={signIn} location={location} protocol={protocol} />;
     }
     return <Login api={api} onToken={signIn} navigate={externalNavigate} />;
   }

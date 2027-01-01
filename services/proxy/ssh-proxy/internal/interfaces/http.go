@@ -107,6 +107,8 @@ type establishSessionRequest struct {
 	SSHTunnelPolicy            sshtunnel.Policy `json:"ssh_tunnel_policy"`
 	// CommandPolicy of the account (ADR-0228); absent when it changes nothing to a session.
 	CommandPolicy *cmdpolicy.Policy `json:"command_policy,omitempty"`
+	// Site whose agents reach target_host (ADR-0250); absent: this proxy reaches it itself.
+	Site string `json:"site,omitempty"`
 }
 
 type establishSessionResponse struct {
@@ -115,6 +117,8 @@ type establishSessionResponse struct {
 	// CommandPolicySHA256 is the digest of the command policy this proxy applies to the session: the
 	// Broker refuses a proxy that does not say it.
 	CommandPolicySHA256 string `json:"command_policy_sha256,omitempty"`
+	// Site this proxy will go through, said for the same reason.
+	Site string `json:"site,omitempty"`
 }
 
 func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Request) {
@@ -162,6 +166,10 @@ func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Reque
 			return
 		}
 	}
+	if req.Site != "" && (s.SSH == nil || s.SSH.Sites == nil || req.Protocol != "ssh") {
+		http.Error(w, "this proxy reaches no remote site (AGENT_CONTROL_URL)", http.StatusServiceUnavailable)
+		return
+	}
 	if s.Live == nil {
 		http.Error(w, "revocation unavailable: the session was not started", http.StatusServiceUnavailable)
 		return
@@ -196,6 +204,7 @@ func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Reque
 	ticket := s.pending.Register(&infrastructure.PendingSession{
 		SessionID:                req.SessionID,
 		TargetHost:               req.TargetHost,
+		Site:                     req.Site,
 		TargetUser:               req.TargetUser,
 		ScopeToken:               req.VaultScopeToken,
 		ExpiresAt:                time.Now().UTC().Add(ttl),
@@ -219,6 +228,7 @@ func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Reque
 		ConnectionTicket: ticket,
 
 		CommandPolicySHA256: commandsDigest,
+		Site:                req.Site,
 	})
 }
 

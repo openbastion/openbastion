@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/openbastion/openbastion/pkg/mtls"
@@ -69,6 +70,7 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 }
 
 func (s *HTTPServer) handleHealthz(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set(requestIDsHeader, "1")
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -86,7 +88,14 @@ func (s *HTTPServer) handleReadyz(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
+// requestIDsHeader is on the answers of /healthz of an Audit Service that recognises an event sent
+// again (ADR-0247). The Command Recorder's is on /readyz (ADR-0245), which here most emitters may not
+// read; every service may read /healthz.
+const requestIDsHeader = "Openbastion-Request-Ids"
+
 type emitEventRequest struct {
+	// RequestID names the event for its emitter, the same at each attempt. An emitter may leave it out.
+	RequestID    string            `json:"request_id,omitempty"`
 	ActorID      string            `json:"actor_id"`
 	Action       string            `json:"action"`
 	ResourceType string            `json:"resource_type"`
@@ -117,11 +126,29 @@ func (s *HTTPServer) handleEmitEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	// Who wrote it is the certificate's, never the body's (ADR-0027): empty without internal TLS.
 	emitter, _ := mtls.CallerFrom(r.Context())
-	event, err := s.svc.EmitEventAsWithDetails(r.Context(), emitter, req.ActorID, req.Action, req.ResourceType, req.ResourceID, req.Details, req.Success)
+	// What Host Telemetry says comes from hosts that an intruder may hold (ADR-0251): it speaks of them, and
+	// writes nothing that reads like another service's.
+	if emitter == mtls.HostTelemetry && !strings.HasPrefix(req.Action, "host.") {
+		http.Error(w, "this service writes host events only", http.StatusForbidden)
+		return
+	}
+	var event *domain.Event
+	var err error
+	if req.RequestID != "" {
+		event, err = s.svc.EmitEventOnce(r.Context(), req.RequestID, emitter, req.ActorID, req.Action, req.ResourceType, req.ResourceID, req.Details, req.Success)
+	} else {
+		event, err = s.svc.EmitEventAsWithDetails(r.Context(), emitter, req.ActorID, req.Action, req.ResourceType, req.ResourceID, req.Details, req.Success)
+	}
 	if err != nil {
 		if errors.Is(err, domain.ErrInvalidEvent) {
 			// Names the field and the rule, never the value.
 			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if errors.Is(err, domain.ErrEventRequestConflict) {
+			// Wherever it comes from, a row of the unsigned table or an emitter, somebody should look.
+			log.Printf("audit-service: %s sent again a request that is refused: %v", emitter, err)
+			http.Error(w, "this request_id does not lead to this event", http.StatusConflict)
 			return
 		}
 		if errors.Is(err, domain.ErrSessionAlertOutboxFull) || errors.Is(err, application.ErrSessionAlertDetectionUnavailable) {
@@ -188,6 +215,11 @@ func (s *HTTPServer) handleVerifyChain(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, domain.ErrRemotePointsUnavailable) {
 			log.Printf("audit-service: verifying the chain: %v", err)
 			http.Error(w, "the remote checkpoints of the chain cannot be read: the chain cannot be vouched for", http.StatusServiceUnavailable)
+			return
+		}
+		if errors.Is(err, domain.ErrAuditStoreUnavailable) {
+			log.Printf("audit-service: verifying the chain: %v", err)
+			http.Error(w, "the chain cannot be read: it cannot be vouched for", http.StatusServiceUnavailable)
 			return
 		}
 		http.Error(w, err.Error(), http.StatusConflict)

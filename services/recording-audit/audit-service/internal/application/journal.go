@@ -25,7 +25,7 @@ const (
 	// MaxJournalPage bounds the page number, so that a page's offset cannot overflow.
 	MaxJournalPage = 1_000_000
 	// MaxConcurrentJournalReads is how many of these reads one Audit Service computes at once.
-	// Each reads and verifies the whole history: one more is refused, not queued. A starting
+	// Each reads and verifies all its period holds: one more is refused, not queued. A starting
 	// value, reversible, apart from the reports' and the users' own limits.
 	MaxConcurrentJournalReads = 2
 
@@ -128,24 +128,18 @@ func (s *AuditService) Journal(ctx context.Context, q JournalQuery) (*JournalPag
 	}
 	defer release()
 
-	all, _, _, err := s.verifiedHistory(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("before the journal read: %w", err)
-	}
-	out := &JournalPage{Version: JournalVersion, From: from, To: to, AsOf: asOf, Page: q.Page, PageSize: q.PageSize, Events: []JournalEvent{}}
-	first := (q.Page - 1) * q.PageSize
-	// The history is in chain order: read from its end, the newest first.
-	for i := len(all) - 1; i >= 0; i-- {
-		e := all[i]
+	events := newest[JournalEvent]{keep: q.Page * q.PageSize}
+	if err := s.readPeriod(ctx, from, to, func(e *domain.Event) {
 		if e.Timestamp.Before(from) || !e.Timestamp.Before(to) ||
 			q.Actor != "" && e.ActorID != q.Actor || q.Action != "" && e.Action != q.Action {
-			continue
+			return
 		}
-		if out.Total >= first && len(out.Events) < q.PageSize {
-			out.Events = append(out.Events, journalEvent(e))
-		}
-		out.Total++
+		events.add(journalEvent(e))
+	}); err != nil {
+		return nil, fmt.Errorf("before the journal read: %w", err)
 	}
+	out := &JournalPage{Version: JournalVersion, From: from, To: to, AsOf: asOf, Page: q.Page, PageSize: q.PageSize,
+		Total: events.total, Events: events.from((q.Page-1)*q.PageSize, q.PageSize)}
 
 	details := map[string]string{
 		"from": from.Format(time.RFC3339Nano), "to": to.Format(time.RFC3339Nano),
@@ -175,30 +169,27 @@ func (s *AuditService) JournalEventByID(ctx context.Context, readerID, eventID s
 	}
 	defer release()
 
-	all, _, _, err := s.verifiedHistory(ctx)
+	e, err := s.readEvent(ctx, eventID)
 	if err != nil {
 		return nil, fmt.Errorf("before the journal read: %w", err)
 	}
-	for _, e := range all {
-		if e.ID != eventID {
-			continue
-		}
-		out := &JournalEventDetail{Version: JournalVersion, Event: journalEvent(e), Signature: e.Hash}
-		// Both or neither: the reason alone is another event's, a reevaluation's (ADR-0223).
-		if reason, batch := e.Details["reason"], e.Details["batch_id"]; e.Action == sessionTerminateAction && reason != "" && batch != "" {
-			out.TerminationReason, out.TerminationBatchID = reason, batch
-		}
-		// Both or neither here too: other events name a requester alone.
-		if by, of := e.Details["requested_by"], e.Details["on_behalf_of"]; by != "" && of != "" &&
-			(strings.HasPrefix(e.Action, "session.") || strings.HasPrefix(e.Action, "workflow.")) {
-			out.RequestedBy, out.OnBehalfOf = by, of
-		}
-		if _, err := s.EmitEventAs(ctx, selfEmitter, readerID, JournalEventServedAction, journalEventResourceType, eventID, true); err != nil {
-			return nil, fmt.Errorf("recording the read of an event: %w", err)
-		}
-		return out, nil
+	if e == nil {
+		return nil, ErrJournalEventNotFound
 	}
-	return nil, ErrJournalEventNotFound
+	out := &JournalEventDetail{Version: JournalVersion, Event: journalEvent(e), Signature: e.Hash}
+	// Both or neither: the reason alone is another event's, a reevaluation's (ADR-0223).
+	if reason, batch := e.Details["reason"], e.Details["batch_id"]; e.Action == sessionTerminateAction && reason != "" && batch != "" {
+		out.TerminationReason, out.TerminationBatchID = reason, batch
+	}
+	// Both or neither here too: other events name a requester alone.
+	if by, of := e.Details["requested_by"], e.Details["on_behalf_of"]; by != "" && of != "" &&
+		(strings.HasPrefix(e.Action, "session.") || strings.HasPrefix(e.Action, "workflow.")) {
+		out.RequestedBy, out.OnBehalfOf = by, of
+	}
+	if _, err := s.EmitEventAs(ctx, selfEmitter, readerID, JournalEventServedAction, journalEventResourceType, eventID, true); err != nil {
+		return nil, fmt.Errorf("recording the read of an event: %w", err)
+	}
+	return out, nil
 }
 
 func (s *AuditService) takeJournalSlot() (release func(), err error) {

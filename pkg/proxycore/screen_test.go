@@ -218,7 +218,7 @@ type fakeSecretInputRegistrar struct {
 	registered, unregistered                    bool
 }
 
-func (r *fakeSecretInputRegistrar) Register(_ context.Context, sessionID, protocol, targetHost, targetUser string, typer SecretTyper, recorder SecretInputRecorder) func() {
+func (r *fakeSecretInputRegistrar) Register(_ context.Context, sessionID, protocol, targetHost, targetUser, site string, typer SecretTyper, recorder SecretInputRecorder) func() {
 	r.sessionID, r.protocol, r.targetHost, r.targetUser = sessionID, protocol, targetHost, targetUser
 	r.typer, r.recorder, r.registered = typer, recorder, true
 	return func() { r.unregistered = true }
@@ -1324,5 +1324,54 @@ func TestServeScreen_AKerberosFailureIsSaidApart(t *testing.T) {
 	}
 	if last := sink.messages[len(sink.messages)-1]; last.Type != screenstream.TypeEnd || last.EndCode != screenstream.EndCodeKerberosFailed || last.Text != "kerberos_failed" {
 		t.Fatalf("END = %#v", last)
+	}
+}
+
+// helloSink is a WebSocket for what matters here: a write whose context ends closes it.
+type helloSink struct {
+	fakeScreenSink
+	during func(context.Context) // while the HELLO is being written
+	closed bool
+}
+
+func (s *helloSink) Send(ctx context.Context, m screenstream.Message) error {
+	if m.Type == screenstream.TypeHello {
+		s.during(ctx)
+	}
+	s.closed = s.closed || ctx.Err() != nil
+	if s.closed {
+		return errors.New("the socket is closed")
+	}
+	return s.fakeScreenSink.Send(ctx, m)
+}
+
+func TestServeScreen_ARevocationDuringTheHelloIsSaid(t *testing.T) {
+	l, _ := screenListener(&fakeVault{material: []byte("ephemeral-secret")})
+	sink := &helloSink{during: func(context.Context) {
+		l.Live.Revoke("screen-1", time.Now().Add(time.Minute)).Cut()
+	}}
+	session := &fakeScreenSession{frames: make(chan screenstream.Message)}
+	err := l.ServeScreen(context.Background(), screenMeta(), &fakeScreenCodec{session: session}, &fakeFrameRecorder{}, &fakeScreenGate{}, sink)
+	if !errors.Is(err, ErrSessionRevoked) {
+		t.Errorf("error = %v, want ErrSessionRevoked", err)
+	}
+	sent := sink.snapshot()
+	if len(sent) == 0 || sent[len(sent)-1].EndCode != screenstream.EndCodeSessionRevoked {
+		t.Fatalf("the operator was not told: %#v", sent)
+	}
+}
+
+func TestServeScreen_AHelloThatNeverLeavesDoesNotHoldTheSession(t *testing.T) {
+	l, _ := screenListener(&fakeVault{material: []byte("ephemeral-secret")})
+	sink := &helloSink{during: func(ctx context.Context) { <-ctx.Done() }}
+	session := &fakeScreenSession{frames: make(chan screenstream.Message)}
+	done := make(chan error, 1)
+	go func() {
+		done <- l.ServeScreen(context.Background(), screenMeta(), &fakeScreenCodec{session: session}, &fakeFrameRecorder{}, &fakeScreenGate{}, sink)
+	}()
+	select {
+	case <-done:
+	case <-time.After(screenHelloTimeout + 2*time.Second):
+		t.Fatal("the session waits for a browser that reads nothing")
 	}
 }

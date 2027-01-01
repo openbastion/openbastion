@@ -16,13 +16,24 @@ import (
 
 // TargetChanger is the port to the targets themselves.
 type TargetChanger interface {
-	// SetPassword logs in to host as admin with adminSecret and sets user's password to
+	// SetPassword logs in to target as admin with adminSecret and sets user's password to
 	// newSecret. An error says what is known of the change: domain.ErrTargetUnreached,
 	// domain.ErrTargetCommandFailed, or neither — then nothing is (ADR-0127).
-	// The target must present hostKey (ADR-0039).
-	SetPassword(ctx context.Context, host, hostKey, admin string, adminSecret []byte, user string, newSecret []byte) error
-	// Verify logs in to host as user with secret, and says whether the target took it.
-	Verify(ctx context.Context, host, hostKey, user string, secret []byte) error
+	// The target must present its pinned host key (ADR-0039).
+	SetPassword(ctx context.Context, target RotationTarget, admin string, adminSecret []byte, user string, newSecret []byte) error
+	// Verify logs in to target as user with secret, and says whether the target took it.
+	Verify(ctx context.Context, target RotationTarget, user string, secret []byte) error
+}
+
+// RotationTarget is the target of an account, and for the audit of a connection through its site, the
+// account and who asked for its rotation.
+type RotationTarget struct {
+	Host, HostKey, Site string
+	AccountID, ActorID  string
+}
+
+func rotationTarget(a *domain.PrivilegedAccount, actorID string) RotationTarget {
+	return RotationTarget{Host: a.TargetHost, HostKey: a.HostKey, Site: a.Site, AccountID: a.ID, ActorID: actorID}
 }
 
 // AuditEmitter writes to the audit trail.
@@ -73,14 +84,17 @@ func (s *VaultService) SetReconciliationAccount(ctx context.Context, actorRoles 
 	if a.SSHAuthentication == domain.SSHCertificate {
 		return ErrNoStoredSecret
 	}
-	if err := s.checkReconciliation(ctx, accountID, a.TargetHost, reconciliationID); err != nil {
+	if err := s.checkReconciliation(ctx, accountID, a.Site, a.TargetHost, reconciliationID); err != nil {
 		return err
 	}
 	return s.accounts.SetReconciliation(ctx, accountID, reconciliationID)
 }
 
 // checkReconciliation: another account, enabled, of the same target.
-func (s *VaultService) checkReconciliation(ctx context.Context, accountID, targetHost, reconciliationID string) error {
+func (s *VaultService) checkReconciliation(ctx context.Context, accountID, site, targetHost, reconciliationID string) error {
+	if site != "" && !s.sites {
+		return ErrSitesOff
+	}
 	if reconciliationID == accountID {
 		return fmt.Errorf("%w: an account cannot be its own reconciliation account", ErrNoReconciliation)
 	}
@@ -91,7 +105,7 @@ func (s *VaultService) checkReconciliation(ctx context.Context, accountID, targe
 	if r.SSHAuthentication == domain.SSHCertificate {
 		return fmt.Errorf("%w: %s opens with a certificate, it has no stored secret", ErrNoReconciliation, reconciliationID)
 	}
-	if r.TargetHost != targetHost {
+	if r.Site != site || r.TargetHost != targetHost {
 		return fmt.Errorf("%w: %s is an account of another target", ErrNoReconciliation, reconciliationID)
 	}
 	return nil
@@ -170,13 +184,16 @@ func (s *VaultService) rotate(ctx context.Context, actorID, accountID string, ne
 	if account.SSHAuthentication == domain.SSHCertificate {
 		return ErrNoStoredSecret
 	}
+	if account.Site != "" && !s.sites {
+		return ErrSitesOff
+	}
 	if account.ReconciliationAccountID == "" {
 		return ErrNoReconciliation
 	}
 	if account.HostKey == "" {
 		return ErrNoHostKey
 	}
-	if err := s.checkReconciliation(ctx, accountID, account.TargetHost, account.ReconciliationAccountID); err != nil {
+	if err := s.checkReconciliation(ctx, accountID, account.Site, account.TargetHost, account.ReconciliationAccountID); err != nil {
 		return err
 	}
 	if len(newSecret) == 0 {
@@ -226,7 +243,7 @@ func (s *VaultService) rotate(ctx context.Context, actorID, accountID string, ne
 	if err := s.secrets.AddPending(ctx, pending); err != nil {
 		return err
 	}
-	setErr := s.targets.SetPassword(ctx, account.TargetHost, account.HostKey, admin.Username, adminSecret, account.Username, newSecret)
+	setErr := s.targets.SetPassword(ctx, rotationTarget(account, actorID), admin.Username, adminSecret, account.Username, newSecret)
 	refused := s.auditAddressRefusal(ctx, actorID, accountID, setErr)
 	if refused || errors.Is(setErr, domain.ErrTargetUnreached) {
 		_ = s.secrets.DiscardPending(ctx, accountID, pending.Version)
@@ -234,10 +251,10 @@ func (s *VaultService) rotate(ctx context.Context, actorID, accountID string, ne
 		return fmt.Errorf("%w: %v", ErrRotationRefused, setErr)
 	}
 	// The command ran, or may have: only the target knows what it took (ADR-0127).
-	if err := s.targets.Verify(ctx, account.TargetHost, account.HostKey, account.Username, newSecret); err != nil {
+	if err := s.targets.Verify(ctx, rotationTarget(account, actorID), account.Username, newSecret); err != nil {
 		s.auditAddressRefusal(ctx, actorID, accountID, err)
 		if errors.Is(setErr, domain.ErrTargetCommandFailed) &&
-			s.targets.Verify(ctx, account.TargetHost, account.HostKey, account.Username, currentSecret) == nil {
+			s.targets.Verify(ctx, rotationTarget(account, actorID), account.Username, currentSecret) == nil {
 			_ = s.secrets.DiscardPending(ctx, accountID, pending.Version)
 			s.auditOutcome(ctx, actorID, accountID, false)
 			return fmt.Errorf("%w: %v", ErrRotationRefused, setErr)
@@ -281,7 +298,7 @@ func (s *VaultService) settlePending(ctx context.Context, actorID string, accoun
 	if err != nil {
 		return false, err
 	}
-	err = s.targets.Verify(ctx, account.TargetHost, account.HostKey, account.Username, newSecret)
+	err = s.targets.Verify(ctx, rotationTarget(account, actorID), account.Username, newSecret)
 	if s.auditAddressRefusal(ctx, actorID, account.ID, err) {
 		// The target was not asked: neither secret is known to be wrong, and the pending one stays.
 		return false, fmt.Errorf("%w: %v", ErrRotationUnverified, err)
@@ -299,7 +316,7 @@ func (s *VaultService) settlePending(ctx context.Context, actorID string, accoun
 	if err != nil {
 		return false, err
 	}
-	if s.targets.Verify(ctx, account.TargetHost, account.HostKey, account.Username, old) == nil {
+	if s.targets.Verify(ctx, rotationTarget(account, actorID), account.Username, old) == nil {
 		if err := s.secrets.DiscardPending(ctx, account.ID, pending.Version); err != nil {
 			return false, err
 		}

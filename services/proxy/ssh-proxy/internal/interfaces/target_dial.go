@@ -7,6 +7,7 @@ import (
 	"net"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/agentlink"
 	"github.com/openbastion/openbastion/pkg/targetdial"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/infrastructure"
 )
@@ -34,6 +35,9 @@ func (s *SSHServer) dialTarget(ctx context.Context, pending *infrastructure.Pend
 		ctx, cancel = context.WithDeadline(ctx, pending.ExpiresAt)
 		defer cancel()
 	}
+	if pending.Site != "" {
+		return s.dialSite(ctx, pending)
+	}
 	conn, err := s.targets().DialContext(ctx, "tcp", pending.TargetHost)
 	if err == nil {
 		return conn, nil
@@ -53,4 +57,29 @@ func (s *SSHServer) dialTarget(ctx context.Context, pending *infrastructure.Pend
 		}
 	}
 	return nil, err
+}
+
+// dialSite goes through the agents of the site, or not at all. The agent judges the address, and Agent
+// Control writes the refusal.
+func (s *SSHServer) dialSite(ctx context.Context, pending *infrastructure.PendingSession) (net.Conn, error) {
+	conn, err := agentlink.Through(nil, s.Sites, agentlink.TunnelRequest{Site: pending.Site, SessionID: pending.SessionID, ActorID: pending.ActorID, AccountID: pending.AccountID})(ctx, "tcp", pending.TargetHost)
+	if err != nil {
+		log.Printf("ssh-proxy: session %s: the target was not connected to through site %s: %v", pending.SessionID, pending.Site, err)
+	}
+	return conn, err
+}
+
+func unreachableMessage(err error) string {
+	if errors.Is(err, agentlink.ErrSiteUnreachable) {
+		return siteUnreachableMessage
+	}
+	return targetUnreachableMessage
+}
+
+// unavailableReason is the same for a browser.
+func unavailableReason(err error) string {
+	if errors.Is(err, agentlink.ErrSiteUnreachable) {
+		return "site unavailable"
+	}
+	return "target unavailable"
 }

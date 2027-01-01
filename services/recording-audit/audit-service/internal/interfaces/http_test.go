@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -151,6 +153,24 @@ func (unreadableAnchors) All(context.Context) ([]domain.Anchor, error) {
 func (unreadableAnchors) AppendCheckpoint(context.Context, domain.Checkpoint) error { return nil }
 func (unreadableAnchors) Checkpoints(context.Context) ([]domain.Checkpoint, error) {
 	return nil, errors.New("open /secret/path/anchors.jsonl: permission denied")
+}
+
+type unreadableStore struct{ *infrastructure.InMemoryStore }
+
+func (unreadableStore) Snapshot(context.Context, func(domain.ChainReader) error) error {
+	return fmt.Errorf("%w: dial tcp 10.0.0.7:5432", domain.ErrAuditStoreUnavailable)
+}
+
+// A database that does not answer is not a chain that was altered.
+func TestHTTP_VerifyChainWithoutItsDatabaseIs503(t *testing.T) {
+	log.SetOutput(io.Discard)
+	defer log.SetOutput(os.Stderr)
+	h := interfaces.NewHTTPServer(application.NewAuditService(unreadableStore{infrastructure.NewInMemoryStore()})).Routes()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/audit/v1/verify-chain", nil))
+	if rec.Code != http.StatusServiceUnavailable || strings.Contains(rec.Body.String(), "10.0.0.7") {
+		t.Fatalf("%d %q, want a 503 that does not name the database", rec.Code, rec.Body)
+	}
 }
 
 // Anchors that cannot be read are a 503, not a verdict, and the path stays in the log (ADR-0028).

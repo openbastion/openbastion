@@ -33,27 +33,31 @@ type shadowPolicyResponseBody struct {
 	TakeoverMaxMinutes     int    `json:"takeover_max_minutes"`
 }
 
-func (c *AccountLookupHTTPClient) GetAccount(ctx context.Context, accountID string) (targetHost, targetUser string, err error) {
+func (c *AccountLookupHTTPClient) GetAccount(ctx context.Context, accountID string) (targetHost, targetUser, site string, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/vault/v1/accounts/"+accountID, nil)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	resp, err := orDefault(c.Client).Do(req)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return "", "", "", domain.ErrAccountNotFound
+	}
 	if resp.StatusCode != http.StatusOK {
-		return "", "", fmt.Errorf("get-account: status %d", resp.StatusCode)
+		return "", "", "", fmt.Errorf("get-account: status %d", resp.StatusCode)
 	}
 	var out struct {
 		TargetHost string `json:"targetHost"`
 		Username   string `json:"username"`
+		Site       string `json:"site"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
-	return out.TargetHost, out.Username, nil
+	return out.TargetHost, out.Username, out.Site, nil
 }
 
 // GetDatabaseIdentity is application.AccountLookup.GetDatabaseIdentity. An account that makes

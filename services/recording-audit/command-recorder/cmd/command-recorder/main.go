@@ -13,8 +13,10 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/openbastion/openbastion/pkg/buildinfo"
@@ -154,7 +156,13 @@ func runService() {
 		log.Printf("command-recorder: PostgreSQL pool max_open=%d max_idle=%d", poolConfig.MaxOpenConns, poolConfig.MaxIdleConns)
 	}
 	routes := srv.Routes()
-	log.Fatal(rt.ListenAndServe(listen, routes, interfaces.CallerRules()))
+	// Stopped, it finishes what it has begun: a proxy waits for the answer to a command (ADR-0245).
+	stopped, release := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	context.AfterFunc(stopped, release) // a second signal ends it at once
+	if err := rt.ListenAndServeUntil(stopped, listen, routes, interfaces.CallerRules(), mtls.StopGrace); err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("command-recorder: stopped, every request finished")
 }
 
 func redactDSN(dsn string) string {

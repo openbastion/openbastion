@@ -103,6 +103,60 @@ func TestAlerts_AStaleDirectoryIsPushed_OnAuthenticationsWordOnly(t *testing.T) 
 	}
 }
 
+// ADR-0244: a SCIM secret about to end, and departures that wait, page the on-call, on Authentication's
+// word only.
+func TestAlerts_WhatStopsSCIMIsPushed_OnAuthenticationsWordOnly(t *testing.T) {
+	for _, action := range []string{"auth.scim_token_expiring", "auth.scim_departures_held"} {
+		t.Run(action, func(t *testing.T) { pushedOnAuthenticationsWordOnly(t, action) })
+	}
+}
+
+func pushedOnAuthenticationsWordOnly(t *testing.T, action string) {
+	ctx := context.Background()
+	rec := &alertRecorder{}
+	svc := application.NewAuditService(infrastructure.NewInMemoryStore()).WithAlertNotifier(rec, false)
+	for _, emitter := range []string{mtls.APIGateway, "", mtls.Authentication} {
+		if _, err := svc.EmitEventAs(ctx, emitter, "", action, "identity_provider", "corp", true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := rec.got(); len(got) != 1 || got[0].Emitter != mtls.Authentication {
+		t.Fatalf("pushed: %+v, want Authentication's alone", got)
+	}
+}
+
+// ADR-0250: a site nobody can reach, and its return, on Agent Control's word only.
+func TestAlerts_ASiteDownOrBackIsPushed_OnAgentControlsWordOnly(t *testing.T) {
+	for _, action := range []string{"agent.site_down", "agent.site_up"} {
+		rec := &alertRecorder{}
+		svc := application.NewAuditService(infrastructure.NewInMemoryStore()).WithAlertNotifier(rec, false)
+		for _, emitter := range []string{mtls.SSHProxy, "", mtls.AgentControl} {
+			if _, err := svc.EmitEventAs(t.Context(), emitter, "", action, "agent_site", "paris", false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := rec.got(); len(got) != 1 || got[0].Emitter != mtls.AgentControl {
+			t.Fatalf("%s: pushed: %+v, want Agent Control's alone", action, got)
+		}
+	}
+}
+
+// ADR-0251: what becomes of the agent of a host, on Host Telemetry's word only.
+func TestAlerts_AHostNoLongerSeenIsPushed_OnHostTelemetrysWordOnly(t *testing.T) {
+	for _, action := range []string{"host.agent_silent", "host.agent_back", "host.agent_conflict", "host.collection_lost", "host.login_outside_bastion"} {
+		rec := &alertRecorder{}
+		svc := application.NewAuditService(infrastructure.NewInMemoryStore()).WithAlertNotifier(rec, false)
+		for _, emitter := range []string{mtls.AgentControl, "", mtls.HostTelemetry} {
+			if _, err := svc.EmitEventAs(t.Context(), emitter, "", action, "host", "web-1", false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := rec.got(); len(got) != 1 || got[0].Emitter != mtls.HostTelemetry {
+			t.Fatalf("%s: pushed: %+v, want Host Telemetry's alone", action, got)
+		}
+	}
+}
+
 func TestAlerts_WithoutInternalTLSNoEmitterIsNamed_AndTheAlertIsPushedOnlyIfAllowed(t *testing.T) {
 	ctx := context.Background()
 	rec := &alertRecorder{}

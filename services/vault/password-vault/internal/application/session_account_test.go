@@ -21,14 +21,16 @@ type fakeDatabase struct {
 	mu        sync.Mutex
 	roles     map[string]string
 	profiles  []string
-	createErr error  // answered to a creation
-	lost      bool   // the role is made all the same
-	removeErr error  // answered to a removal, which does nothing
-	creating  func() // called once the role is made, before it is said
+	target    application.CreatorTarget // where the last one was made
+	createErr error                     // answered to a creation
+	lost      bool                      // the role is made all the same
+	removeErr error                     // answered to a removal, which does nothing
+	creating  func()                    // called once the role is made, before it is said
 }
 
-func (d *fakeDatabase) CreateAccount(_ context.Context, _ application.CreatorTarget, _ []byte, a application.NewSessionAccount) error {
+func (d *fakeDatabase) CreateAccount(_ context.Context, target application.CreatorTarget, _ []byte, a application.NewSessionAccount) error {
 	d.mu.Lock()
+	d.target = target
 	if d.createErr == nil || d.lost {
 		d.roles[a.Role] = string(a.Password)
 	}

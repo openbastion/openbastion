@@ -214,3 +214,47 @@ func TestEstablishSession_AStoppingProxyRefusesNewSessionsOnly(t *testing.T) {
 		}
 	}
 }
+
+// ADR-0250: a proxy that reaches no site gives no ticket, and one that does says so.
+func TestEstablishSession_TheSiteIsSaidOrRefused(t *testing.T) {
+	s, pending, _ := testControlServer(t, func(context.Context, string) error { return nil })
+	ask := func() *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		s.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/internal/v1/establish-session", strings.NewReader(`{"session_id":"s1","actor_id":"alice","protocol":"postgresql","vault_scope_token":"scope","ttl_seconds":300,"site":"paris"}`)))
+		return rec
+	}
+	if rec := ask(); rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), NoSite) || pending.PendingCount() != 0 {
+		t.Fatalf("without Agent Control: %d %s", rec.Code, rec.Body)
+	}
+	s.databases.Sites = true
+	rec := ask()
+	var out establishSessionResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || out.Site != "paris" {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if got, err := pending.Consume(out.ConnectionTicket); err != nil || got.Site != "paris" {
+		t.Fatalf("%+v, %v", got, err)
+	}
+}
+
+// ADR-0250: the same address in two sites is two databases, and the connections of one do not use up the
+// other's.
+func TestConnections_AreCountedForTheTargetOfEachSite(t *testing.T) {
+	limits, err := domain.NewConnectionLimiter(domain.ConnectionLimits{MaxTotal: 9, MaxPerTarget: 1, MaxPerActor: 9, MaxPerSession: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &Databases{Limits: limits}
+	for _, c := range []struct {
+		site string
+		in   bool
+	}{{"paris", true}, {"rome", true}, {"", true}, {"paris", false}} {
+		_, leave, err := d.enter(context.Background(), domain.PendingSession{SessionID: "s", ActorID: "ann"}, &proxycore.Credential{Site: c.site, TargetHost: "10.0.0.5:5432"})
+		if (err == nil) != c.in {
+			t.Errorf("site %q: %v", c.site, err)
+		}
+		if err == nil {
+			defer leave()
+		}
+	}
+}

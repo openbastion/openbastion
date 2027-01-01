@@ -68,6 +68,8 @@ type OnboardInput struct {
 	Kubernetes *kubetarget.Target
 	// Owner: who answers for the account; may be empty (ADR-0127).
 	Owner string
+	// Site whose agents reach the target; empty: OpenBastion reaches it itself (ADR-0250).
+	Site string
 }
 
 // OnboardPinned validates the protocol-specific onboarding identity. SSH requires a valid host key;
@@ -91,6 +93,9 @@ func (s *VaultService) accountToOnboard(ctx context.Context, in OnboardInput) (*
 		return nil, err
 	}
 	if err := s.checkSSHAuthentication(&in); err != nil {
+		return nil, err
+	}
+	if err := checkSite(in.Site); err != nil {
 		return nil, err
 	}
 	if !domain.IsDatabase(in.Protocol) && in.DatabaseName != "" {
@@ -134,7 +139,7 @@ func (s *VaultService) accountToOnboard(ctx context.Context, in OnboardInput) (*
 		return nil, fmt.Errorf("%w: a scheduled account needs one, or it would never rotate", ErrNoReconciliation)
 	}
 	if in.ReconciliationAccountID != "" {
-		if err := s.checkReconciliation(ctx, in.ID, in.TargetHost, in.ReconciliationAccountID); err != nil {
+		if err := s.checkReconciliation(ctx, in.ID, in.Site, in.TargetHost, in.ReconciliationAccountID); err != nil {
 			return nil, err
 		}
 	}
@@ -142,7 +147,7 @@ func (s *VaultService) accountToOnboard(ctx context.Context, in OnboardInput) (*
 		ID: in.ID, Name: in.Name, Username: in.Username, TargetHost: in.TargetHost, Protocol: in.Protocol, RotationPolicy: in.Policy,
 		ReconciliationAccountID: in.ReconciliationAccountID, HostKey: key, RotationIntervalDays: in.RotationIntervalDays,
 		ApprovalRequired: in.ApprovalRequired, SSHAuthentication: in.SSHAuthentication,
-		DatabaseName: in.DatabaseName, DatabaseMode: domain.DatabaseReadOnly, Kubernetes: in.Kubernetes, Owner: in.Owner,
+		DatabaseName: in.DatabaseName, DatabaseMode: domain.DatabaseReadOnly, Kubernetes: in.Kubernetes, Owner: in.Owner, Site: in.Site,
 	}, nil
 }
 
@@ -186,6 +191,8 @@ type Delivered struct {
 	Type       string
 	Material   []byte
 	TargetHost string
+	// Site whose agents reach TargetHost (ADR-0250): a proxy told another refuses.
+	Site       string
 	HostKey    string
 	TargetUser string
 	// ClientUser is the name a native client gives when it cannot know TargetUser, made for its session

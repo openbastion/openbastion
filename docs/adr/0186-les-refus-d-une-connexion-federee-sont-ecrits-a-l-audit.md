@@ -52,3 +52,7 @@ ADR-0169 §6 notait la difficulté : un refus avant toute identité n'a pas de n
 - **Un budget par fournisseur seulement** : un retour forgé ne connaît pas de fournisseur, sauf celui que le retour prétend ; écarté pour la même raison.
 - **Écrire le refus dans la Gateway** : elle ne sait pas pourquoi le service refuse ; écarté comme dans ADR-0064.
 - **Rendre ces refus fail-closed** : refuser un refus ne protège rien (ADR-0064) ; écarté.
+
+**Complété le 30 décembre 2026 par ADR-0243** : une raison de plus, `wrong_browser`, pour un retour qui n'apporte pas le secret de l'onglet qui a commencé la connexion.
+
+**Complété le 30 décembre 2026 par ADR-0243 (b)** : les mêmes règles pour SAML, sous la source `saml`, avec cinq raisons de plus : `response_malformed`, `signature_refused`, `certificate_expired`, `assertion_refused`, `provider_refused`.

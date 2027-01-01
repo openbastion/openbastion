@@ -36,6 +36,8 @@ type PendingSession struct {
 	ActorID    string
 	ScopeToken []byte
 	ExpiresAt  time.Time
+	// Site whose agents reach the cluster (ADR-0250): the token of the cluster of another is not used.
+	Site string
 	// AccountID and Commands are the command policy the account had when the session was connected
 	// (ADR-0228), and what its events name; both are empty when it changes nothing.
 	AccountID  string

@@ -23,6 +23,9 @@ type OIDCIdentity struct {
 	Subject string
 	Name    string
 	Groups  []string
+	// AnnouncedID is the claim the provider's SCIM announces as externalId (ADR-0244): the subject,
+	// but for Entra ID, whose subject is another at each application.
+	AnnouncedID string
 }
 
 // The applications a federated login returns to (ADR-0169): each has its own return URL at the
@@ -86,6 +89,7 @@ type OIDCEntry struct {
 	// Domains are those whose identifiers Discover orients here (ADR-0180), checked by
 	// ValidateOIDCDomains.
 	Domains []string
+	SCIM    *SCIMOptions // nil: it announces nobody (ADR-0244)
 }
 
 type oidcEntry struct {
@@ -94,6 +98,7 @@ type oidcEntry struct {
 	roles    RoleMap
 	accounts string // the identity_provider of its accounts
 	domains  []string
+	scim     *SCIMOptions
 }
 
 // accountsKey is the identity_provider under which an entry's accounts are kept: "" for the
@@ -179,7 +184,7 @@ func (s *AuthenticationService) WithOIDCProviders(entries []OIDCEntry, attempts 
 	s.oidcProviders = nil
 	for _, e := range entries {
 		s.oidcProviders = append(s.oidcProviders, oidcEntry{info: ProviderInfo{ID: e.ID, Label: e.Label, Applications: e.Provider.Applications()}, provider: e.Provider,
-			roles: e.Roles, accounts: accountsKey(e.ID, e.AdoptLegacyAccounts || e.ID == ""), domains: e.Domains})
+			roles: e.Roles, accounts: accountsKey(e.ID, e.AdoptLegacyAccounts || e.ID == ""), domains: e.Domains, scim: e.SCIM})
 	}
 	s.attempts = attempts
 	return s
@@ -252,6 +257,15 @@ func (s *AuthenticationService) StartOIDCFor(ctx context.Context, provider, appl
 // one of the issuer and sub the provider vouches for. A hint over 256 bytes or with a control
 // character: ErrBadLoginHint, and nothing is kept.
 func (s *AuthenticationService) StartOIDCHinted(ctx context.Context, provider, application, loginHint string) (string, error) {
+	return s.StartOIDCBound(ctx, provider, application, loginHint, "")
+}
+
+// StartOIDCBound is StartOIDCHinted for the browser tab that holds the secret of browserChallenge
+// (ADR-0243 rule 6): only a callback with that secret ends the login.
+func (s *AuthenticationService) StartOIDCBound(ctx context.Context, provider, application, loginHint, browserChallenge string) (string, error) {
+	if !validBrowserChallenge(browserChallenge) {
+		return "", ErrBadBrowserChallenge
+	}
 	if !validLoginHint(loginHint) {
 		return "", ErrBadLoginHint
 	}
@@ -265,7 +279,7 @@ func (s *AuthenticationService) StartOIDCHinted(ctx context.Context, provider, a
 	if !p.offers(application) {
 		return "", ErrNotOffered
 	}
-	a := domain.LoginAttempt{Provider: p.info.ID, Application: application}
+	a := domain.LoginAttempt{Provider: p.info.ID, Application: application, BrowserChallenge: browserChallenge}
 	for _, v := range []*string{&a.State, &a.Nonce, &a.Verifier} {
 		if *v, err = random32(); err != nil {
 			return "", err
@@ -296,6 +310,13 @@ func (s *AuthenticationService) FinishOIDC(ctx context.Context, code, state stri
 // the attempt taken all the same (fail-closed); the code is exchanged with the attempt's return
 // URL, so the provider itself refuses a code issued to the other (ADR-0169).
 func (s *AuthenticationService) FinishOIDCFor(ctx context.Context, code, state, application string) (token string, expiresIn time.Duration, err error) {
+	return s.FinishOIDCBound(ctx, code, state, application, "")
+}
+
+// FinishOIDCBound is FinishOIDCFor with the secret of the browser tab the callback came to: another
+// tab's, or none where the attempt has one, is refused before the code is exchanged, the attempt
+// taken all the same.
+func (s *AuthenticationService) FinishOIDCBound(ctx context.Context, code, state, application, browserSecret string) (token string, expiresIn time.Duration, err error) {
 	if len(s.oidcProviders) == 0 {
 		return "", 0, ErrOIDCOff
 	}
@@ -319,6 +340,10 @@ func (s *AuthenticationService) FinishOIDCFor(ctx context.Context, code, state, 
 	if !s.clock().Before(a.ExpiresAt) {
 		s.oidcRefused(ctx, refusal.because("expired_attempt"))
 		return "", 0, ErrOIDCRejected
+	}
+	if !sameBrowser(a.BrowserChallenge, browserSecret) {
+		s.oidcRefused(ctx, refusal.because("wrong_browser"))
+		return "", 0, fmt.Errorf("%w: the callback did not come to the browser tab that began the login", ErrOIDCRejected)
 	}
 	if a.Application != application {
 		r := refusal.because("wrong_application")
@@ -360,14 +385,14 @@ func (s *AuthenticationService) FinishOIDCFor(ctx context.Context, code, state, 
 		s.oidcRefused(ctx, r)
 		return "", 0, ErrNoRole
 	}
-	u, err := s.federatedUser(ctx, p.accounts, id, roles)
+	u, err := s.signedIn(ctx, p.info.ID, federatedIdentity{source: domain.SourceOIDC, accounts: p.accounts, subject: id.Subject, display: id.Name, announced: id.AnnouncedID}, roles)
 	if err == nil {
 		// The provider's second factor is its own (ADR-0035): an auth.login, written first (ADR-0064),
 		// which says the application it returned to (ADR-0169).
 		token, expiresIn, err = s.issueWith(ctx, u, roles, ActionLogin, false, map[string]string{"application": a.Application})
 	}
-	if errors.Is(err, ErrAccountDisabled) { // disabled here, whatever its provider says (ADR-0229 §1)
-		r := refusal.because(reasonAccountDisabled)
+	if reason := loginRefusal(err); reason != "" {
+		r := refusal.because(reason)
 		r.name = externalName(domain.SourceOIDC, p.accounts, id.Subject)
 		s.oidcRefused(ctx, r)
 		return "", 0, ErrOIDCRejected
@@ -380,6 +405,7 @@ func (s *AuthenticationService) FinishOIDCFor(ctx context.Context, code, state, 
 // what is known. Before the attempt is found nothing is: the name is "oidc", whatever the callback
 // claimed, so that forged callbacks share one refusal budget and choose no name in the chain.
 type oidcRefusal struct {
+	source                                             string // "saml" for its logins (ADR-0243); empty, "oidc"
 	reason, provider, application, callbackApplication string
 	name                                               string // the identity's account name, once the provider vouched for it
 }
@@ -389,14 +415,18 @@ func (r oidcRefusal) because(reason string) oidcRefusal { r.reason = reason; ret
 // oidcRefused writes a refused federated login, at best and within the refusal budget, like any
 // refused login (ADR-0064 §5): the answer does not depend on it.
 func (s *AuthenticationService) oidcRefused(ctx context.Context, r oidcRefusal) {
+	source := r.source
+	if source == "" {
+		source = domain.SourceOIDC
+	}
 	name := r.name
 	if name == "" {
-		name = domain.SourceOIDC
+		name = source
 		if r.provider != "" {
 			name += ":" + r.provider
 		}
 	}
-	details := map[string]string{"identity_source": domain.SourceOIDC, "reason": r.reason}
+	details := map[string]string{"identity_source": source, "reason": r.reason}
 	if r.provider != "" {
 		details["identity_provider"] = r.provider
 	}
@@ -407,16 +437,6 @@ func (s *AuthenticationService) oidcRefused(ctx context.Context, r oidcRefusal) 
 		details["callback_application"] = r.callbackApplication
 	}
 	s.refused(ctx, name, details)
-}
-
-// federatedUser finds the account of id's subject at the provider whose accounts are kept under
-// accounts, and gives it today's roles, or makes it.
-func (s *AuthenticationService) federatedUser(ctx context.Context, accounts string, id OIDCIdentity, roles []string) (*domain.User, error) {
-	display := id.Name
-	if display == "" {
-		display = id.Subject
-	}
-	return s.externalUser(ctx, domain.SourceOIDC, accounts, id.Subject, display, roles)
 }
 
 // externalName is the name of the account that provider of source vouches for as subject.

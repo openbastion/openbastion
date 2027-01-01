@@ -6,9 +6,9 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"regexp"
-	"strconv"
 
 	"github.com/openbastion/openbastion/services/recording-audit/audit-service/internal/domain"
 )
@@ -62,30 +62,42 @@ func (s *AuditService) EmitRecordingCheckpoint(ctx context.Context, emitter stri
 		"head_mac":           hex.EncodeToString(checkpoint.HeadMAC),
 		"payload_digest":     hex.EncodeToString(digest),
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	// Never issue a new external proof on top of an audit history that cannot itself be
-	// verified. This is stricter than a successful INSERT or a reachable database.
-	if _, _, _, err := s.verifiedHistory(ctx); err != nil {
-		return "", fmt.Errorf("%w: audit history cannot be verified before checkpoint append", domain.ErrRecordingCheckpointUnavailable)
-	}
 	store, ok := s.store.(RecordingCheckpointStore)
 	if !ok {
 		return "", domain.ErrRecordingCheckpointUnavailable
 	}
 	var eventID string
 	var inserted bool
-	event, err := s.extendChain(ctx, emitter, "", "recording.checkpoint", "session", checkpoint.SessionID, details, true, func(e *domain.Event) (err error) {
-		eventID, inserted, err = store.AppendRecordingCheckpoint(ctx, e, checkpoint.OperationID, digest)
-		return err
+	err := s.provenHead(ctx, func() error {
+		event, err := s.extendChain(ctx, emitter, "", "recording.checkpoint", "session", checkpoint.SessionID, details, true, func(e *domain.Event) (err error) {
+			// Never issue a new external proof on top of an audit history that cannot itself be
+			// verified: everything up to the event this one is signed on (ADR-0248).
+			if err := s.catchUp(ctx); errors.Is(err, errMarkLost) {
+				return err
+			} else if err != nil {
+				return fmt.Errorf("%w: %v", domain.ErrRecordingCheckpointUnavailable, err)
+			}
+			if !bytes.Equal(e.PrevHash, s.watch.mark.hash) {
+				return domain.ErrChainHeadMoved
+			}
+			eventID, inserted, err = store.AppendRecordingCheckpoint(ctx, e, checkpoint.OperationID, digest)
+			return err
+		})
+		if err != nil || !inserted {
+			return err
+		}
+		tip := *event
+		s.tip = &tip
+		s.watch.mark = &chainMark{id: event.ID, hash: event.Hash}
+		return nil
 	})
 	if err != nil {
 		return "", err
 	}
 	if inserted {
-		copy := *event
-		s.tip = &copy
-	} else if err := s.verifyCheckpointReceipt(ctx, eventID, emitter, checkpoint, digest); err != nil {
+		return eventID, nil
+	}
+	if err := s.verifyCheckpointReceipt(ctx, eventID, emitter, checkpoint, digest); err != nil {
 		// The idempotency projection is not itself the trust root. A retry is acknowledged only
 		// when its receipt is still present in the verified signed/archived audit history.
 		return "", err
@@ -94,24 +106,34 @@ func (s *AuditService) EmitRecordingCheckpoint(ctx context.Context, emitter stri
 }
 
 func (s *AuditService) verifyCheckpointReceipt(ctx context.Context, eventID, emitter string, checkpoint RecordingCheckpoint, digest []byte) error {
-	all, _, _, err := s.verifiedHistory(ctx)
-	if err != nil {
-		return fmt.Errorf("%w: cannot verify checkpoint idempotency receipt", domain.ErrRecordingCheckpointUnavailable)
+	unavailable := fmt.Errorf("%w: cannot verify checkpoint idempotency receipt", domain.ErrRecordingCheckpointUnavailable)
+	store, ok := s.store.(EventRequestStore)
+	if !ok {
+		return unavailable
 	}
-	for _, event := range all {
-		if event.ID != eventID {
-			continue
-		}
-		details := event.Details
-		if event.Action != "recording.checkpoint" || event.ResourceType != "session" || event.ResourceID != checkpoint.SessionID ||
-			event.Emitter != emitter || details["checkpoint_version"] != "1" || details["recording_kind"] != checkpoint.RecordingKind ||
-			details["operation_id"] != checkpoint.OperationID || details["last_sequence"] != fmt.Sprint(checkpoint.LastSequence) ||
-			details["head_mac"] != hex.EncodeToString(checkpoint.HeadMAC) || details["payload_digest"] != hex.EncodeToString(digest) {
+	event, err := store.DetectionSource(ctx, eventID)
+	if err != nil {
+		return unavailable
+	}
+	if event != nil {
+		// Its own signature, as for an event sent again (ADR-0247): only the key makes one.
+		if err := s.verifyEvents([]*domain.Event{event}, event.PrevHash, event.HashVersion); err != nil {
 			return domain.ErrRecordingCheckpointConflict
 		}
-		return nil
+	} else if event, err = s.readEvent(ctx, eventID); err != nil { // it left with its month
+		return unavailable
 	}
-	return domain.ErrRecordingCheckpointConflict
+	if event == nil {
+		return domain.ErrRecordingCheckpointConflict
+	}
+	details := event.Details
+	if event.Action != "recording.checkpoint" || event.ResourceType != "session" || event.ResourceID != checkpoint.SessionID ||
+		event.Emitter != emitter || details["checkpoint_version"] != "1" || details["recording_kind"] != checkpoint.RecordingKind ||
+		details["operation_id"] != checkpoint.OperationID || details["last_sequence"] != fmt.Sprint(checkpoint.LastSequence) ||
+		details["head_mac"] != hex.EncodeToString(checkpoint.HeadMAC) || details["payload_digest"] != hex.EncodeToString(digest) {
+		return domain.ErrRecordingCheckpointConflict
+	}
+	return nil
 }
 
 // VerifyRecordingCheckpoint refuses replay unless the supplied local chain head matches the
@@ -131,38 +153,15 @@ func (s *AuditService) VerifyRecordingCheckpoint(ctx context.Context, emitter, r
 			return domain.ErrRecordingCheckpointMismatch
 		}
 	}
-	all, _, _, err := s.verifiedHistory(ctx)
-	if err != nil {
-		return fmt.Errorf("%w: audit history cannot be verified", domain.ErrRecordingCheckpointUnavailable)
-	}
-	var highest int64
-	var highestMAC []byte
-	expectedEmitter := recordingKind + "-recorder"
-	for _, event := range all {
-		if event.Action != "recording.checkpoint" || event.ResourceType != "session" || event.ResourceID != sessionID || event.Details["recording_kind"] != recordingKind || event.Emitter != expectedEmitter {
-			continue
+	return s.provenHead(ctx, func() error {
+		if s.watch.heads == nil {
+			return errHeadsUnread
 		}
-		sequence, parseErr := strconv.ParseInt(event.Details["last_sequence"], 10, 64)
-		mac, decodeErr := hex.DecodeString(event.Details["head_mac"])
-		digest, digestErr := hex.DecodeString(event.Details["payload_digest"])
-		if parseErr != nil || decodeErr != nil || digestErr != nil || len(mac) != sha256.Size || len(digest) != sha256.Size ||
-			event.Details["checkpoint_version"] != "1" || !checkpointOperationID.MatchString(event.Details["operation_id"]) {
-			return domain.ErrRecordingCheckpointMismatch
+		if err := s.catchUp(ctx); errors.Is(err, errMarkLost) {
+			return err
+		} else if err != nil {
+			return fmt.Errorf("%w: %v", domain.ErrRecordingCheckpointUnavailable, err)
 		}
-		if sequence > highest {
-			highest, highestMAC = sequence, mac
-		} else if sequence == highest && highest != 0 && !bytes.Equal(highestMAC, mac) {
-			return domain.ErrRecordingCheckpointMismatch
-		}
-	}
-	if lastSequence == 0 && highest == 0 {
-		return nil
-	}
-	if highest == 0 {
-		return domain.ErrRecordingCheckpointNotFound
-	}
-	if highest != lastSequence || !bytes.Equal(highestMAC, headMAC) {
-		return domain.ErrRecordingCheckpointMismatch
-	}
-	return nil
+		return s.watch.heads.verify(recordingID{recordingKind, sessionID}, lastSequence, headMAC)
+	})
 }

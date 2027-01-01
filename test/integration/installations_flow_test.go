@@ -103,8 +103,8 @@ func TestPostgresMigrate_ADatabaseBelongsToOneInstallation(t *testing.T) {
 func TestEveryServiceWithASchema_AsksWhoseDatabaseItIs(t *testing.T) {
 	root := repoRoot(t)
 	dirs, err := filepath.Glob(filepath.Join(root, "services/*/*/migrations"))
-	if err != nil || len(dirs) != 9 {
-		t.Fatalf("%d services with migrations, want 9 (%v)", len(dirs), err)
+	if err != nil || len(dirs) != 11 {
+		t.Fatalf("%d services with migrations, want 11 (%v)", len(dirs), err)
 	}
 	for _, dir := range dirs {
 		stores, _ := filepath.Glob(filepath.Join(filepath.Dir(dir), "internal/infrastructure/*.go"))
@@ -418,8 +418,8 @@ func TestInstallationTooling(t *testing.T) {
 			keys = append(keys, key)
 		}
 	}
-	if len(keys) != 5+27 {
-		t.Fatalf("%d variables compared, want 32: init.sh changed, so must this test", len(keys))
+	if len(keys) != 5+29 {
+		t.Fatalf("%d variables compared, want 34: init.sh changed, so must this test", len(keys))
 	}
 	for _, key := range keys {
 		shared := regexp.MustCompile(`(?m)^`+key+`=.*$`).ReplaceAllLiteralString(string(raw), key+"="+acme[key])

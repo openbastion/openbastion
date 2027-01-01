@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -153,6 +154,15 @@ func (s *RecorderService) Ready(ctx context.Context) error {
 	return nil
 }
 
+// requestIDForm is the only form of a request id: 128 bits.
+var requestIDForm = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// KnowsRequestIDs says whether a batch sent again under the same request id is recognised.
+func (s *RecorderService) KnowsRequestIDs() bool {
+	_, durable := s.repo.(domain.CheckpointRepository)
+	return durable
+}
+
 // Record validates and stores a batch of captured commands, returning how
 // many were stored, and for each session the rank of its last command: what a request to
 // review a command names (ADR-0228 (c)). The batch is all-or-nothing: one invalid entry refuses
@@ -172,7 +182,14 @@ func (s *RecorderService) Ready(ctx context.Context) error {
 // truncated to microseconds, the precision PostgreSQL stores and the
 // precision a command's ciphertext is bound to: the value sealed must be the
 // value read back.
-func (s *RecorderService) Record(ctx context.Context, entries []domain.CommandEntry) (int, map[string]int64, error) {
+//
+// requestID, which may be empty, names this batch from one attempt of its sender to the next
+// (ADR-0245): a batch sent again is confirmed again, not written again. A store that keeps no
+// checkpoint, the in-memory one, recognises nothing: KnowsRequestIDs says so.
+func (s *RecorderService) Record(ctx context.Context, requestID string, entries []domain.CommandEntry) (int, map[string]int64, error) {
+	if requestID != "" && !requestIDForm.MatchString(requestID) {
+		return 0, nil, fmt.Errorf("%w: a request id is 32 lowercase hexadecimal digits", domain.ErrInvalidEntry)
+	}
 	if len(entries) == 0 {
 		return 0, nil, fmt.Errorf("%w: empty batch", domain.ErrInvalidEntry)
 	}
@@ -213,7 +230,7 @@ func (s *RecorderService) Record(ctx context.Context, entries []domain.CommandEn
 		if !ok {
 			return 0, nil, fmt.Errorf("%w: durable recording checkpoint emitter is unavailable", domain.ErrUnavailable)
 		}
-		checkpoints, err := checkpointRepo.AppendBatchWithCheckpoints(ctx, clean)
+		checkpoints, err := checkpointRepo.AppendBatchWithCheckpoints(ctx, requestID, clean)
 		if err != nil {
 			return 0, nil, err
 		}

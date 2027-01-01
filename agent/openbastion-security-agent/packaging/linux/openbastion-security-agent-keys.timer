@@ -1,0 +1,10 @@
+[Unit]
+Description=OpenBastion Security Agent: reads the authorized SSH keys each minute
+
+[Timer]
+OnActiveSec=1s
+OnUnitInactiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

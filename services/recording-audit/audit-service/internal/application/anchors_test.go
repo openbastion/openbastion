@@ -81,6 +81,16 @@ func (c *cuttableStore) HashOf(ctx context.Context, id string) ([]byte, error) {
 	return nil, err
 }
 
+func (c *cuttableStore) EventsFrom(ctx context.Context, id string, visit func(*domain.Event) error) error {
+	all, _ := c.All(ctx)
+	return infrastructure.NewInMemoryStoreHolding(all).EventsFrom(ctx, id, visit)
+}
+
+func (c *cuttableStore) Snapshot(ctx context.Context, read func(domain.ChainReader) error) error {
+	all, _ := c.All(ctx)
+	return read(infrastructure.NewInMemoryStoreHolding(all))
+}
+
 func anchoredService(t *testing.T) (*AuditService, *cuttableStore, *memoryAnchors) {
 	t.Helper()
 	store := &cuttableStore{InMemoryStore: infrastructure.NewInMemoryStore()}
@@ -179,9 +189,10 @@ func TestVerifyChain_AgainstTheAnchors(t *testing.T) {
 				t.Fatal(err)
 			}
 			c.attack(store, sink)
-			err := svc.VerifyChain(ctx)
-			if err == nil || !strings.Contains(err.Error(), c.want) {
-				t.Fatalf("%s: %v, want an error saying %q", name, err, c.want)
+			for what, err := range map[string]error{"verify-chain": svc.VerifyChain(ctx), "the full check": svc.checkWholeChain(ctx)} {
+				if err == nil || !strings.Contains(err.Error(), c.want) {
+					t.Errorf("%s: %v, want an error saying %q", what, err, c.want)
+				}
 			}
 		})
 	}

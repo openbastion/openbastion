@@ -253,7 +253,7 @@ func (s *NativeServer) serve(ctx context.Context, stream *nativeStream, request 
 // serve run the connection. O is what the engine must be, T what it opens.
 func openNative[O any, T interface{ Close() }](ctx context.Context, d *Databases, pending domain.PendingSession, matches func(*proxycore.Credential) bool,
 	open func(context.Context, O, *proxycore.Credential) (T, error), serve func(context.Context, T) error) error {
-	meta := proxycore.SessionMetadata{SessionID: pending.SessionID, ActorID: pending.ActorID, ScopeToken: string(pending.ScopeToken), ExpiresAt: pending.ExpiresAt}
+	meta := proxycore.SessionMetadata{SessionID: pending.SessionID, ActorID: pending.ActorID, Site: pending.Site, ScopeToken: string(pending.ScopeToken), ExpiresAt: pending.ExpiresAt}
 	return d.Listener.ServeRecorded(ctx, meta, func(ctx context.Context, cred *proxycore.Credential) error {
 		if !matches(cred) {
 			_ = d.Audit.AuditIdentityRefused(context.WithoutCancel(ctx), pending.SessionID)

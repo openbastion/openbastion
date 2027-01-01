@@ -1,6 +1,6 @@
 # ADR-0243 — Une connexion SAML commence chez OpenBastion, et seule l'assertion signée dit qui se connecte
 
-**Statut** `Proposé` · 30 décembre 2026 · demandé par le propriétaire du projet (« … au profit de SAML et SCIM »)
+**Statut** `Accepté` · proposé et accepté le 30 décembre 2026 par le propriétaire du projet (« Accepter les deux ADR »), avec les trois propositions de fin de document, dont les dépendances `goxmldsig` et `etree`
 
 **Contexte** — La feuille de route (§6) prévoit un connecteur SAML en v0.0.1. Une entreprise dont le fournisseur d'identité ne parle que SAML 2.0 (ADFS ancien, fédération d'université ou d'administration) ne peut pas s'en servir : OpenBastion connaît les comptes locaux, LDAP et OIDC (ADR-0035, ADR-0061, ADR-0076). Un fournisseur qui parle les deux devrait rester en OIDC, plus simple à vérifier.
 
@@ -68,10 +68,25 @@ Invariants touchés : l'identité qui décide est celle que le service vérifie 
 - **Accepter la connexion lancée par le fournisseur** : sans demande, rien ne distingue une réponse volée d'une vraie.
 - **Lire les métadonnées par leur adresse** : le certificat de confiance dépendrait d'une requête au démarrage.
 
-**À décider par le propriétaire**
+**Décidé par le propriétaire le 30 décembre 2026**
 
-| Question | Proposition |
+| Question | Réponse |
 |---|---|
 | Les deux dépendances de la règle 12 ? | oui |
 | Refuser la connexion lancée depuis le portail du fournisseur ? | oui |
 | Lier aussi le retour OIDC au navigateur, en premier incrément ? | oui |
+
+**Livré (b), le 30 décembre 2026.** Choix pris en l'écrivant, tous renversables :
+
+- L'adresse `acs_url` doit finir par `/auth/saml/<id>/acs` : une erreur de recopie arrête le démarrage au lieu d'échouer à la première connexion.
+- Un certificat déjà expiré n'arrête pas le démarrage, ce qui fermerait la porte à tous les autres comptes ; ses connexions sont refusées et le journal le dit.
+- Une assertion chiffrée est refusée, une demande n'est pas signée, et `RelayState` est ignoré.
+- Un attribut écrit plusieurs fois apporte toutes ses valeurs (Keycloak écrit `Role` une fois par rôle) ; l'identifiant, lui, doit être unique.
+- Les signatures ECDSA au format de la norme (r et s côte à côte) sont converties : la bibliothèque ne sait lire que le format de Go.
+- L'orientation par domaine (ADR-0180) ne couvre pas SAML.
+
+**Livré (c), le 30 décembre 2026.** Les boutons des deux applications, leurs pages de retour, et le guide. L'ADR est complet. Choix renversables :
+
+- Les boutons SAML suivent les boutons OIDC, sans dire le protocole : le libellé du fournisseur suffit à la personne.
+- La page de retour ne montre que trois refus (sans rôle, indisponible, refusé), d'une liste fixe ; une adresse forgée ne peut pas y écrire un texte.
+- Entra ID et AD FS sont documentés sans avoir été essayés ; le guide le dit.

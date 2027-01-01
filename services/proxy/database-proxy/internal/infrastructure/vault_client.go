@@ -31,6 +31,7 @@ type fetchCredentialResponseBody struct {
 	CredentialType       string `json:"credential_type"`
 	CredentialMaterial   []byte `json:"credential_material"`
 	TargetHost           string `json:"target_host"`
+	Site                 string `json:"site"`
 	TargetUser           string `json:"target_user"`
 	ClientUser           string `json:"client_user"`
 	TLSCertificateSHA256 string `json:"tls_certificate_sha256"`
@@ -69,7 +70,7 @@ func (c *VaultClient) FetchCredential(ctx context.Context, scopeToken, callingPr
 	if len(out.CredentialMaterial) == 0 {
 		return proxycore.Fetched{}, fmt.Errorf("fetch-credential: empty credential material")
 	}
-	return proxycore.Fetched{Type: out.CredentialType, Material: out.CredentialMaterial, TargetHost: out.TargetHost, TargetUser: out.TargetUser, ClientUser: out.ClientUser,
+	return proxycore.Fetched{Type: out.CredentialType, Material: out.CredentialMaterial, TargetHost: out.TargetHost, Site: out.Site, TargetUser: out.TargetUser, ClientUser: out.ClientUser,
 		TLSCertificateSHA256: out.TLSCertificateSHA256, TargetDomain: out.TargetDomain, TargetDatabase: out.DatabaseName, DatabaseMode: out.DatabaseMode}, nil
 }
 

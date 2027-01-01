@@ -1,9 +1,11 @@
 package mtls
 
 import (
+	"context"
 	"crypto/tls"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"time"
@@ -123,6 +125,19 @@ func (rt *Runtime) Upstream(service, address string) (Upstream, error) {
 	}
 	client, err := rt.Client(p)
 	return Upstream{Address: address, BaseURL: origin, Client: client}, err
+}
+
+// Dial opens one connection to p, under the same terms as Client, for a request whose connection
+// outlives its answer (an HTTP Upgrade).
+func (rt *Runtime) Dial(ctx context.Context, p Peer) (net.Conn, error) {
+	t, err := targetOf(p, rt.mode)
+	if err != nil {
+		return nil, err
+	}
+	if !rt.Enabled() {
+		return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, t.network, t.dial)
+	}
+	return rt.creds.dial(ctx, t)
 }
 
 // GRPCServerTLS returns the TLS configuration for an internal gRPC listener.

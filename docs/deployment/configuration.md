@@ -44,6 +44,7 @@ Le Gateway applique cinq limites, de natures différentes. **Aucune n'a de valeu
 | `PUT /vault/accounts/{id}/approval` (ADR-0067) | l'**utilisateur** vérifié — seau distinct des actions de session | `VAULT_ACCOUNT_ACTION_BURST` : rafale, de 1 à 1000 (défaut **10**) ; `VAULT_ACCOUNT_ACTION_RATE_PER_MINUTE` : débit soutenu, de 1 à 600 (défaut **6**) | Chaque tentative de modification coûte un jeton avant la lecture du corps et l'appel du Vault. Une tentative refusée ici n'atteint pas le Vault et n'écrit aucun événement. |
 | Requêtes authentifiées | l'**adresse du client** (voir plus bas) | `CLIENT_REQUEST_BURST` : rafale, de 1 à 10000 (défaut **60**) ; `CLIENT_REQUEST_RATE_PER_MINUTE` : de 1 à 6000 (défaut **60**) | Comptée avant même que le jeton soit regardé. Les défauts sont ce que le Gateway faisait déjà. |
 | `/auth/login` | l'**adresse du client** (voir plus bas) | `CLIENT_LOGIN_BURST` : rafale, de 1 à 100 (défaut **5**) ; `CLIENT_LOGIN_RATE_PER_MINUTE` : de 1 à 60 (défaut **1**) | Protection contre la force brute ; volontairement stricte. Les défauts sont ce que le Gateway faisait déjà : rien n'est relâché tant que vous ne le demandez pas **par son nom**. |
+| `/scim/v2/` (ADR-0244) | l'**adresse du client** | `SCIM_REQUEST_BURST` : rafale, de 1 à 10000 (défaut **100**) ; `SCIM_REQUEST_RATE_PER_MINUTE` : de 1 à 60000 (défaut **1500**) | Comptée avant que le secret soit regardé, et à part : un fournisseur qui annonce toute une entreprise n'entame pas le budget des autres. Au-delà, `429` avec `Retry-After`. |
 
 Une valeur invalide de l'une de ces dix variables (texte, `0`, négatif, hors bornes) est une erreur fatale au démarrage qui **nomme la variable**. Au démarrage, le Gateway écrit ce qu'il applique réellement, une ligne par budget ; ce sont les lignes à relire après un changement de configuration. Les budgets par utilisateur se règlent **séparément**.
 
@@ -119,11 +120,12 @@ Un ticket ne vaut que sur l'instance qui l'a émis : **ne mettez pas d'équilibr
 
 | Service | Variable | Défaut | Rôle |
 |---|---|---|---|
-| SSH, RDP/VNC, Database et Kubernetes Proxy | `PROXY_DRAIN_SECONDS` | `0` | Le temps, en secondes, laissé aux sessions ouvertes quand le proxy reçoit `SIGTERM` ou `SIGINT` : un entier de 0 à 3600. Toute autre valeur arrête le proxy au démarrage. À `0`, il coupe tout de suite. |
+| SSH, RDP/VNC, Database et Kubernetes Proxy, Agent Control | `PROXY_DRAIN_SECONDS` | `0` | Le temps, en secondes, laissé aux sessions ouvertes quand le proxy reçoit `SIGTERM` ou `SIGINT` : un entier de 0 à 3600. Toute autre valeur arrête le proxy au démarrage. À `0`, il coupe tout de suite. |
 
 Pendant ce délai, le proxy refuse toute nouvelle session, même si son ticket est déjà émis. Une session ouverte continue, et peut ouvrir un autre onglet ou un autre tunnel. Une terminaison reste immédiate. Le proxy part avec la dernière session, ou à la fin du délai : il coupe alors ce qui reste, et l'opérateur lit que le bastion redémarre. L'audit porte `session.terminate` en échec, sans `session.revoked`. **Un second signal met fin à l'attente.**
 
 - **Donnez à l'orchestrateur plus de temps que ce délai**, au moins 30 s de plus, sinon il tue le proxy avant la fin. Docker Compose : `PROXY_STOP_GRACE_PERIOD=330s` avec `PROXY_DRAIN_SECONDS=300`. systemd : `TimeoutStopSec`. Kubernetes : `terminationGracePeriodSeconds`.
+- **Agent Control** ne prend plus de connexion et ferme les liaisons qui attendent : les agents vont sur les autres instances. Les sessions des sites qui passent par lui finissent ; une révocation les coupe toujours.
 - **Une session attribuée à ce proxy ne peut pas s'ouvrir ailleurs** : elle est refusée (`503`) jusqu'à son retour. Une nouvelle demande peut tomber sur une autre instance.
 - **Une connexion SSH sans rien d'ouvert ne retient pas le proxy** : un `ssh -N` dont aucun tunnel ne sert est coupé.
 
@@ -243,6 +245,67 @@ Il ouvre un shell enregistré dans un pod, depuis le terminal web des deux conso
 
 L'autorité du cluster n'est pas ici : elle est dans chaque compte.
 
+## Host Telemetry et le Security Agent (ADR-0251)
+
+Pour savoir qui entre sur un hôte sans passer par OpenBastion. **Éteint par défaut** : sans `HOST_TELEMETRY_URL`, la Gateway répond `501` sur `/hosts` et `/host-events`. Avec [Docker Compose](../../deploy/docker-compose/README.md#monitored-hosts-adr-0251) ou [Kubernetes](kubernetes.md#12-hôtes-surveillés), suivez leur guide : ils posent ce qui suit.
+
+1. Mettez d'abord à jour `authorization`, `audit-service`, `session-broker` et `api-gateway`.
+2. Émettez le certificat `host-telemetry` : `openbastion-pki all` le fait avec les autres.
+3. Donnez au service sa base PostgreSQL, et lancez-le.
+4. Donnez son adresse interne à la Gateway, dans `HOST_TELEMETRY_URL`.
+5. Publiez **seulement** `HOST_AGENT_LISTEN`, en TCP : un répartiteur ne doit pas terminer le TLS.
+6. Suivez [le guide](../administration/host-monitoring.md).
+
+| Variable de Host Telemetry | Défaut | Rôle |
+|---|---|---|
+| `HOST_AGENT_PUBLIC_ENDPOINT` | **obligatoire** | `hôte:port` que les agents appellent. Donné à chaque enrôlement. |
+| `HOST_AGENT_LISTEN` | `:8444` | Où il attend les agents. |
+| `HOST_TELEMETRY_RETENTION_DAYS` | `30` | Jours de conservation, de 1 à 365. Toute autre valeur arrête le service au démarrage. La réduire efface ce qui dépasse, dans l'heure. |
+| `HOST_TELEMETRY_BASTION_ADDRESSES` | vide | **À renseigner.** Les adresses d'où OpenBastion se connecte à vos cibles, telles qu'elles les voient : celles du SSH Proxy, ou de la traduction d'adresses. Adresses ou réseaux, séparés par des virgules. Pour les hôtes d'un site isolé, `site=adresse` : celle de son agent. Exemple : `10.0.0.2,10.1.0.0/24,lyon=10.60.0.5`. Vide, toute session sans certificat éphémère est dite hors du bastion ; le service le rappelle au démarrage. Un réseau plus large que `/8` (`/32` en IPv6) arrête le service : tout y passerait pour OpenBastion. |
+| `SESSION_BROKER_URL` | son socket | Confirme les numéros de session. S'il ne répond pas, ces connexions restent « en attente ». |
+| `DATABASE_URL` | mémoire | Sa base. Sans elle, tout est perdu à l'arrêt : développement seulement. Ce sont des données personnelles : donnez-lui la sienne. |
+| `AUTHORIZATION_URL`, `AUDIT_URL` | leurs sockets | Services appelés. Sans l'Audit Service, rien n'est lu ni administré, mais les agents sont reçus. |
+| `PORT` | aucun | Port interne, 8095 d'habitude, à ne jamais publier. |
+
+`INTERNAL_TLS=disabled` l'empêche de démarrer. Plusieurs instances partagent une base, sans réglage. Comptez 400 à 450 octets par événement dans PostgreSQL, index compris : un hôte de 1 000 connexions par jour prend 13 Mo pour 30 jours. Une instance a reçu 99 000 événements par seconde en paquets pleins et 2 300 envoyés un par un, avec sa base sur la même machine à 4 cœurs : ce n'est pas elle qui limite. La limite est celle de chaque hôte, 10 par seconde après 20 000 d'avance.
+
+**Si vous remplacez l'autorité de l'installation**, donnez la nouvelle à chaque agent avant de retirer l'ancienne, dans `authority` de `/etc/openbastion-security-agent/agent.json`, puis redémarrez-le.
+
+## Agent Control et l'agent (ADR-0250)
+
+Pour joindre des cibles dans des sites isolés. **Éteint par défaut** : sans `AGENT_CONTROL_URL`, la Gateway répond `501` sur `/sites`, et aucun compte ne peut nommer de site. Avec [Docker Compose](../../deploy/docker-compose/README.md#remote-sites-adr-0250) ou [Kubernetes](kubernetes.md#11-sites-isolés), suivez leur guide : ils posent tout ce qui suit.
+
+1. Émettez le certificat `agent-control` : `openbastion-pki all` le fait avec les autres.
+2. Donnez au service sa base PostgreSQL, et lancez-le.
+3. Donnez son adresse interne à la Gateway, au Password Vault et à chaque proxy qui sert des cibles de sites.
+4. Publiez **seulement** `AGENT_LISTEN`, en TCP : un répartiteur ne doit pas terminer le TLS, ni envoyer toujours un même agent à la même instance.
+
+| Variable d'Agent Control | Défaut | Rôle |
+|---|---|---|
+| `AGENT_PUBLIC_ENDPOINT` | **obligatoire** | `hôte:port` que les agents appellent. Donné à chaque enrôlement. |
+| `AGENT_LISTEN` | `:8443` | Où il attend les agents. |
+| `DATABASE_URL` | mémoire | Sa base. Sans elle, tout est perdu à l'arrêt : développement seulement. |
+| `AGENT_CONTROL_INSTANCE` | nom de l'hôte | Nom de cette instance. Deux instances ont deux noms. |
+| `AUTHORIZATION_URL`, `AUDIT_URL` | leurs sockets | Services appelés. Sans l'Audit Service, aucun tunnel ne s'ouvre. |
+| `PORT` | aucun | Port interne, 8094 d'habitude, à ne jamais publier. |
+| `PROXY_DRAIN_SECONDS` | `0` | Comme pour un proxy, [plus haut](#arrêter-un-proxy-sans-couper-les-sessions-ouvertes-adr-0241). |
+
+`INTERNAL_TLS=disabled` l'empêche de démarrer : les agents le reconnaissent à son certificat.
+
+| `AGENT_CONTROL_URL`, adresse interne d'Agent Control, donnée à | Sans elle |
+|---|---|
+| Gateway | `501` sur `/sites`, et aucun compte ne peut nommer de site |
+| SSH Proxy, RDP/VNC Proxy, Database Proxy, Kubernetes Proxy | Ce proxy refuse les sessions des comptes qui ont un site |
+| Password Vault | Ni rotation, ni compte par session, pour un compte qui a un site (`400`) |
+
+Les agents gardent une copie de l'autorité de l'installation. **Si vous la remplacez, donnez la nouvelle à chaque agent avant de retirer l'ancienne**, dans `authority` de son `agent.json`, puis redémarrez-le.
+
+| Variable de l'agent | Rôle |
+|---|---|
+| `TARGET_ALLOWED_CIDRS`, `TARGET_DENIED_CIDRS` | Voir plus haut. Jugées en plus de sa liste `allowed-targets`, qui ne peut que restreindre. |
+
+La garde d'adresse des proxies ne juge pas l'adresse d'une cible de site : c'est l'agent qui le fait.
+
 ## Cibles déclarées dans Kubernetes (ADR-0242)
 
 Éteint par défaut, et pour une installation sur Kubernetes seulement. Le chart pose toutes ces variables à partir de `targetDiscovery` : partez du [guide](kubernetes.md#9-déclarer-les-cibles-depuis-kubernetes).
@@ -323,6 +386,14 @@ L'Authentication Service peut laisser un annuaire vérifier le mot de passe de s
 
 `IDENTITY_PROVIDERS_FILE` déclare plusieurs émetteurs OIDC et plusieurs annuaires à la fois, à la place des variables `OIDC_*` et `LDAP_*` (les deux ensemble : refus de démarrer). Le fichier, vérifié en entier, ne contient aucun secret mais ne doit être modifiable que par son propriétaire. Son format, la reprise des comptes existants et les refus sont décrits dans [`identity-providers.md`](../administration/identity-providers.md#plusieurs-fournisseurs-à-la-fois-adr-0076).
 
+## Fournisseur SAML 2.0 (ADR-0243)
+
+La liste `saml` de `IDENTITY_PROVIDERS_FILE`. Aucune nouvelle variable. Chaque entrée nomme un fichier de certificat (`certificate_file`). Sur Kubernetes, ce fichier et les autres que nomme `IDENTITY_PROVIDERS_FILE` se déclarent dans les valeurs du chart : [`kubernetes.md`](kubernetes.md#10-brancher-vos-fournisseurs-didentité). L'Authentication Service n'appelle jamais le fournisseur ; seul le navigateur doit le joindre. Voir [`identity-providers.md`](../administration/identity-providers.md#un-fournisseur-saml-20-adr-0243).
+
+## SCIM (ADR-0244)
+
+`"scim": {}` dans une entrée `oidc` ou `saml` de `IDENTITY_PROVIDERS_FILE` ouvre `/scim/v2/` à ce fournisseur. Les variables `OIDC_*` ne le permettent pas. La Gateway a un budget à part (`SCIM_REQUEST_BURST`, `SCIM_REQUEST_RATE_PER_MINUTE`, plus haut). Le secret se crée par la CLI, jamais par un fichier. Le fournisseur appelle la Gateway : elle doit lui être joignable en HTTPS, au moins sur `/scim/v2/`. Voir [`identity-providers.md`](../administration/identity-providers.md#recevoir-les-départs-par-scim-adr-0244).
+
 ## Microsoft Entra ID (ADR-0079)
 
 Une entrée `oidc` de `IDENTITY_PROVIDERS_FILE` de profil `entra` (`"profile": "entra"`, `"tenant_id": "<GUID>"`) est liée à un seul tenant : son émetteur doit être exactement `https://login.microsoftonline.com/<tenant_id>/v2.0`, et chaque jeton doit porter ce tenant (`tid`). Aucune nouvelle variable. L'Authentication Service doit joindre `login.microsoftonline.com` en HTTPS (par `HTTPS_PROXY` si la sortie passe par un proxy). Voir [`identity-providers.md`](../administration/identity-providers.md#microsoft-entra-id-adr-0079).
@@ -342,6 +413,8 @@ L'Authentication Service retient l'émetteur de chaque fournisseur OIDC (table `
 ## Intégrité des métadonnées de session (ADR-0116)
 
 `AUDIT_POINT_KEYS_FILE`, `AUDIT_POINT_INTERVAL_SECONDS`, `S3_*` et `TRANSIT_*` (Audit Service, facultatifs, tout ou rien) : points de contrôle signés et archives copiées dans un bucket verrouillé (ADR-0230). Absents : désactivés. Valeurs, droits et vérification : [`../administration/audit-and-compliance.md`](../administration/audit-and-compliance.md).
+
+`AUDIT_FULL_CHECK_SECONDS` (Audit Service, facultatif) : délai entre deux vérifications complètes de la chaîne d'audit, 300 par défaut, de 60 à 3600 (ADR-0248). Hors bornes : refus de démarrer. Voir [`../administration/audit-and-compliance.md`](../administration/audit-and-compliance.md#vérification-complète-de-la-chaîne-en-continu-adr-0248).
 
 `AUDIT_EXPORT_URL`, `AUDIT_EXPORT_NAME`, `AUDIT_EXPORT_START`, `AUDIT_EXPORT_CA_FILE`, `AUDIT_EXPORT_CERT_FILE`, `AUDIT_EXPORT_KEY_FILE` et `AUDIT_EXPORT_TOKEN_FILE` (Audit Service, facultatifs, tout ou rien) : export du journal vers un SIEM (ADR-0227). Absents : désactivé. Ouvrez à l'Audit Service le réseau vers le collecteur. Valeurs et surveillance : [`../administration/audit-and-compliance.md`](../administration/audit-and-compliance.md#export-du-journal-vers-un-siem-adr-0227).
 

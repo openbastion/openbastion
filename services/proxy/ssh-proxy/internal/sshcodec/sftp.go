@@ -38,6 +38,7 @@ type EventRecorder interface {
 // browser file transfer. The proxy emits intent before forwarding OPEN and a
 // result before acknowledging CLOSE (ADR-0202).
 type BrowserSFTPTransferEvent struct {
+	RequestID   string // names the event for the Audit Service, the same at every attempt (ADR-0247)
 	SessionID   string
 	OperationID string
 	Phase       string // intent or result
@@ -54,6 +55,12 @@ type BrowserSFTPTransferEvent struct {
 // browser SFTP attaches a fail-closed implementation backed by Audit Service.
 type BrowserSFTPTransferAuditor interface {
 	RecordBrowserSFTPTransfer(ctx context.Context, event BrowserSFTPTransferEvent) error
+}
+
+// BrowserSFTPInterruptedRecorder keeps the end of an interrupted transfer, to write it once the connection
+// to the target is closed (ADR-0247).
+type BrowserSFTPInterruptedRecorder interface {
+	OweBrowserSFTPTransfer(event BrowserSFTPTransferEvent)
 }
 
 func (e BrowserSFTPTransferEvent) String() string {
@@ -313,8 +320,8 @@ func (w *sftpWatch) browserTransferEvent(f *sftpFile, status string) string {
 }
 
 // finishIncomplete closes the audit record for every file interrupted before
-// SFTP CLOSE. It uses a short detached context so session revocation does not
-// silently erase the transfer outcome.
+// SFTP CLOSE. The recorder of a real session keeps them for later; any other is written to
+// now, on a short detached context.
 func (w *sftpWatch) finishIncomplete(ctx context.Context) error {
 	if !w.browser || w.events == nil {
 		return nil
@@ -343,6 +350,10 @@ func (w *sftpWatch) finishIncomplete(ctx context.Context) error {
 		status := "incomplete"
 		if f.failed {
 			status = "failed"
+		}
+		if later, ok := w.events.(BrowserSFTPInterruptedRecorder); ok {
+			later.OweBrowserSFTPTransfer(w.browserTransferRecord(f, "result", status))
+			continue
 		}
 		if err := w.recordBrowserTransfer(recordCtx, f, "result", status); err != nil {
 			return fmt.Errorf("sftp: incomplete transfer result was not recorded: %w", err)
@@ -834,7 +845,7 @@ func (w *sftpWatch) request(ctx context.Context, p []byte) error {
 		delete(w.files, handle)
 		w.mu.Unlock()
 		if f.writes || f.up.used {
-			if err := w.events.RecordEvent(ctx, fmt.Sprintf("sftp upload %s (%s)", q(f.path), f.up.summary())); err != nil {
+			if err := recordFileEnd(ctx, w.events, fmt.Sprintf("sftp upload %s (%s)", q(f.path), f.up.summary())); err != nil {
 				return err
 			}
 		}
@@ -936,10 +947,13 @@ func (w *sftpWatch) request(ctx context.Context, p []byte) error {
 		return nil
 	}
 	var recordErr error
-	if w.browser && typ == fxpOpen {
+	switch {
+	case w.browser && typ == fxpOpen:
 		recordErr = w.recordBrowserTransfer(ctx, browserTransferFile, "intent", "")
-	} else {
-		recordErr = w.events.RecordEvent(ctx, event)
+	case typ == fxpClose:
+		recordErr = recordFileEnd(ctx, w.events, event)
+	default:
+		recordErr = recordBefore(ctx, w.events, event)
 	}
 	if recordErr != nil {
 		if w.browser && typ == fxpOpen {
@@ -1022,6 +1036,12 @@ func (w *sftpWatch) targetToClient(ctx context.Context, from io.Reader, to io.Wr
 					pendingFile.failed = true
 				}
 			}
+			// Whatever becomes of it, this is their end: finishIncomplete has nothing to add.
+			for _, ended := range []*sftpFile{f, file} {
+				if ended != nil {
+					ended.completed = true
+				}
+			}
 			w.mu.Unlock()
 			if f != nil {
 				if err := w.recordBrowserTransfer(ctx, f, "result", "failed"); err != nil {
@@ -1037,7 +1057,6 @@ func (w *sftpWatch) targetToClient(ctx context.Context, from io.Reader, to io.Wr
 					return err
 				}
 				w.mu.Lock()
-				file.completed = true
 				delete(w.files, handle)
 				delete(w.closing, id)
 				w.mu.Unlock()
@@ -1050,15 +1069,8 @@ func (w *sftpWatch) targetToClient(ctx context.Context, from io.Reader, to io.Wr
 				w.mu.Unlock()
 			}
 		}
-		if w.browser && p[4] == fxpData {
-			if _, err := to.Write(p); err != nil {
-				return err
-			}
-			if err := w.answer(p); err != nil {
-				return err
-			}
-			continue
-		}
+		// Known here before the client has it: it may ask for the next block at once. A block that then does
+		// not arrive is counted all the same, in the end of an interrupted transfer.
 		if err := w.answer(p); err != nil {
 			return err
 		}

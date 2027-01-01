@@ -96,21 +96,59 @@ func (s *PostgresStore) AppendRecordingCheckpoint(ctx context.Context, e *domain
 }
 
 func (s *PostgresStore) Append(ctx context.Context, e *domain.Event) error {
+	_, _, err := s.append(ctx, e, "", nil)
+	return err
+}
+
+// AppendOnce is application.EventRequestStore.AppendOnce.
+func (s *PostgresStore) AppendOnce(ctx context.Context, e *domain.Event, requestID string, detection *domain.Detection) (bool, string, error) {
+	return s.append(ctx, e, requestID, detection)
+}
+
+// append writes the event, its place in the detection outbox if any, and its request if any, in one
+// transaction that holds the chain. The chain's lock comes first: two attempts at one request, from
+// any process, are told apart by the row and never by its unique key.
+func (s *PostgresStore) append(ctx context.Context, e *domain.Event, requestID string, detection *domain.Detection) (written bool, earlierID string, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return false, "", err
 	}
 	defer tx.Rollback()
 	if err := lockAuditChain(ctx, tx); err != nil {
-		return err
+		return false, "", err
+	}
+	if requestID != "" {
+		err := tx.QueryRowContext(ctx, `SELECT audit_event_id FROM audit_event_requests WHERE emitter = $1 AND request_id = $2`, e.Emitter, requestID).Scan(&earlierID)
+		if !errors.Is(err, sql.ErrNoRows) {
+			return false, earlierID, err
+		}
 	}
 	if err := checkAuditChainHead(ctx, tx, e); err != nil {
-		return err
+		return false, "", err
+	}
+	if detection != nil {
+		var pending int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM session_alert_detection_outbox`).Scan(&pending); err != nil {
+			return false, "", err
+		}
+		if pending >= detection.MaxPending {
+			return false, "", domain.ErrSessionAlertOutboxFull
+		}
 	}
 	if err := appendEvent(ctx, tx, e); err != nil {
-		return err
+		return false, "", err
 	}
-	return tx.Commit()
+	if detection != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO session_alert_detection_outbox (source_event_id, catalog_version) VALUES ($1, $2)`, e.ID, detection.CatalogVersion); err != nil {
+			return false, "", err
+		}
+	}
+	if requestID != "" {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO audit_event_requests (emitter, request_id, audit_event_id) VALUES ($1, $2, $3)`, e.Emitter, requestID, e.ID); err != nil {
+			return false, "", err
+		}
+	}
+	return true, "", tx.Commit()
 }
 
 // lockAuditChain makes this transaction the only one, of any process, that may extend the chain
@@ -143,31 +181,8 @@ func checkAuditChainHead(ctx context.Context, q interface {
 // AppendWithDetection atomically stores the signed source event and its outbox reference.
 // The namespaced advisory lock serializes detection-source appends and capacity checks with worker completions.
 func (s *PostgresStore) AppendWithDetection(ctx context.Context, e *domain.Event, catalogVersion string, maxPending int) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err := lockAuditChain(ctx, tx); err != nil {
-		return err
-	}
-	if err := checkAuditChainHead(ctx, tx, e); err != nil {
-		return err
-	}
-	var pending int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM session_alert_detection_outbox`).Scan(&pending); err != nil {
-		return err
-	}
-	if pending >= maxPending {
-		return domain.ErrSessionAlertOutboxFull
-	}
-	if err := appendEvent(ctx, tx, e); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO session_alert_detection_outbox (source_event_id, catalog_version) VALUES ($1, $2)`, e.ID, catalogVersion); err != nil {
-		return err
-	}
-	return tx.Commit()
+	_, _, err := s.append(ctx, e, "", &domain.Detection{CatalogVersion: catalogVersion, MaxPending: maxPending})
+	return err
 }
 
 type execer interface {
@@ -222,6 +237,82 @@ func hashOf(ctx context.Context, q interface {
 		return nil, nil
 	}
 	return hash, err
+}
+
+func unavailable(err error) error {
+	return fmt.Errorf("%w: %w", domain.ErrAuditStoreUnavailable, err)
+}
+
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// chainReader is domain.ChainReader, on the database or within one transaction.
+type chainReader struct{ q querier }
+
+func (r chainReader) HashOf(ctx context.Context, id string) ([]byte, error) {
+	hash, err := hashOf(ctx, r.q, id)
+	if err != nil {
+		return nil, unavailable(err)
+	}
+	return hash, nil
+}
+
+func (r chainReader) EventsFrom(ctx context.Context, id string, visit func(*domain.Event) error) error {
+	return r.events(ctx, id, nil, visit)
+}
+
+func (r chainReader) EventsFromAtMost(ctx context.Context, id string, limit int, visit func(*domain.Event) error) error {
+	return r.events(ctx, id, limit, visit)
+}
+
+// events reads without a bound when limit is nil: LIMIT NULL is none.
+func (r chainReader) events(ctx context.Context, id string, limit any, visit func(*domain.Event) error) error {
+	from, args := "", []any{limit}
+	if id != "" {
+		from, args = `WHERE seq >= (SELECT seq FROM audit_events WHERE id = $2)`, []any{limit, id}
+	}
+	rows, err := r.q.QueryContext(ctx, `
+		SELECT id, ts, actor_id, action, resource_type, resource_id, details, success, prev_hash, hash, hash_version, emitter, chain_key_id
+		FROM audit_events `+from+` ORDER BY seq ASC LIMIT $1`, args...)
+	if err != nil {
+		return unavailable(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		e, err := scanEvent(rows)
+		if err != nil {
+			return fmt.Errorf("an event of the chain cannot be decoded: %w", err)
+		}
+		if err := visit(e); err != nil {
+			return err
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return unavailable(err)
+	}
+	return nil
+}
+
+// EventsFrom is domain.ChainReader.EventsFrom.
+func (s *PostgresStore) EventsFrom(ctx context.Context, id string, visit func(*domain.Event) error) error {
+	return chainReader{s.db}.EventsFrom(ctx, id, visit)
+}
+
+// EventsFromAtMost is domain.ChainReader.EventsFromAtMost.
+func (s *PostgresStore) EventsFromAtMost(ctx context.Context, id string, limit int, visit func(*domain.Event) error) error {
+	return chainReader{s.db}.EventsFromAtMost(ctx, id, limit, visit)
+}
+
+// Snapshot is application.Store.Snapshot: one read-only transaction, which blocks no writer.
+func (s *PostgresStore) Snapshot(ctx context.Context, read func(domain.ChainReader) error) error {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return unavailable(err)
+	}
+	defer tx.Rollback()
+	return read(chainReader{tx})
 }
 
 // EventReader reads the hashes of the chain in one read-only transaction, for the offline verifier

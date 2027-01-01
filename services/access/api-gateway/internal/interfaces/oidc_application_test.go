@@ -77,6 +77,21 @@ func TestOIDC_TheApplicationIsPassedOn_AndAnUnknownOneIsRefused(t *testing.T) {
 	if reached {
 		t.Fatal("an unknown application reached the Authentication Service")
 	}
+	// ADR-0243 rule 6: the tab's digest, then its secret, reach the service that compares them.
+	for _, c := range []struct{ path, body, field string }{
+		{"/auth/oidc/start", `{"provider":"corp","browserChallenge":"digest"}`, "browserChallenge"},
+		{"/auth/oidc/callback", `{"code":"c","state":"s","browserSecret":"digest"}`, "browserSecret"},
+	} {
+		if code := post(c.path, c.body); code != http.StatusOK {
+			t.Fatalf("%s: %d", c.path, code)
+		}
+		mu.Lock()
+		last := got[len(got)-1]
+		mu.Unlock()
+		if last[c.field] != "digest" {
+			t.Fatalf("%s: the service received %v, without %s", c.path, last, c.field)
+		}
+	}
 	if post("/auth/oidc/start", `{"provider":"corp","redirect_uri":"https://evil.example/cb"}`) != http.StatusOK {
 		t.Fatal("start with an extra field")
 	}

@@ -301,6 +301,9 @@ func TestVerifyChain_TheStartCutWithoutACheckpointIsFound(t *testing.T) {
 		if err := svc.VerifyChain(ctx); err == nil || !strings.Contains(err.Error(), "start of the chain was cut") {
 			t.Fatalf("got %v, want the cut start found", err)
 		}
+		if err := svc.checkWholeChain(ctx); err == nil || !strings.Contains(err.Error(), "start of the chain was cut") {
+			t.Fatalf("got %v, want the cut start found", err)
+		}
 	})
 	t.Run("past the last checkpoint", func(t *testing.T) {
 		svc, store, _, _, _ := archivingService(t)
@@ -309,6 +312,9 @@ func TestVerifyChain_TheStartCutWithoutACheckpointIsFound(t *testing.T) {
 		}
 		_ = store.InMemoryStore.DeleteThrough(ctx, firstID(t, store), 1)
 		if err := svc.VerifyChain(ctx); err == nil || !strings.Contains(err.Error(), "start of the chain was cut") {
+			t.Fatalf("got %v, want the cut start found", err)
+		}
+		if err := svc.checkWholeChain(ctx); err == nil || !strings.Contains(err.Error(), "start of the chain was cut") {
 			t.Fatalf("got %v, want the cut start found", err)
 		}
 	})
@@ -473,7 +479,7 @@ func TestReconcileSecretInjections_IncludesCryptographicallyVerifiedArchivedHist
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Coverage != "verified_archives_and_retained_chain" || got.ArchivedHistoryExcluded || got.ArchivedEvents != 3 || got.ScannedEvents != 4 {
+	if got.Coverage != "verified_archives_and_retained_chain" || got.ArchivedHistoryExcluded || got.ArchivedEvents != 3 || got.ScannedEvents != 3 { // what was read for this answer (ADR-0249)
 		t.Fatalf("archive coverage was not complete: %+v", got)
 	}
 	if len(got.Outcomes) != 1 || got.Outcomes[0].InjectionID != "0123456789abcdef0123456789abcdef" || got.Outcomes[0].Status != "completed" {
@@ -545,5 +551,40 @@ func TestReconcileSecretInjections_LeavesAuditAndArchivesUnchanged(t *testing.T)
 		if beforeEvents[i].ID != afterEvents[i].ID || !bytes.Equal(beforeEvents[i].Hash, afterEvents[i].Hash) {
 			t.Fatalf("audit event %d changed during read-only reconciliation", i)
 		}
+	}
+}
+
+// swappingStore hands out an altered event to the reads that follow the verification of the chain.
+type swappingStore struct {
+	*flakyStore
+	verified bool
+}
+
+func (s *swappingStore) Snapshot(ctx context.Context, read func(domain.ChainReader) error) error {
+	err := s.flakyStore.Snapshot(ctx, read)
+	s.verified = err == nil
+	return err
+}
+
+func (s *swappingStore) EventsFrom(ctx context.Context, id string, visit func(*domain.Event) error) error {
+	return s.flakyStore.EventsFrom(ctx, id, func(e *domain.Event) error {
+		if s.verified && e.Timestamp.Day() == 2 {
+			altered := *e
+			altered.ActorID = "mallory"
+			e = &altered
+		}
+		return visit(e)
+	})
+}
+
+// ADR-0249 §11: what is archived is verified as it is read, not only a moment before.
+func TestArchive_AnEventAlteredAfterTheVerificationIsNotArchived(t *testing.T) {
+	svc, store, sink, arch, _ := archivingService(t)
+	svc.store = &swappingStore{flakyStore: store}
+	if _, err := svc.ArchiveDue(context.Background()); !errors.Is(err, domain.ErrArchiveRefused) || !strings.Contains(err.Error(), "tampered") {
+		t.Fatalf("got %v, want ErrArchiveRefused", err)
+	}
+	if len(sink.checkpoints) != 0 || len(arch.files) != 0 {
+		t.Fatalf("%d checkpoints, %d archives", len(sink.checkpoints), len(arch.files))
 	}
 }

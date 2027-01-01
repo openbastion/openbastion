@@ -54,7 +54,7 @@ func TestInjectVaultSecret_FetchesOnlyForRegisteredLiveSession(t *testing.T) {
 	vault := &injectionVault{material: material}
 	registry := infrastructure.NewSecretInputRegistry()
 	typer, recorder, auditor := &injectionTyper{}, &injectionRecorder{}, &injectionAuditor{}
-	cleanup := registry.Register(context.Background(), "s1", "ssh", "10.0.0.5:22", "root", typer, recorder)
+	cleanup := registry.Register(context.Background(), "s1", "ssh", "10.0.0.5:22", "root", "", typer, recorder)
 	defer cleanup()
 	srv := interfaces.NewHTTPServer(infrastructure.NewPendingSessions(), "")
 	srv.SecretInputs = registry
@@ -99,7 +99,7 @@ func (certificateOnlyVault) FetchCredential(context.Context, string, string) (pr
 // ADR-0226: an account that opens with a certificate has nothing to type, and the Broker is told so.
 func TestInjectVaultSecret_AnAccountWithoutAStoredSecretIsNamed(t *testing.T) {
 	registry, typer := infrastructure.NewSecretInputRegistry(), &injectionTyper{}
-	defer registry.Register(context.Background(), "s1", "ssh", "10.0.0.5:22", "root", typer, &injectionRecorder{})()
+	defer registry.Register(context.Background(), "s1", "ssh", "10.0.0.5:22", "root", "", typer, &injectionRecorder{})()
 	srv := interfaces.NewHTTPServer(infrastructure.NewPendingSessions(), "")
 	srv.SecretInputs, srv.SecretAuditor = registry, &injectionAuditor{}
 	srv.Fetcher = proxycore.NewCredentialFetcher(certificateOnlyVault{}, "ssh-proxy")

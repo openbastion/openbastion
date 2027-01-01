@@ -1,0 +1,60 @@
+# Hosts that a Security Agent watches (ADR-0251): Host Telemetry, where the agents installed there come. Added to
+# docker-compose.yml, with the files and the profiles in use; see README.md, "Monitored hosts". A test
+# (compose_sockets_test.go) holds the sockets mounted here to those its callers.go admits.
+services:
+  host-telemetry:
+    image: openbastion:dev
+    entrypoint: ["/usr/local/bin/host-telemetry"]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [internal]
+    environment:
+      INSTALLATION_NAME: ${INSTALLATION_NAME:-}
+      INTERNAL_TLS: required
+      TLS_TRUST_DOMAIN: ${OB_TRUST_DOMAIN:-openbastion.local}
+      TLS_CERT_FILE: /pki/cert.pem
+      TLS_KEY_FILE: /pki/key.pem
+      TLS_CA_FILE: /pki/ca.pem
+      AUTHORIZATION_URL: unix:///run/openbastion/authorization/internal.sock
+      SESSION_BROKER_URL: unix:///run/openbastion/session-broker/internal.sock
+      AUDIT_URL: unix:///run/openbastion/audit-service/internal.sock
+      DATABASE_URL: postgres://host_telemetry:${PG_PASSWORD_HOST_TELEMETRY:?run init-monitored-hosts.sh first}@postgres:5432/host_telemetry?sslmode=verify-full&sslrootcert=/pki/ca.pem
+      DB_POOL_MAX_OPEN_CONNS: ${HOST_TELEMETRY_DB_POOL_MAX_OPEN_CONNS-5}
+      DB_POOL_MAX_IDLE_CONNS: ${HOST_TELEMETRY_DB_POOL_MAX_IDLE_CONNS-5}
+      HOST_AGENT_LISTEN: ":8444"
+      HOST_AGENT_PUBLIC_ENDPOINT: ${HOST_AGENT_PUBLIC_ENDPOINT:?host:port, as the watched hosts reach this machine}
+      HOST_TELEMETRY_BASTION_ADDRESSES: ${HOST_TELEMETRY_BASTION_ADDRESSES:-}
+      HOST_TELEMETRY_RETENTION_DAYS: ${HOST_TELEMETRY_RETENTION_DAYS:-30}
+    depends_on:
+      pki: {condition: service_completed_successfully}
+      postgres: {condition: service_healthy}
+      authorization: {condition: service_healthy}
+      audit-service: {condition: service_healthy}
+      session-broker: {condition: service_healthy}
+    ports:
+      - "${OB_HOSTS_BIND:-127.0.0.1}:${OB_HOSTS_PORT:-8444}:8444"
+    volumes:
+      - {type: volume, source: pki, target: /pki, read_only: true, volume: {subpath: host-telemetry}}
+      - {type: volume, source: sockets, target: /run/openbastion/host-telemetry, volume: {subpath: host-telemetry}}
+      - {type: volume, source: sockets, target: /run/openbastion/authorization, read_only: true, volume: {subpath: authorization}}
+      - {type: volume, source: sockets, target: /run/openbastion/audit-service, read_only: true, volume: {subpath: audit-service}}
+      - {type: volume, source: sockets, target: /run/openbastion/session-broker, read_only: true, volume: {subpath: session-broker}}
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/host-telemetry", "probe", "--path", "/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 10s
+
+  # postgres-start.sh makes its role and its database, on an installation that exists as on a new one.
+  postgres:
+    environment:
+      PG_PASSWORD_HOST_TELEMETRY: ${PG_PASSWORD_HOST_TELEMETRY:?run init-monitored-hosts.sh first}
+
+  api-gateway:
+    environment:
+      HOST_TELEMETRY_URL: unix:///run/openbastion/host-telemetry/internal.sock
+    volumes:
+      - {type: volume, source: sockets, target: /run/openbastion/host-telemetry, read_only: true, volume: {subpath: host-telemetry}}

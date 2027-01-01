@@ -36,6 +36,7 @@ Réponse HTTP 200 :
 - Même `operation_id`, digest différent : HTTP 409, sans mutation.
 - Validation invalide : HTTP 400, sans mutation.
 - Audit Service ou stockage indisponible : HTTP 503, sans acquittement.
+- La chaîne d'audit ne se vérifie plus, ou n'a pas pu être vérifiée depuis trop longtemps (ADR-0248) : HTTP 503, sans acquittement. L'enregistrement s'arrête et une alerte part.
 - Identité mTLS absente ou incorrecte : refus par la couche transport ; aucun émetteur fourni dans le JSON n'est accepté.
 
 Le digest SHA-256 couvre la version, le type d'enregistrement, l'identifiant d'opération, la session, la séquence terminale et la tête, chacun encadré par sa longueur. L'association `operation_id → payload_digest, audit_event_id` est persistée atomiquement avec l'événement signé. Lors d'un retry, l'association n'est pas considérée comme une racine de confiance : l'Audit Service retrouve et vérifie l'événement signé correspondant avant de retourner son identifiant.
@@ -58,13 +59,15 @@ Le dispatcher relit les lignes `pending`, les envoie avec le même identifiant e
 
 `Record` ne renvoie le succès au proxy qu'après confirmation de toutes les preuves du lot. Une erreur ou une expiration laisse l'outbox en attente et ne produit aucun acquittement final.
 
+Un lot qui porte un `request_id` s'écrit une seule fois par session (ADR-0245) : la ligne garde l'identifiant et une empreinte du lot (`request_id`, `request_digest`), sous un index unique `(session_id, request_id)`. Un renvoi retrouve cette ligne et redemande la confirmation de la même opération. L'empreinte est un HMAC sous une clé dérivée de celle de la session : lue seule, elle ne dit rien de la commande. Les deux colonnes restent vides pour les lignes antérieures et les lots sans identifiant.
+
 ## Vérification avant replay
 
-`POST /audit/v1/recording-checkpoints/verify` est réservé aux certificats mTLS du Command Recorder et du Video Recorder. Il reçoit `recording_kind`, `session_id`, `last_sequence` et `head_mac`. L'Audit Service vérifie d'abord sa propre chaîne et ses archives, puis compare la tête locale à la tête externe de séquence maximale pour cette session et ce type d'enregistrement.
+`POST /audit/v1/recording-checkpoints/verify` est réservé aux certificats mTLS du Command Recorder et du Video Recorder. Il reçoit `recording_kind`, `session_id`, `last_sequence` et `head_mac`. L'Audit Service vérifie d'abord ce qui suit le dernier événement vérifié de sa chaîne (ADR-0248 ; la chaîne entière et les archives le sont au démarrage, puis toutes les 5 minutes), puis compare la tête locale à la tête externe de séquence maximale, gardée en mémoire, pour cette session et ce type d'enregistrement.
 
 - HTTP 200 : tête exacte confirmée.
 - HTTP 409 : checkpoint absent ou écart de séquence/tête ; replay refusé.
-- HTTP 503 : chaîne d'audit ou archive impossible à vérifier ; replay refusé.
+- HTTP 503 : chaîne d'audit ou archive impossible à vérifier, ou pas encore lue en entier depuis le démarrage ; replay refusé.
 
 Le Command Recorder vérifie l'intégralité de la chaîne locale avant pagination, puis ce checkpoint externe avant de servir la page. Le Video Recorder vérifie le manifeste complet et son checkpoint avant de servir les segments. L'événement doit provenir du certificat du Recorder correspondant au `recording_kind` ; un événement générique `recording.checkpoint` émis par un autre service n'est jamais considéré comme une preuve.
 

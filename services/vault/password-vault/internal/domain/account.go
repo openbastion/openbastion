@@ -34,10 +34,13 @@ const (
 // since been updated to formally carry it too — see NOTES_SANDBOX.md for
 // the full history.
 type PrivilegedAccount struct {
-	ID             string
-	Name           string
-	Username       string
-	TargetHost     string
+	ID         string
+	Name       string
+	Username   string
+	TargetHost string
+	// Site whose agents reach TargetHost (ADR-0250), given at creation and never changed; empty:
+	// OpenBastion reaches it itself.
+	Site           string
 	Protocol       string
 	RotationPolicy RotationPolicy
 	LastRotatedAt  *time.Time

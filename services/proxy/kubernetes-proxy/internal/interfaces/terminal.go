@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/openbastion/openbastion/pkg/agentlink"
 	"github.com/openbastion/openbastion/pkg/cmdguard"
 	"github.com/openbastion/openbastion/pkg/cmdpolicy"
 	"github.com/openbastion/openbastion/pkg/kubetarget"
@@ -37,7 +38,9 @@ type Auditor interface {
 type Shells struct {
 	Listener *proxycore.Listener
 	Dial     cluster.DialFunc
-	Audit    Auditor
+	// Sites opens the connections to the clusters of remote sites (ADR-0250). Nil: none is opened.
+	Sites agentlink.SiteDialer
+	Audit Auditor
 	// Commands and Reviews are the audit of a command policy and the Session Broker: a session under a
 	// policy that needs one that is missing is not established (ADR-0228).
 	Commands cmdguard.Auditor
@@ -66,6 +69,10 @@ const (
 	StopWait = 2 * time.Second
 	// DefaultOpenTimeout is shorter than what the Gateway waits for the ready message.
 	DefaultOpenTimeout = (terminalstream.KubernetesReadyTimeoutSeconds - 5) * time.Second
+
+	// siteOpenTimeout leaves Agent Control the time to say that a site is unreachable, before the Gateway
+	// gives up.
+	siteOpenTimeout = agentlink.OpenTimeout + 3*time.Second
 
 	codeTooMany          = "too_many_connections"
 	codeStopping         = "proxy_stopping"
@@ -157,7 +164,7 @@ func (s *Shells) serve(ctx, connCtx context.Context, conn *websocket.Conn, pendi
 	if err != nil {
 		return err
 	}
-	meta := proxycore.SessionMetadata{SessionID: pending.SessionID, ActorID: pending.ActorID, ScopeToken: string(pending.ScopeToken), ExpiresAt: pending.ExpiresAt, Admission: admission}
+	meta := proxycore.SessionMetadata{SessionID: pending.SessionID, ActorID: pending.ActorID, AccountID: pending.AccountID, Site: pending.Site, ScopeToken: string(pending.ScopeToken), ExpiresAt: pending.ExpiresAt, Admission: admission}
 	return s.Listener.ServeRecorded(ctx, meta, func(ctx context.Context, cred *proxycore.Credential) error {
 		return s.relay(ctx, connCtx, conn, pending, cred, tap)
 	})
@@ -282,6 +289,9 @@ func (s *Shells) openShell(ctx context.Context, sessionID string, cred *proxycor
 	if timeout <= 0 {
 		timeout = DefaultOpenTimeout
 	}
+	if cred.Site != "" {
+		timeout = max(timeout, siteOpenTimeout)
+	}
 	session := ctx
 	ctx, cancel := context.WithTimeout(session, timeout)
 	defer cancel()
@@ -290,7 +300,8 @@ func (s *Shells) openShell(ctx context.Context, sessionID string, cred *proxycor
 	if cred.Type != CredentialType || json.Unmarshal(cred.TargetSpec, &target) != nil {
 		return nil, configuration("the Vault gave no Kubernetes target")
 	}
-	client, err := cluster.New(s.Dial, cred.TargetHost, target, cred.Material(), sessionID)
+	dial := agentlink.Through(s.Dial, s.Sites, agentlink.TunnelRequest{Site: cred.Site, SessionID: cred.SessionID, ActorID: cred.ActorID, AccountID: cred.AccountID})
+	client, err := cluster.New(dial, cred.TargetHost, target, cred.Material(), sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -379,7 +390,7 @@ func (s *Shells) carry(ctx, connCtx context.Context, conn *websocket.Conn, strea
 	o.output.open(screen, tap.Output())
 
 	typed, resized := make(chan error, 1), make(chan error, 1)
-	go func() { typed <- typeInto(ctx, input, operator) }()
+	go func() { typed <- input.Relay(ctx, operator, screen, nil) }()
 	go func() { resized <- resizeWith(ctx, input, stream, o.shell) }() // it may wait for a line
 	for {
 		select {
@@ -440,26 +451,6 @@ func resizeWith(ctx context.Context, input *cmdguard.Input, stream *terminalstre
 			if err := input.Resize(func() error { return shell.Resize(size) }); err != nil {
 				return err
 			}
-		}
-	}
-}
-
-// typeInto sends what the operator types: a line is recorded, and judged if the account has a command
-// policy, before its Enter leaves.
-func typeInto(ctx context.Context, input io.Writer, operator io.Reader) error {
-	buffer := make([]byte, 32<<10)
-	for {
-		n, err := operator.Read(buffer)
-		if n > 0 {
-			if ctx.Err() != nil {
-				return context.Cause(ctx)
-			}
-			if _, err := input.Write(buffer[:n]); err != nil {
-				return err
-			}
-		}
-		if err != nil {
-			return err
 		}
 	}
 }

@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/agentlink"
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/pkg/rdp"
 )
@@ -93,6 +94,45 @@ func TestRDPCodec_AKerberosAccountNeverSendsNTLM(t *testing.T) {
 				t.Fatalf("an NTLM account's failure: %v", err)
 			}
 		})
+	}
+}
+
+// siteOf reaches the addresses of a site as its agent does, and remembers which were asked.
+type siteOf struct{ asked []agentlink.TunnelRequest }
+
+func (s *siteOf) Dial(ctx context.Context, in agentlink.TunnelRequest) (net.Conn, error) {
+	s.asked = append(s.asked, in)
+	return plainDial(ctx, "tcp", in.Address)
+}
+
+// ADR-0250: the KDCs of a target of a site are in that site. Neither they nor the target is asked directly.
+func TestRDPCodec_TheKDCsOfASiteAreReachedThroughIt(t *testing.T) {
+	closedKDC, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	kdc := closedKDC.Addr().String()
+	_ = closedKDC.Close()
+	address, pin, roots, received := fakeHybridTarget(t)
+	cred := rdpTestCredentialWith(t, proxycore.Fetched{TargetHost: address, TLSCertificateSHA256: pin, TargetDomain: "rdp.test",
+		KerberosRealm: "CORP.EXAMPLE.COM", KerberosKDCs: []string{kdc}, Site: "paris"})
+	cred.SessionID, cred.AccountID = "s-1", "acc"
+	site := &siteOf{}
+	direct := func(_ context.Context, _, address string) (net.Conn, error) {
+		t.Errorf("%s was connected to directly", address)
+		return nil, errors.New("no")
+	}
+	if _, err := (&RDPCodec{Dial: direct, Sites: site, TLSRoots: roots, DialTimeout: 2 * time.Second}).Open(context.Background(), cred); !errors.Is(err, rdp.ErrRDPKerberos) {
+		t.Fatalf("%v", err)
+	}
+	<-received
+	if len(site.asked) < 2 || site.asked[0].Address != address || site.asked[1].Address != kdc {
+		t.Fatalf("asked %+v", site.asked)
+	}
+	for _, in := range site.asked {
+		if in.Site != "paris" || in.SessionID != "s-1" || in.AccountID != "acc" {
+			t.Errorf("asked %+v", in)
+		}
 	}
 }
 

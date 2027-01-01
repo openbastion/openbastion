@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"math"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -21,6 +23,7 @@ type InMemoryStore struct {
 	sessionAlerts        map[string]domain.SessionAlert
 	recordingCheckpoints map[string]recordingCheckpointReceipt
 	exports              []domain.ExportCursor // ADR-0227
+	requests             map[[2]string]string  // emitter and request id → event id (ADR-0247)
 }
 
 func NewInMemoryStore() *InMemoryStore { return &InMemoryStore{} }
@@ -101,6 +104,35 @@ func (s *InMemoryStore) HashOf(ctx context.Context, id string) ([]byte, error) {
 		}
 	}
 	return nil, nil
+}
+
+// EventsFrom is domain.ChainReader.EventsFrom.
+func (s *InMemoryStore) EventsFrom(ctx context.Context, id string, visit func(*domain.Event) error) error {
+	return s.EventsFromAtMost(ctx, id, math.MaxInt, visit)
+}
+
+// EventsFromAtMost is domain.ChainReader.EventsFromAtMost.
+func (s *InMemoryStore) EventsFromAtMost(ctx context.Context, id string, limit int, visit func(*domain.Event) error) error {
+	events, _ := s.All(ctx)
+	at := 0
+	if id != "" {
+		at = slices.IndexFunc(events, func(e *domain.Event) bool { return e.ID == id })
+	}
+	if at < 0 {
+		return nil
+	}
+	for _, e := range events[at:][:min(limit, len(events)-at)] {
+		if err := visit(e); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Snapshot is application.Store.Snapshot.
+func (s *InMemoryStore) Snapshot(ctx context.Context, read func(domain.ChainReader) error) error {
+	events, _ := s.All(ctx)
+	return read(NewInMemoryStoreHolding(events))
 }
 
 // DeleteThrough removes the events from the first through lastID, if they are exactly expected.
@@ -251,6 +283,34 @@ func (s *InMemoryStore) SessionAlerts() []domain.SessionAlert {
 		out = append(out, alert)
 	}
 	return out
+}
+
+// AppendOnce is application.EventRequestStore.AppendOnce, under the store's lock.
+func (s *InMemoryStore) AppendOnce(ctx context.Context, e *domain.Event, requestID string, detection *domain.Detection) (bool, string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := [2]string{e.Emitter, requestID}
+	if id, known := s.requests[key]; known {
+		return false, id, nil
+	}
+	if detection != nil && len(s.detectionOutbox) >= detection.MaxPending {
+		return false, "", domain.ErrSessionAlertOutboxFull
+	}
+	if err := s.checkHead(e); err != nil {
+		return false, "", err
+	}
+	s.events = append(s.events, e)
+	if detection != nil {
+		if s.detectionOutbox == nil {
+			s.detectionOutbox = make(map[string]domain.AlertDetectionItem)
+		}
+		s.detectionOutbox[e.ID] = domain.AlertDetectionItem{SourceEventID: e.ID, CatalogVersion: detection.CatalogVersion}
+	}
+	if s.requests == nil {
+		s.requests = make(map[[2]string]string)
+	}
+	s.requests[key] = e.ID
+	return true, "", nil
 }
 
 type recordingCheckpointReceipt struct {

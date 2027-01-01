@@ -106,7 +106,7 @@ func (c *VaultCredentialHTTPClient) FetchCredential(ctx context.Context, scopeTo
 		securemem.Zero(private)
 		private = nil
 	}
-	return proxycore.Fetched{PrivateKey: private, Type: out.CredentialType, Material: out.CredentialMaterial, TargetHost: out.TargetHost, HostKey: out.HostKey, TargetUser: out.TargetUser, TLSCertificateSHA256: out.TLSCertificateSHA256, TargetDomain: out.TargetDomain}, nil
+	return proxycore.Fetched{PrivateKey: private, Type: out.CredentialType, Material: out.CredentialMaterial, TargetHost: out.TargetHost, Site: out.Site, HostKey: out.HostKey, TargetUser: out.TargetUser, TLSCertificateSHA256: out.TLSCertificateSHA256, TargetDomain: out.TargetDomain}, nil
 }
 
 // The bodies of the Vault's fetch-credential, with the field names of VaultCredentialIssuance's
@@ -121,6 +121,7 @@ type fetchCredentialResponseBody struct {
 	CredentialType       string `json:"credential_type"`
 	CredentialMaterial   []byte `json:"credential_material"`
 	TargetHost           string `json:"target_host"`
+	Site                 string `json:"site"`
 	HostKey              string `json:"host_key"`
 	TargetUser           string `json:"target_user"`
 	TLSCertificateSHA256 string `json:"tls_certificate_sha256"`

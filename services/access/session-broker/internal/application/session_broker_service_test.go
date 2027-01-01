@@ -91,6 +91,7 @@ func (f *fakeAudit) EmitEventWithDetails(ctx context.Context, actorID, action, r
 type fakeAccountLookup struct {
 	targetHost string
 	targetUser string
+	site       string // ADR-0250
 	err        error
 	checkErr   error // what CheckAccount answers (ADR-0043); nil: the account exists, pinned
 
@@ -136,9 +137,9 @@ func (f *fakeAccountLookup) CheckAccount(context.Context, string) (bool, string,
 	return f.approvalRequired, protocol, f.checkErr
 }
 
-func (f *fakeAccountLookup) GetAccount(ctx context.Context, accountID string) (string, string, error) {
+func (f *fakeAccountLookup) GetAccount(ctx context.Context, accountID string) (string, string, string, error) {
 	if f.err != nil {
-		return "", "", f.err
+		return "", "", "", f.err
 	}
 	host, user := f.targetHost, f.targetUser
 	if host == "" {
@@ -147,7 +148,7 @@ func (f *fakeAccountLookup) GetAccount(ctx context.Context, accountID string) (s
 	if user == "" {
 		user = "root"
 	}
-	return host, user, nil
+	return host, user, f.site, nil
 }
 
 type fakeProxyClient struct {
@@ -163,6 +164,7 @@ type fakeProxyClient struct {
 	sshTunnelAllowed           bool
 	sshTunnelActorID           string
 	sshTunnelAccountID         string
+	site                       string
 	sshTunnelPolicySupported   *bool
 	commandPolicy              cmdpolicy.Policy
 	lastBreakGlass             bool
@@ -195,9 +197,10 @@ func (f *fakeProxyClient) SupportsSSHTunnelPolicy(string) bool {
 	return f.sshTunnelPolicySupported == nil || *f.sshTunnelPolicySupported
 }
 
-func (f *fakeProxyClient) EstablishSessionWithSSHTunnelPolicy(_ context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy, commands cmdpolicy.Policy) (string, string, error) {
+func (f *fakeProxyClient) EstablishSessionWithSSHTunnelPolicy(_ context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy, commands cmdpolicy.Policy, site string) (string, string, error) {
 	f.sshTunnelPolicy = policy
 	f.commandPolicy = commands
+	f.site = site
 	f.sshTunnelAllowed = allowed
 	f.sshTunnelActorID = actorID
 	f.sshTunnelAccountID = accountID
@@ -246,8 +249,8 @@ func (f *fakeProxyClient) EstablishSessionWithBrowserSFTPPolicy(ctx context.Cont
 	return f.EstablishSession(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen)
 }
 
-func (f *fakeProxyClient) EstablishScreenSession(ctx context.Context, sessionID, requesterID, accountID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (string, string, error) {
-	f.lastScreenRequesterID, f.lastScreenAccountID = requesterID, accountID
+func (f *fakeProxyClient) EstablishScreenSession(ctx context.Context, sessionID, requesterID, accountID, protocol, targetHost, targetUser, site, scopeToken string, ttl time.Duration, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (string, string, error) {
+	f.lastScreenRequesterID, f.lastScreenAccountID, f.site = requesterID, accountID, site
 	return f.EstablishSession(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, false, clipboard, screen)
 }
 
@@ -273,7 +276,7 @@ func (f *fakeProxyClient) EstablishSession(ctx context.Context, sessionID, proto
 	return endpoint, ticket, nil
 }
 
-func newTestBroker(authz application.AuthorizationClient, vault *fakeVaultAuthorizer, audit *fakeAudit, accounts *fakeAccountLookup, proxy *fakeProxyClient) *application.SessionBrokerService {
+func newTestBroker(authz application.AuthorizationClient, vault *fakeVaultAuthorizer, audit *fakeAudit, accounts *fakeAccountLookup, proxy application.ProxyClient) *application.SessionBrokerService {
 	store := infrastructure.NewInMemoryStore()
 	return application.NewSessionBrokerService(store, authz, vault, audit, accounts, proxy, everyoneActive{})
 }

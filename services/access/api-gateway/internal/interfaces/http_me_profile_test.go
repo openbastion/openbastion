@@ -146,7 +146,7 @@ func TestMeProfile_AnAnswerOutOfTheContractIs503(t *testing.T) {
 		"no active":         {200, "no-store", r(`"active":true,`, ``)},
 		"unknown field":     {200, "no-store", r(`"username":"alice"`, `"username":"alice","password_hash":"x"`)},
 		"key identifier":    {200, "no-store", r(`{"created_at":"2026-11-20T10:00:00Z"}`, `{"created_at":"2026-11-20T10:00:00Z","key_id":"a2V5"}`)},
-		"odd source":        {200, "no-store", r(`"oidc"`, `"saml"`)},
+		"odd source":        {200, "no-store", r(`"oidc"`, `"kerberos"`)},
 		"empty username":    {200, "no-store", r(`"username":"alice"`, `"username":""`)},
 		"long display name": {200, "no-store", r(`"Alice A."`, `"`+long+`"`)},
 		"empty role":        {200, "no-store", r(`"dba"`, `""`)},

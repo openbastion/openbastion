@@ -327,6 +327,18 @@
        "items": {
         "type": "object"
        }
+      },
+      "agent-control": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "host-telemetry": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
       }
      }
     },
@@ -346,6 +358,20 @@
        "minimum": 1,
        "maximum": 65535
       }
+     }
+    },
+    "agentClients": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "minProperties": 1
+     }
+    },
+    "hostClients": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "minProperties": 1
      }
     }
    }
@@ -417,6 +443,14 @@
        "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
       },
       "target-discovery": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "agent-control": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "host-telemetry": {
        "type": "string",
        "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
       }
@@ -883,6 +917,30 @@
        "type": "integer",
        "minimum": 1,
        "maximum": 20
+      },
+      "identityProviders": {
+       "type": "object",
+       "additionalProperties": false,
+       "properties": {
+        "files": {
+         "type": "array",
+         "uniqueItems": true,
+         "maxItems": 64,
+         "items": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([a-z0-9._-]{0,61}[a-z0-9])?$"
+         }
+        },
+        "secrets": {
+         "type": "array",
+         "uniqueItems": true,
+         "maxItems": 64,
+         "items": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([a-z0-9._-]{0,61}[a-z0-9])?$"
+         }
+        }
+       }
       }
      }
     },
@@ -1443,6 +1501,104 @@
        "maximum": 100
       }
      }
+    },
+    "agent-control": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "secret": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "optionalSecretKeys": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "configMap": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "files": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "settings": {
+       "type": "object",
+       "additionalProperties": {
+        "type": [
+         "string",
+         "number",
+         "boolean"
+        ]
+       }
+      },
+      "resources": {
+       "type": "object"
+      },
+      "poolConnections": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100
+      },
+      "replicas": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 20
+      }
+     }
+    },
+    "host-telemetry": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "secret": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "optionalSecretKeys": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "configMap": {
+       "type": "string",
+       "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
+      },
+      "files": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "settings": {
+       "type": "object",
+       "additionalProperties": {
+        "type": [
+         "string",
+         "number",
+         "boolean"
+        ]
+       }
+      },
+      "resources": {
+       "type": "object"
+      },
+      "poolConnections": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100
+      },
+      "replicas": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 20
+      }
+     }
     }
    }
   },
@@ -1480,6 +1636,97 @@
        "type": "string",
        "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"
       }
+     }
+    }
+   }
+  },
+  "remoteSites": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "enabled": {
+     "type": "boolean"
+    },
+    "publicEndpoint": {
+     "type": "string",
+     "pattern": "^([^/ {}]+:[0-9]{1,5})?$"
+    },
+    "service": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "type": {
+       "enum": [
+        "ClusterIP",
+        "NodePort",
+        "LoadBalancer"
+       ]
+      },
+      "annotations": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "string"
+       }
+      },
+      "port": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 65535
+      },
+      "nodePort": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 65535
+      }
+     }
+    }
+   }
+  },
+  "monitoredHosts": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "enabled": {
+     "type": "boolean"
+    },
+    "publicEndpoint": {
+     "type": "string",
+     "pattern": "^([^/ {}]+:[0-9]{1,5})?$"
+    },
+    "service": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "type": {
+       "enum": [
+        "ClusterIP",
+        "NodePort",
+        "LoadBalancer"
+       ]
+      },
+      "annotations": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "string"
+       }
+      },
+      "port": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 65535
+      },
+      "nodePort": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 65535
+      }
+     }
+    },
+    "bastionAddresses": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "pattern": "^([a-z0-9-]+=)?[0-9a-fA-F.:]+(/[0-9]{1,3})?$"
      }
     }
    }

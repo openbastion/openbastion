@@ -62,45 +62,66 @@ func (s *HTTPServer) handleSSHSFTP(w http.ResponseWriter, r *http.Request) {
 	s.SSH.serveWebSFTP(ctx, conn, pending)
 }
 
+// sshSFTPStream reads its frames ahead, so that the departure of the explorer is known while nothing reads.
 type sshSFTPStream struct {
 	ctx       context.Context
 	conn      *websocket.Conn
-	mu        sync.Mutex
 	pending   []byte
+	frames    chan []byte
+	failure   error         // why there is no other frame; read once frames is closed
+	left      chan struct{} // closed with frames
 	ready     chan struct{}
 	readyOnce sync.Once
 }
 
+// sftpFramesAhead bounds what is read ahead. The portal sends one request at a time: a client that fills
+// this only delays the news of its own departure.
+const sftpFramesAhead = 8
+
 func newSSHSFTPStream(ctx context.Context, conn *websocket.Conn) *sshSFTPStream {
-	return &sshSFTPStream{ctx: ctx, conn: conn, ready: make(chan struct{})}
+	s := &sshSFTPStream{ctx: ctx, conn: conn, ready: make(chan struct{}), frames: make(chan []byte, sftpFramesAhead), left: make(chan struct{})}
+	go s.receive()
+	return s
 }
 
 func (s *sshSFTPStream) MarkReady() { s.readyOnce.Do(func() { close(s.ready) }) }
 
-func (s *sshSFTPStream) Read(p []byte) (int, error) {
+// receive ends with the connection or with ctx.
+func (s *sshSFTPStream) receive() {
+	defer close(s.left)
+	defer close(s.frames)
 	for {
-		s.mu.Lock()
-		if len(s.pending) > 0 {
-			n := copy(p, s.pending)
-			s.pending = s.pending[n:]
-			s.mu.Unlock()
-			return n, nil
-		}
-		s.mu.Unlock()
 		typ, data, err := s.conn.Read(s.ctx)
+		if err == nil && typ != websocket.MessageBinary {
+			err = sftpstream.ErrUnsupportedFrame
+		}
+		if err == nil {
+			err = sftpstream.ValidateBinaryFrame(data)
+		}
 		if err != nil {
-			return 0, err
+			s.failure = err
+			return
 		}
-		if typ != websocket.MessageBinary {
-			return 0, sftpstream.ErrUnsupportedFrame
+		select {
+		case s.frames <- data:
+		case <-s.ctx.Done():
+			s.failure = s.ctx.Err()
+			return
 		}
-		if err := sftpstream.ValidateBinaryFrame(data); err != nil {
-			return 0, err
-		}
-		s.mu.Lock()
-		s.pending = data
-		s.mu.Unlock()
 	}
+}
+
+func (s *sshSFTPStream) Read(p []byte) (int, error) {
+	if len(s.pending) == 0 {
+		data, ok := <-s.frames
+		if !ok {
+			return 0, s.failure
+		}
+		s.pending = data
+	}
+	n := copy(p, s.pending)
+	s.pending = s.pending[n:]
+	return n, nil
 }
 
 func (s *sshSFTPStream) Write(p []byte) (int, error) {
@@ -144,10 +165,9 @@ func (s *SSHServer) serveWebSFTP(ctx context.Context, ws *websocket.Conn, pendin
 		_ = ws.Close(websocket.StatusPolicyViolation, "recording unavailable")
 		return
 	}
-	events := &browserSFTPEventRecorder{sessionID: pending.SessionID, recording: tap, auditor: s.SFTPTransferAudit}
 	target, err := s.dialTarget(ctx, pending)
 	if err != nil {
-		_ = ws.Close(websocket.StatusPolicyViolation, "target unavailable")
+		_ = ws.Close(websocket.StatusPolicyViolation, unavailableReason(err))
 		return
 	}
 	defer target.Close()
@@ -158,9 +178,13 @@ func (s *SSHServer) serveWebSFTP(ctx context.Context, ws *websocket.Conn, pendin
 	streamCtx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	stream := newSSHSFTPStream(streamCtx, ws)
+	events := &browserSFTPEventRecorder{sessionID: pending.SessionID, recording: tap, auditor: s.SFTPTransferAudit, left: stream.left}
+	if asked, ok := s.SFTPTransferAudit.(sftpAuditor); ok {
+		asked.KnowsRequestIDs(ctx) // now: it may be the one that does not answer when the question matters
+	}
 	codec := &sshcodec.Codec{
 		TargetUser: pending.TargetUser, AccountID: pending.AccountID, SessionID: pending.SessionID,
-		Recorder: tap, Events: events, DialTimeout: s.DialTimeout, TargetHost: pending.TargetHost,
+		Recorder: tap, Events: events, DialTimeout: s.DialTimeout, TargetHost: pending.TargetHost, Site: pending.Site,
 		MaxBytesPerSecond: s.WebSFTPMaxBytesPerSecond, Mode: sshcodec.ModeSFTP, BrowserSFTP: true,
 		BrowserSFTPUploadEnabled: pending.BrowserSFTPUploadEnabled, BrowserSFTPDownloadEnabled: pending.BrowserSFTPDownloadEnabled,
 		OnReady: func() {
@@ -176,44 +200,24 @@ func (s *SSHServer) serveWebSFTP(ctx context.Context, ws *websocket.Conn, pendin
 			stream.MarkReady()
 		},
 	}
-	meta := proxycore.SessionMetadata{SessionID: pending.SessionID, TargetHost: pending.TargetHost, ScopeToken: pending.ScopeToken, ExpiresAt: pending.ExpiresAt, BreakGlass: pending.BreakGlass, Admission: admission}
-	if err := s.Listener.Serve(streamCtx, meta, codec, stream, target); err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, context.Canceled) {
-		log.Printf("ssh-proxy: browser SFTP session %s ended: %v", pending.SessionID, err)
+	meta := proxycore.SessionMetadata{SessionID: pending.SessionID, TargetHost: pending.TargetHost, Site: pending.Site, ScopeToken: pending.ScopeToken, ExpiresAt: pending.ExpiresAt, BreakGlass: pending.BreakGlass, Admission: admission}
+	defer s.Listener.Live.Hold()() // until the audit has the end of every transfer
+	served := s.Listener.Serve(streamCtx, meta, codec, stream, target)
+	if served != nil && !errors.Is(served, io.EOF) && !errors.Is(served, context.Canceled) {
+		log.Printf("ssh-proxy: browser SFTP session %s ended: %v", pending.SessionID, served)
+	}
+	_ = target.Close()
+	go ws.Close(websocket.StatusNormalClosure, "SFTP session ended") // the explorer does not wait for the audit
+	last, err := s.Listener.Recording.NewTapFor(admission)
+	if err == nil {
+		err = events.settle(ctx, last)
+	}
+	if err != nil {
+		log.Printf("ssh-proxy: browser SFTP session %s: the end of a transfer was not written: %v", pending.SessionID, err)
+		if errors.Is(err, proxycore.ErrRecordingUnavailable) && !errors.Is(served, proxycore.ErrRecordingUnavailable) {
+			_ = s.Listener.Terminator.EmitRecordingLost(ctx, pending.SessionID)
+		}
 	}
 }
 
 var _ io.ReadWriter = (*sshSFTPStream)(nil)
-
-// browserSFTPEventRecorder sends transfer intent/results to Audit Service and also keeps the
-// human-readable event in the session recording. Audit is authoritative and fail-closed.
-type browserSFTPEventRecorder struct {
-	sessionID string
-	recording sshcodec.EventRecorder
-	auditor   sshcodec.BrowserSFTPTransferAuditor
-}
-
-func (r *browserSFTPEventRecorder) RecordEvent(ctx context.Context, event string) error {
-	return r.recording.RecordEvent(ctx, event)
-}
-
-func (r *browserSFTPEventRecorder) RecordBrowserSFTPTransfer(ctx context.Context, event sshcodec.BrowserSFTPTransferEvent) error {
-	event.SessionID = r.sessionID
-	if err := r.auditor.RecordBrowserSFTPTransfer(ctx, event); err != nil {
-		return err
-	}
-	if err := r.recording.RecordEvent(ctx, event.String()); err != nil {
-		// An intent whose session recording was refused never reaches the target. Close its
-		// audit lifecycle with a failed result so it cannot be mistaken for a completed transfer.
-		if event.Phase == "intent" {
-			failed := event
-			failed.Phase = "result"
-			failed.Status = "failed"
-			failed.Bytes = 0
-			failed.DurationMS = 0
-			failed.SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-			_ = r.auditor.RecordBrowserSFTPTransfer(ctx, failed)
-		}
-		return err
-	}
-	return nil
-}

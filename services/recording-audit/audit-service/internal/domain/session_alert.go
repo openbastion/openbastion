@@ -53,3 +53,9 @@ type AlertDetectionItem struct {
 	Attempts       int
 	NextAttemptAt  time.Time
 }
+
+// Detection asks that the event be scheduled for session alert detection in the same transaction.
+type Detection struct {
+	CatalogVersion string
+	MaxPending     int
+}

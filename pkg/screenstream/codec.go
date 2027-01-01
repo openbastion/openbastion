@@ -83,6 +83,8 @@ const (
 	EndCodeKerberosFailed
 	// EndCodeProxyStopping: the proxy was told to stop, and no longer waits (ADR-0241 §17).
 	EndCodeProxyStopping
+	// EndCodeSiteUnreachable: the target is in a remote site none of whose agents answers (ADR-0250).
+	EndCodeSiteUnreachable
 )
 
 type Protocol byte

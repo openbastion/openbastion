@@ -1,6 +1,6 @@
 # ADR-0105 — Chaque tunnel exige une capacité signée, éphémère et bornée
 
-**Statut** Proposé · 14 novembre 2026
+**Statut** `Remplacé par ADR-0250` · 14 novembre 2026 · remplacé le 31 décembre 2026 par [ADR-0250](0250-un-agent-installe-dans-un-site-isole-ouvre-les-connexions-vers-ses-cibles.md) : une liste locale de réseaux et de ports, tenue par le site, à la place d'une capacité signée.
 
 **Contexte**
 

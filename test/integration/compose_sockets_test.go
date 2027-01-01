@@ -103,6 +103,13 @@ func mtlsConstants(t *testing.T, root string) map[string]string {
 func TestCompose_AServiceReachesOnlyTheSocketsOfThoseThatAdmitIt(t *testing.T) {
 	root := repoRoot(t)
 	services := composeServiceLines(t, filepath.Join(root, "deploy/docker-compose/docker-compose.yml"))
+	// Agent Control and Host Telemetry, and the way to each, are in files of their own (ADR-0250, ADR-0251): read
+	// as Compose merges them.
+	for _, file := range []string{"docker-compose.remote-sites.yml", "docker-compose.monitored-hosts.yml"} {
+		for service, lines := range composeServiceLines(t, filepath.Join(root, "deploy/docker-compose", file)) {
+			services[service] = append(services[service], lines...)
+		}
+	}
 	services[mtls.AdminCLI] = services["cli"] // its name in the Compose file
 	delete(services, "cli")
 
@@ -126,7 +133,7 @@ func TestCompose_AServiceReachesOnlyTheSocketsOfThoseThatAdmitIt(t *testing.T) {
 			mounts[caller][service] = true
 		}
 	}
-	if len(internal) != 12 || len(mounts) < 10 {
+	if len(internal) != 14 || len(mounts) < 10 {
 		t.Fatalf("%d internal services and %d callers read: a callers.go was lost, or one is new", len(internal), len(mounts))
 	}
 
@@ -179,10 +186,10 @@ func TestCompose_AServiceReachesOnlyTheSocketsOfThoseThatAdmitIt(t *testing.T) {
 		}
 	}
 
-	// Nothing but the public API and SSH is published, and only from the two that serve them.
+	// Nothing but the public API, SSH and the ports of the agents is published, each from the one that serves it.
 	for service, lines := range services {
 		published := slices.Contains(lines, "ports:")
-		if want := service == mtls.APIGateway || service == mtls.SSHProxy; published != want {
+		if want := service == mtls.APIGateway || service == mtls.SSHProxy || service == mtls.AgentControl || service == mtls.HostTelemetry; published != want {
 			t.Errorf("%s publishes a port: %v, want %v", service, published, want)
 		}
 	}

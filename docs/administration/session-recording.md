@@ -11,6 +11,10 @@ En mode `required`, `RECORDER_URL` (adresse du Command Recorder) est obligatoire
 
 **Lire un enregistrement SSH** : le proxy enregistre ce que l'opérateur tape, pas ce que le shell exécute. L'entrée `[keys the proxy cannot follow were used: the command run may differ]` signale une ligne passée par l'historique, la complétion ou un déplacement du curseur : le texte qui la précède, s'il y en a un, peut différer de la commande exécutée. Elle apparaît aussi pendant l'usage de `vi` ou `less`, sans rien d'anormal. Avant le 25 décembre 2026, une commande rappelée sans rien taper ne laissait aucune entrée.
 
+`[given up before it was recorded, and not run: …]` : l'enregistrement ne répondait pas, et l'opérateur a abandonné la commande (ADR-0245). Elle n'a pas été exécutée, que la commande elle-même figure ou non juste avant. Vaut aussi pour un shell Kubernetes.
+
+`[the client left before this was recorded, and it did not reach the target: …]` : la même chose pour un transfert SFTP, SCP ou rsync, dont le client s'est fermé pendant l'attente (ADR-0246). `… and its content went through, its end did not: …` : le contenu du fichier était déjà passé, seule sa fermeture n'a pas été transmise.
+
 ## Sessions de base de données (ADR-0237)
 
 Chaque requête est enregistrée **mot pour mot**, chiffrée, avant de partir vers la base ; son issue l'est avant que le résultat soit montré. Celles de l'explorateur aussi.
@@ -19,6 +23,7 @@ Chaque requête est enregistrée **mot pour mot**, chiffrée, avant de partir ve
 - **Les données lues ne sont pas enregistrées.** On sait quelle requête a été faite et combien de lignes elle a rendues, pas lesquelles.
 - **Un secret écrit dans une requête est enregistré**, chiffré, comme dans une commande SSH.
 - **« Issue inconnue »** : la connexion s'est perdue après l'envoi. La requête a pu s'exécuter ; vérifiez sur la base.
+- **« Non envoyée »** : la requête a été arrêtée avant d'atteindre la base, par exemple pendant qu'elle attendait le retour de l'enregistrement, 30 secondes au plus (ADR-0245). Une dernière requête **sans issue** a pu s'exécuter ou non : la session s'est terminée avant que l'un ou l'autre soit écrit ; vérifiez sur la base.
 - Une session garde 10 000 requêtes et 32 Mio de texte au plus. Au-delà, il faut une autre session.
 - **Un client natif** (`psql`, `mysql`, DBeaver, `redis-cli`, `mongosh`, `sqlcmd` ; ADR-0139) est enregistré de la même façon. Une commande Redis ou MongoDB est écrite avec ses valeurs ; pour MongoDB, c'est la commande que le client envoie, en JSON étendu, et non le JavaScript tapé dans `mongosh`. D'une requête préparée, on garde le texte, pas les valeurs de ses paramètres ; de même, l'appel d'une procédure SQL Server par un pilote dit son nom et ses paramètres, pas ce qu'ils valent. « Non envoyée » avec le code `not_executed` : elle a été préparée avec ses valeurs, puis abandonnée avant d'être exécutée.
 - `RECORDING_POLICY` ne s'applique pas ici : l'enregistrement est toujours exigé.

@@ -666,3 +666,70 @@ func TestBrowserSFTPFailedWriteAcknowledgementProducesFailedResult(t *testing.T)
 		t.Fatalf("failed upload was not recorded without a full-file digest: %v", j.log)
 	}
 }
+
+// owingJournal keeps the end of an interrupted transfer for later (ADR-0247).
+type owingJournal struct {
+	journal
+	owed []BrowserSFTPTransferEvent
+}
+
+func (j *owingJournal) OweBrowserSFTPTransfer(event BrowserSFTPTransferEvent) {
+	j.owed = append(j.owed, event)
+}
+
+func TestBrowserSFTPInterruptedTransferIsHandedOverAndACompleteOneIsNot(t *testing.T) {
+	j := &owingJournal{}
+	w := newBrowserSFTPWatch(&j.journal, true, true)
+	w.events = j
+	ctx := context.Background()
+	for i, name := range []string{"whole.txt", "cut.txt"} {
+		if err := w.request(ctx, pkt(fxpOpen, uint32(10+i), name, uint32(fxfWrite|fxfCreate|fxfTruncate), uint32(0))); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.answer(pkt(fxpHandle, uint32(10+i), name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.request(ctx, pkt(fxpClose, 20, "whole.txt")); err != nil {
+		t.Fatal(err)
+	}
+	j.refuse = "transfer result" // its end is waited for, and the wait is cut
+	if err := w.targetToClient(ctx, bytes.NewReader(pkt(fxpStatus, 20, uint32(0), "", "")), io.Discard); err == nil {
+		t.Fatal("the end was not acknowledged")
+	}
+	if err := w.finishIncomplete(ctx); err != nil {
+		t.Fatalf("the end was written at once: %v", err)
+	}
+	if len(j.owed) != 1 || j.owed[0].Path != "cut.txt" || j.owed[0].Status != "incomplete" {
+		t.Fatalf("owed %+v", j.owed)
+	}
+}
+
+// hastyExplorer asks for the next block as soon as it has one, before the write to it returns.
+type hastyExplorer struct {
+	bytes.Buffer
+	ask func() error
+}
+
+func (h *hastyExplorer) Write(p []byte) (int, error) {
+	n, _ := h.Buffer.Write(p)
+	return n, h.ask()
+}
+
+func TestBrowserSFTPAnExplorerMayAskForTheNextBlockAtOnce(t *testing.T) {
+	ctx := context.Background()
+	w := newBrowserSFTPWatch(&journal{}, true, true)
+	if err := w.request(ctx, pkt(fxpOpen, 1, "report.txt", uint32(fxfRead), uint32(0))); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.answer(pkt(fxpHandle, 1, "h")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.request(ctx, pkt(fxpRead, 2, "h", uint64(0), uint32(16))); err != nil {
+		t.Fatal(err)
+	}
+	explorer := &hastyExplorer{ask: func() error { return w.request(ctx, pkt(fxpRead, 3, "h", uint64(5), uint32(16))) }}
+	if err := w.targetToClient(ctx, bytes.NewReader(pkt(fxpData, 2, []byte("block"))), explorer); err != nil {
+		t.Fatalf("the next block, asked at once: %v", err)
+	}
+}

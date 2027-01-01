@@ -96,9 +96,11 @@ make test-integration             # scénarios sur processus réels
 make test-postgres                # tests PostgreSQL réels (TEST_DATABASE_URL requis)
 make test-compose                 # pile docker-compose réelle et parcours du MVP (Docker requis, ADR-0033)
 make helm-tool test-helm          # le chart Kubernetes : refus, règles réseau, installation et chaque panne sur k3s à trois nœuds (Docker ; scripts/ci/fetch-helm-test-images.sh, ADR-0241)
+make agent-packages               # les archives des agents, sites isolés (Linux, macOS, Windows) et Security Agent (Linux), amd64 et arm64, et leurs empreintes, dans dist/agent ; installées pour de vrai en CI : agent.yml (ADR-0250, ADR-0251)
+make test-security-agent          # le Security Agent sur de vrais systemd, sshd et sudo, dans un système jetable (root, Linux ; ADR-0251)
 make test-rdp-interop             # pkg/rdp contre un vrai serveur RDP, FreeRDP 3 en Docker (ADR-0071)
 make test-rsync-interop           # rsync à travers le proxy vers un vrai sshd OpenSSH, deux versions de rsync en Docker (ADR-0082)
-make fuzz                         # chaque fuzzer de pkg/rdp, pkg/vnc, pkg/screenstream, pkg/cmdpolicy, pkg/workbench et des clients PostgreSQL, MySQL, Redis, MongoDB et SQL Server, et des réponses d'un cluster Kubernetes, FUZZTIME (30 s) chacun ; en CI : fuzz.yml (ADR-0071)
+make fuzz                         # chaque fuzzer de pkg/rdp, pkg/vnc, pkg/screenstream, pkg/cmdpolicy, pkg/workbench et des clients PostgreSQL, MySQL, Redis, MongoDB et SQL Server, des réponses d'un cluster Kubernetes et d'un fournisseur SAML, FUZZTIME (30 s) chacun ; en CI : fuzz.yml (ADR-0071)
 make test-rdp-recording           # RDP de bout en bout : enregistrement (proxy et Video Recorder réels), puis route opérateur depuis l'API publique, RDP allumé ; TEST_DATABASE_URL, FreeRDP 3 en Docker (ADR-0071, ADR-0088)
 make test-video-restore           # restauration vidéo ADR-0221 en laboratoire : deux sauvegardes séparées, source détruite, validation ; Docker, ~4 min
 make test-rdp-windows             # pkg/rdp contre un vrai Windows Server 2022 (dockur/windows) : en CI seulement, KVM et ~40 Go (ADR-0071)
@@ -143,7 +145,7 @@ docker compose -f deploy/base44/docker-compose.yml restart authentication   # ap
 
 | Élément | Valeur |
 |---|---|
-| Entrée de l'Admin UI | `http://localhost:3000` — serveur Vite, qui relaie `/auth`, `/sessions`, `/vault`, `/policies`, `/reports`, `/healthz` vers la Gateway |
+| Entrée de l'Admin UI | `http://localhost:3000` — serveur Vite, qui relaie `/auth`, `/sessions`, `/vault`, `/policies`, `/reports`, `/healthz`, `/me`, `/directory`, `/audit` vers la Gateway |
 | User Portal | `http://localhost:8080/portal/` — artefacts statiques servis par la Gateway, même origine que ses API et son callback OIDC (ADR-0185) |
 | Maquette interactive | `http://localhost:3000/prototype/` — relais du serveur Vite de l'Admin UI vers le service `ui-prototype` (projet « Maquette interactive », port 3100, `http://localhost:3100/prototype/`). Projet Vite autonome `web/ui-prototype` (identité et design system « Atelier » propres, aucune dépendance à `@openbastion/*`), fixtures isolées ; seul l'onglet « API réelle » du tiroir d'inspection lit l'API publique sur demande (jeton en mémoire uniquement, relais `/auth`, `/sessions`, `/vault` vers la Gateway) ; **jamais livré en production** (ADR-0195). Relais actif seulement quand `BASE44_PREVIEW_MODE=1` ; `ui-prototype` attend `web` sain (le relais) |
 | API publique | `http://localhost:8080` (Gateway, HTTP clair pour les porteurs de jeton ; mTLS vers les autres services) |

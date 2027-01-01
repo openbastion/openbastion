@@ -12,9 +12,11 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/openbastion/openbastion/pkg/agentlink"
 	"github.com/openbastion/openbastion/pkg/hostkey"
 	"github.com/openbastion/openbastion/pkg/securemem"
 	"github.com/openbastion/openbastion/pkg/targetdial"
+	"github.com/openbastion/openbastion/services/vault/password-vault/internal/application"
 	"github.com/openbastion/openbastion/services/vault/password-vault/internal/domain"
 )
 
@@ -25,19 +27,22 @@ type SSHTargetChanger struct {
 	Timeout time.Duration // per connection; 15 s when zero
 	// Policy is what a target's address may be (ADR-0222); the zero value is the strict default.
 	Policy targetdial.Policy
+	// Sites reaches the targets of remote sites (ADR-0250); nil: none is.
+	Sites agentlink.SiteDialer
 }
 
-func (c SSHTargetChanger) dial(ctx context.Context, host, hostKey, user string, secret []byte) (*ssh.Client, error) {
-	trust, err := hostkey.Parse(hostKey)
+func (c SSHTargetChanger) dial(ctx context.Context, target application.RotationTarget, user string, secret []byte) (*ssh.Client, error) {
+	trust, err := hostkey.Parse(target.HostKey)
 	if err != nil {
-		return nil, fmt.Errorf("no usable pinned host key for %s: %w", host, err)
+		return nil, fmt.Errorf("no usable pinned host key for %s: %w", target.Host, err)
 	}
 	timeout := c.Timeout
 	if timeout == 0 {
 		timeout = 15 * time.Second
 	}
 	d := targetdial.Dialer{Policy: c.Policy, Timeout: timeout}
-	conn, err := d.DialContext(ctx, "tcp", host)
+	conn, err := agentlink.Through(d.DialContext, c.Sites, agentlink.TunnelRequest{Site: target.Site, Purpose: agentlink.PurposeRotation,
+		AccountID: target.AccountID, ActorID: target.ActorID})(ctx, "tcp", target.Host)
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +56,7 @@ func (c SSHTargetChanger) dial(ctx context.Context, host, hostKey, user string, 
 	// The pinned key, or a certificate of the pinned authority for its name (ADR-0039, ADR-0048):
 	// what the proxy checks too, by the same code.
 	trust.Configure(cfg, nil)
-	sc, chans, reqs, err := ssh.NewClientConn(conn, host, cfg)
+	sc, chans, reqs, err := ssh.NewClientConn(conn, target.Host, cfg)
 	cfg.Auth = nil
 	authMethods = nil
 	password = ""
@@ -64,14 +69,14 @@ func (c SSHTargetChanger) dial(ctx context.Context, host, hostKey, user string, 
 	return ssh.NewClient(sc, chans, reqs), nil
 }
 
-// SetPassword runs chpasswd on host as admin — through `sudo -S` when admin is not root, the
+// SetPassword runs chpasswd on target as admin — through `sudo -S` when admin is not root, the
 // admin's secret first on standard input — with "user:newSecret" as its only input line. The
 // secret never appears on a command line. Its errors say whether anything was sent (ADR-0127); the
 // connection is cut when ctx ends, so a target that never answers holds nothing.
-func (c SSHTargetChanger) SetPassword(ctx context.Context, host, hostKey, admin string, adminSecret []byte, user string, newSecret []byte) error {
-	client, err := c.dial(ctx, host, hostKey, admin, adminSecret)
+func (c SSHTargetChanger) SetPassword(ctx context.Context, target application.RotationTarget, admin string, adminSecret []byte, user string, newSecret []byte) error {
+	client, err := c.dial(ctx, target, admin, adminSecret)
 	if err != nil {
-		return fmt.Errorf("%w: the reconciliation account cannot log in to %s: %w", domain.ErrTargetUnreached, host, err)
+		return fmt.Errorf("%w: the reconciliation account cannot log in to %s: %w", domain.ErrTargetUnreached, target.Host, err)
 	}
 	defer client.Close()
 	defer context.AfterFunc(ctx, func() { _ = client.Close() })()
@@ -100,7 +105,7 @@ func (c SSHTargetChanger) SetPassword(ctx context.Context, host, hostKey, admin 
 	// The remote diagnostic is not needed to identify the failed operation and could echo input on a
 	// misconfigured target. Keep it out of the error path.
 	if err := session.Start(cmd); err != nil { // standard input is only read once the command started
-		return fmt.Errorf("%w: chpasswd did not start on %s: %w", domain.ErrTargetUnreached, host, err)
+		return fmt.Errorf("%w: chpasswd did not start on %s: %w", domain.ErrTargetUnreached, target.Host, err)
 	}
 	err = session.Wait()
 	var exited *ssh.ExitError
@@ -108,15 +113,15 @@ func (c SSHTargetChanger) SetPassword(ctx context.Context, host, hostKey, admin 
 	case err == nil:
 		return nil
 	case errors.As(err, &exited):
-		return fmt.Errorf("%w: chpasswd on %s: %w", domain.ErrTargetCommandFailed, host, err)
+		return fmt.Errorf("%w: chpasswd on %s: %w", domain.ErrTargetCommandFailed, target.Host, err)
 	default:
-		return fmt.Errorf("the answer of chpasswd on %s was lost: %w", host, err)
+		return fmt.Errorf("the answer of chpasswd on %s was lost: %w", target.Host, err)
 	}
 }
 
-// Verify logs in to host as user with secret.
-func (c SSHTargetChanger) Verify(ctx context.Context, host, hostKey, user string, secret []byte) error {
-	client, err := c.dial(ctx, host, hostKey, user, secret)
+// Verify logs in to target as user with secret.
+func (c SSHTargetChanger) Verify(ctx context.Context, target application.RotationTarget, user string, secret []byte) error {
+	client, err := c.dial(ctx, target, user, secret)
 	if err != nil {
 		return err
 	}

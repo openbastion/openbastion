@@ -110,6 +110,26 @@ func alertText(e domain.Event) string {
 		return fmt.Sprintf("OpenBastion alert: an account made for a past session cannot be removed from the database of account %s (audit event %s).", res, id)
 	case "auth.directory_resync_failed":
 		return fmt.Sprintf("OpenBastion alert: the accounts of directory %s are no longer kept up to date: a departure there has no effect here until the next login (audit event %s).", res, id)
+	case "auth.scim_token_expiring":
+		return fmt.Sprintf("OpenBastion alert: the SCIM secret of identity provider %s ends within 30 days; once it has ended, a departure there is no longer seen here (audit event %s).", res, id)
+	case "auth.scim_departures_held":
+		return fmt.Sprintf("OpenBastion alert: identity provider %s announces so many departures that they wait for an administrator; until then its departures may have no effect here (audit event %s).", res, id)
+	case "agent.site_down":
+		return fmt.Sprintf("OpenBastion alert: no agent of site %s is connected; none of its targets can be reached (audit event %s).", res, id)
+	case "agent.site_up":
+		return fmt.Sprintf("OpenBastion: an agent of site %s is connected again; its targets can be reached (audit event %s).", res, id)
+	case "host.agent_silent":
+		return fmt.Sprintf("OpenBastion alert: the security agent of host %s has said nothing for five minutes; what happens there is no longer seen here (audit event %s).", res, id)
+	case "host.agent_back":
+		return fmt.Sprintf("OpenBastion: the security agent of host %s reports again; read what it says of the time it was silent (audit event %s).", res, id)
+	case "host.agent_conflict":
+		return fmt.Sprintf("OpenBastion alert: what the security agent of host %s sends does not follow what it sent before: its key may be used elsewhere, or the host was put back to an earlier state (audit event %s).", res, id)
+	case "host.collection_lost":
+		return fmt.Sprintf("OpenBastion alert: a part of the journal of host %s was not read; what happened there meanwhile is not known here (audit event %s).", res, id)
+	case "host.login_outside_bastion":
+		return fmt.Sprintf("OpenBastion alert: somebody logged in to host %s without going through OpenBastion, according to its security agent (audit event %s).", res, id)
+	case "audit.chain_unverified":
+		return fmt.Sprintf("OpenBastion alert: the audit chain no longer verifies, or could not be verified for too long; sessions are not recorded any more, so they end (audit event %s).", id)
 	case "audit.export_failing":
 		return fmt.Sprintf("OpenBastion alert: the audit journal no longer reaches the SIEM (export %s); events are still written here (audit event %s).", res, id)
 	default:

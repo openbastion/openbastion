@@ -63,7 +63,8 @@ var (
 	errNativeIdle     = errors.New("native client: its transaction was left open")
 )
 
-// Interrupt stops what one connection runs, from another one.
+// Interrupt stops what one connection runs, from another one. What still waits for its recording is then not
+// run (ADR-0245).
 type Interrupt struct {
 	mu   sync.Mutex
 	stop context.CancelFunc
@@ -78,8 +79,8 @@ func (i *Interrupt) Stop() {
 	}
 }
 
-func (i *Interrupt) during(ctx context.Context, timeout time.Duration, run func(context.Context)) {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+func (i *Interrupt) during(ctx context.Context, run func(stopped context.Context)) {
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	i.mu.Lock()
 	i.stop = cancel
@@ -258,18 +259,31 @@ func (n *native) bind(ctx context.Context, portal, statement string, values []by
 			return err
 		}
 	}
-	var number int64
-	if text, err := n.target.StatementText(statement); err == nil {
-		var refused *engine.NativeError
-		if number, refused, err = n.begun(ctx, text); err != nil {
-			return err
+	var (
+		number   int64
+		refused  *engine.NativeError
+		lost     error
+		started  time.Time
+		messages []byte
+		err      error
+	)
+	n.interrupt.during(ctx, func(stopped context.Context) {
+		if text, unknown := n.target.StatementText(statement); unknown == nil {
+			if number, refused, lost = n.begun(ctx, text); refused != nil || lost != nil {
+				return
+			}
 		}
-		if refused != nil {
-			return n.fail(ctx, refused)
-		}
+		started = time.Now()
+		stopped, cancel := context.WithTimeout(stopped, n.Settings.Timeout)
+		defer cancel()
+		messages, err = n.target.Bind(stopped, portal, statement, values)
+	})
+	switch {
+	case lost != nil:
+		return lost
+	case refused != nil:
+		return n.fail(ctx, refused)
 	}
-	started := time.Now()
-	messages, err := n.attempt(ctx, func(ctx context.Context) ([]byte, error) { return n.target.Bind(ctx, portal, statement, values) })
 	switch {
 	case number != 0 && err == nil:
 		n.bound[portal] = number
@@ -309,7 +323,11 @@ func (n *native) step(ctx context.Context, do func(context.Context) ([]byte, err
 }
 
 func (n *native) attempt(ctx context.Context, do func(context.Context) ([]byte, error)) (messages []byte, err error) {
-	n.interrupt.during(ctx, n.Settings.Timeout, func(ctx context.Context) { messages, err = do(ctx) })
+	n.interrupt.during(ctx, func(ctx context.Context) {
+		ctx, cancel := context.WithTimeout(ctx, n.Settings.Timeout)
+		defer cancel()
+		messages, err = do(ctx)
+	})
 	return messages, err
 }
 
@@ -498,15 +516,22 @@ func (n *native) recorded(ctx context.Context, text string, number int64, run fu
 		return &engine.NativeError{Code: "53200", Message: "the bastion has no memory left for a result: try again"}, err
 	}
 	defer release()
-	if number == 0 {
-		var refused *engine.NativeError
-		if number, refused, err = n.begun(ctx, text); refused != nil || err != nil {
-			return refused, err
-		}
-	}
+	var refused *engine.NativeError
 	var answer engine.Answer
 	var messages []byte
-	n.interrupt.during(ctx, n.Settings.MaxTimeout, func(ctx context.Context) { answer, messages = run(ctx) })
+	n.interrupt.during(ctx, func(stopped context.Context) {
+		if number == 0 {
+			if number, refused, err = n.begun(ctx, text); refused != nil || err != nil {
+				return
+			}
+		}
+		stopped, cancel := context.WithTimeout(stopped, n.Settings.MaxTimeout)
+		defer cancel()
+		answer, messages = run(stopped)
+	})
+	if refused != nil || err != nil {
+		return refused, err
+	}
 	if number != 0 {
 		if err := n.ended(ctx, number, answer); err != nil {
 			return nil, err

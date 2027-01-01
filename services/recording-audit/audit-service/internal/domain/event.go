@@ -4,6 +4,7 @@
 package domain
 
 import (
+	"context"
 	"errors"
 	"time"
 )
@@ -34,6 +35,18 @@ type Event struct {
 	KeyID string
 }
 
+// ChainReader reads the chain event by event. An error of the database itself wraps
+// ErrAuditStoreUnavailable; an event that cannot be decoded does not: it was altered.
+type ChainReader interface {
+	// EventsFrom visits, in order, the event id and those that follow it: none if the chain does not
+	// hold it, all of them when id is empty.
+	EventsFrom(ctx context.Context, id string, visit func(*Event) error) error
+	// EventsFromAtMost is EventsFrom, stopped after limit events: the rest is not even read.
+	EventsFromAtMost(ctx context.Context, id string, limit int, visit func(*Event) error) error
+	// HashOf finds the hash of one event; nil when the chain does not hold it.
+	HashOf(ctx context.Context, id string) ([]byte, error)
+}
+
 const (
 	HashV1 = 1 // legacy: fields concatenated without framing — verified, never written
 	HashV2 = 2 // ADR-0026: a domain tag, then each field framed by its length — verified, never written
@@ -50,7 +63,11 @@ var (
 	ErrInvalidEvent = errors.New("invalid event")
 	// ErrChainHeadMoved: the event was signed on a head that is no longer the last event — another
 	// process appended one meanwhile. Nothing was written; it may be signed again on the new head.
-	ErrChainHeadMoved                 = errors.New("the head of the audit chain moved: nothing written")
+	ErrChainHeadMoved = errors.New("the head of the audit chain moved: nothing written")
+	// ErrAuditStoreUnavailable: the database did not answer. It says nothing of what the chain holds.
+	ErrAuditStoreUnavailable = errors.New("the audit database cannot be read")
+	// ErrEventRequestConflict: a request already used does not lead to the event it asks for (ADR-0247).
+	ErrEventRequestConflict           = errors.New("audit event request conflict")
 	ErrSessionAlertOutboxFull         = errors.New("session alert detection outbox full")
 	ErrRecordingCheckpointConflict    = errors.New("recording checkpoint idempotency conflict")
 	ErrRecordingCheckpointUnavailable = errors.New("recording checkpoint persistence unavailable")

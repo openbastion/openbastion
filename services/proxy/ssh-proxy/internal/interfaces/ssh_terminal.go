@@ -83,18 +83,18 @@ func (s *SSHServer) serveWebTerminal(ctx context.Context, ws *websocket.Conn, pe
 	}
 	target, err := s.dialTarget(ctx, pending)
 	if err != nil {
-		_ = ws.Close(websocket.StatusPolicyViolation, "target unavailable")
+		_ = ws.Close(websocket.StatusPolicyViolation, unavailableReason(err))
 		return
 	}
 	defer target.Close()
 	stream := terminalstream.NewStream(ctx, ws)
 	ready := make(chan struct{})
 	var readyOnce sync.Once
-	codec := &sshcodec.Codec{TargetUser: pending.TargetUser, AccountID: pending.AccountID, SessionID: pending.SessionID, SecretInputRecorder: tap, SecretTyperReady: s.SecretTyperReady, Recorder: tap, OutputObserver: tap.Output(), DialTimeout: s.DialTimeout, TargetHost: pending.TargetHost, MaxBytesPerSecond: s.WebTerminalMaxBytesPerSecond, Events: tap, Commands: s.commandPolicy(pending), OnReady: func() {
+	codec := &sshcodec.Codec{TargetUser: pending.TargetUser, AccountID: pending.AccountID, SessionID: pending.SessionID, SecretInputRecorder: tap, SecretTyperReady: s.SecretTyperReady, Recorder: tap, OutputObserver: tap.Output(), DialTimeout: s.DialTimeout, TargetHost: pending.TargetHost, Site: pending.Site, MaxBytesPerSecond: s.WebTerminalMaxBytesPerSecond, Events: tap, Commands: s.commandPolicy(pending), OnReady: func() {
 		log.Printf("ssh-proxy: web terminal session %s target shell ready", pending.SessionID)
 		readyOnce.Do(func() { close(ready) })
 	}}
-	meta := proxycore.SessionMetadata{SessionID: pending.SessionID, TargetHost: pending.TargetHost, ScopeToken: pending.ScopeToken, ExpiresAt: pending.ExpiresAt, BreakGlass: pending.BreakGlass, Admission: admission}
+	meta := proxycore.SessionMetadata{SessionID: pending.SessionID, TargetHost: pending.TargetHost, Site: pending.Site, ScopeToken: pending.ScopeToken, ExpiresAt: pending.ExpiresAt, BreakGlass: pending.BreakGlass, Admission: admission}
 	serveDone := make(chan error, 1)
 	go func() { serveDone <- s.Listener.Serve(ctx, meta, codec, stream, target) }()
 	select {

@@ -28,6 +28,8 @@ var (
 	// Audit Service that must hold the read before it is served (ADR-0022). It
 	// is not a refusal: the same read, once the dependency is back, is served.
 	ErrUnavailable = errors.New("unavailable")
+	// ErrRequestReused: the request id already names another content of the session (ADR-0245).
+	ErrRequestReused = errors.New("this request id was already used for other entries")
 	// ErrNoSuchLines: the recording does not reach the lines asked for.
 	ErrNoSuchLines = errors.New("no such lines in this recording")
 	ErrIntegrity   = errors.New("recording integrity verification failed")
@@ -103,7 +105,10 @@ type IntegrityCheckpoint struct {
 // CheckpointRepository atomically persists recording entries and their external-checkpoint
 // outbox rows, then exposes retryable work until the Audit Service confirms it.
 type CheckpointRepository interface {
-	AppendBatchWithCheckpoints(ctx context.Context, entries []CommandEntry) ([]IntegrityCheckpoint, error)
+	// AppendBatchWithCheckpoints writes a batch once: for a requestID a session already holds, it
+	// writes nothing and returns the checkpoint of the first time, or ErrRequestReused if the entries
+	// are not the same (ADR-0245). An empty requestID is never recognised.
+	AppendBatchWithCheckpoints(ctx context.Context, requestID string, entries []CommandEntry) ([]IntegrityCheckpoint, error)
 	PendingCheckpoints(ctx context.Context, limit int) ([]IntegrityCheckpoint, error)
 	MarkCheckpointDelivered(ctx context.Context, operationID, auditEventID string) error
 	RetryCheckpoint(ctx context.Context, operationID string, cause error) error

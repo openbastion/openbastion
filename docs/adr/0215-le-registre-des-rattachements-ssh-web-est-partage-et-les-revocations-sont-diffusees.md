@@ -61,3 +61,7 @@ L'adaptateur initial utilise des scripts Lua pour rendre atomiques la création 
 #### ACL Redis minimale pour le Gateway
 
 L'utilisateur ACL dédié au Gateway doit être limité au namespace et au canal de révocation configurés. Pour un namespace `openbastion:gateway:ssh-terminal:v1`, les permissions fonctionnelles nécessaires sont `PING`, `TIME`, `GET`, `SET`, `HGET`, `HSET`, `HDEL`, `DEL`, `EXISTS`, `PEXPIRE`, `PTTL`, `INCR`, `ZADD`, `ZCARD`, `ZREM`, `ZSCORE`, `ZRANGEBYSCORE`, `ZREMRANGEBYSCORE`, `SADD`, `SMEMBERS`, `SREM`, `EVAL`, `EVALSHA`, `PUBLISH`, `SUBSCRIBE`, `HELLO` et `CLIENT SETINFO` (négociation du client go-redis). Les motifs de clés doivent être limités à `~openbastion:gateway:ssh-terminal:v1:*` et le motif de canal à `&openbastion:gateway:ssh-terminal:v1:revocations`. Les commandes d'administration Redis, `KEYS`, `FLUSHDB`, `CONFIG`, `MONITOR` et les autres canaux ne sont pas nécessaires au service.
+
+## Additif du 31 décembre 2026 — le silence n'est pas une panne
+
+La Gateway attend les révocations par tranches d'une seconde. Elle prenait une seconde sans message pour une panne de Redis, et coupait alors tous ses relais : mesuré contre un vrai Redis, un relais inactif tombait après 1,003 s. Elle continue maintenant d'écouter. Une vraie erreur de Redis coupe toujours, et la réconciliation toutes les 5 secondes ne change pas.

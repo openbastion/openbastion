@@ -6,16 +6,21 @@ import { ApiError } from "../../shared/api";
 export const userStates = ["active", "pending", "disabled"] as const;
 export type UserState = (typeof userStates)[number];
 
+export const scimStates = ["active", "inactive", "removed", "not_announced"] as const;
+export type ScimState = (typeof scimStates)[number];
+
 export interface UserAccount {
   id: string;
   username: string;
   displayName: string;
-  identitySource: "local" | "oidc" | "ldap";
+  identitySource: "local" | "oidc" | "saml" | "ldap";
   identityProvider?: string;
   roles: string[];
   state: UserState;
   disabledAt?: string;
   revision: string;
+  // What its provider announces of the holder, when it declares SCIM (ADR-0244).
+  scim?: { state: ScimState; changedAt?: string };
 }
 
 export interface UserPage { items: UserAccount[]; page: number; pageSize: number; totalItems: number }
@@ -29,13 +34,19 @@ const isTime = (v: unknown): v is string => typeof v === "string" && !Number.isN
 const isCount = (v: unknown) => Number.isSafeInteger(v) && Number(v) >= 0;
 const fields = (v: unknown) => (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
 
+function validScim(value: unknown) {
+  const s = fields(value);
+  return scimStates.includes(s.state as ScimState) && (s.changedAt === undefined || isTime(s.changedAt));
+}
+
 export function validUser(value: unknown): value is UserAccount {
   const u = fields(value);
   return isText(u.id) && isText(u.username) && isText(u.revision) && typeof u.displayName === "string" &&
-    ["local", "oidc", "ldap"].includes(u.identitySource as string) &&
+    ["local", "oidc", "saml", "ldap"].includes(u.identitySource as string) &&
     (u.identityProvider === undefined || typeof u.identityProvider === "string") &&
     Array.isArray(u.roles) && u.roles.every(isText) &&
-    userStates.includes(u.state as UserState) && (u.disabledAt === undefined || isTime(u.disabledAt));
+    userStates.includes(u.state as UserState) && (u.disabledAt === undefined || isTime(u.disabledAt)) &&
+    (u.scim === undefined || validScim(u.scim));
 }
 
 export function validUserPage(value: unknown, page: number): value is UserPage {

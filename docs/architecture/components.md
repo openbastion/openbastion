@@ -46,6 +46,7 @@ C4Component
         Component(docker, "Docker Proxy", "Go")
         Component(hyp, "Hypervisor Console Proxy", "Go")
         Component(web, "HTTP/HTTPS Web Proxy", "Go")
+        Component(ac, "Agent Control", "Go", "Agents des sites isolés (ADR-0250) ; ne parle aucun protocole de cible")
     }
 
     Container(broker, "Session Broker")
@@ -70,6 +71,8 @@ C4Component
     Rel(ssh, targets, "Connexion directe")
     Rel(rdp, targets, "Connexion directe")
     Rel(k8s, targets, "Connexion directe")
+    Rel(ssh, ac, "Tunnel vers un site isolé", "mTLS")
+    Rel(ac, targets, "Par l'agent du site", "TLS 1.3, SSH chiffré de bout en bout")
 
     Rel(ssh, rec, "Flux commande")
     Rel(rdp, rec, "Flux vidéo")
@@ -171,4 +174,4 @@ Ces deux conteneurs sont volontairement présentés sous forme de table plutôt 
 | Fédération d'identité | Entra ID Connector | Profil OIDC lié à un tenant (ADR-0079) ; ni SAML ni Graph API à ce jour |
 | Fédération d'identité | OpenID Connect Connector | OIDC/OAuth2 générique |
 | Fédération d'identité | SAML Connector | SAML 2.0 générique |
-| Fédération d'identité | SCIM Provisioning Service | Provisioning/déprovisioning automatique |
+| Fédération d'identité | SCIM (dans l'Authentication Service) | Départs annoncés par un fournisseur OIDC ou SAML ; ses groupes, et la garde contre une coupure de masse ; ne donne jamais un accès (ADR-0244) |

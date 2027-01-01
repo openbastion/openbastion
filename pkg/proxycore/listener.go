@@ -23,6 +23,8 @@ type SessionMetadata struct {
 	ActorID    string
 	AccountID  string
 	TargetHost string
+	// Site the session was prepared for (ADR-0250): a secret for the target of another is not used.
+	Site       string
 	ScopeToken string
 
 	// ScreenProtocol is set only for ServeScreen and comes from the privileged account, never the client.
@@ -202,6 +204,7 @@ func (l *Listener) serveWithRelay(ctx context.Context, meta SessionMetadata, adm
 		_ = l.Terminator.EmitConnectFailure(ctx, meta.SessionID)
 		return err
 	}
+	cred.SessionID, cred.ActorID, cred.AccountID = meta.SessionID, meta.ActorID, meta.AccountID
 	if revoked() {
 		// The cut landed between fetch and relay: purge the credential and never
 		// contact the target.
@@ -224,7 +227,13 @@ func (l *Listener) serveWithRelay(ctx context.Context, meta SessionMetadata, adm
 		defer cancel()
 	}
 
-	relayErr := relay(relayCtx, ctx, cred)
+	var relayErr error
+	if cred.Site == meta.Site {
+		relayErr = relay(relayCtx, ctx, cred)
+	} else {
+		// The same address in another site is another machine.
+		relayErr = fmt.Errorf("%w: the session goes through site %q, the Vault gave the secret for a target of site %q", ErrHostKeyMismatch, meta.Site, cred.Site)
+	}
 	// The relay returned and the target is closed: revocation may now complete.
 	conn.RelayEnded()
 	cut := revoked()

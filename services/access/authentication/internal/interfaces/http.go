@@ -62,6 +62,12 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/auth/v1/oidc/start", s.handleOIDCStart)
 	mux.HandleFunc("/auth/v1/discover", s.handleDiscover) // ADR-0180
 	mux.HandleFunc("/auth/v1/oidc/callback", s.handleOIDCCallback)
+	// ADR-0243, in saml_http.go.
+	mux.HandleFunc("GET /auth/v1/saml", s.handleSAMLInfo)
+	mux.HandleFunc("POST /auth/v1/saml/start", s.handleSAMLStart)
+	mux.HandleFunc("POST /auth/v1/saml/response", s.handleSAMLResponse)
+	mux.HandleFunc("POST /auth/v1/saml/finish", s.handleSAMLFinish)
+	s.scimRoutes(mux) // ADR-0244, in scim_http.go
 	mux.HandleFunc("/auth/v1/ldap", s.handleLDAPInfo)
 	mux.HandleFunc("/auth/v1/ldap/login", s.handleLDAPLogin)
 	mux.HandleFunc("/auth/v1/mfa/verify", s.handleMFAVerify)
@@ -270,6 +276,8 @@ type oidcStartRequest struct {
 	LoginHint string `json:"loginHint"`
 	// Application the login returns to (ADR-0169); empty, the Admin UI.
 	Application string `json:"application"`
+	// The SHA-256 of the secret the browser tab keeps (ADR-0243 rule 6).
+	BrowserChallenge string `json:"browserChallenge"`
 }
 
 // applicationOf: the named application, the Admin UI when none is named.
@@ -291,7 +299,7 @@ func (s *HTTPServer) handleOIDCStart(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the body is not a start", http.StatusBadRequest)
 		return
 	}
-	u, err := s.svc.StartOIDCHinted(r.Context(), req.Provider, applicationOf(req.Application), req.LoginHint)
+	u, err := s.svc.StartOIDCBound(r.Context(), req.Provider, applicationOf(req.Application), req.LoginHint, req.BrowserChallenge)
 	if err != nil {
 		oidcError(w, err)
 		return
@@ -304,6 +312,8 @@ type oidcCallbackRequest struct {
 	Code        string `json:"code"`
 	State       string `json:"state"`
 	Application string `json:"application"`
+	// The secret of the tab the callback came to (ADR-0243 rule 6).
+	BrowserSecret string `json:"browserSecret"`
 }
 
 func (s *HTTPServer) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
@@ -316,7 +326,7 @@ func (s *HTTPServer) handleOIDCCallback(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "the body is not a callback", http.StatusBadRequest)
 		return
 	}
-	token, ttl, err := s.svc.FinishOIDCFor(r.Context(), req.Code, req.State, applicationOf(req.Application))
+	token, ttl, err := s.svc.FinishOIDCBound(r.Context(), req.Code, req.State, applicationOf(req.Application), req.BrowserSecret)
 	if err != nil {
 		oidcError(w, err)
 		return
@@ -331,7 +341,7 @@ func oidcError(w http.ResponseWriter, err error) {
 	case errors.Is(err, application.ErrOIDCOff):
 		http.Error(w, "federated login is not configured", http.StatusNotFound)
 	case errors.Is(err, application.ErrProviderRequired), errors.Is(err, application.ErrUnknownProvider), errors.Is(err, application.ErrUnknownApplication),
-		errors.Is(err, application.ErrBadLoginHint):
+		errors.Is(err, application.ErrBadLoginHint), errors.Is(err, application.ErrBadBrowserChallenge):
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	case errors.Is(err, application.ErrNotOffered):
 		http.Error(w, err.Error(), http.StatusNotFound)

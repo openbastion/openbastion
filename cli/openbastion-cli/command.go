@@ -22,6 +22,10 @@ const usage = `usage:
   openbastion-cli mfa keys -authn URL -username NAME
   openbastion-cli mfa revoke-key -authn URL -username NAME -key ID
   openbastion-cli auth unlock -authn URL (-username NAME | -directory NAME [-directory-id ID])
+  openbastion-cli scim create-token -authn URL -provider ID [-days 365]
+  openbastion-cli scim tokens -authn URL
+  openbastion-cli scim revoke-token -authn URL -id ID
+  openbastion-cli scim confirm-departures -authn URL -provider ID [-hours 2]
   openbastion-cli version [--short]`
 
 func newRootCommand(stdin io.Reader) *cobra.Command {
@@ -184,7 +188,52 @@ func newRootCommand(stdin io.Reader) *cobra.Command {
 	unlock.Flags().String("directory", "", "the directory login name (sAMAccountName or uid)")
 	unlock.Flags().String("directory-id", "", "the directory's id in IDENTITY_PROVIDERS_FILE (ADR-0076); empty: the directory of the LDAP_* variables")
 	auth.AddCommand(unlock)
-	root.AddCommand(user, audit, mfa, auth, sharedcommand.NewVersionCommand())
+
+	// ADR-0244: the secrets with which the identity providers announce who left.
+	scim := &cobra.Command{Use: "scim", Short: "Secrets SCIM des fournisseurs d'identité, et départs en masse", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error { return errors.New(usage) }}
+	createToken := &cobra.Command{
+		Use: "create-token", Short: "Créer le secret SCIM d'un fournisseur, montré une fois", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			authn, _ := cmd.Flags().GetString("authn")
+			provider, _ := cmd.Flags().GetString("provider")
+			days, _ := cmd.Flags().GetInt("days")
+			return scimCreateToken(authn, provider, days, cmd.OutOrStdout())
+		},
+	}
+	createToken.Flags().String("provider", "", "the provider's id in IDENTITY_PROVIDERS_FILE")
+	createToken.Flags().Int("days", 365, "how long it lasts (1-365)")
+	tokens := &cobra.Command{
+		Use: "tokens", Short: "Lister les secrets SCIM, sans leur valeur", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			authn, _ := cmd.Flags().GetString("authn")
+			return scimTokens(authn, cmd.OutOrStdout())
+		},
+	}
+	revokeToken := &cobra.Command{
+		Use: "revoke-token", Short: "Révoquer un secret SCIM", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			authn, _ := cmd.Flags().GetString("authn")
+			id, _ := cmd.Flags().GetString("id")
+			return scimRevokeToken(authn, id, cmd.OutOrStdout())
+		},
+	}
+	revokeToken.Flags().String("id", "", "the secret's identifier, as scim tokens gives it")
+	confirm := &cobra.Command{
+		Use: "confirm-departures", Short: "Laisser passer les départs en masse retenus d'un fournisseur", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			authn, _ := cmd.Flags().GetString("authn")
+			provider, _ := cmd.Flags().GetString("provider")
+			hours, _ := cmd.Flags().GetInt("hours")
+			return scimConfirmDepartures(authn, provider, hours, cmd.OutOrStdout())
+		},
+	}
+	confirm.Flags().String("provider", "", "the provider's id in IDENTITY_PROVIDERS_FILE")
+	confirm.Flags().Int("hours", 2, "how long every departure goes through (1-24); 0: the guard stays, and counts again from none")
+	for _, cmd := range []*cobra.Command{createToken, tokens, revokeToken, confirm} {
+		cmd.Flags().String("authn", "", "URL of the Authentication Service, e.g. unix:///run/openbastion/authentication/internal.sock")
+	}
+	scim.AddCommand(createToken, tokens, revokeToken, confirm)
+	root.AddCommand(user, audit, mfa, auth, scim, sharedcommand.NewVersionCommand())
 	return root
 }
 

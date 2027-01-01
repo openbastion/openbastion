@@ -35,6 +35,8 @@ type PendingSession struct {
 	Protocol   string
 	ScopeToken []byte
 	ExpiresAt  time.Time
+	// Site whose agents reach the target (ADR-0250): the secret of the target of another is not used.
+	Site string
 	// Native says that the ticket opens the listener of native clients, and nothing else: the Gateway's
 	// ticket never opens it.
 	Native     bool

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -23,9 +24,8 @@ const (
 	MaxActivityReportEvents = 1_000_000
 
 	// MaxConcurrentActivityReports is how many reports one Audit Service computes at once
-	// (ADR-0160, increment 3). Each reads and verifies the whole history and holds it in
-	// memory: one more is refused (ErrActivityReportBusy) rather than queued. A starting
-	// value, reversible: 100 000 events took 1.42 s to report.
+	// (ADR-0160, increment 3). Each reads and verifies the whole period: one more is refused
+	// (ErrActivityReportBusy) rather than queued. A starting value, reversible.
 	MaxConcurrentActivityReports = 2
 
 	ActivityReportServedAction = "audit.activity_report.served"
@@ -160,21 +160,13 @@ func (s *AuditService) PrivilegedActivityReport(ctx context.Context, from, to ti
 	}
 	defer s.activityReports.Add(-1)
 
-	all, retained, archived, err := s.verifiedHistory(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("before the activity report: %w", err)
-	}
-	report, err := countActivity(all, from, to, MaxActivityReportEvents)
+	report, read, err := s.countActivity(ctx, from, to, MaxActivityReportEvents)
 	if err != nil {
 		return nil, err
 	}
 	digest, err := report.Digest()
 	if err != nil {
 		return nil, err
-	}
-	coverage := "retained_audit_chain"
-	if archived > 0 {
-		coverage = "verified_archives_and_retained_chain"
 	}
 	details := map[string]string{
 		"from": from.Format(time.RFC3339Nano), "to": to.Format(time.RFC3339Nano),
@@ -188,26 +180,33 @@ func (s *AuditService) PrivilegedActivityReport(ctx context.Context, from, to ti
 		return nil, fmt.Errorf("recording the read of the activity report: %w", err)
 	}
 	return &ServedActivityReport{
-		Report: *report, ReportDigest: digest, AsOf: asOf, Coverage: coverage,
-		ScannedEvents: retained + archived, ArchivedEvents: archived, ServedEventID: served.ID,
+		Report: *report, ReportDigest: digest, AsOf: asOf, Coverage: read.coverage(),
+		ScannedEvents: read.retained + read.archived, ArchivedEvents: read.archived, ServedEventID: served.ID,
 	}, nil
 }
 
-// countActivity counts the events of [from, to), refusing past maxEvents of them. The history
-// is in chain order.
-func countActivity(all []*domain.Event, from, to time.Time, maxEvents int) (*ActivityReport, error) {
+// countActivity counts the events of [from, to), refusing past maxEvents of them, and the injections
+// first seen there, with all their evidence: it may come after the period.
+func (s *AuditService) countActivity(ctx context.Context, from, to time.Time, maxEvents int) (*ActivityReport, chainRead, error) {
+	blocks, places, err := s.verifiedInjections(ctx)
+	if err != nil {
+		return nil, chainRead{}, fmt.Errorf("before the activity report: %w", err)
+	}
+	within := func(t time.Time) bool { return !t.Before(from) && t.Before(to) }
+	// One first seen before the period is not of it, even if its result is: only the index says so.
+	injections := newInjectionRead(slices.DeleteFunc(places, func(p injectionPlace) bool { return !within(p.firstSeen()) }))
+	period := inPeriod(from, to)
 	report := &ActivityReport{Version: ActivityReportVersion, From: from, To: to, ByAction: []ActionCount{}, Sessions: []ProtocolSessions{}}
 	byAction := map[string]*ActionCount{}
 	byProtocol := map[string]*ProtocolSessions{}
-	inPeriod := func(t time.Time) bool { return !t.Before(from) && t.Before(to) }
-	for _, e := range all {
-		if !inPeriod(e.Timestamp) {
-			continue
+	read, err := s.readTouching(ctx, blocks, func(first, last time.Time) bool {
+		return period(first, last) || injections.touches(first, last)
+	}, func(e *domain.Event) {
+		injections.add(e)
+		if !within(e.Timestamp) {
+			return
 		}
 		report.EventsInPeriod++
-		if report.EventsInPeriod > maxEvents {
-			return nil, ErrActivityReportTooLarge
-		}
 		if report.FirstEventID == "" {
 			report.FirstEventID = e.ID
 		}
@@ -222,7 +221,7 @@ func countActivity(all []*domain.Event, from, to time.Time, maxEvents int) (*Act
 			count.Succeeded++
 		} else {
 			count.Failed++
-			continue // the categories below count what happened, not what was refused
+			return // the categories below count what happened, not what was refused
 		}
 
 		switch e.Action {
@@ -260,13 +259,19 @@ func countActivity(all []*domain.Event, from, to time.Time, maxEvents int) (*Act
 		case "session.alert.acknowledged":
 			report.Alerts.Acknowledged.add(e.Details["severity"])
 		}
+	})
+	if err != nil {
+		return nil, read, fmt.Errorf("before the activity report: %w", err)
+	}
+	if report.EventsInPeriod > maxEvents {
+		return nil, read, ErrActivityReportTooLarge
 	}
 
-	outcomes, firstSeen := classifyInjections(all)
-	for i, outcome := range outcomes {
-		if !inPeriod(firstSeen[i]) {
-			continue
-		}
+	outcomes, err := injections.outcomes()
+	if err != nil {
+		return nil, read, fmt.Errorf("before the activity report: %w", err)
+	}
+	for _, outcome := range outcomes {
 		switch outcome.Status {
 		case "completed":
 			report.SecretInjections.Completed++
@@ -285,7 +290,7 @@ func countActivity(all []*domain.Event, from, to time.Time, maxEvents int) (*Act
 		report.Sessions = append(report.Sessions, *sessions)
 	}
 	sort.Slice(report.Sessions, func(i, j int) bool { return report.Sessions[i].Protocol < report.Sessions[j].Protocol })
-	return report, nil
+	return report, read, nil
 }
 
 // protocolOf is the event's protocol detail when it is a plausible protocol name — what an

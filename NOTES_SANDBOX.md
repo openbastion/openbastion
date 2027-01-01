@@ -8849,7 +8849,15 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Corrigé** : un message en cours d'envoi au moment de la coupure a 2 s pour partir, puis vient la raison ; aucun message n'est envoyé après la coupure. Sans coupure, un résultat garde ses 15 s.
 - **Effet** : face à un navigateur qui ne lit plus, une coupure prend jusqu'à 2 s de plus.
 - **Contre-épreuves** : 3, toutes détectées (délai de 2 s sur tous les envois, envoi permis après la coupure, attente sans borne).
-- **Lu, non reproduit** : les écrans RDP et VNC envoient leurs images avec le contexte de la session (`pkg/proxycore/screen.go`) ; le même défaut y est probable (`backlog.md`).
+- ~~**Lu, non reproduit** : le même défaut est probable pour les images des écrans RDP et VNC.~~ Faux : voir « Un écran coupé dès son ouverture ».
+
+## 30 décembre 2026 — Un écran coupé dès son ouverture dit pourquoi (ADR-0071)
+
+- **Rectifié** : une image en cours d'envoi ne prive pas l'opérateur de la raison d'une coupure. Elle part déjà avec un contexte détaché de la session, et `TestServeScreen_RevocationLetsTheFrameUnderWayFinishThenSaysWhy` le vérifie.
+- **Trouvé et corrigé** : le premier message, HELLO, partait encore avec le contexte de la session. Une révocation à cet instant fermait la connexion sans raison. Il a maintenant son propre délai, 2 s.
+- **Corrigé aussi** : cet envoi n'avait pas de borne ; un navigateur qui ne lisait rien pouvait retenir la session.
+- **Contre-épreuve** : les deux tests échouent sur l'ancien code ; le premier échoue encore si HELLO reprend le contexte de la session avec un délai.
+- **Limite connue, inchangée** : une image qui met plus de 500 ms à partir après une coupure est abandonnée, et la raison avec elle. C'est la borne choisie pour ne pas retenir la fin d'une session.
 
 ## 30 décembre 2026 — Une cible déclarée est une proposition qu'on adopte (ADR-0242 a)
 
@@ -8868,3 +8876,303 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Vu en l'écrivant** : un client SSH qui raccroche pendant la résolution DNS annule la connexion, et aucun `session.target_refused` n'est écrit. C'est normal : rien n'a été refusé. Le premier jet du test s'y était trompé.
 - **Choix renversables** : voir la fin d'ADR-0242. Le principal : l'exploitant donne aussi le `clusterIP`.
 - **Non joué** : le terminal d'un pod déclaré puis adopté ; les autres protocoles vers un service du cluster ; un autre cluster que k3s.
+
+## 30 décembre 2026 — Une connexion OIDC finit dans l'onglet qui l'a commencée (ADR-0243 a)
+
+- **Trouvé en lisant le code** pour ADR-0243 : rien ne disait quel navigateur avait commencé la connexion. Un lien de retour envoyé à quelqu'un pouvait le connecter au compte de l'expéditeur. L'attaque n'a pas été jouée contre l'ancienne version ; elle l'est, refusée, contre la nouvelle.
+- **Corrigé** : l'onglet garde un secret, n'envoie que son empreinte au départ, et le retour l'apporte. Vaut pour l'Admin UI et le User Portal.
+- **Prouvé** sur de vrais processus (secret absent, d'un autre onglet, puis le bon) et dans Chromium avec la vraie Gateway et l'Admin UI construite. 13 contre-épreuves, toutes détectées.
+- **Choix renversables** : le secret est en `sessionStorage`, la seule mémoire qui survive au passage chez le fournisseur sans être partagée entre onglets ; l'API reste ouverte aux clients sans page, qui ne donnent pas d'empreinte.
+- **Limite** : ouvrir le retour dans un autre onglet, ou recharger la page de retour, oblige à recommencer.
+- **Non joué** : le User Portal dans un vrai navigateur (ses tests couvrent la page).
+
+## 30 décembre 2026 — Connexion SAML dans l'Authentication Service et la Gateway (ADR-0243 b)
+
+- **Livré** : la liste `saml` d'`IDENTITY_PROVIDERS_FILE`, la vérification de la réponse, quatre routes publiques, la migration `026`, le guide. Éteint par défaut. **Pas encore de bouton** dans les écrans : c'est (c).
+- **Prouvé avec un vrai Keycloak 26.5** et PostgreSQL 16 : les deux applications, un seul compte, puis la même réponse modifiée, envoyée à un autre fournisseur, rejouée, ou finie dans un autre onglet. Les huit formes connues d'enveloppement de signature, le commentaire dans le `NameID`, la DTD, le certificat glissé dans la réponse et SHA-1 sont refusés en test unitaire.
+- **Contre-épreuves** : 61, toutes détectées. Sept avaient d'abord survécu : changer un algorithme dans un document signé casse déjà la signature, donc nos listes n'étaient pas prouvées. Le test signe maintenant vraiment sous chaque forme refusée.
+- **Fuzzing** : `FuzzSAMLResponse`, 270 277 essais en 20 s ici, 30 s en CI. Son premier jet n'en faisait que 12 : chaque processus tirait sa propre clé.
+- **Trouvé en relisant, confirmé avec Keycloak** : il écrit l'attribut `Role` une fois par rôle, et le premier jet refusait tout attribut répété. Aucun utilisateur ayant plusieurs rôles n'aurait pu se connecter.
+- **Dépendances nouvelles**, dans le seul module `authentication` : `goxmldsig` 1.6.2, `etree` 1.8.1, et `clockwork` 0.5.0 qu'elles tirent.
+- **Choix renversables** : voir la fin d'ADR-0243.
+- **Non joué** : Entra ID et ADFS ; l'ECDSA avec un vrai fournisseur ; une installation Compose ou Helm avec SAML.
+
+## 30 décembre 2026 — Les boutons SAML des deux applications, et le guide (ADR-0243 c)
+
+- **Livré** : un bouton par fournisseur SAML dans l'Admin UI et le User Portal, leurs pages de retour, l'écran « Identités & SSO » à jour, et le guide Keycloak, Entra ID et AD FS. **ADR-0243 est complet.**
+- **Prouvé dans Chromium** avec un vrai Keycloak 26.5, la vraie Gateway et les deux applications construites : du bouton à l'application, une personne sans rôle qui lit pourquoi, et un lien de retour envoyé à quelqu'un d'autre, qui n'envoie rien. Rejoué en CI avec les tests PostgreSQL.
+- **Contre-épreuves** : 25, toutes détectées. Une condition, la même dans les deux applications, avait d'abord survécu : un retour portant à la fois une erreur et un code.
+- **Choix renversables** : voir la fin d'ADR-0243.
+- **Non joué** : Entra ID et AD FS ; un autre navigateur que Chromium ; SAML avec Compose ou Helm (le chart ne monte pas encore les fichiers nécessaires, `backlog.md`).
+
+## 30 décembre 2026 — Un départ annoncé par SCIM coupe tout (ADR-0244 a)
+
+- **Livré** : `/scim/v2/Users` et les trois routes de description, les secrets par la CLI (`scim create-token`, `tokens`, `revoke-token`), la coupure, la connexion refusée, l'alerte 30 jours avant la fin d'un secret, la migration `027`. Éteint par défaut.
+- **Prouvé** sur de vrais processus sous mTLS et PostgreSQL 16 : un `PATCH` retire les rôles, annule le jeton et coupe la session en 1 s, **l'Audit Service arrêté** ; l'événement arrive ensuite, une fois. Un secret volé ne donne aucun rôle, ne rouvre pas un compte désactivé, ne voit pas l'autre fournisseur et n'ouvre aucune autre route. L'autre bout de la session est un proxy simulé, pas une vraie connexion SSH.
+- **Contre-épreuves** : 39 ; deux ont survécu. Un contrôle en double, retiré. L'autre est voulu : le compte désactivé est refusé à deux endroits.
+- **Trouvé en chemin** : la PR SAML (b) laissait rouge le test des contrats ; corrigé sur sa branche.
+- **Choix renversables** : voir la fin d'ADR-0244.
+- **Non joué** : un vrai Entra ID, un vrai Okta ; SCIM avec Compose ou Helm. **Pas encore** : la garde de masse, les groupes, l'écran.
+
+## 30 décembre 2026 — Quitter un groupe retire son rôle, et une coupure de masse attend (ADR-0244 b)
+
+- **Livré** : `/scim/v2/Groups`, les rôles retirés à qui quitte un groupe, la garde de masse, `openbastion-cli scim confirm-departures`, l'alerte `auth.scim_departures_held`, la migration `028`. Il reste (c) : l'écran et le guide.
+- **Prouvé** sur de vrais processus sous mTLS et PostgreSQL 16 : une personne quitte le groupe qui lui ouvrait une session ; la session est coupée, son jeton reste valable pour son autre rôle, et une nouvelle connexion ne rend pas le rôle perdu. Supprimer un groupe de 11 personnes sur 12 répond `503`, ne retire rien, prévient une fois, et passe après la confirmation.
+- **Contre-épreuves** : 45, toutes détectées. Cinq avaient d'abord survécu : quatre cas sans test (compte coupé deux fois, membre d'un autre fournisseur, groupe rejoint et renommé à la fois, membres remplacés après un ajout) et un décalage de dates dans le test lui-même. Ils sont corrigés.
+- **Corrigé en l'écrivant** : la première garde comptait sur une heure glissante. Un fournisseur qui réessaie aurait fini par tout couper sans administrateur.
+- **Choix renversables** : voir la fin d'ADR-0244.
+- **Non joué** : un vrai Entra ID, un vrai Okta ; un groupe de milliers de membres ; SCIM avec Compose ou Helm.
+
+## 30 décembre 2026 — Voir si un fournisseur annonce encore ses départs (ADR-0244 c)
+
+- **Livré** : dans les paramètres de l'Admin UI, une carte par fournisseur SCIM (dernière requête, personnes, groupes, fin du secret, départs retenus) ; sur le détail d'un compte, ce que son fournisseur en dit ; `GET /directory/scim`, la migration `029`, le guide Entra ID et Okta. **ADR-0244 est complet.**
+- **Prouvé** sur de vrais processus sous mTLS et PostgreSQL 16, par l'API publique : un fournisseur qui appelle et un qui n'appelle pas, un compte annoncé, non annoncé puis inactif, des départs retenus puis confirmés, et `403` sans le droit. Les deux écrans ont été regardés dans Chromium avec une API simulée.
+- **Contre-épreuves** : 62, toutes détectées. Quatre avaient d'abord survécu : trois cas sans test, et une condition SQL en double, retirée.
+- **Corrigé en passant** : le relais de la prévisualisation Base44 ne passait ni `/directory` ni `/audit` ; l'onglet Utilisateurs et le journal n'y répondaient pas. Non rejoué dans la prévisualisation elle-même.
+- **Choix renversables** : voir la fin d'ADR-0244.
+- **Non joué** : un vrai Entra ID, un vrai Okta ; les menus décrits par le guide n'ont pas été vus. SCIM avec Compose ou Helm.
+
+## 31 décembre 2026 — SAML, SCIM et plusieurs fournisseurs s'activent avec le chart Helm (ADR-0241)
+
+- **Reproduit puis corrigé** : le chart refusait les fichiers que nomme `IDENTITY_PROVIDERS_FILE` (« is not a file this service reads »). `services.authentication.identityProviders` les monte, publics et secrets ; le guide est `docs/deployment/kubernetes.md` §10.
+- **Prouvé sur un vrai k3s** : fournisseur SAML avec SCIM et annuaire activés par une mise à jour, connexion SAML commencée, secret SCIM créé par `admin-cli.sh`, départ annoncé par la Gateway, et un nom erroné qui n'arrête pas l'ancien pod. 17 contre-épreuves, toutes détectées.
+- **Choix renversables** : voir l'additif d'ADR-0241.
+- **Non joué** : une connexion SAML ou LDAP menée au bout dans le cluster (l'annuaire du banc ne répond pas, exprès) ; un client OIDC déclaré par le fichier dans le cluster ; SAML et SCIM avec Docker Compose.
+- **Trouvé par la CI, présent avant ce changement** : le test « une mise à jour laisse continuer les sessions ouvertes » tapait une commande 12 s après le début, pendant que l'Audit Service (seul) et le Command Recorder redémarraient aussi. Reproduit : une commande tapée entre la 2e et la 7e seconde coupe sa session (`503 external recording checkpoint was not confirmed`), et parfois encore juste après, quand Kubernetes dit l'Audit Service prêt mais qu'un nœud ne le joint pas encore. Le test joue maintenant d'abord la mise à jour des seuls proxys, où une commande doit passer, puis la mise à jour complète, où une session au repos doit continuer. Le guide le dit (§6 et §7).
+- **Limite du produit, non corrigée** : une mise à jour complète peut couper la session de qui tape à ce moment. Attendre au lieu de couper demande que le Command Recorder reconnaisse une commande renvoyée : aujourd'hui, chaque nouvel essai l'enregistre une fois de plus.
+
+## 31 décembre 2026 — Une commande renvoyée ne s'enregistre qu'une fois (ADR-0245 a)
+
+- **Livré** : un identifiant par lot envoyé par les proxys SSH, Kubernetes et bases de données, reconnu par le Command Recorder (migration `006`), et l'arrêt propre du Command Recorder et de l'Audit Service, 20 s au plus.
+- **Ce qui change aujourd'hui** : le deuxième essai d'un proxy ne laisse plus de doublon dans l'enregistrement. **Une commande tapée pendant le redémarrage de l'Audit Service coupe encore sa session** : c'est (b), puis (c).
+- **Prouvé** sur PostgreSQL 16 et les deux vrais services sous mTLS : la même commande envoyée deux fois sans l'Audit Service, puis deux fois après son retour, laisse une entrée, un rang et un point de contrôle ; seize envois simultanés à deux recorders aussi. Un autre contenu sous le même identifiant répond `409`. Chaque service, arrêté au milieu d'une requête, la finit avant de partir.
+- **Contre-épreuves** : 18, toutes détectées. Une avait d'abord survécu : le vrai client du proxy SSH n'avait pas de test sur l'identifiant gardé.
+- **Choix renversables** : l'en-tête `Openbastion-Request-Ids` de `/readyz` ; l'identifiant et l'empreinte sur la ligne du point de contrôle, plutôt que dans une table à part.
+- **Non joué** : un arrêt propre dans Docker Compose ou k3s.
+
+## 31 décembre 2026 — Une commande de shell attend le retour de l'audit (ADR-0245 b)
+
+- **Livré** : dans un shell SSH ou Kubernetes, une ligne tapée pendant l'absence de l'enregistrement attend 30 s au plus au lieu de couper la session. Avis après 2 s, Ctrl-C l'abandonne et garde la session.
+- **Prouvé** sur de vrais processus sous mTLS et PostgreSQL 16, avec un vrai bash : l'Audit Service arrêté puis relancé, la commande s'exécute une fois et n'a qu'une entrée ; réponse perdue, pareil ; abandonnée, session révoquée, terminal fermé ou 30 s passées, elle n'atteint jamais la cible. Rejoué dans un pod d'un vrai k3s : redémarrage, Ctrl-C, terminal fermé.
+- **Contre-épreuves** : 29, toutes détectées.
+- **Choix renversables** : voir la fin d'ADR-0245.
+- **Reste (c)** : les bases de données coupent encore ; la mise à jour complète n'est pas rejouée sur k3s à trois nœuds. Un transfert de fichiers SSH coupe encore aussi, et ADR-0245 ne prévoit pas de le changer.
+- **Non joué** : l'avis dans un éditeur en plein écran ; le terminal SSH du navigateur (même code, vérifié par les tests unitaires seulement).
+
+## 31 décembre 2026 — Une requête de base de données attend le retour de l'audit (ADR-0245 c)
+
+- **Livré** : dans l'atelier et avec un client natif, une requête attend 30 s au plus que son enregistrement réponde, et son issue autant. Arrêtée ou sa session terminée pendant l'attente, elle ne part jamais. **ADR-0245 est complet.**
+- **Prouvé** sur de vrais processus sous mTLS et PostgreSQL 16 : l'Audit Service arrêté puis relancé, chaque requête s'exécute une fois, avec une entrée et une issue ; arrêtée, session terminée ou 30 s passées, elle n'atteint pas la base. `psql` survit à une réponse perdue.
+- **Mesuré sur un k3s à trois nœuds** : une mise à jour de tous les services, une commande de shell par seconde pendant douze secondes. Aucune session coupée ; les attentes vont de 8,7 s à 0.
+- **Contre-épreuves** : 19, toutes détectées. Cinq avaient d'abord survécu, faute de test : l'issue enregistrée à la fin d'une session (deux), un recorder interrogé pendant l'attente, et deux protections antérieures des clients natifs (rien ne s'exécute au `Bind` sans enregistrement, ni au-delà du budget de la session). Deux autres, propres à SQL Server, sont préparées mais n'ont pas tourné : pas d'image ici.
+- **Corrigé en l'écrivant** : quitter l'atelier pendant l'attente retenait la connexion jusqu'au retour de l'enregistrement. Un test du Kubernetes Proxy échouait parfois, déjà sur `main` (12 fois sur 240) : il n'attendait pas qu'une place soit rendue.
+- **Choix renversables** : voir la fin d'ADR-0245.
+- **Reste** : un transfert de fichiers SSH (SFTP, SCP, rsync) coupe encore sa session ; ADR-0245 ne prévoit pas de le changer.
+- **Non joué** : une base de données pendant la mise à jour sur k3s (shells SSH seulement) ; l'arrêt d'une requête SQL Server pendant l'attente, sur cette machine (pas d'image), laissé à la CI.
+
+## 31 décembre 2026 — Un transfert de fichiers SSH attend le retour de l'audit (ADR-0246)
+
+- **Livré** : chaque événement d'un transfert SFTP, SCP ou rsync attend son enregistrement 30 s au plus au lieu de couper la session. Fermer le client abandonne ce qui attend ; avis après 2 s sur la sortie d'erreur. **ADR-0246 est complet.**
+- **Prouvé** sur de vrais processus sous mTLS et PostgreSQL 16, avec les vrais `sftp`, `scp -O` (deux sens) et `rsync` : l'Audit Service arrêté puis relancé, 150 fichiers par client arrivent intacts, une entrée par événement. Client parti, session révoquée ou 30 s passées : suppression, renommage, écriture et envoi `scp` n'atteignent jamais la cible, demandes envoyées d'avance comprises.
+- **Rouge avant** : avec le code précédent, `sftp` s'arrête après 23 fichiers et `scp -O` après 21.
+- **Contre-épreuves** : 17, toutes détectées.
+- **Mesuré sur un k3s à trois nœuds**, mise à jour de tous les services : 273 fichiers déposés par quatre clients SFTP, aucun coupé, 9,1 s au plus pour un fichier. Une commande de shell a attendu 7,7 s au plus.
+- **Corrigé en l'écrivant** : un `scp -O` en téléchargement dont l'enregistrement échoue laissait la session ouverte ; les messages du proxy partaient dans le flux du transfert.
+- **Choix renversables** : voir la fin d'ADR-0246.
+- **Reste** : l'explorateur de fichiers du portail coupe encore. L'enregistrement ralentit à mesure que la base se remplit (backlog).
+- **Non joué** : d'autres clients SFTP qu'OpenSSH et la bibliothèque Go ; `scp` et `rsync` pendant la mise à jour sur k3s.
+
+## 31 décembre 2026 — L'Audit Service reconnaît un événement renvoyé (ADR-0247 a)
+
+- **Livré** : `request_id` facultatif sur `POST /audit/v1/emit-event`, migration `009`, annonce sur `/healthz`. **Aucun émetteur ne s'en sert encore** : l'explorateur de fichiers du portail coupe toujours sa session, c'est (b).
+- **Prouvé** sur deux vrais Audit Services sous mTLS et PostgreSQL 16 : le même événement renvoyé au même processus, à l'autre, après un redémarrage, ou seize fois en même temps, n'est écrit qu'une fois, et la chaîne se vérifie. Une ligne ajoutée à la main dans la table, qui désigne un événement absent, modifié, copié ou d'un autre émetteur, n'obtient jamais d'acquittement.
+- **Contre-épreuves** : 27, toutes détectées. Deux avaient d'abord survécu : un autre émetteur au même identifiant, et l'identifiant écrit hors de la transaction.
+- **Choix renversables** : voir l'additif d'ADR-0247.
+- **Trouvé en mesurant** : le ralentissement de l'enregistrement vient de l'Audit Service, qui revérifie toute la chaîne à chaque entrée (`backlog.md`).
+- **Non joué** : un renvoi pendant une mise à jour sur k3s, prévu avec (b).
+
+## 31 décembre 2026 — L'explorateur de fichiers du portail attend le retour de l'audit (ADR-0247 b)
+
+- **Livré** : le début et la fin d'un transfert attendent l'Audit Service et le Command Recorder, 30 s au plus ; fermer l'explorateur, une révocation ou une expiration abandonnent un début, et rien n'atteint la cible ; un début audité reçoit sa fin (`not_transmitted`) après la session ; l'écran prévient après 2 s et attend 40 s.
+- **Trois défauts de `main` trouvés par les essais réels, et corrigés** :
+  - l'écran demandait à lire le fichier à envoyer, et le proxy refusait : **aucun envoi depuis le portail n'aboutissait** ;
+  - « Envoi terminé. » s'effaçait aussitôt ;
+  - avec Redis pour registre, la Gateway prenait une seconde sans révocation pour une panne : **terminaux et explorateurs du navigateur étaient coupés après 1,003 s** (additif d'ADR-0215).
+- **Prouvé** sur de vrais services sous mTLS et PostgreSQL, à travers la Gateway : 80 transferts pendant un redémarrage de l'Audit Service, une réponse perdue, un départ, une révocation, un enregistreur absent, une absence de plus de 30 s. Dans un navigateur : l'avis paraît, disparaît, l'envoi et le téléchargement aboutissent.
+- **k3s à trois nœuds, mise à jour complète** : trois explorateurs, 73 fichiers envoyés, tous intacts, un début et une fin chacun dans l'audit. Une coupure par explorateur, au remplacement de sa Gateway ; aucune due à l'audit.
+- **Contre-épreuves** : 24 mutations du proxy et 4 de l'écran, toutes détectées ; le scénario réel échoue contre l'ancien proxy (4 cas sur 5), et le test Redis échouait avant la correction. Suite du portail : 443 tests.
+- **Limites** : la Gateway n'attend pas ses relais à l'arrêt ; après plus de 30 s d'absence, un début peut rester sans fin ; un proxy qui s'arrête n'a que 5 s pour les dernières écritures.
+- **Choix renversables** : voir l'additif (b) d'ADR-0247.
+- **Non joué** : `scp` et `rsync` pendant la mise à jour sur k3s ; l'explorateur avec un vrai `sshd`.
+
+## 31 décembre 2026 — Une ligne enregistrée ne revérifie plus toute la chaîne d'audit (ADR-0248 a)
+
+- **Livré** : l'Audit Service part du dernier événement vérifié, gardé en mémoire, et ne vérifie que la suite. Une vérification complète tourne au démarrage puis toutes les 5 minutes (`AUDIT_FULL_CHECK_SECONDS`, 60 à 3600), même sans session. Si elle échoue, l'enregistrement s'arrête et l'alerte `audit.chain_unverified` part une fois ; il reprend seul quand la chaîne se vérifie.
+- **Mesuré** sur PostgreSQL 16 : **une ligne coûte 2 ms à toutes les tailles, contre 7,7 s à un million d'événements** ; un événement ordinaire derrière elle 3,5 ms, contre 7,8 s. Vérification complète d'un million d'événements : 7,8 s, 15 Mio de mémoire.
+- **Prouvé** sur PostgreSQL 16 : événement récent ou ancien modifié, supprimé, déplacé ou illisible, fin coupée ou réécrite, ancre forgée, mois archivé pendant une vérification, deux Audit Services, redémarrage. Sur un vrai service sous mTLS : arrêt, une seule alerte reçue, reprise sans redémarrage.
+- **Contre-épreuves** : 22, toutes détectées. Deux avaient d'abord survécu : le hash du repère pendant une vérification complète, et la signature d'une preuve renvoyée. Une vingt-troisième ne change que le nombre de vérifications.
+- **Accepté avec l'ADR** : un ancien événement modifié se voit en 5 minutes environ, 15 au pire, et non plus à la ligne suivante.
+- **Choix renversables** : voir l'additif d'ADR-0248.
+- **Limites** : base d'audit entièrement injoignable, l'alerte ne peut pas s'écrire, donc pas partir ; les archives n'étaient pas dans la mesure.
+- **Reste (b)** : relire un enregistrement revérifie toujours toute la chaîne, 8,2 s à un million d'événements.
+- **Non joué** : le délai réel d'une minute ou plus sur un vrai processus (les tests l'abrègent) ; un k3s.
+
+## 31 décembre 2026 — Relire un enregistrement ne revérifie plus toute la chaîne d'audit (ADR-0248 b)
+
+- **Livré** : l'Audit Service garde en mémoire la dernière preuve de chaque enregistrement, archivés compris, et la compare à ce que présente le Recorder après avoir vérifié les derniers événements. **ADR-0248 est complet.**
+- **Mesuré** sur PostgreSQL 16 : **une relecture coûte 0,2 ms, contre 8,2 s à un million d'événements**. Mémoire : 200 Mio par million d'enregistrements.
+- **Prouvé** sur PostgreSQL 16 : la dernière preuve supprimée, modifiée ou attribuée à une autre session ne fait jamais servir un enregistrement raccourci ; ligne écrite pendant la première vérification ou par un autre Audit Service ; preuve partie aux archives ; redémarrage. Sur un vrai service sous mTLS : relecture servie, raccourcie refusée, arrêtée sur une chaîne altérée, reprise.
+- **Contre-épreuves** : 19, toutes détectées. Une vingtième avait survécu : elle retirait une ligne inutile, supprimée depuis.
+- **Choix renversables** : voir l'additif (b) d'ADR-0248.
+- **Limites** : après un redémarrage, la relecture attend la première vérification complète, environ 9 secondes par million d'événements ; la mémoire des preuves ne se purge pas.
+- **Non joué** : k3s ; des archives dans la mesure.
+- **Banc du chart corrigé au passage** : la CI de cette PR a échoué une fois parce que le laboratoire k3s rendait la main avant que le DNS du cluster (CoreDNS) existe (`lookup authentication: i/o timeout`, reproduit en retirant CoreDNS). Il l'attend désormais. Le défaut précédait la PR.
+- **Défaut du SSH Proxy corrigé au passage** : dans l'explorateur de fichiers du portail, une session pouvait être coupée au milieu d'un téléchargement. Le proxy envoyait un bloc avant de l'avoir compté ; le navigateur qui demandait la suite aussitôt était refusé (`browser download limit or handle policy exceeded`). Trouvé par la CI, sans lien avec l'audit. Reproduit deux fois sur trois avec 600 fichiers de chaque sens ; cinq essais sans échec depuis. Un téléchargement interrompu peut maintenant compter un dernier bloc envoyé mais non reçu.
+- **k3s des bancs passé de 1.34.2 à 1.34.13** (avec CoreDNS 1.14.7, Traefik 3.7.15 et les images klipper que cette version attend) : la CI a échoué une troisième fois, k3s n'appliquant pas la configuration de Traefik. Cause mesurée : dans k3s 1.34.2, le cache des `Secret` de l'API se fige quand plusieurs gros `Secret` arrivent ensemble (révision 900 servie, 1567 en base) ; le kubelet monte alors l'ancienne copie, encore après 3 min 20, et supprimer le pod n'y change rien. Avec dix installations simultanées de Traefik, reconfigurées aussitôt : des poses figées dans quatre essais sur quatre en 1.34.2, dix sur dix appliquées en 1.34.13 (un essai). Le correctif exact de k3s n'a pas été identifié. `docs/deployment/kubernetes.md` §1 déconseille la 1.34.2.
+
+## 31 décembre 2026 — Les lectures de l'audit et les alertes revérifient toute la chaîne (ADR-0249)
+
+- **Écrit, rien d'implémenté** : ADR-0249, trois incréments ; accepté le même jour avec les trois réponses proposées.
+- **Trouvé en mesurant : une alerte de session bloque toute l'installation** le temps d'une vérification complète, verrou tenu. ADR-0248 ne l'avait pas vu ; une note le dit, ainsi que `known-limitations.md`.
+- **Mesuré** sur PostgreSQL 16, 10 000 événements par jour : à un million d'événements, 7,3 à 7,8 s pour le journal, le détail, l'activité, le relevé ou les injections ; 8,1 s pour une alerte, et autant pour un événement ordinaire derrière elle. 3,2 Gio alloués par lecture.
+- **Sonde de la solution** (jetée, non commitée) : lire et vérifier les seuls blocs de la période prend 91 ms pour 1 jour, 0,63 s pour 7, 2,8 s pour 31.
+- **Non joué** : la commande refusée en boucle ; des archives dans la mesure ; la mémoire de l'index.
+
+## 31 décembre 2026 — Une alerte de session ne bloque plus l'installation (ADR-0249 a)
+
+- **Livré** : une alerte vérifie les événements récents et la signature de l'événement qui la déclenche, et non plus toute la chaîne. `verify-chain` et l'archivage lisent au fil de l'eau.
+- **Mesuré** sur PostgreSQL 16, à un million d'événements : **une alerte 2,9 ms contre 6,7 s**, un événement ordinaire derrière elle 1,8 ms contre 6,7 s, `verify-chain` 7 Mio contre 1 505. Une commande refusée en boucle pendant 20 s laisse passer 746 connexions et 746 lignes d'une autre personne, contre 11 de chaque.
+- **Prouvé** sur PostgreSQL 16 : événement source modifié, attribué à une autre session, réécrit sans clé ou supprimé, événement suivant ou ancien modifié ; aucune alerte n'en sort, et elle n'est pas perdue une fois la chaîne rétablie.
+- **Contre-épreuves** : 20, toutes détectées. Une avait d'abord survécu : un événement réécrit sans clé aurait fait jeter l'alerte ; le test joue maintenant cette attaque.
+- **Trouvé en route, corrigé** : `verify-chain` répondait `409`, « altérée », quand la base ne répondait pas ; c'est `503`. L'archivage pouvait archiver une altération survenue entre la vérification et la lecture.
+- **Choix renversables** : voir l'additif d'ADR-0249.
+- **Reste** : (b) l'index, le journal et « Mon activité » ; (c) injections et relevé. Tous prennent encore 7 à 8 s à un million d'événements.
+- **Non joué** : k3s ; des archives dans la mesure.
+
+## 31 décembre 2026 — Le journal d'audit ne lit plus que sa période (ADR-0249 b)
+
+- **Livré** : le journal, le détail d'un événement et « Mon activité » relisent et vérifient les seuls blocs utiles. Un index en mémoire dit où lire ; il ne répond jamais à la place de la base.
+- **Mesuré** sur PostgreSQL 16, à un million d'événements : journal de 7 jours 0,49 s contre 7,0 s ; détail d'un événement 10 ms contre 6,7 s ; index 344 Kio. Avec deux mois archivés : 0,53 s contre 8,0 s.
+- **Prouvé** sur PostgreSQL 16 : 17 altérations dans la période, toutes refusées aussitôt ; la même, ailleurs, laisse servir une réponse juste jusqu'à la vérification complète. Un événement supprimé répond `503`, jamais « introuvable ». Un mois archivé avant ou pendant la lecture n'est ni perdu, ni compté deux fois.
+- **Comparé à l'ancien calcul** sur six chaînes tirées au hasard, dont l'horloge recule : mêmes événements, même ordre.
+- **Contre-épreuves** : 28 protections retirées une à une ; un test échoue pour 26. Les deux autres font doublon : le hash de début d'un bloc, que celui de fin fixe déjà, et le refus d'une ligne présente en base mais hors de la chaîne vérifiée, que la vérification complète refuse aussi.
+- **Trouvé en route, corrigé** : la première version lisait deux fois les archives pour un identifiant inconnu (13 s contre 8).
+- **Choix renversables** : voir l'additif d'ADR-0249.
+- **Reste** : (c) injections et relevé, encore environ 8 s à un million d'événements.
+- **Non joué** : k3s ; une vraie Gateway au-delà d'un million d'événements.
+
+## 31 décembre 2026 — Le relevé et les injections ne lisent plus que leur part (ADR-0249 c, ADR complet)
+
+- **Livré** : le relevé d'activité lit sa période et les preuves de ses injections, même finies plus tard. La liste des injections lit les blocs de sa page. Plus aucune lecture ne charge toute la chaîne.
+- **Mesuré** sur PostgreSQL 16, à un million d'événements : relevé de 31 jours 2,0 s contre 6,1 s ; relevé de 7 jours 0,44 s contre 6,4 s ; cent injections 71 ms contre 6,5 s. Index : 12 Mio pour 100 000 injections.
+- **Prouvé** : même empreinte que l'ancien calcul pour 120 relevés sur 120, mêmes listes ; sur PostgreSQL, huit altérations qui touchent une preuve ou son bloc hors de la période font refuser le relevé et la liste ; un mois archivé pendant la vérification, le relevé ou la liste ne compte qu'une fois.
+- **Contre-épreuves** : 19 protections retirées une à une, un test échoue pour chacune. Deux manquaient au premier passage, tests ajoutés.
+- **Changement accepté dans l'ADR** : `scanned_events` compte ce qui a été lu ; un test existant passe de 4 à 3.
+- **Non joué** : k3s ; une vraie Gateway à un million d'événements ; les listes de plus d'un million d'injections.
+
+## 31 décembre 2026 — Un agent pour atteindre les cibles d'un site isolé (ADR-0250, accepté)
+
+- **Écrit, rien d'implémenté** : ADR-0250, accepté le même jour avec ses trois choix recommandés, quatre incréments. Il reprend la partie réseau d'ADR-0102 à ADR-0110, jamais acceptés ni codés.
+- **Mesuré par une sonde jetée** (lien simulé dans le programme : 40 ms, 50 Mbit/s, tampons de 256 Kio ; ce noyau n'a pas `netem`) : l'écho d'une touche pendant trois téléchargements prend 164 ms dans le flux gRPC unique d'ADR-0103, 56 ms avec une connexion TLS par tunnel. Une première mesure aux tampons non bornés donnait à gRPC des attentes bien pires ; elle est écartée, ce n'était pas un lien réaliste.
+- **Trouvé en lisant le code** : « la même cible » se compare par la seule adresse (réconciliation, créateur de comptes temporaires). Sans effet aujourd'hui ; deux sites aux mêmes adresses la rendraient fausse.
+- **Non mesuré** : un vrai lien avec des pertes, un vrai répartiteur, des centaines de sessions par site.
+
+## 31 décembre 2026 — Joindre une cible SSH dans un site isolé (ADR-0250 a)
+
+- **Livré** : le service `agent-control`, le binaire `openbastion-agent`, l'enrôlement, la révocation, et `site` sur un compte SSH. Par l'API seulement, éteint par défaut.
+- **Mesuré** sur 14 processus réels sous mTLS et PostgreSQL 16, 4 cœurs, sans délai réseau : 200 tunnels demandés d'un coup, la moitié en 396 ms, tous en 610 ms ; une session coupée 5 ms après la révocation (4 ms à un passage précédent) ; de quatre sessions, les deux de l'instance restée debout survivent à la mort de l'autre.
+- **Prouvé sur processus réels** : enrôlement, session SSH à travers l'agent, liste locale qui refuse, deux instances, arrêt brutal, révocation ; ni secret, ni jeton, ni commande dans les journaux de l'agent et d'Agent Control.
+- **Contre-épreuves** : 36 protections retirées une à une, un test échoue pour chacune. Sept avaient d'abord survécu ; leurs tests ont été ajoutés.
+- **Choix renversables** : voir l'additif d'ADR-0250.
+- **Restent dans le dépôt sans servir** : `proto/agent/v1/enrollment.proto` et `agent_common.proto`, contrats de l'ancienne proposition ; un commentaire le dit. Ils peuvent être supprimés.
+- **Limites** : `docs/security/known-limitations.md`, « Sites isolés ».
+- **Reste** : (b) autres protocoles et rotations, (c) écrans et alerte, (d) installation et pannes sur k3s.
+- **Non joué** : un vrai lien avec des pertes, un vrai répartiteur, arm64 ; fichiers, terminal web et clients natifs à travers un agent, couverts par les tests de la fonction de connexion commune seulement.
+
+## 1ᵉʳ janvier 2027 — Tous les protocoles passent par un agent (ADR-0250 b)
+
+- **Livré** : RDP, VNC, bases de données, Kubernetes, rotations et comptes par session vers un site isolé. Par l'API, éteint par défaut ; `AGENT_CONTROL_URL` se donne aussi aux autres proxies et au Password Vault.
+- **Prouvé sur processus réels**, où ni les proxies ni le Vault n'ont le droit de joindre l'adresse eux-mêmes : PostgreSQL par l'atelier et par `psql`, un compte créé pour une session puis retiré, une rotation SSH, un écran VNC, un shell dans un pod k3s, la liste locale qui refuse, et l'arrêt de l'agent, qui coupe ou se lit `site_unreachable`.
+- **Contre-épreuves** : 28 protections retirées une à une, un test échoue pour chacune. Une avait d'abord survécu (le site d'un compte Kubernetes rendu par le Vault) ; son test est ajouté.
+- **Choix renversables** : voir l'additif d'ADR-0250.
+- **Security Agent accepté** le même jour par le propriétaire (ADR-0107 et ADR-0110, et sa part d'ADR-0102 et ADR-0106). Rien de codé ; un ADR d'incréments et une revue des menaces viennent d'abord.
+- **Reste** : (c) écrans et alerte, (d) installation et pannes sur k3s à trois nœuds.
+- **Non joué** : RDP et Kerberos, MySQL, Redis, MongoDB et SQL Server à travers un agent réel ; couverts par les tests de leur connexion.
+
+## 1ᵉʳ janvier 2027 — Les écrans des sites isolés, et leur alerte (ADR-0250 c)
+
+- **Livré** : Infrastructure › Sites isolés (déclarer un site, ajouter, enrôler et révoquer un agent, voir l'état), le site dans le formulaire et les listes de comptes, et l'alerte `agent.site_down` / `agent.site_up`.
+- **Alerte prouvée sur processus réels**, une fois et hors de la suite : deux minutes sans agent, l'événement est à l'audit ; l'agent revient, le retour aussi. La suite, elle, vérifie en 10 secondes que l'API dit depuis quand le site est injoignable. L'envoi vers le canal est couvert par les tests de l'Audit Service, pas par cet essai.
+- **Contre-épreuves** : 11 protections de l'alerte retirées une à une. Deux avaient d'abord survécu (une panne finie datait la suivante ; une instance qui démarre alertait aussitôt) ; leurs tests sont ajoutés. Une troisième survit parce qu'elle est redondante : un site connecté noté par erreur est effacé par la requête suivante.
+- **Trouvé en route** : un terminal macOS coupe une ligne collée à 1 024 caractères. Le texte d'enrôlement de l'écran est donc en lignes de 76.
+- **Écrans regardés** dans Chromium, en 1 440 et 420 pixels, avec une API simulée.
+
+## 1ᵉʳ janvier 2027 — Installer les sites isolés, sous Linux, Windows et macOS (ADR-0250 d, ADR complet)
+
+- **Livré** : Agent Control dans le chart et dans Docker Compose, éteint par défaut ; l'exemple Traefik ; les six archives de l'agent avec leur script ; l'arrêt progressif d'Agent Control. Windows et macOS à la demande du propriétaire.
+- **Installé pour de vrai** par le gestionnaire de services de sept machines de GitHub : Ubuntu 24.04 (amd64, arm64), macOS 15 (amd64, arm64), Windows Server 2022 et 2025, Windows 11 arm64. Chaque essai installe, enrôle, relaie, tue l'agent, élargit les droits de sa clé, met à jour et retire.
+- **Trouvé par ces machines** : sous Windows, la clé appartenait à la personne qui enrôle, et le service la refusait ; et un redémarrage programmé par Windows pouvait tomber au milieu d'une mise à jour. Les deux sont corrigés.
+- **Sur k3s à trois nœuds**, en 307 s : arrêt brutal d'une instance, d'un agent, d'un nœud, et mise à jour. Durées dans `docs/deployment/kubernetes.md` §11. Derrière le Traefik de k3s, l'agent passe sur le port 443.
+- **Trouvé en route, pas propre aux sites** : quand un nœud est perdu sans l'Audit Service, le Broker continue de confier des sessions au proxy SSH de ce nœud, et elles sont refusées jusqu'à ce qu'il soit marqué. C'était vrai avant ; le guide le dit maintenant.
+- **Docker Compose** : un site ajouté à une installation qui existait, en 76 s, agent en conteneur dans un réseau que la pile ne joint pas.
+- **Lien lointain simulé** (ce noyau n'a pas `netem` : deux interfaces TUN et un programme qui retarde et perd) : tableau dans l'additif d'ADR-0250.
+- **Contre-épreuves** : 20 protections retirées une à une, dix de l'arrêt progressif, dix du chart. Deux du chart avaient d'abord survécu (la règle réseau du port des agents) ; leur test est ajouté.
+- **Prévisualisation Base44** : inchangée, Agent Control n'y tourne pas.
+- **Limites** : `docs/security/known-limitations.md`, « Sites isolés ». Aucune signature Windows ni notarisation Apple.
+
+## 1ᵉʳ janvier 2027 — Ctrl-C juste après Entrée n'exécute plus une commande refusée (ADR-0228)
+
+- **Faille** : sous bash, une ligne permise (`xforbid`) suivie aussitôt d'un Ctrl-C pouvait s'exécuter sans sa première lettre (`forbid`, refusée). Trouvée en répétant les essais de la garde, présente avant ce jour.
+- **Corrigé** : un Ctrl-C attend que 100 ms soient passées depuis l'Entrée. C'est le seul effet visible, et seulement sous une politique qui refuse ou demande une revue.
+- **Mesuré avec un vrai bash**, sans délai entre les deux touches : 10 exécutions sur 2 340 avant, aucune sur 2 100 après. Cette mesure est hors de la suite, trop longue pour elle ; la suite vérifie l'attente, avec une horloge simulée.
+- **Limite** : un réseau qui retarde la ligne de 100 ms peut encore rapprocher les deux touches chez la cible (`docs/security/known-limitations.md`).
+
+## 1ᵉʳ janvier 2027 — Rédigé, non codé : les incréments du Security Agent (ADR-0251)
+
+- **Mesuré avant d'écrire**, avec de vrais journald, `sshd` et `sudo` dans cet environnement, hors de systemd : un utilisateur sans privilège fabrique une connexion au bon format et au bon programme, et seul `_UID` la trahit ; un mot de passe tapé à la place du nom est dans le journal ; `journalctl`, repris depuis un repère effacé, continue plus loin sans erreur.
+- **Rien n'est livré** : la sonde n'est pas dans le dépôt. Les essais dus sont nommés dans `docs/security/threat-model-security-agent.md`.
+- **Accepté par le propriétaire** le même jour, avec les trois recommandations. L'une change un point d'ADR-0107, qui reçoit un additif.
+
+## 1ᵉʳ janvier 2027 — Le Security Agent dit qui entre sur un hôte Linux sans passer par le bastion (ADR-0251 a)
+
+- **Livré** : le service Host Telemetry, éteint par défaut ; l'agent Linux, son unité systemd et son script d'installation ; déclaration, enrôlement, révocation ; connexions SSH et `sudo` ; pertes, silence et clone dits ; 30 jours de conservation ; lecture par l'API, auditée.
+- **Joué pour de vrai** par `TestRealHost`, sur systemd 255, OpenSSH 9.6 et sudo 1.9.15 : trois méthodes de connexion, `sudo` accepté et refusé, trois forgeries non crues, aucun mot de passe sorti, `kill -9` sans perte ni doublon, journal effacé et dit, mise à jour, révocation, purge.
+- **Mesuré** : 30 001 échecs de connexion deviennent 4 événements ; journald en a écarté 26 750 lui-même, et l'agent le dit.
+- **Trouvé par cet essai** : `sudo` se termine si vite après un refus que journald n'a plus son chemin. Tous les refus auraient été comptés sans être crus. Corrigé par le nom du programme et ses capacités.
+- **Sur processus réels** : deux instances derrière un répartiteur, `TestPostgresFlow_WhatASecurityAgentSaysIsReadByWhoeverMay`.
+- **Contre-épreuves** : 17 protections retirées dans l'agent, 17 dans le service, 11 dans le magasin PostgreSQL, 6 sur la vraie machine ; toutes vues.
+- **Choix renversables** : un jeton par hôte, préfixé `obh_` ; 20 000 événements d'avance par hôte, puis 10 par seconde ; une alerte de perte par heure au plus ; une lecture couvre 366 jours au plus.
+- **Limites** : `docs/security/known-limitations.md`, « Hôtes surveillés ». Ni écran, ni chart, ni Compose, ni paquet ; l'essai réel n'a tourné ici que sur Ubuntu 24.04.
+- **Reste** : (b) lien avec les sessions, alerte hors du bastion, écrans ; (c) comptes, fichiers, clés autorisées ; (d) installation ; (e) Windows.
+
+## 1ᵉʳ janvier 2027 — Une connexion qui n'est pas passée par OpenBastion se dit, et alerte (ADR-0251 b)
+
+- **Livré** : chaque connexion SSH réussie est rattachée à sa session, à OpenBastion par l'adresse, ou dite hors du bastion ; l'alerte `host.login_outside_bastion` ; les écrans « Hôtes surveillés » et « Activité des hôtes ».
+- **Défaut de (a) trouvé** : l'agent ne reconnaissait pas la forme d'un vrai numéro de session (`session_…`). Les essais de (a) employaient celle de la sonde. Corrigé ; les agents installés sont à mettre à jour.
+- **Sur processus réels** : `TestPostgresFlow_ALoginOnAHostIsRelatedToItsSession`, avec de vraies sessions, un numéro volé à un autre hôte, et le Session Broker suspendu puis repris.
+- **Contre-épreuves** : 11 protections retirées dans le Session Broker, 18 dans Host Telemetry, 13 dans les écrans ; toutes vues.
+- **Choix renversables** : 2 minutes d'écart d'horloge ; une alerte par hôte et par 10 minutes ; 20 questions au Broker par hôte et par tour ; aucune relecture automatique à l'écran.
+- **Limites** : `docs/security/known-limitations.md`, « Hôtes surveillés ».
+- **Reste** : (c) comptes, groupes, fichiers, clés autorisées ; (d) installation ; (e) Windows ; macOS.
+
+## 1ᵉʳ janvier 2027 — Un compte, une clé ou un fichier des accès qui change se dit (ADR-0251 c)
+
+- **Livré** : l'agent dit les comptes et groupes locaux, et les fichiers qui décident des accès ; un assistant séparé, éteint par défaut (`install.sh --watch-keys`), dit les clés SSH autorisées. Dans l'API et l'écran « Activité des hôtes ».
+- **Joué pour de vrai** par `TestRealHost` : un second compte 0, une entrée dans `sudo`, une clé ajoutée, `/etc/sudoers` modifié puis sa date remise, un lien vers `/etc/shadow` à la place des clés. Ce que l'assistant peut et ne peut pas faire est demandé à systemd avec sa propre unité.
+- **Trouvé en relisant** : un utilisateur pouvait cacher une clé en rendant un autre de ses fichiers illisible. Ce qui se lit est désormais toujours dit, et le compte est nommé.
+- **Contre-épreuves** : 20 protections retirées dans l'agent, 3 sur la vraie machine, 6 dans l'écran ; toutes vues.
+- **Choix renversables** : un regard toutes les 10 secondes, une minute pour les clés ; ce qui était là au premier regard n'est pas dit ; aucune alerte pour ces changements.
+- **Limites** : `docs/security/known-limitations.md`, « Hôtes surveillés ».
+- **Reste** : (d) installation ; (e) Windows ; macOS.
+
+## 1ᵉʳ janvier 2027 — Host Telemetry s'installe par le chart et Docker Compose, son agent par une archive (ADR-0251 d)
+
+- **Livré** : `monitoredHosts` dans le chart ; `docker-compose.monitored-hosts.yml` et `init-monitored-hosts.sh` ; deux archives de plus dans `make agent-packages`, installées telles quelles par `TestRealHost` en CI ; l'exemple Traefik.
+- **Sur k3s à trois nœuds** (`TestHelmHosts_EveryFailureLosesNoLoginOnThreeNodes`) : vingt hôtes, cinq pannes, 4 931 connexions, aucune perdue ni doublée ; 25 sessions de suite s'ouvrent sans Host Telemetry.
+- **Mesuré** : 99 000 événements par seconde en paquets pleins, 2 300 un par un ; 397 octets par événement. Le programme de cette mesure n'est pas dans le dépôt.
+- **Docker Compose** (`TestCompose_AWatchedHostAddedToAnInstallation`) : ajouté à une installation d'avant, avec le Session Broker interrogé par son socket.
+- **Corrigé en passant** : l'OpenAPI ne disait pas le `502` que la Gateway rend quand Host Telemetry ne répond pas.
+- **Contre-épreuves** : 10 protections retirées dans le chart et Compose ; toutes vues.
+- **Choix renversables** : un seul `SHA256SUMS` pour les deux agents ; les sites isolés et les hôtes ont chacun leur adresse et leur port.
+- **Limites** : déclarer un hôte compte dans le budget des actions d'administration, 10 d'un coup puis une toutes les 10 secondes ; un parc se déclare donc lentement, ou avec `VAULT_ACCOUNT_ACTION_BURST`.
+- **Reste** : (e) Windows ; macOS.

@@ -60,6 +60,7 @@ func runService() {
 	var store interface {
 		domain.UserRepository
 		domain.LoginAttemptRepository
+		domain.SAMLLoginRepository
 		domain.MFARepository
 		domain.MFAActionRepository
 		domain.IssuerBindingRepository
@@ -70,6 +71,7 @@ func runService() {
 		domain.LoginApprovalRepository
 		application.UserAdministration
 		domain.DirectoryResyncRepository
+		domain.SCIMRepository
 	}
 	if dsn != "" {
 		ctx := context.Background()
@@ -217,6 +219,12 @@ func runService() {
 		log.Printf("authentication: the directory accounts are read again every %s: one that is gone, disabled or in no declared group loses its roles and its tokens (ADR-0229)", resyncEvery)
 	}
 
+	// What the providers announce by SCIM (ADR-0244).
+	if svc.WithSCIM(store).SCIMEnabled() {
+		go svc.RunSCIMTokenWarnings(context.Background())
+		log.Printf("authentication: SCIM on for %s: a person announced inactive or removed loses every access here; none is ever given (ADR-0244)", strings.Join(svc.SCIMProviders(), ", "))
+	}
+
 	srv := interfaces.NewHTTPServer(svc)
 	if poolDB != nil {
 		srv.WithMetrics(dbpool.MetricsHandler("authentication", poolDB, poolConfig))
@@ -258,6 +266,7 @@ type legacyAccounts interface {
 // logins answer 503.
 func configureProvidersFile(svc *application.AuthenticationService, store interface {
 	domain.LoginAttemptRepository
+	domain.SAMLLoginRepository
 }, path string) []application.IssuerDeclaration {
 	f, err := infrastructure.LoadProvidersFile(path)
 	if err != nil {
@@ -284,7 +293,7 @@ func configureProvidersFile(svc *application.AuthenticationService, store interf
 		if err != nil {
 			log.Fatalf("authentication: IDENTITY_PROVIDERS_FILE: oidc %q: %v — refusing to start", e.ID, err)
 		}
-		oidc = append(oidc, application.OIDCEntry{ID: e.ID, Label: e.Label, Provider: provider, Roles: roles, AdoptLegacyAccounts: e.AdoptLegacyAccounts, Domains: e.Domains})
+		oidc = append(oidc, application.OIDCEntry{ID: e.ID, Label: e.Label, Provider: provider, Roles: roles, AdoptLegacyAccounts: e.AdoptLegacyAccounts, Domains: e.Domains, SCIM: e.SCIM.Options()})
 		name, declare := fmt.Sprintf("oidc %q", e.ID), fmt.Sprintf("oidc %q: previous_issuer", e.ID)
 		issuers = append(issuers, application.IssuerDeclaration{Provider: e.ID, Issuer: e.Issuer, PreviousIssuer: e.PreviousIssuer, Name: name, Declare: declare})
 		if e.AdoptLegacyAccounts {
@@ -303,6 +312,25 @@ func configureProvidersFile(svc *application.AuthenticationService, store interf
 		svc.WithOIDCProviders(oidc, store)
 	} else {
 		log.Printf("authentication: federated login (OIDC) off — no oidc entry in IDENTITY_PROVIDERS_FILE")
+	}
+	var saml []application.SAMLEntry
+	for _, e := range f.SAML {
+		roles, err := application.LoadRoleMap(e.RoleMapFile)
+		if err != nil {
+			log.Fatalf("authentication: IDENTITY_PROVIDERS_FILE: saml %q: role_map_file: %v — refusing to start", e.ID, err)
+		}
+		provider, err := infrastructure.NewSAMLProvider(e)
+		if err != nil {
+			log.Fatalf("authentication: IDENTITY_PROVIDERS_FILE: saml %q: %v — refusing to start", e.ID, err)
+		}
+		saml = append(saml, application.SAMLEntry{ID: e.ID, Label: e.Label, Provider: provider, Roles: roles, SCIM: e.SCIM.Options()})
+		issuers = append(issuers, application.IssuerDeclaration{Provider: e.ID, Issuer: e.EntityID, PreviousIssuer: e.PreviousEntityID,
+			Name: fmt.Sprintf("saml %q", e.ID), Declare: fmt.Sprintf("saml %q: previous_entity_id", e.ID)})
+		log.Printf("authentication: federated login (SAML) %q with %s, %d group(s) in its role map, its certificate pinned until %s", e.ID, e.EntityID, len(roles), provider.Expiry().Format(time.DateOnly))
+		application.WarnSAMLCertificate(e.ID, provider.Expiry(), time.Now())
+	}
+	if len(saml) > 0 {
+		svc.WithSAML(saml, store, store)
 	}
 	var dirs []application.DirectoryEntry
 	for _, e := range f.Directories {

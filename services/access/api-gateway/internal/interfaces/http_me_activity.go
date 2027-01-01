@@ -18,8 +18,8 @@ const (
 	maxMyActivityEvents = 200
 	// maxMyActivityFieldBytes bounds each string of an event, as the chain bounds them (MaxIDBytes).
 	maxMyActivityFieldBytes = 256
-	// myActivityTimeout bounds the wait: each read verifies the whole history (ADR-0163, increment 2
-	// measured 0.48 to 0.79 s for 100 000 events).
+	// myActivityTimeout bounds the wait: each read verifies its period, and the first one after a
+	// restart waits for the whole chain (ADR-0249).
 	myActivityTimeout = 30 * time.Second
 )
 

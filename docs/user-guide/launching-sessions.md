@@ -39,23 +39,26 @@ Pour une session PostgreSQL active, **« Ouvrir l'atelier »** affiche la base d
 - **Tout ce que vous exécutez est enregistré**, y compris un mot de passe écrit dans une requête : évitez-le. Les résultats ne le sont pas.
 - **Limites par défaut** : 1 000 lignes et 4 Mio par résultat, 64 Kio par valeur, 60 secondes par requête (jusqu'à 15 minutes si vous le choisissez). Pas d'export en fichier ni de `COPY` depuis ou vers votre poste.
 
+**Une requête simple qui dure anormalement** attend peut-être que l'enregistrement réponde, pendant une mise à jour d'OpenBastion par exemple. Elle part d'elle-même à son retour, ou jamais si vous l'arrêtez. Après 30 secondes, la session est coupée, et la requête n'a pas été exécutée.
+
 **« Issue inconnue »** : la connexion s'est perdue après l'envoi. La requête a pu s'exécuter ; vérifiez avant de la refaire.
 
 ## Fichiers depuis le navigateur (explorateur SFTP, ADR-0202)
 
-Pour une session SSH active, le bouton **« Fichiers »** apparaît dans le User Portal uniquement si l'organisation a activé l'explorateur et si le compte cible vous autorise la direction concernée. Vous pouvez parcourir les répertoires, envoyer un fichier ou recevoir un fichier en pièce jointe. Les commandes disponibles dépendent des autorisations upload et download ; elles sont indépendantes.
+Pour une session SSH active, le bouton **« Parcourir les fichiers »** apparaît dans le User Portal uniquement si l'organisation a activé l'explorateur et si le compte cible vous autorise la direction concernée. Vous pouvez parcourir les répertoires, envoyer un fichier ou recevoir un fichier en pièce jointe. Les commandes disponibles dépendent des autorisations upload et download ; elles sont indépendantes.
 
 - Le transfert passe exclusivement par le sous-système SFTP du SSH Proxy, dans la session déjà ouverte. Le navigateur ne se connecte jamais directement à la cible.
 - Un fichier reçu est téléchargé par le navigateur (`application/octet-stream`) ; son contenu n'est jamais affiché dans la page. Les fichiers ne sont pas conservés par la Gateway.
 - La suppression, le renommage, la création de répertoires et le changement de permissions ne sont pas proposés.
-- Limites actuelles : 100 Mio par fichier, 1 000 entrées par répertoire, 4 handles ouverts au total, 16 lectures en attente au maximum, 15 minutes par transfert, 30 minutes par rattachement et 256 octets par chemin. Le débit est limité à 1 Mio/s par direction par défaut. Ces limites sont appliquées par le proxy, pas seulement par l'interface. Un transfert peut être interrompu à l'expiration de la session ou si l'audit n'est pas disponible.
+- Limites actuelles : 100 Mio par fichier, 1 000 entrées par répertoire, 4 handles ouverts au total, 16 lectures en attente au maximum, 15 minutes par transfert, 30 minutes par rattachement et 256 octets par chemin. Le débit est limité à 1 Mio/s par direction par défaut. Ces limites sont appliquées par le proxy, pas seulement par l'interface. Un transfert peut être interrompu à l'expiration de la session, ou si l'audit reste absent plus de 30 secondes.
+- **« En attente de réponse »** paraît quand une réponse tarde plus de deux secondes, par exemple pendant une mise à jour de la plateforme. Vous n'avez rien à faire : l'avis disparaît et le transfert continue. Fermer l'explorateur abandonne un envoi qui n'a pas commencé, et le fichier de la cible ne change pas.
 - Chaque transfert laisse une trace signée avec le chemin, le sens, la taille et son résultat. Le SHA-256 intégral n'est publié que pour un transfert complet ; un échec ou une interruption est explicitement marqué et ne reçoit pas un hash présenté comme celui du fichier entier. Le contenu n'est pas enregistré.
 
 Si le bouton n'apparaît pas, le compte ou le déploiement n'autorise pas encore cette fonction : contactez l'administrateur plutôt que d'essayer un accès direct à la cible.
 
 ## Pendant la session
 
-- Chaque commande que vous tapez est enregistrée avec son horodatage.
+- Chaque commande que vous tapez est enregistrée avec son horodatage, avant d'être envoyée. Si l'enregistrement tarde plus de 2 secondes, le terminal le dit : la commande attend, et **Ctrl-C l'abandonne** ([Questions fréquentes](troubleshooting.md)).
 - La session s'arrête automatiquement à l'expiration que vous avez demandée ([Demander une session](requesting-access.md)).
 - Rien de tout cela n'est caché ni annoncé en cours de session — c'est le comportement normal du système, cohérent du premier au dernier jour d'utilisation.
 

@@ -7,11 +7,14 @@ package main
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"log"
 	"os"
+	"os/signal"
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/openbastion/openbastion/pkg/buildinfo"
@@ -145,6 +148,13 @@ func runService() {
 		go exportLoop(svc)
 	}
 	go detectSessionAlertsEvery(svc, time.Second)
+	// The whole chain is verified in the background, and a line verifies only what is new (ADR-0248).
+	fullCheck, err := parseFullCheck(os.Getenv("AUDIT_FULL_CHECK_SECONDS"))
+	if err != nil {
+		log.Fatalf("audit-service: AUDIT_FULL_CHECK_SECONDS: %v — refusing to start", err)
+	}
+	svc.WithFullCheck(fullCheck)
+	go svc.WatchChain(context.Background(), func(format string, args ...any) { log.Printf("audit-service: "+format, args...) })
 
 	srv := interfaces.NewHTTPServer(svc)
 
@@ -161,7 +171,26 @@ func runService() {
 		log.Printf("audit-service: PostgreSQL pool max_open=%d max_idle=%d", poolConfig.MaxOpenConns, poolConfig.MaxIdleConns)
 	}
 	routes := srv.Routes()
-	log.Fatal(rt.ListenAndServe(listen, routes, interfaces.CallerRules()))
+	// Stopped, it finishes what it has begun: a proxy waits for the answer to a command (ADR-0245).
+	stopped, release := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	context.AfterFunc(stopped, release) // a second signal ends it at once
+	if err := rt.ListenAndServeUntil(stopped, listen, routes, interfaces.CallerRules(), mtls.StopGrace); err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("audit-service: stopped, every request finished")
+}
+
+// parseFullCheck reads how often the whole chain is verified; empty is the default.
+func parseFullCheck(seconds string) (time.Duration, error) {
+	if seconds == "" {
+		return application.DefaultFullCheck, nil
+	}
+	low, high := int(application.MinFullCheck/time.Second), int(application.MaxFullCheck/time.Second)
+	n, err := strconv.Atoi(seconds)
+	if err != nil || n < low || n > high {
+		return 0, fmt.Errorf("it must be a number between %d and %d, got %q", low, high, seconds)
+	}
+	return time.Duration(n) * time.Second, nil
 }
 
 func redactDSN(dsn string) string {

@@ -165,6 +165,9 @@ func clipboardOnly(pending []screenstream.Message) []screenstream.Message {
 	return kept
 }
 
+// screenHelloTimeout bounds the write of the HELLO, a few hundred bytes.
+const screenHelloTimeout = 2 * time.Second
+
 // The display does not end with the relay's context: an interrupted write closes a WebSocket, and
 // the END that says why the session ended must still get through. close is what bounds it.
 func newScreenDisplay(ctx context.Context, sink ScreenSink) *screenDisplay {
@@ -485,6 +488,8 @@ func screenEndStatus(err error) (uint16, string) {
 			return screenstream.EndCodeSessionRevoked, "session_revoked"
 		case "target_unreachable":
 			return screenstream.EndCodeTargetUnreachable, "target_unreachable"
+		case "site_unreachable":
+			return screenstream.EndCodeSiteUnreachable, "site_unreachable"
 		case "target_auth_failed":
 			return screenstream.EndCodeTargetAuthFailed, "target_auth_failed"
 		case "kerberos_failed":
@@ -611,7 +616,7 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 	}
 	// Capture target identity before Open/Purge: registration binds a later one-use Vault scope
 	// to the exact target authenticated by this screen session.
-	targetHost, targetUser := cred.TargetHost, cred.TargetUser
+	targetHost, targetUser, site := cred.TargetHost, cred.TargetUser, cred.Site
 	// The clipboard opens only with a right for it, a codec that can, and an audit to write its
 	// transfers to (ADR-0096): otherwise the session is the one it always was.
 	var session ScreenSession
@@ -635,7 +640,7 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 	if secretInputs != nil {
 		if typer, ok := session.(SecretTyper); ok {
 			if secretRecorder, ok := recorder.(SecretInputRecorder); ok {
-				unregister := secretInputs.Register(ctx, meta.SessionID, screenProtocolName(meta.ScreenProtocol), targetHost, targetUser, typer, secretRecorder)
+				unregister := secretInputs.Register(ctx, meta.SessionID, screenProtocolName(meta.ScreenProtocol), targetHost, targetUser, site, typer, secretRecorder)
 				defer unregister()
 				paste = newScreenPaste(secretInputs, meta, typer, secretRecorder)
 			}
@@ -821,7 +826,11 @@ func relayScreen(ctx, cleanupCtx context.Context, meta SessionMetadata, cred *Cr
 	if _, err := screenstream.Encode(hello); err != nil {
 		return fmt.Errorf("proxycore: invalid screen HELLO: %w", err)
 	}
-	if err := sink.Send(ctx, hello); err != nil {
+	// As for the display, the END must still get through when the session ends during this write.
+	helloCtx, helloCancel := context.WithTimeout(context.WithoutCancel(ctx), screenHelloTimeout)
+	err = sink.Send(helloCtx, hello)
+	helloCancel()
+	if err != nil {
 		operatorLeft = true
 		return err
 	}

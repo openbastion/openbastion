@@ -162,7 +162,7 @@ done; true`)
 		out := run("", "run", "--rm", "--no-deps", "-T", "--entrypoint", "sh", "-v", "obcompose-test_pki:/look:ro", "pki",
 			"-c", "cd /look && find . -type f | sort")
 		want := ""
-		for _, svc := range []string{"admin-cli", "api-gateway", "audit-service", "authentication", "authorization", "command-recorder", "database-proxy", "kubernetes-proxy", "password-vault", "postgres", "rdp-vnc-proxy", "recording-provisioner", "redis", "seaweedfs", "session-broker", "ssh-proxy", "video-recorder", "workflow-service"} {
+		for _, svc := range []string{"admin-cli", "agent-control", "api-gateway", "audit-service", "authentication", "authorization", "command-recorder", "database-proxy", "host-telemetry", "kubernetes-proxy", "password-vault", "postgres", "rdp-vnc-proxy", "recording-provisioner", "redis", "seaweedfs", "session-broker", "ssh-proxy", "video-recorder", "workflow-service"} {
 			want += "./" + svc + "/ca.pem\n./" + svc + "/cert.pem\n./" + svc + "/key.pem\n"
 			if svc == "session-broker" {
 				// ADR-0116: the HMAC key of the session metadata, the Broker's alone, drawn once.

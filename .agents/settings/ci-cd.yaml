@@ -8,6 +8,7 @@ ci:
     integration: .github/workflows/integration.yml
     postgres: .github/workflows/postgres.yml
     helm: .github/workflows/helm.yml            # le chart sur k3s, un puis trois nœuds, chaque panne (ADR-0241)
+    agent: .github/workflows/agent.yml          # les huit paquets des deux agents, deux fois les mêmes octets, puis installés sous Linux, Windows et macOS (ADR-0250)
     frontend: .github/workflows/frontend.yml
     security: .github/workflows/security.yml
     containers: .github/workflows/containers.yml
@@ -24,7 +25,7 @@ ci:
   required_gate:
     job: "CI / Required checks"
     behavior: "if: always() ; Changes doit réussir ; code=true : chaque workflow amont exactement success ; code=false : chacun exactement skipped et Documentation success ; autre valeur : échec (ADR-0077, ADR-0174)"
-    dependencies: [changes, docs, go, integration, compose, helm, postgres, frontend, security, containers]
+    dependencies: [changes, docs, go, integration, compose, helm, agent, postgres, frontend, security, containers]
   jobs:
     version: [make version-check]      # ADR-0063 : VERSION est SemVer ; sur un tag v*, le tag est v+VERSION
     go: [make proto-tools proto-lint build vet, "gofmt -l sur tout le dépôt → vide", make test]

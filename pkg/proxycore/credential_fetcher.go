@@ -24,6 +24,12 @@ type Credential struct {
 	// address and pinned SSH host key. TargetUser, TLSCertificateSHA256 and TargetDomain carry
 	// the target account and trust metadata for graphical protocols (ADR-0071).
 	TargetHost string
+	// Site whose agents reach TargetHost (ADR-0250); empty: the proxy reaches it itself.
+	Site string
+	// SessionID, ActorID and AccountID are the session's it was fetched for, as the Listener knows them:
+	// what the connections to the target are made for.
+	SessionID, ActorID, AccountID string
+
 	HostKey    string
 	TargetUser string
 	// ClientUser is what a native client of a database calls itself, when the Vault made TargetUser for
@@ -48,6 +54,7 @@ type Fetched struct {
 	Type                 string
 	Material             []byte
 	TargetHost           string
+	Site                 string
 	HostKey              string
 	TargetUser           string
 	ClientUser           string
@@ -96,7 +103,7 @@ func (c *Credential) Purge() {
 	c.material = nil
 	securemem.Zero(c.privateKey)
 	c.privateKey = nil
-	c.TargetHost, c.HostKey = "", ""
+	c.TargetHost, c.Site, c.HostKey = "", "", ""
 	c.TargetUser, c.TargetDatabase, c.DatabaseMode = "", "", ""
 	c.TLSCertificateSHA256 = ""
 	c.TargetDomain, c.TargetSpec = "", nil
@@ -143,7 +150,7 @@ func (f *CredentialFetcher) Fetch(ctx context.Context, scopeToken string) (*Cred
 	}
 	c := newCredential(got.Type, got.Material)
 	c.privateKey = got.PrivateKey
-	c.TargetHost, c.HostKey = got.TargetHost, got.HostKey
+	c.TargetHost, c.Site, c.HostKey = got.TargetHost, got.Site, got.HostKey
 	c.TargetUser, c.ClientUser, c.TargetDatabase, c.DatabaseMode = got.TargetUser, got.ClientUser, got.TargetDatabase, got.DatabaseMode
 	c.TLSCertificateSHA256, c.TargetDomain = got.TLSCertificateSHA256, got.TargetDomain
 	c.TargetSpec = got.TargetSpec

@@ -153,12 +153,12 @@ func (s *AuditService) PublishRemotePoint(ctx context.Context) (bool, error) {
 			if tail == nil || r.names(tail.ID) {
 				return false, nil // nothing new since the last point: no need to verify it all again
 			}
-			chain, err := s.verifiedRetained(ctx)
+			chain, err := s.readRetained(ctx, func(*domain.Event) {})
 			if err != nil {
 				return false, fmt.Errorf("the chain found at start does not verify, no point vouches for it: %w", err)
 			}
-			if n := len(chain.events); n > 0 {
-				head = chain.events[n-1]
+			if chain.last.id != "" {
+				head = &domain.Event{ID: chain.last.id, Hash: chain.last.hash}
 			}
 		}
 		if head == nil || r.names(head.ID) {

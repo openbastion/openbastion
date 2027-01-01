@@ -40,9 +40,9 @@ Quand `has_more` vaut `true`, `next_before` contient l'identifiant à transmettr
 
 `reason` peut préciser `missing_start_event`, `duplicate_start_event`, `invalid_start_evidence`, `missing_terminal_event`, `multiple_terminal_events`, `evidence_mismatch`, `invalid_terminal_evidence` ou `proxy_reported_input_failure_may_be_partial`.
 
-Avant de construire la projection, l’Audit Service vérifie la chaîne retenue, les MAC des checkpoints et des ancres, puis relit chaque archive référencée. Le SHA-256 est calculé sur les octets exacts décodés ; le nombre d’événements, les bornes, le mois, la continuité `prev_hash`, les versions de hash et chaque hash d’événement sont vérifiés avec les clés historiques correspondantes. Les ancres couvertes doivent référencer des événements retrouvés dans ces archives. Une archive absente, illisible, altérée, tronquée, non référencée ou signée avec une clé indisponible rend la vue indisponible (fail closed), jamais partielle silencieusement.
+**Ce qui est vérifié** (ADR-0249) : la fin de la chaîne, puis chaque bloc de la base et chaque archive qui portent une preuve des injections de la page. Le service sait où elles sont depuis sa dernière vérification complète ; il les relit et les vérifie à chaque demande. Une archive est vérifiée entière : SHA-256, nombre d’événements, bornes, mois, enchaînement, signatures et ancres couvertes. Une archive ou un bloc utile absent, illisible ou altéré rend la vue indisponible, jamais partielle. Une altération ailleurs est vue par la vérification complète, en 5 minutes environ ; tout est alors refusé.
 
-`coverage` vaut `retained_audit_chain` lorsqu’aucune archive n’est référencée, ou `verified_archives_and_retained_chain` lorsque toutes les archives référencées ont été lues et vérifiées. `archived_events` compte les événements relus depuis les archives ; `archived_history_excluded` reste `false` uniquement après vérification complète. La route ne modifie jamais la chaîne, les archives ni les checkpoints.
+`scanned_events` compte les événements relus et vérifiés pour cette réponse, et `archived_events` ceux qui viennent d’une archive. `coverage` vaut `verified_archives_and_retained_chain` quand une archive a été lue, `retained_audit_chain` sinon. `archived_history_excluded` reste `false` : une preuve archivée n’est jamais laissée de côté. La route ne modifie jamais la chaîne, les archives ni les checkpoints.
 
 Depuis le poste d'administration, avec le certificat client `admin-cli` :
 
@@ -58,7 +58,7 @@ curl --fail --silent --show-error \
 
 ## `POST /audit/v1/reports/privileged-activity` (ADR-0160)
 
-Le relevé d'activité privilégiée : des agrégats sur une période fermée, comptés sur l'historique vérifié (chaîne retenue et archives), jamais sur l'état courant du Broker.
+Le relevé d'activité privilégiée : des agrégats sur une période fermée, comptés sur les événements de la chaîne et des archives, relus et vérifiés pour ce relevé (ADR-0249), jamais sur l'état courant du Broker.
 
 - **Appelants mTLS autorisés :** `admin-cli` et `api-gateway`. Tout autre service est refusé.
 - **Méthode :** `POST`, parce que servir le rapport écrit sa lecture dans la chaîne. `405` pour une autre méthode.
@@ -129,7 +129,7 @@ curl --fail --silent --show-error \
 
 ## `POST /audit/v1/me/activity` (ADR-0163)
 
-L'activité d'un utilisateur, lue sur l'historique vérifié (chaîne retenue et archives), comme le relevé ci-dessus. Elle contient les événements dont il est l'acteur, et les connexions refusées sous son nom de connexion.
+L'activité d'un utilisateur, lue comme le relevé ci-dessus : ce qui est servi est relu et vérifié. Elle contient les événements dont il est l'acteur, et les connexions refusées sous son nom de connexion.
 
 - **Appelant mTLS autorisé :** `api-gateway` seul. `admin-cli` est refusé : il lirait l'activité d'une personne sans être cette personne.
 - **Méthode :** `POST`, parce que le corps nomme une personne, ce qu'une URL laisserait dans les journaux. La lecture n'écrit rien. `405` pour une autre méthode.
@@ -168,7 +168,7 @@ Réponse, chaque événement réduit à six champs, sans aucun détail :
 
 ## `POST /audit/v1/journal/search` et `POST /audit/v1/journal/event` (ADR-0212)
 
-Le journal d'audit : une page d'événements, ou un événement, lus sur l'historique vérifié (chaîne retenue et archives), comme le relevé ci-dessus.
+Le journal d'audit : une page d'événements, ou un événement, lus comme le relevé ci-dessus : ce qui est servi est relu et vérifié.
 
 - **Appelant mTLS autorisé :** `api-gateway` seul, qui a vérifié la permission `audit:journal:read` et nomme le lecteur. `admin-cli` est refusé.
 - **Méthode :** `POST`, parce que servir une lecture l'écrit dans la chaîne. `405` pour une autre méthode.
@@ -181,7 +181,7 @@ Le journal d'audit : une page d'événements, ou un événement, lus sur l'histo
 |---|---|
 | `200` | Historique vérifié, et lecture écrite dans la chaîne au nom du lecteur : `audit.journal.served` (détails `from`, `to`, `page`, `page_size`, `events_served`, `events_total`, et `filter_actor`, `filter_action` s'ils sont donnés) ou `audit.journal.event_served` (ressource : l'événement lu). `Cache-Control: no-store`. |
 | `400` | Corps illisible, `invalid_period` ou `invalid_query`. Rien n'est écrit. |
-| `404` | `event` : aucun événement de cet identifiant. Rien n'est écrit. |
+| `404` | `event` : aucun événement de cet identifiant, une fois toute la chaîne et toutes les archives vérifiées. Rien n'est écrit. |
 | `429` `journal_busy` | Le service sert déjà 2 lectures du journal (`MaxConcurrentJournalReads`), pages et événements confondus. `Retry-After: 5`. |
 | `503` | Chaîne, ancre, checkpoint ou archive non vérifiable, base indisponible, ou lecture impossible à écrire. Aucun corps partiel, et ce n'est pas un verdict sur la chaîne (ADR-0119). |
 

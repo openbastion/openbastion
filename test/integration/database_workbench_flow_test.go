@@ -103,7 +103,7 @@ func (w *workbenchTab) send(message map[string]any) {
 
 func (w *workbenchTab) read() map[string]any {
 	w.t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second) // a statement waits 30 for its recording
 	defer cancel()
 	_, data, err := w.conn.Read(ctx)
 	if err != nil {
@@ -141,13 +141,22 @@ type workbenchRig struct {
 	ask                                                  map[string]any
 	session                                              func(account string) string
 	audit, authorization, vault, recorder, proxy, broker *mtlsProc
-	startRecorder                                        func() *mtlsProc
-	native, nativeRedis, nativeMySQL, nativeMongoDB      string // where native clients connect
+	startRecorder, startAudit                            func() *mtlsProc
+	toAudit, toRecorder                                  *tcpGate // of the recorder, and of the proxy
+	native, nativeRedis, nativeMySQL, nativeMongoDB      string   // where native clients connect
 	nativeSQLServer                                      string
 	nativeAuthority                                      string // the file of the authority they check
+	site                                                 *remoteSite
 }
 
 func startWorkbenchRig(t *testing.T, base int, adminUI, portal string, others ...[]byte) *workbenchRig {
+	t.Helper()
+	return startWorkbenchRigIn(t, base, "127.0.0.0/8", nil, adminUI, portal, others...)
+}
+
+// startWorkbenchRigIn is that installation, whose own network holds the targets of reached. With site, they
+// are in that remote site instead (ADR-0250).
+func startWorkbenchRigIn(t *testing.T, base int, reached string, site *remoteSite, adminUI, portal string, others ...[]byte) *workbenchRig {
 	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
@@ -186,20 +195,26 @@ func startWorkbenchRig(t *testing.T, base int, adminUI, portal string, others ..
 
 	truncateAuditEvents(t, db)
 	t.Cleanup(func() { truncateAuditEvents(t, db) })
-	audit := startMTLSService(t, root, bin("./services/recording-audit/audit-service/cmd/audit-service", "audit"), port(1), p, mtls.AuditService,
-		"DATABASE_URL="+dsn, "AUDIT_CHAIN_KEY_HEX="+testKMSKeyHex(t), "AUDIT_ANCHOR_FILE="+t.TempDir()+"/anchors.jsonl")
+	auditBin := bin("./services/recording-audit/audit-service/cmd/audit-service", "audit")
+	auditKey, anchors := testKMSKeyHex(t), t.TempDir()+"/anchors.jsonl"
+	startAudit := func() *mtlsProc {
+		return startMTLSService(t, root, auditBin, port(1), p, mtls.AuditService, "DATABASE_URL="+dsn, "AUDIT_CHAIN_KEY_HEX="+auditKey, "AUDIT_ANCHOR_FILE="+anchors)
+	}
+	audit := startAudit()
+	toAudit, toRecorder := startGate(t, at(1)), startGate(t, at(5))
 	authorization := startMTLSService(t, root, bin("./services/access/authorization/cmd/authorization", "authorization"), port(2), p, mtls.Authorization,
 		"DATABASE_URL="+dsn, "AUDIT_URL="+at(1), "AUTHENTICATION_URL="+at(3))
 	startMTLSService(t, root, bin("./services/access/authentication/cmd/authentication", "authentication"), port(3), p, mtls.Authentication,
 		"DATABASE_URL="+dsn, "AUDIT_URL="+at(1), "TOKEN_SIGNING_KEY_HEX="+testKMSKeyHex(t), "SKIP_DEMO_SEED=1")
-	vault := startMTLSService(t, root, bin("./services/vault/password-vault/cmd/password-vault", "password-vault"), port(4), p, mtls.PasswordVault,
+	siteEnv := site.start(t, root, p, base, dsn)
+	vault := startMTLSService(t, root, bin("./services/vault/password-vault/cmd/password-vault", "password-vault"), port(4), p, mtls.PasswordVault, append(siteEnv,
 		"SKIP_DEMO_SEED=1", "AUTHORIZATION_URL="+at(2), "AUDIT_URL="+at(1),
-		"DATABASE_PER_SESSION_ACCOUNTS=true", "TARGET_TLS_ROOTS_FILE="+authority, "TARGET_ALLOWED_CIDRS=127.0.0.0/8")
+		"DATABASE_PER_SESSION_ACCOUNTS=true", "TARGET_TLS_ROOTS_FILE="+authority, "TARGET_ALLOWED_CIDRS="+reached)...)
 	recorderBin := bin("./services/recording-audit/command-recorder/cmd/command-recorder", "command-recorder")
 	recorderKey := testKMSKeyHex(t)
 	startRecorder := func() *mtlsProc {
 		return startMTLSService(t, root, recorderBin, port(5), p, mtls.CommandRecorder,
-			"DATABASE_URL="+dsn, "KMS_KEY_HEX="+recorderKey, "AUTHORIZATION_URL="+at(2), "AUDIT_URL="+at(1))
+			"DATABASE_URL="+dsn, "KMS_KEY_HEX="+recorderKey, "AUTHORIZATION_URL="+at(2), "AUDIT_URL="+toAudit.url)
 	}
 	recorder := startRecorder()
 	// The certificate of the native listener is one that people's software checks: not the internal one.
@@ -213,18 +228,18 @@ func startWorkbenchRig(t *testing.T, base int, adminUI, portal string, others ..
 			t.Fatal(err)
 		}
 	}
-	proxy := host.start(t, bin("./services/proxy/database-proxy/cmd/database-proxy", "database-proxy"), mtls.DatabaseProxy,
-		"VAULT_URL="+at(4), "AUDIT_URL="+at(1), "COMMAND_RECORDER_URL="+at(5), "DATABASE_ENGINES=postgresql,mysql,redis,mongodb,sqlserver", "PROXY_DRAIN_SECONDS=600",
-		"TARGET_TLS_ROOTS_FILE="+authority, "TARGET_ALLOWED_CIDRS=127.0.0.0/8",
+	proxy := host.start(t, bin("./services/proxy/database-proxy/cmd/database-proxy", "database-proxy"), mtls.DatabaseProxy, append(siteEnv,
+		"VAULT_URL="+at(4), "AUDIT_URL="+at(1), "COMMAND_RECORDER_URL="+toRecorder.url, "DATABASE_ENGINES=postgresql,mysql,redis,mongodb,sqlserver", "PROXY_DRAIN_SECONDS=600",
+		"TARGET_TLS_ROOTS_FILE="+authority, "TARGET_ALLOWED_CIDRS="+reached,
 		"DATABASE_NATIVE_LISTEN=postgresql=127.0.0.1:"+port(7)+",mysql=127.0.0.1:"+port(10)+",redis=127.0.0.1:"+port(6)+",mongodb=127.0.0.1:"+port(11)+",sqlserver=127.0.0.1:"+port(12),
 		"DATABASE_NATIVE_PUBLIC_ENDPOINT=postgresql="+pgtest.ServerName+":"+port(7)+",mysql="+pgtest.ServerName+":"+port(10)+",redis="+pgtest.ServerName+":"+port(6)+",mongodb="+pgtest.ServerName+":"+port(11)+",sqlserver="+pgtest.ServerName+":"+port(12),
-		"DATABASE_NATIVE_TLS_CERT_FILE="+filepath.Join(files, "native.pem"), "DATABASE_NATIVE_TLS_KEY_FILE="+filepath.Join(files, "native.key"))
-	broker := startMTLSService(t, root, bin("./services/access/session-broker/cmd/session-broker", "session-broker"), port(8), p, mtls.SessionBroker,
+		"DATABASE_NATIVE_TLS_CERT_FILE="+filepath.Join(files, "native.pem"), "DATABASE_NATIVE_TLS_KEY_FILE="+filepath.Join(files, "native.key"))...)
+	broker := startMTLSService(t, root, bin("./services/access/session-broker/cmd/session-broker", "session-broker"), port(8), p, mtls.SessionBroker, append(site.brokerEnv(),
 		"AUTHORIZATION_URL="+at(2), "AUTHENTICATION_URL="+at(3), "VAULT_URL="+at(4), "AUDIT_URL="+at(1),
-		"INTERNAL_SOCKET_DIR="+host.dir, "BREAKGLASS_MAX_MINUTES=30", "BREAKGLASS_APPROVAL=disabled")
-	gateway := workbenchAPI{t, startService(t, root, bin("./services/access/api-gateway/cmd/api-gateway", "api-gateway"), port(9), p.env(mtls.APIGateway, "INTERNAL_SOCKET_DIR="+host.dir,
+		"INTERNAL_SOCKET_DIR="+host.dir, "BREAKGLASS_MAX_MINUTES=30", "BREAKGLASS_APPROVAL=disabled")...)
+	gateway := workbenchAPI{t, startService(t, root, bin("./services/access/api-gateway/cmd/api-gateway", "api-gateway"), port(9), p.env(mtls.APIGateway, append(append(siteEnv, site.gatewayEnv()...), "INTERNAL_SOCKET_DIR="+host.dir,
 		"AUTHENTICATION_URL="+at(3), "AUTHORIZATION_URL="+at(2), "SESSION_BROKER_URL="+at(8), "VAULT_URL="+at(4),
-		"COMMAND_RECORDER_URL="+at(5), "AUDIT_URL="+at(1), "CLIENT_LOGIN_BURST=100", "CLIENT_REQUEST_BURST=600", "SESSION_ACTION_BURST=100", "SESSION_REQUEST_BURST=100", "VAULT_ACCOUNT_ACTION_BURST=50", "ADMIN_UI_DIR="+adminUI, "USER_PORTAL_DIR="+portal)...).baseURL}
+		"COMMAND_RECORDER_URL="+at(5), "AUDIT_URL="+at(1), "CLIENT_LOGIN_BURST=100", "CLIENT_REQUEST_BURST=600", "SESSION_ACTION_BURST=100", "SESSION_REQUEST_BURST=100", "VAULT_ACCOUNT_ACTION_BURST=50", "ADMIN_UI_DIR="+adminUI, "USER_PORTAL_DIR="+portal)...)...).baseURL}
 
 	asCLI := p.clientAs(t, mtls.AdminCLI)
 	login := func(name, role string) string {
@@ -238,13 +253,16 @@ func startWorkbenchRig(t *testing.T, base int, adminUI, portal string, others ..
 	good, stranger := "acc_db_"+run, "acc_stranger_"+run
 	for i, rule := range [][3]string{
 		{"adm", "vault:account-admin:*", "*"}, {"dba", "vault:account:*", "session:create"}, {"dba", "breakglass:account:*", "session:breakglass"}, {"aud", "recording:session:*", "*"},
+		{"adm", "agent-site:*", "*"},
 	} {
 		if _, err := db.Exec(`INSERT INTO policies (id, name, role, resource_pattern, action_pattern, effect) VALUES ($1, 'it', $2, $3, $4, 'allow')`, fmt.Sprintf("it237-%d-%s", i, run), rule[0]+run, rule[1], rule[2]); err != nil {
 			t.Fatal(err)
 		}
 	}
+	site.join(t, gateway, admin)
+	site.allow(t, target.Addr)
 	for id, pin := range map[string]string{good: target.Fingerprint, stranger: strings.Repeat("ab", 32)} {
-		gateway.must(admin, http.MethodPost, "/vault/accounts", map[string]any{"id": id, "name": id, "username": "app", "targetHost": target.Addr, "protocol": "postgresql",
+		gateway.must(admin, http.MethodPost, "/vault/accounts", map[string]any{"id": id, "name": id, "username": "app", "targetHost": target.Addr, "protocol": "postgresql", "site": site.called(),
 			"databaseName": "postgres", "rotationPolicy": "manual", "initialSecret": []byte(secret)}, http.StatusCreated)
 		gateway.must(admin, http.MethodPut, "/vault/accounts/"+id+"/tls-pin", map[string]any{"tlsCertificateSha256": pin, "targetDomain": pgtest.ServerName}, http.StatusOK)
 	}
@@ -254,8 +272,8 @@ func startWorkbenchRig(t *testing.T, base int, adminUI, portal string, others ..
 		ask["targetAccountId"] = account
 		return jsonField(t, gateway.must(alice, http.MethodPost, "/sessions", ask, http.StatusCreated), "id")
 	}
-	return &workbenchRig{db: db, target: target, gateway: gateway, admin: admin, alice: alice, auditor: auditor, run: run, good: good, stranger: stranger, ask: ask, session: session,
-		audit: audit, authorization: authorization, vault: vault, recorder: recorder, proxy: proxy, broker: broker, startRecorder: startRecorder,
+	return &workbenchRig{site: site, db: db, target: target, gateway: gateway, admin: admin, alice: alice, auditor: auditor, run: run, good: good, stranger: stranger, ask: ask, session: session,
+		audit: audit, authorization: authorization, vault: vault, recorder: recorder, proxy: proxy, broker: broker, startRecorder: startRecorder, startAudit: startAudit, toAudit: toAudit, toRecorder: toRecorder,
 		native: "127.0.0.1:" + port(7), nativeRedis: "127.0.0.1:" + port(6), nativeMySQL: "127.0.0.1:" + port(10), nativeMongoDB: "127.0.0.1:" + port(11), nativeSQLServer: "127.0.0.1:" + port(12), nativeAuthority: filepath.Join(files, "native-ca.pem")}
 }
 

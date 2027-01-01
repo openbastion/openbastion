@@ -33,6 +33,9 @@ type Store interface {
 	// DeleteThrough removes the events from the first one through lastID, in one transaction,
 	// and only if they are exactly `expected` events — otherwise nothing (ADR-0032).
 	DeleteThrough(ctx context.Context, lastID string, expected int) error
+	// ChainReader reads the chain as it is now; Snapshot, as it was at one instant (ADR-0248).
+	domain.ChainReader
+	Snapshot(ctx context.Context, read func(domain.ChainReader) error) error
 }
 
 // DetectionAppender atomically appends a source event and its detection outbox reference.
@@ -63,6 +66,9 @@ type AuditService struct {
 	// what an anchor names, rather than what the store says at the time of the anchor.
 	tip *domain.Event
 
+	// watch lets a line be recorded without the whole chain being verified again (ADR-0248).
+	watch *chainWatch
+
 	// remote publishes signed heads of the chain off this host (ADR-0230); nil = none.
 	remote *remotePoints
 
@@ -85,7 +91,7 @@ type AuditService struct {
 }
 
 func NewAuditService(store Store) *AuditService {
-	return &AuditService{store: store, keys: RandomChainKeys(), now: time.Now}
+	return &AuditService{store: store, keys: RandomChainKeys(), now: time.Now, watch: newChainWatch()}
 }
 
 // WithChainKeys sets the keys of the chain (ADR-0027).
@@ -204,6 +210,11 @@ func (s *AuditService) EmitEventAs(ctx context.Context, emitter, actorID, action
 
 // EmitEventAsWithDetails is EmitEventAs with bounded metadata covered by hash v4.
 func (s *AuditService) EmitEventAsWithDetails(ctx context.Context, emitter, actorID, action, resourceType, resourceID string, details map[string]string, success bool) (*domain.Event, error) {
+	return s.emit(ctx, "", emitter, actorID, action, resourceType, resourceID, details, success)
+}
+
+// emit writes one event; with a requestID, only if that request did not already (ADR-0247).
+func (s *AuditService) emit(ctx context.Context, requestID, emitter, actorID, action, resourceType, resourceID string, details map[string]string, success bool) (*domain.Event, error) {
 	if err := validate(actorID, action, resourceType, resourceID); err != nil {
 		return nil, err
 	}
@@ -216,8 +227,18 @@ func (s *AuditService) EmitEventAsWithDetails(ctx context.Context, emitter, acto
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	e, err := s.extendChain(ctx, emitter, actorID, action, resourceType, resourceID, details, success, func(e *domain.Event) error {
-		if _, alert := MatchSessionAlert(e); alert {
+	var earlier *domain.Event
+	e, err := s.extendChain(ctx, emitter, actorID, action, resourceType, resourceID, details, success, func(e *domain.Event) (err error) {
+		_, alert := MatchSessionAlert(e)
+		if requestID != "" {
+			var detection *domain.Detection
+			if alert {
+				detection = &domain.Detection{CatalogVersion: SessionAlertCatalogVersion, MaxPending: MaxPendingSessionAlertDetections}
+			}
+			earlier, err = s.appendOnce(ctx, e, requestID, detection)
+			return err
+		}
+		if alert {
 			appender, ok := s.store.(DetectionAppender)
 			if !ok {
 				return ErrSessionAlertDetectionUnavailable
@@ -228,6 +249,9 @@ func (s *AuditService) EmitEventAsWithDetails(ctx context.Context, emitter, acto
 	})
 	if err != nil {
 		return nil, err
+	}
+	if earlier != nil {
+		return earlier, nil
 	}
 	tip := *e
 	s.tip = &tip
@@ -252,139 +276,69 @@ func (s *AuditService) VerifyChain(ctx context.Context) error {
 			return err
 		}
 	}
-	_, err := s.verifiedRetained(ctx)
+	_, err := s.readRetained(ctx, func(*domain.Event) {})
 	return err
-}
-
-// verifiedRetainedChain is one read of the retained chain, verified as read: what a projection
-// counts is exactly what was verified, not a second read that may hold events appended since.
-type verifiedRetainedChain struct {
-	events      []*domain.Event
-	anchors     []domain.Anchor
-	checkpoints []domain.Checkpoint
-}
-
-func (s *AuditService) verifiedRetained(ctx context.Context) (*verifiedRetainedChain, error) {
-	var head *domain.RemotePoint
-	var forked error
-	if s.remote != nil {
-		// Not read yet is not an error here: the checkpoint of a recording is an event written after
-		// this verification, and storage that does not answer stops no event (ADR-0230 §5).
-		if head, _, forked = s.remote.heads(); forked != nil {
-			return nil, forked
-		}
-	}
-	events, err := s.store.All(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if s.remote != nil {
-		if err := s.agreesWith(ctx, head, func(id string) ([]byte, error) {
-			if at := indexOf(events, id); at >= 0 {
-				return events[at].Hash, nil
-			}
-			return nil, nil
-		}); err != nil {
-			return nil, err
-		}
-	}
-	var anchors []domain.Anchor
-	var checkpoints []domain.Checkpoint
-	if s.anchors != nil {
-		if anchors, err = s.anchors.All(ctx); err != nil {
-			return nil, fmt.Errorf("%w: %v", domain.ErrAnchorsUnavailable, err)
-		}
-		if checkpoints, err = s.anchors.Checkpoints(ctx); err != nil {
-			return nil, fmt.Errorf("%w: %v", domain.ErrAnchorsUnavailable, err)
-		}
-	}
-	start, err := s.startOfChain(events, checkpoints)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.verifyEvents(events, start.LastHash, start.LastVersion); err != nil {
-		return nil, err
-	}
-	if err := s.checkpointsAgree(events, checkpoints); err != nil {
-		return nil, err
-	}
-	if err := s.verifyAnchors(ctx, events, anchors, start.AnchorsCovered); err != nil {
-		return nil, err
-	}
-	return &verifiedRetainedChain{events: events, anchors: anchors, checkpoints: checkpoints}, nil
-}
-
-// verifiedHistory is the whole history a projection may count: every archived event, read back
-// and verified against its checkpoint and anchors (ADR-0032), then the retained chain, verified
-// in the same read. Anything that cannot be verified is a refusal, never a shorter history
-// (ADR-0112 §5 and §7).
-func (s *AuditService) verifiedHistory(ctx context.Context) (all []*domain.Event, retained, archived int, err error) {
-	chain, err := s.verifiedRetained(ctx)
-	if err != nil {
-		return nil, 0, 0, fmt.Errorf("verify audit chain: %w", err)
-	}
-	var archivedEvents []*domain.Event
-	if s.anchors != nil {
-		archivedEvents, archived, err = s.readVerifiedArchives(ctx, chain.checkpoints, chain.anchors)
-		if err != nil {
-			return nil, 0, 0, err
-		}
-	} else if s.archive != nil {
-		return nil, 0, 0, fmt.Errorf("archive reader is configured without an anchor/checkpoint source")
-	}
-	all = make([]*domain.Event, 0, len(archivedEvents)+len(chain.events))
-	all = append(all, archivedEvents...)
-	all = append(all, chain.events...)
-	return all, len(chain.events), archived, nil
 }
 
 // verifyEvents checks event hashes, key ownership, version monotonicity and prev_hash linkage
 // starting from a previously verified checkpoint.
 func (s *AuditService) verifyEvents(events []*domain.Event, previousHash []byte, previousVersion int) error {
-	prevHash := previousHash
-	version := domain.HashV1
-	if previousVersion > version {
-		version = previousVersion
+	walk := chainWalk{previous: previousHash, version: previousVersion}
+	for _, e := range events {
+		if err := s.verifyNext(&walk, e); err != nil {
+			return err
+		}
 	}
-	for i, e := range events {
-		if e.HashVersion < domain.HashV1 || e.HashVersion > domain.HashV4 {
-			return fmt.Errorf("event %d (%s): unknown hash version %d — tampered", i, e.ID, e.HashVersion)
+	return nil
+}
+
+// chainWalk is how far a read of the chain has been verified: the zero value is before its first event.
+type chainWalk struct {
+	previous []byte
+	version  int
+	count    int
+}
+
+// verifyNext verifies the event that follows walk.
+func (s *AuditService) verifyNext(walk *chainWalk, e *domain.Event) error {
+	i := walk.count
+	if e.HashVersion < domain.HashV1 || e.HashVersion > domain.HashV4 {
+		return fmt.Errorf("event %d (%s): unknown hash version %d — tampered", i, e.ID, e.HashVersion)
+	}
+	if e.HashVersion < walk.version {
+		return fmt.Errorf("event %d (%s): hash version %d after version %d — tampered", i, e.ID, e.HashVersion, walk.version)
+	}
+	var want []byte
+	if e.HashVersion == domain.HashV3 || e.HashVersion == domain.HashV4 {
+		key, held := s.keys.keys[e.KeyID]
+		if !held {
+			return fmt.Errorf("event %d (%s): signed with chain key %q, which this service does not hold — it cannot vouch for it", i, e.ID, e.KeyID)
 		}
-		if e.HashVersion < version {
-			return fmt.Errorf("event %d (%s): hash version %d after version %d — tampered", i, e.ID, e.HashVersion, version)
-		}
-		version = e.HashVersion
-		var want []byte
-		if e.HashVersion == domain.HashV3 || e.HashVersion == domain.HashV4 {
-			key, held := s.keys.keys[e.KeyID]
-			if !held {
-				return fmt.Errorf("event %d (%s): signed with chain key %q, which this service does not hold — it cannot vouch for it", i, e.ID, e.KeyID)
+		if e.HashVersion == domain.HashV4 {
+			if err := validateDetails(e.Details); err != nil {
+				return fmt.Errorf("event %d (%s): details are invalid — tampered", i, e.ID)
 			}
-			if e.HashVersion == domain.HashV4 {
-				if err := validateDetails(e.Details); err != nil {
-					return fmt.Errorf("event %d (%s): details are invalid — tampered", i, e.ID)
-				}
-				want = computeHashV4(key, e)
-			} else {
-				if len(e.Details) != 0 {
-					return fmt.Errorf("event %d (%s): details in a version 3 event — tampered", i, e.ID)
-				}
-				want = computeHashV3(key, e)
-			}
+			want = computeHashV4(key, e)
 		} else {
-			if e.Emitter != "" || e.KeyID != "" || len(e.Details) != 0 {
-				return fmt.Errorf("event %d (%s): an emitter or a key in a version %d event, which covers neither — tampered", i, e.ID, e.HashVersion)
+			if len(e.Details) != 0 {
+				return fmt.Errorf("event %d (%s): details in a version 3 event — tampered", i, e.ID)
 			}
-			want = computeHash(e)
+			want = computeHashV3(key, e)
 		}
-		if !hmac.Equal(want, e.Hash) || len(want) == 0 {
-			return fmt.Errorf("event %d (%s): hash does not match its own fields — tampered", i, e.ID)
+	} else {
+		if e.Emitter != "" || e.KeyID != "" || len(e.Details) != 0 {
+			return fmt.Errorf("event %d (%s): an emitter or a key in a version %d event, which covers neither — tampered", i, e.ID, e.HashVersion)
 		}
-		if !hmac.Equal(e.PrevHash, prevHash) {
-			return fmt.Errorf("event %d (%s): prev_hash does not match the preceding event — chain broken", i, e.ID)
-		}
-		prevHash = e.Hash
+		want = computeHash(e)
 	}
+	if !hmac.Equal(want, e.Hash) || len(want) == 0 {
+		return fmt.Errorf("event %d (%s): hash does not match its own fields — tampered", i, e.ID)
+	}
+	if !hmac.Equal(e.PrevHash, walk.previous) {
+		return fmt.Errorf("event %d (%s): prev_hash does not match the preceding event — chain broken", i, e.ID)
+	}
+	walk.previous, walk.version = e.Hash, e.HashVersion
+	walk.count++
 	return nil
 }
 

@@ -11,6 +11,7 @@ Le chart n'installe que les services d'OpenBastion. Il vous revient de fournir, 
 | Élément | Exigence |
 |---|---|
 | Cluster | Kubernetes 1.30 ou plus, au moins **deux nœuds** pour les services et un réseau qui applique les `NetworkPolicy` (§5) |
+| Version de k3s | **1.34.13 est la version éprouvée. N'utilisez pas la 1.34.2** : sous charge, elle peut continuer à donner aux pods d'anciens `Secret`, sans jamais se rétablir. Un secret remplacé n'est alors pas repris. Pour comparer : `kubectl get --raw '/api/v1/secrets?limit=1'` et `'/api/v1/secrets?resourceVersion=0&limit=1'` doivent donner des `resourceVersion` proches |
 | **DNS du cluster** | **Au moins deux instances, sur des nœuds différents.** Avec une seule, la perte de son nœud arrête toute l'installation, même les services en deux exemplaires. k3s n'en a qu'une par défaut : `kubectl -n kube-system scale deployment/coredns --replicas=2` |
 | PostgreSQL 16 | Une base et un rôle par service, en TLS vérifié. `deploy/docker-compose/postgres-init.sh` montre lesquels |
 | Stockage pour l'Audit | Un volume **attachable à un autre nœud**. Avec un disque local, l'Audit Service ne repart pas ailleurs si son nœud est perdu |
@@ -109,6 +110,8 @@ helm upgrade openbastion deploy/helm/openbastion -n acme -f acme.yaml --wait --t
 
 Sauvegardez d'abord ([mises à jour](upgrades.md)). Un proxy qui part refuse les nouvelles sessions et laisse finir les ouvertes pendant `proxies.drainSeconds`, 300 par défaut. Prévoyez ce temps **par instance** dans `--timeout`. Pendant ce délai, une nouvelle session attribuée à ce proxy est refusée ; redemandez-en une. Un shell ou un écran resté ouvert au-delà est coupé, et le motif est dit à la personne.
 
+**Faites-la à une heure calme.** Elle redémarre aussi l'Audit Service, qui est seul. Une commande tapée dans un shell ou une requête vers une base de données attend son retour, 30 secondes au plus, puis s'exécute (ADR-0245) : 8,7 secondes au plus dans l'essai. Un transfert de fichiers coupe encore sa session. Une session au repos continue.
+
 ## 7. Ce que fait chaque panne
 
 Mesuré le 30 décembre 2026 sur un k3s à trois nœuds, tous sur une même machine à 4 cœurs, deux exemplaires de chaque service. Un passage : ce sont des ordres de grandeur, pas des engagements. Une session était demandée toutes les 100 ms environ. Chaque panne est rejouée en CI, qui affiche ses propres durées.
@@ -118,19 +121,20 @@ Mesuré le 30 décembre 2026 sur un k3s à trois nœuds, tous sur une même mach
 | Un exemplaire de `api-gateway` s'arrête net | Celles du navigateur qu'il relayait se ferment ; les autres continuent | Refusées 0,3 s au plus |
 | … de `authentication`, `authorization`, `session-broker`, `password-vault`, `command-recorder` | Continuent | Refusées 0,2 à 0,5 s au plus |
 | … d'un proxy SSH | **Les siennes sont coupées**, celles de l'autre continuent | Refusées 0,6 s ; les terminaisons de la famille reviennent en 0,8 s. Une session confiée à l'instance qui redémarre n'ouvre son port qu'après 3 à 7 s : le client `ssh` réessaie |
-| `audit-service` s'arrête net | Continuent **au repos** ; une commande tapée n'est pas exécutée et coupe sa session | Refusées 6,8 s |
+| `audit-service` s'arrête net | Continuent **au repos** ; une commande de shell attend son retour, 5,7 s mesurées le 31 décembre 2026, une requête de base et un transfert de fichiers aussi (ADR-0245, ADR-0246) | Refusées 6,8 s |
 | PostgreSQL absent | Non rejoué : une commande que personne n'enregistre n'est pas exécutée (ADR-0008) | Refusées jusqu'à son retour, plus 0,7 s |
 | Redis absent | Non rejoué : les terminaux du navigateur se ferment (ADR-0215) | SSH natif s'ouvre ; écrans et ateliers refusés jusqu'à son retour, plus 0,8 s |
 | Stockage objet absent | Non rejoué : un écran qui ne s'enregistre plus est coupé | SSH s'ouvre ; écrans refusés jusqu'à son retour, plus 29,6 s, dues surtout au redémarrage du SeaweedFS de l'essai |
-| Mise à jour de tous les services | **Continuent** pendant `drainSeconds` | Trou le plus long : 7,8 s, avec 20 s d'attente |
+| Mise à jour de tous les services | **Continuent** pendant `drainSeconds` ; une commande de shell attend le retour de l'Audit Service, 8,7 s au plus (12 sessions, une commande chaque seconde), une requête de base aussi ; un transfert de fichiers également, 9,1 s au plus (4 clients SFTP, 273 fichiers, aucun coupé) | Trou le plus long : 8,6 s, avec 45 s d'attente (31 décembre 2026) |
 | Un nœud vidé (`kubectl drain`) qui portait l'Audit Service | Même arrêt progressif, non rejoué avec des sessions ouvertes | Trou le plus long : 5,9 s |
+| Un nœud perdu, sans l'Audit Service | Celles du nœud sont perdues ; ailleurs, elles continuent | S'ouvrent après 57 s (mesuré sur un site isolé, §11), **sauf celles confiées au proxy de ce nœud**, refusées jusqu'à ce qu'une personne agisse (§8) |
 | Un nœud perdu, avec l'Audit Service | Celles du nœud sont perdues ; ailleurs, elles continuent au repos | **Aucune, jusqu'à ce qu'une personne agisse** (§8) |
 
 Pour le nœud perdu : ce qui est en deux exemplaires répond de nouveau après 51 s, le temps que le cluster constate la perte. Une fois le nœud marqué, les sessions s'ouvrent après 12,7 s.
 
 ## 8. Un nœud est perdu
 
-**Kubernetes ne remplace pas seul un proxy ni l'Audit Service d'un nœud muet, et c'est voulu.** Le nœud tourne peut-être encore, coupé du réseau, avec des sessions ouvertes et le disque de l'Audit. Tant que personne n'a tranché, aucune nouvelle session ne s'ouvre et une terminaison de la famille concernée répond `503`.
+**Kubernetes ne remplace pas seul un proxy ni l'Audit Service d'un nœud muet, et c'est voulu.** Le nœud tourne peut-être encore, coupé du réseau, avec des sessions ouvertes et le disque de l'Audit. Tant que personne n'a tranché, aucune nouvelle session ne s'ouvre s'il portait l'Audit Service, celles confiées à son proxy sont refusées sinon, et une terminaison de la famille concernée répond `503`.
 
 1. **Repérez** le nœud : `kubectl get nodes` le dit `NotReady`, et `kubectl -n acme get pods -o wide` montre ce qu'il portait.
 2. **Vérifiez qu'il est arrêté.** Éteignez-le depuis l'hyperviseur, la console du fournisseur ou l'alimentation, et constatez-le là. Un `ping` sans réponse ne prouve rien.
@@ -184,9 +188,120 @@ network:
 - L'équipe le déclare par `service: {name: db, port: 5432}`, dans son propre espace. Un compte créé à la main utilise `db.shop.svc.cluster.local:5432`.
 - L'espace de noms d'OpenBastion et l'API du cluster ne peuvent pas être ouverts.
 
-## 10. Limites
+## 10. Brancher vos fournisseurs d'identité
 
-- **L'Audit Service est un point unique** : pendant son absence, aucune session ne s'ouvre, et une commande tapée n'est pas exécutée et coupe sa session.
+OIDC, annuaires, SAML et SCIM se déclarent dans le fichier `IDENTITY_PROVIDERS_FILE`, décrit dans [`identity-providers.md`](../administration/identity-providers.md#plusieurs-fournisseurs-à-la-fois-adr-0076). Ce fichier en nomme d'autres. Dans le cluster, ils ont deux emplacements :
+
+| Fichier | Où vous le mettez | Chemin à écrire dans le JSON |
+|---|---|---|
+| Public : certificat SAML, table des rôles, autorité d'un annuaire | une `ConfigMap` | `/files/<nom>` |
+| Secret : `client_secret_file`, `bind_password_file` | le `Secret` `openbastion-authentication` | `/keys/<nom>` |
+
+Un nom de fichier est en minuscules, avec chiffres, `.`, `-` et `_`.
+
+1. **Écrivez `providers.json`**, par exemple pour un fournisseur SAML qui annonce ses départs par SCIM et un annuaire :
+   ```json
+   {"saml": [{"id": "corp", "label": "Connexion Corp", "entity_id": "https://idp.example/realms/corp",
+     "sso_url": "https://idp.example/realms/corp/protocol/saml", "certificate_file": "/files/corp-saml.pem",
+     "sp_entity_id": "https://bastion.example.com", "acs_url": "https://bastion.example.com/auth/saml/corp/acs",
+     "groups_attribute": "groups", "role_map_file": "/files/corp-roles.json", "scim": {}}],
+    "directories": [{"id": "labs", "label": "Laboratoires", "url": "ldaps://ldap.labs.example:636", "ca_file": "/files/labs-ca.pem",
+     "schema": "rfc", "bind_dn": "cn=svc,dc=labs", "bind_password_file": "/keys/labs-bind-password",
+     "user_base_dn": "ou=people,dc=labs", "group_base_dn": "ou=groups,dc=labs", "role_map_file": "/files/labs-roles.json"}]}
+   ```
+2. **Créez la `ConfigMap`**, où ce fichier porte le nom de la variable :
+   ```sh
+   kubectl -n acme create configmap identity-providers --from-file=IDENTITY_PROVIDERS_FILE=providers.json \
+     --from-file=corp-saml.pem --from-file=corp-roles.json --from-file=labs-ca.pem --from-file=labs-roles.json
+   ```
+3. **Ajoutez les secrets** au `Secret` `openbastion-authentication`, sous le nom écrit dans le JSON : ici `labs-bind-password`.
+4. **Nommez-les dans vos valeurs**, puis mettez à jour (§6) :
+   ```yaml
+   services:
+     authentication:
+       configMap: identity-providers
+       files: [IDENTITY_PROVIDERS_FILE]
+       identityProviders:
+         files: [corp-saml.pem, corp-roles.json, labs-ca.pem, labs-roles.json]
+         secrets: [labs-bind-password]
+   ```
+5. **Ouvrez le réseau, pour OIDC et les annuaires seulement** : l'Authentication Service les appelle, et `networkPolicies.extraEgress.authentication` doit nommer leur adresse. SAML n'en demande pas, c'est le navigateur qui y va.
+6. **Pour SCIM**, c'est le fournisseur qui appelle : votre contrôleur d'entrée doit laisser passer `/scim/v2`. Créez le secret :
+   ```sh
+   deploy/helm/admin-cli.sh acme scim create-token -provider corp -days 365 </dev/null
+   ```
+
+**Après un changement dans la `ConfigMap` ou le `Secret`**, y compris un certificat SAML renouvelé, redémarrez : `kubectl -n acme rollout restart deployment/authentication`. Le chart ne lit pas leur contenu et ne le fait pas seul.
+
+**Une erreur n'arrête pas ce qui tourne.** Le nouveau pod ne démarre pas, l'ancien continue de servir. Un nom absent de la `ConfigMap` ou du `Secret` se lit dans `kubectl -n acme get events` ; un fichier refusé, dans `kubectl -n acme logs -l app.kubernetes.io/component=authentication --prefix --tail=20`, avec l'entrée et le champ. Corrigez avant tout redémarrage de nœud : l'ancien pod ne serait pas remplacé.
+
+## 11. Sites isolés
+
+Pour des cibles que le cluster ne joint pas (ADR-0250). Un agent installé dans chaque site vient à **Agent Control**, le seul service exposé avec la Gateway.
+
+1. **Une base de plus** : rôle et base `agent_control`, comme pour les autres services.
+2. **Un certificat et un secret de plus** : `openbastion-agent-control-tls` au nom de `agent-control`, sauf avec cert-manager, et `openbastion-agent-control` avec `DATABASE_URL`.
+3. Dans vos valeurs :
+
+   ```yaml
+   remoteSites:
+     enabled: true
+     publicEndpoint: agents.example.com:443     # ce que les agents appellent ; changé, chacun est à réenrôler
+     service: {type: LoadBalancer, port: 443}
+   networkPolicies:
+     agentClients: [{ipBlock: {cidr: 203.0.113.0/24}}]   # les adresses publiques de vos sites
+   ```
+4. `helm upgrade`, faites pointer le nom vers le service `agent-control-public`, puis suivez [le guide des sites](../administration/remote-sites.md).
+
+**Une seule adresse pour toutes les instances**, à l'inverse des proxies : l'agent ouvre des connexions jusqu'à être sur chacune. Le répartiteur ne doit ni terminer le TLS, ni toujours envoyer un même agent à la même instance.
+
+**Avec Traefik**, sur le port 443 qu'il a déjà, ajoutez `deploy/helm/examples/traefik-agents-values.yaml` à vos valeurs et appliquez `traefik-agents.yaml`, éprouvés tels quels en CI. Traefik lit le nom demandé et passe la connexion sans l'ouvrir. Agent Control voit alors tous les sites sous l'adresse de Traefik : ils partagent la borne de 64 connexions pas encore reconnues.
+
+**Ce que fait chaque panne** d'un site à deux agents, mesuré le 1ᵉʳ janvier 2027 sur un k3s à trois nœuds, tous sur une même machine à 4 cœurs, deux instances d'Agent Control, dix sessions ouvertes. Un ou deux passages : des ordres de grandeur, pas des engagements. Chaque panne est rejouée en CI.
+
+| Panne | Sessions ouvertes vers le site | Nouvelles sessions |
+|---|---|---|
+| Une instance d'`agent-control` s'arrête net | **Les siennes se ferment** en 0,1 s, les autres continuent : 3 sur 10 dans l'essai, la répartition n'est pas égale | Trou le plus long : 1,3 s. Les agents sont de nouveau sur les deux instances en 6 à 8 s |
+| Un agent s'arrête net | **Les siennes se ferment** en 0,3 s, celles de l'autre continuent (5 sur 10) | Trou le plus long : 2,7 s, sans refus |
+| Mise à jour d'`agent-control` | **Continuent** pendant `proxies.drainSeconds` (10 sur 10, 30 s d'essai) | Trou le plus long : 3 s, sans refus |
+| Un nœud perdu, autre que celui de l'Audit Service | Celles qui passent par lui sont perdues (4 sur 10 restent) | S'ouvrent de nouveau après 57 s. **Une session confiée au proxy SSH de ce nœud reste refusée** jusqu'à ce qu'il soit marqué (§8), site isolé ou non ; ensuite, 15 de suite s'ouvrent en 42 s |
+
+## 12. Hôtes surveillés
+
+Pour savoir qui entre sur vos serveurs sans passer par OpenBastion (ADR-0251). Un Security Agent installé sur chacun le dit à **Host Telemetry**.
+
+1. **Une base de plus** : rôle et base `host_telemetry`, comme pour les autres services.
+2. **Un certificat et un secret de plus** : `openbastion-host-telemetry-tls` au nom de `host-telemetry`, sauf avec cert-manager, et `openbastion-host-telemetry` avec `DATABASE_URL`.
+3. Dans vos valeurs :
+
+   ```yaml
+   monitoredHosts:
+     enabled: true
+     publicEndpoint: hosts.example.com:443      # ce que les agents appellent ; changé, chacun est à réenrôler
+     bastionAddresses: [10.0.0.0/24]            # d'où OpenBastion arrive sur vos cibles : souvent les nœuds
+     service: {type: LoadBalancer, port: 443}
+   networkPolicies:
+     hostClients: [{ipBlock: {cidr: 10.0.0.0/8}}]   # les adresses de ces hôtes
+   ```
+4. `helm upgrade`, faites pointer le nom vers le service `host-telemetry-public`, puis suivez [le guide des hôtes](../administration/host-monitoring.md).
+
+**Sans `bastionAddresses`, toute session sans certificat éphémère alerte à tort** : `helm` le rappelle à l'installation. Le répartiteur ne doit pas terminer le TLS.
+
+**Avec Traefik**, sur le port 443 qu'il a déjà, ajoutez `deploy/helm/examples/traefik-hosts-values.yaml` à vos valeurs et appliquez `traefik-hosts.yaml`, éprouvés tels quels en CI.
+
+**Une panne de Host Telemetry ne touche aucune session, et ne perd rien** : les agents gardent ce qui n'est pas reçu et le renvoient. Mesuré le 1ᵉʳ janvier 2027 sur un k3s à trois nœuds, tous sur une même machine à 4 cœurs, deux instances, vingt hôtes qui envoient cinq connexions par seconde. Un passage : des ordres de grandeur. Les 4 931 connexions envoyées pendant ces pannes sont là, une fois chacune. Rejoué en CI.
+
+| Panne | Plus long silence d'un hôte |
+|---|---|
+| Une instance s'arrête net | 2,2 s |
+| Plus aucune instance pendant 12 s | 19 s. 25 sessions de suite s'ouvrent pendant ce temps ; la lecture répond `502` |
+| Mise à jour | 1,2 s |
+| PostgreSQL arrêté net, relancé 10 s après | 14 s |
+| Un nœud perdu | 2,2 s, avec un répartiteur qui essaie le nœud suivant au bout d'une seconde. Comptez le délai du vôtre |
+
+## 13. Limites
+
+- **L'Audit Service est un point unique** : pendant son absence, aucune session ne s'ouvre. Une commande de shell, une requête de base ou un transfert de fichiers attend 30 secondes, puis sa session est coupée.
 - **Un nœud perdu peut couper une session d'un autre nœud.** Si une commande y est validée avant que le cluster ait retiré le nœud perdu, et que le Command Recorder joint était dessus, la commande n'est pas exécutée et la session est coupée. Une session laissée au repos continue.
 - **Un proxy absent bloque les terminaisons de sa famille.**
 - **La clé d'hôte du proxy SSH est tirée à chaque démarrage** : après un redémarrage, un client `ssh` signale une clé changée.

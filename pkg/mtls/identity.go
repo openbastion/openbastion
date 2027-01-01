@@ -46,6 +46,10 @@ const (
 	KubernetesProxy = "kubernetes-proxy"
 	// TargetDiscovery reports to the Vault what Kubernetes declares (ADR-0242), and calls nothing else.
 	TargetDiscovery = "target-discovery"
+	// AgentControl relays connections between the proxies and the agents of remote sites (ADR-0250).
+	AgentControl = "agent-control"
+	// HostTelemetry receives what the Security Agents see on their hosts (ADR-0251).
+	HostTelemetry = "host-telemetry"
 
 	// AdminCLI is the operator's tooling. It is allowed on the few routes that
 	// have no public surface (creating a local user, verifying the audit chain)

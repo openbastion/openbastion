@@ -6,7 +6,9 @@ export const SFTP_MAX_PACKET_BYTES = 1024 * 1024;
 export const SFTP_MAX_FILE_BYTES = 100 * 1024 * 1024;
 export const SFTP_MAX_DIRECTORY_ENTRIES = 1000;
 const READ_CHUNK_BYTES = 32 * 1024;
-const REQUEST_TIMEOUT_MS = 15_000;
+/** Longer than the 30 seconds the proxy waits for the audit: shorter, it would make that wait useless (ADR-0247). */
+const REQUEST_TIMEOUT_MS = 40_000;
+const WAITING_NOTICE_MS = 2_000;
 
 export interface SFTPEntry {
   name: string;
@@ -199,7 +201,8 @@ export class SFTPClient {
   private readonly onClose = () => this.fail(new Error("SFTP connection closed"));
   private readonly onError = () => this.fail(new Error("SFTP connection failed"));
 
-  constructor(private readonly socket: WebSocket) {
+  /** onWaiting says whether an answer has been awaited for more than two seconds. */
+  constructor(private readonly socket: WebSocket, private readonly onWaiting: (waiting: boolean) => void = () => undefined) {
     socket.binaryType = "arraybuffer";
     socket.addEventListener("message", this.onMessage);
     socket.addEventListener("close", this.onClose);
@@ -210,11 +213,13 @@ export class SFTPClient {
   private fail(error: Error): void { if (!this.failure) this.failure = error; this.wake(); }
   private async waitForData(): Promise<void> {
     if (this.failure) throw this.failure;
+    let told = false;
+    const notice = window.setTimeout(() => { told = true; this.onWaiting(true); }, WAITING_NOTICE_MS);
     await new Promise<void>((resolve, reject) => {
       const timer = window.setTimeout(() => { this.waiters = this.waiters.filter((wake) => wake !== done); reject(new Error("SFTP response timed out")); }, REQUEST_TIMEOUT_MS);
       const done = () => { window.clearTimeout(timer); resolve(); };
       this.waiters.push(done);
-    });
+    }).finally(() => { window.clearTimeout(notice); if (told) this.onWaiting(false); });
     if (this.failure) throw this.failure;
   }
   private async readPacket(): Promise<Uint8Array> {
@@ -342,7 +347,8 @@ export class SFTPClient {
     try {
       if (!safeRelativePath(path) || !safeName(path.split("/").at(-1) ?? "")) throw new Error("invalid filename");
       if (file.size > SFTP_MAX_FILE_BYTES) throw new Error("file size limit exceeded");
-      const opened = await this.request(3, concat(str(path), u32(0x1 | 0x8 | 0x10), u32(0)), [102]);
+      // Write, create, truncate: the proxy refuses anything else.
+      const opened = await this.request(3, concat(str(path), u32(0x2 | 0x8 | 0x10), u32(0)), [102]);
       const handle = opened.reader.string();
       this.handles.add(handle);
       try {

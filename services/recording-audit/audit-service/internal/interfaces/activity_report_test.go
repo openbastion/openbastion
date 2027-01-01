@@ -112,15 +112,30 @@ type heldChain struct {
 	entered, release chan struct{}
 }
 
-func (h heldChain) All(ctx context.Context) ([]*domain.Event, error) {
+func (h heldChain) Snapshot(ctx context.Context, read func(domain.ChainReader) error) error {
 	h.entered <- struct{}{}
 	<-h.release
-	return h.InMemoryStore.All(ctx)
+	return h.InMemoryStore.Snapshot(ctx, read)
+}
+
+// heldService has verified the whole chain once: the first read waits for that check, which the others
+// would share.
+func heldService(t *testing.T) (heldChain, *application.AuditService) {
+	t.Helper()
+	held := heldChain{infrastructure.NewInMemoryStore(), make(chan struct{}), make(chan struct{})}
+	svc := application.NewAuditService(held)
+	checked := make(chan error, 1)
+	go func() { _, err := svc.CheckWholeChain(context.Background()); checked <- err }()
+	<-held.entered
+	held.release <- struct{}{}
+	if err := <-checked; err != nil {
+		t.Fatal(err)
+	}
+	return held, svc
 }
 
 func TestActivityReportRoute_OneReportOverTheBoundIs429WithRetryAfter(t *testing.T) {
-	held := heldChain{infrastructure.NewInMemoryStore(), make(chan struct{}), make(chan struct{})}
-	svc := application.NewAuditService(held)
+	held, svc := heldService(t)
 	now := time.Now().UTC()
 	body := `{` + period(now.Add(-time.Hour), now) + `,"actor_id":"a"}`
 	done := make(chan int, application.MaxConcurrentActivityReports)

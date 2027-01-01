@@ -73,6 +73,10 @@ Une équipe déclare une cible dans son espace de noms. OpenBastion la propose ;
 | Refusée | La raison est affichée. L'équipe doit la corriger. |
 | Un avertissement sur un espace | Il n'a pas pu être lu, ou déclare plus de 200 cibles. La liste montre son dernier état connu. |
 
+## Compte dans un site isolé (ADR-0250)
+
+Donnez `site` à la création d'un compte, quel que soit son protocole, pour que ses sessions et ses rotations passent par l'agent de ce site : voir [`remote-sites.md`](remote-sites.md). Sans `site`, OpenBastion joint la cible lui-même.
+
 ## Compte SSH sans mot de passe : un certificat par session (ADR-0226)
 
 Avec `"sshAuthentication": "certificate"`, le Vault ne stocke aucun secret pour ce compte. Chaque session reçoit un certificat signé pour elle, valable 60 s, qui n'ouvre que la cible de **ce** compte. Il faut d'abord une [autorité SSH](../security/key-management.md#lautorité-des-certificats-ssh-adr-0226). Le choix se fait à la création du compte, dans l'Admin UI (`Ouverture de la cible`) ou par l'API ; un compte à mot de passe [se convertit](ssh-certificates.md#convertir-un-compte-à-mot-de-passe), et son mot de passe stocké est alors effacé. Le [guide des sessions par certificat](ssh-certificates.md) donne la mise en place sur la cible, le changement d'autorité et le dépannage.
@@ -128,7 +132,9 @@ sftp -P 2222 operator@bastion        # puis le ticket
 scp -P 2222 rapport.pdf operator@bastion:/srv/depot/
 ```
 
-**Chaque transfert est enregistré avant d'être transmis**, dans l'enregistrement de la session (le même que les commandes, relu par `GET /sessions/{id}/recording`) : l'ouverture d'un fichier (`sftp open "…" for writing`), chaque modification (`remove`, `rename`, `mkdir`, `rmdir`, `setstat`, `symlink`, `hardlink`, requêtes étendues), et à la fermeture le sens, la taille et le **SHA-256** du contenu (`sftp upload "…" (n bytes, sha256 …)`). Le **contenu n'est pas gardé**. Si le Command Recorder n'acquitte pas, le paquet n'est pas transmis et la session s'arrête. Toute autre commande (`ssh bastion id`…) est refusée.
+**Chaque transfert est enregistré avant d'être transmis**, dans l'enregistrement de la session (le même que les commandes, relu par `GET /sessions/{id}/recording`) : l'ouverture d'un fichier (`sftp open "…" for writing`), chaque modification (`remove`, `rename`, `mkdir`, `rmdir`, `setstat`, `symlink`, `hardlink`, requêtes étendues), et à la fermeture le sens, la taille et le **SHA-256** du contenu (`sftp upload "…" (n bytes, sha256 …)`). Le **contenu n'est pas gardé**. Si le Command Recorder n'acquitte pas, le paquet n'est pas transmis : il attend 30 secondes au plus, puis la session s'arrête (ADR-0246). Toute autre commande (`ssh bastion id`…) est refusée.
+
+**Pendant l'attente**, un avis s'affiche après 2 secondes sur la sortie d'erreur du client : `openbastion: this transfer waits for its recording…`. Le transfert reprend seul. Fermer le client abandonne ce qui attend depuis plus d'une demi-seconde, et l'enregistrement le dit. Rien ne part alors vers la cible.
 
 ## Explorateur SFTP du User Portal (ADR-0202)
 
@@ -153,7 +159,13 @@ curl -X PUT https://bastion.example.com/api/v1/vault/accounts/{accountId}/browse
   -d '{"browserSftpPolicy":{"uploadEnabled":true,"downloadEnabled":false}}'
 ```
 
-La politique est appliquée une seconde fois dans le SSH Proxy : masquer un bouton dans le portail n'est jamais une autorisation. Chaque transfert utilise le ticket à usage unique de la session, passe par le proxy et produit des événements signés `session.sftp_transfer_started` puis `session.sftp_transfer_completed`, `session.sftp_transfer_failed` ou `session.sftp_transfer_incomplete`. L'intention est acquittée avant l'ouverture du fichier cible ; le résultat avant l'acquittement de fermeture au navigateur. Une panne de l'Audit Service bloque le début du transfert ou ferme le canal.
+La politique est appliquée une seconde fois dans le SSH Proxy : masquer un bouton dans le portail n'est jamais une autorisation. Chaque transfert utilise le ticket à usage unique de la session, passe par le proxy et produit des événements signés `session.sftp_transfer_started` puis `session.sftp_transfer_completed`, `session.sftp_transfer_failed` ou `session.sftp_transfer_incomplete`. L'intention est acquittée avant l'ouverture du fichier cible ; le résultat avant l'acquittement de fermeture au navigateur. Pendant une absence de l'Audit Service ou du Command Recorder, le début et la fin d'un transfert attendent, **30 secondes au plus** (ADR-0247) :
+
+- rien ne part vers la cible tant que le début attend. Si la personne ferme l'explorateur, ou si la session est révoquée ou expire, le transfert est abandonné et le fichier de la cible garde son contenu ;
+- un transfert abandonné dont le début est dans l'audit y reçoit `session.sftp_transfer_incomplete` avec le motif `not_transmitted` : rien n'a été transmis. Cet événement peut suivre la fin de la session ;
+- après 30 secondes, la session est coupée.
+
+Cette attente demande un Audit Service qui reconnaît un événement renvoyé. Devant une version plus ancienne, le proxy n'essaie qu'une fois et coupe tout de suite.
 
 Limites par défaut : 100 Mio par fichier, 1 000 entrées par répertoire, 4 handles ouverts, 16 lectures en attente, 15 minutes par transfert, 30 minutes par rattachement, 256 octets par chemin et 1 Mio/s par direction (`SSH_WEB_SFTP_MAX_BYTES_PER_SECOND`). Les limites de handles, de lectures en attente, de taille, de durée et de chemin sont imposées par le SSH Proxy ; elles ne sont pas négociables par le navigateur. Le proxy ne conserve pas le contenu. Il ne propose ni suppression, ni renommage, ni création de répertoire, ni changement de permissions. Le SHA-256 intégral n'est publié que si le transfert est complet ; un transfert échoué ou interrompu garde son statut et le nombre d'octets confirmés sans hash intégral trompeur.
 
@@ -585,7 +597,7 @@ rsync -a -e 'ssh -p 2222' operator@bastion:/srv/journaux/ ./journaux/
 
 Le proxy n'accepte que le côté serveur de rsync, dans une grammaire fermée : un seul chemin, sans `..`, ni `~` en tête, ni caractère non ASCII. Les options qui écrivent ailleurs sur la cible sont refusées (`--log-file`, `--temp-dir`, `--partial-dir`, `--backup-dir`, `--link-dest`…), comme `--rsync-path`, `-s`/`--secluded-args`, `--remove-source-files` et le mode démon (`rsync://`). Un chemin relatif part du répertoire personnel du compte : écrire `dossier/`, pas `~/dossier/`.
 
-**L'enregistrement de la session dit le transfert avant qu'il commence** : sens, chemin, options (`rsync upload to "…" (options …)`). À la fin, il dit le statut de sortie, la durée et les octets du flux dans chaque sens (`… ended: exit 0, 1.2s, stream …`). Si le Command Recorder n'acquitte pas le début, rsync ne démarre pas sur la cible. **Contrairement à SFTP et SCP, ni les noms ni les tailles ni les empreintes des fichiers ne sont enregistrés** : le proxy ne décode pas le protocole rsync, et les compteurs sont ceux du flux encodé.
+**L'enregistrement de la session dit le transfert avant qu'il commence** : sens, chemin, options (`rsync upload to "…" (options …)`). À la fin, il dit le statut de sortie, la durée et les octets du flux dans chaque sens (`… ended: exit 0, 1.2s, stream …`). Si le Command Recorder n'acquitte pas le début, rsync ne démarre pas sur la cible. Début et fin attendent chacun 30 secondes au plus (ADR-0246). **Contrairement à SFTP et SCP, ni les noms ni les tailles ni les empreintes des fichiers ne sont enregistrés** : le proxy ne décode pas le protocole rsync, et les compteurs sont ceux du flux encodé.
 
 ## Débit d'une session SSH (ADR-0172)
 

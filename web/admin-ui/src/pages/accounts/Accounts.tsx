@@ -204,15 +204,15 @@ export function Accounts({
   const filteredAccounts = (data?.items ?? []).filter((account) => {
     if (protocol && account.protocol.toLowerCase() !== protocol) return false;
     const query = filter.trim().toLocaleLowerCase("fr");
-    if (query && ![account.id, account.name, account.username, account.targetHost, account.protocol]
+    if (query && ![account.id, account.name, account.username, account.targetHost, account.protocol, account.site ?? ""]
       .some((value) => value.toLocaleLowerCase("fr").includes(query))) return false;
     return matchesAccountFilterRules(account, filterRules);
   });
 
   // One access point per target on the page: the Vault stores the target's address, and several
-  // accounts may share it.
+  // accounts may share it. The same address in two sites is two targets (ADR-0250).
   const distinctTargets = useMemo(
-    () => new Set((data?.items ?? []).map((account) => account.targetHost)).size,
+    () => new Set((data?.items ?? []).map((account) => `${account.site ?? ""}/${account.targetHost}`)).size,
     [data],
   );
   const inventoryComplete = Boolean(data && data.totalItems <= data.items.length);

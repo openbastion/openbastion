@@ -18,6 +18,10 @@ type Dialer struct {
 	Timeout time.Duration
 	// Resolver is net.DefaultResolver when nil.
 	Resolver *net.Resolver
+	// Permits, when set, judges each address and port after Policy, and can only refuse more: the local
+	// list of an agent (ADR-0250). Its refusal should be a *RefusedError. No service of the cluster is
+	// opened under it.
+	Permits func(netip.AddrPort) error
 }
 
 // DialContext connects to address. A service of the cluster the policy opens is reached at the address it was
@@ -32,7 +36,7 @@ func (d *Dialer) DialContext(ctx context.Context, network, address string) (net.
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	if s, ok := d.Policy.serviceAt(address); ok {
+	if s, ok := d.Policy.serviceAt(address); ok && d.Permits == nil {
 		return d.dialService(ctx, network, s)
 	}
 
@@ -41,7 +45,7 @@ func (d *Dialer) DialContext(ctx context.Context, network, address string) (net.
 	dialer := net.Dialer{
 		Resolver: d.Resolver,
 		Control: func(_, resolved string, _ syscall.RawConn) error {
-			err := d.Policy.checkSocket(resolved)
+			err := d.check(resolved)
 			if err != nil {
 				mu.Lock()
 				if refusal == nil {
@@ -63,6 +67,17 @@ func (d *Dialer) DialContext(ctx context.Context, network, address string) (net.
 		return nil, refusal
 	}
 	return conn, err
+}
+
+func (d *Dialer) check(address string) error {
+	if err := d.Policy.checkSocket(address); err != nil || d.Permits == nil {
+		return err
+	}
+	ap, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return &RefusedError{Category: CategoryUnreadable}
+	}
+	return d.Permits(netip.AddrPortFrom(ap.Addr().WithZone("").Unmap(), ap.Port()))
 }
 
 // checkSocket judges the address:port a socket is about to connect to. What it cannot read, a unix

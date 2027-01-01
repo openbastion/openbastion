@@ -11,6 +11,10 @@ automountServiceAccountToken: false
 {{- $replicas := int (include "ob.replicas" $ctx) }}
 {{- $secretKeys := include "ob.secretKeys" $ctx | fromYamlArray }}
 {{- $keyFiles := list }}{{ range $secretKeys }}{{ if hasSuffix "_FILE" . }}{{ $keyFiles = append $keyFiles . }}{{ end }}{{ end }}
+{{- /* What IDENTITY_PROVIDERS_FILE names: beside the others, under the same two directories. */}}
+{{- $named := $s.values.identityProviders | default dict }}
+{{- $keyFiles = concat $keyFiles ($named.secrets | default list) }}
+{{- $publicFiles := concat ($s.values.files | default list) ($named.files | default list) }}
 {{- $listens := or $s.port $s.public }}
 {{- $declaredCluster := and (eq $name "password-vault") $root.Values.targetDiscovery.enabled $root.Values.targetDiscovery.cluster.address }}
 {{- if $listens }}
@@ -68,8 +72,8 @@ spec:
       serviceAccountName: {{ if $s.clusterToken }}openbastion-target-discovery{{ else }}openbastion{{ end }}
       automountServiceAccountToken: false
       enableServiceLinks: false
-      # A proxy lets its sessions finish, then writes their end: 30 s more than the drain.
-      terminationGracePeriodSeconds: {{ if $s.proxy }}{{ add 30 $root.Values.proxies.drainSeconds }}{{ else }}30{{ end }}
+      # What holds sessions lets them finish, then writes their end: 30 s more than the drain.
+      terminationGracePeriodSeconds: {{ if or $s.proxy $s.drains }}{{ add 30 $root.Values.proxies.drainSeconds }}{{ else }}30{{ end }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
@@ -120,6 +124,9 @@ spec:
             {{- if eq $name "ssh-proxy" }}
             - {name: ssh, containerPort: 2222}
             {{- end }}
+            {{- with $s.agents }}
+            - {name: agents, containerPort: {{ .port }}}
+            {{- end }}
             {{- if eq $name "database-proxy" }}
             {{- range $engine, $e := $root.Values.proxies.database.native.engines }}
             - {name: {{ $engine }}, containerPort: {{ int $e.port }}}
@@ -156,7 +163,7 @@ spec:
             {{- if $keyFiles }}
             - {name: keys, mountPath: /keys, readOnly: true}
             {{- end }}
-            {{- if $s.values.files }}
+            {{- if $publicFiles }}
             - {name: files, mountPath: /files, readOnly: true}
             {{- end }}
             {{- if $s.public }}
@@ -198,18 +205,18 @@ spec:
             defaultMode: 0440
             items:
               {{- range $keyFiles }}
-              - {key: {{ . }}, path: {{ . }}}
+              - {key: {{ quote . }}, path: {{ quote . }}}
               {{- end }}
         - name: keys
           emptyDir: {medium: Memory, sizeLimit: 4Mi}
         {{- end }}
-        {{- if $s.values.files }}
+        {{- if $publicFiles }}
         - name: files
           configMap:
             name: {{ $s.values.configMap }}
             items:
-              {{- range $s.values.files }}
-              - {key: {{ . }}, path: {{ . }}}
+              {{- range $publicFiles }}
+              - {key: {{ quote . }}, path: {{ quote . }}}
               {{- end }}
         {{- end }}
         {{- if $s.public }}
@@ -245,6 +252,35 @@ spec:
   maxUnavailable: 1
   selector:
     matchLabels: {{- include "ob.selector" $ctx | nindent 6 }}
+{{- end }}
+{{- with $s.agents }}
+{{- with (index $root.Values .values).service }}
+---
+# One address for every instance: an agent of a site opens connections until it is on each of them, and that of
+# a host needs only one.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-public
+  labels: {{- include "ob.labels" $ctx | nindent 4 }}
+  {{- with .annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .type }}
+  {{- if ne .type "ClusterIP" }}
+  # The port bounds the connections it does not know yet by their address, which has to be the site's.
+  externalTrafficPolicy: Local
+  {{- end }}
+  selector: {{- include "ob.selector" $ctx | nindent 4 }}
+  ports:
+    - name: agents
+      port: {{ int .port }}
+      targetPort: agents
+      {{- with .nodePort }}
+      nodePort: {{ int . }}
+      {{- end }}
+{{- end }}
 {{- end }}
 {{- /* The address of each instance people reach with a native client (ADR-0241 §12). */}}
 {{- $public := dict }}

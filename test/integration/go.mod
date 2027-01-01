@@ -26,7 +26,11 @@ replace github.com/openbastion/openbastion/pkg/proxycore => ../../pkg/proxycore
 // des dépendances externes.
 require github.com/openbastion/openbastion/pkg/mtls v0.0.0
 
+require github.com/openbastion/openbastion/pkg/agentlink v0.0.0
+
 replace github.com/openbastion/openbastion/pkg/mtls => ../../pkg/mtls
+
+replace github.com/openbastion/openbastion/pkg/agentlink => ../../pkg/agentlink
 
 // Migrations de schéma versionnées (ADR-0030). Un replace local explicite, comme
 // pour pkg/mtls.

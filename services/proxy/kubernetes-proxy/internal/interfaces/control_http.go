@@ -71,6 +71,8 @@ type establishSessionRequest struct {
 	// AccountID and CommandPolicy of the account (ADR-0228); absent when it changes nothing to a session.
 	AccountID     string            `json:"account_id,omitempty"`
 	CommandPolicy *cmdpolicy.Policy `json:"command_policy,omitempty"`
+	// Site whose agents reach the cluster (ADR-0250); absent: this proxy reaches it itself.
+	Site string `json:"site,omitempty"`
 }
 
 // Protocol is the protocol of the sessions this proxy serves.
@@ -78,6 +80,9 @@ const Protocol = "kubernetes"
 
 // Disabled is what the Broker is told when KUBERNETES_ENABLED does not turn this proxy on.
 const Disabled = "kubernetes sessions disabled"
+
+// NoSite is what the Broker is told when this instance has no Agent Control.
+const NoSite = "this proxy reaches no remote site (AGENT_CONTROL_URL)"
 
 type establishSessionResponse struct {
 	ProxyEndpoint    string `json:"proxy_endpoint"`
@@ -87,6 +92,8 @@ type establishSessionResponse struct {
 	// CommandPolicySHA256 is the digest of the command policy this proxy applies to the session: the
 	// Broker gives nobody the ticket without it.
 	CommandPolicySHA256 string `json:"command_policy_sha256,omitempty"`
+	// Site this proxy will go through, said for the same reason.
+	Site string `json:"site,omitempty"`
 }
 
 func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Request) {
@@ -110,6 +117,10 @@ func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Reque
 	}
 	if s.pending == nil || s.live == nil || s.proxyEndpoint == "" || s.admit == nil {
 		http.Error(w, "session establishment unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if req.Site != "" && s.shells.Sites == nil {
+		http.Error(w, NoSite, http.StatusServiceUnavailable)
 		return
 	}
 	var commands cmdpolicy.Policy
@@ -151,6 +162,7 @@ func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Reque
 		ExpiresAt:  expiresAt,
 		AccountID:  req.AccountID,
 		Commands:   commands,
+		Site:       req.Site,
 	})
 	if err != nil {
 		if errors.Is(err, domain.ErrTicketCapacity) {
@@ -167,7 +179,7 @@ func (s *HTTPServer) handleEstablishSession(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(establishSessionResponse{ProxyEndpoint: s.proxyEndpoint, ConnectionTicket: ticket, TicketExpiresAt: ends, CommandPolicySHA256: commandsDigest})
+	_ = json.NewEncoder(w).Encode(establishSessionResponse{ProxyEndpoint: s.proxyEndpoint, ConnectionTicket: ticket, TicketExpiresAt: ends, CommandPolicySHA256: commandsDigest, Site: req.Site})
 }
 
 type revokeSessionRequest struct {

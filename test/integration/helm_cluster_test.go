@@ -31,7 +31,7 @@ import (
 )
 
 const (
-	coreDNSImage  = "rancher/mirrored-coredns-coredns:1.13.1"
+	coreDNSImage  = "rancher/mirrored-coredns-coredns:1.14.7"
 	postgresImage = "postgres:16-alpine"
 	redisImage    = "redis:8.12-alpine"
 
@@ -136,7 +136,7 @@ func openbastionImage(t *testing.T, dir string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	packages = append(packages, filepath.Join(root, "cli/openbastion-cli"), filepath.Join(root, "test/integration/cmd/demo-ssh-target"))
+	packages = append(packages, filepath.Join(root, "cli/openbastion-cli"), filepath.Join(root, "test/integration/cmd/demo-ssh-target"), filepath.Join(root, "agent/openbastion-agent/cmd/openbastion-agent"))
 	build := exec.Command("go", append([]string{"build", "-trimpath", "-ldflags=-s -w", "-o", binaries + "/"}, packages...)...)
 	build.Dir, build.Env = root, append(os.Environ(), "CGO_ENABLED=0", "GOFLAGS=", "GOWORK="+filepath.Join(root, "go.work"))
 	if out, err := build.CombinedOutput(); err != nil {
@@ -144,13 +144,16 @@ func openbastionImage(t *testing.T, dir string) string {
 	}
 	for path, content := range map[string]string{
 		"admin-ui/index.html": "<html></html>", "user-portal/index.html": "<html></html>",
-		"Dockerfile": "FROM scratch\nCOPY bin/ /usr/local/bin/\nCOPY admin-ui/ /usr/local/share/openbastion/admin-ui/\nCOPY user-portal/ /usr/local/share/openbastion/user-portal/\nUSER 65532:65532\n",
+		"Dockerfile": "FROM scratch\nCOPY --chown=65532:65532 agent/ /var/lib/openbastion/agent/\nCOPY bin/ /usr/local/bin/\nCOPY admin-ui/ /usr/local/share/openbastion/admin-ui/\nCOPY user-portal/ /usr/local/share/openbastion/user-portal/\nUSER 65532:65532\n",
 	} {
 		path = filepath.Join(dir, "image", path)
 		_ = os.MkdirAll(filepath.Dir(path), 0o755)
 		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "image", "agent"), 0o755); err != nil { // an agent's files go there, as in the distributed image
+		t.Fatal(err)
 	}
 	const image = "openbastion-helm-test:latest"
 	if out, err := dockerRun("build", "-q", "-t", image, filepath.Join(dir, "image")); err != nil {
@@ -271,6 +274,12 @@ func startHelmLab(t *testing.T, nodes int, ingress ...string) *helmLab {
 		l.kubeconfig = l.write(t, "kubeconfig", []byte(strings.ReplaceAll(string(config), "127.0.0.1", l.ip(10))))
 		ready, err = l.try("", l.kubectl, "get", "nodes", "--no-headers")
 		return err == nil && len(regexp.MustCompile(`(?m) Ready `).FindAllString(ready, -1)) == nodes
+	})
+	// Without the DNS of the cluster no service finds another. k3s deploys it after the nodes are Ready, and
+	// nothing the chart waits for depends on it.
+	waitUntil(t, 2*time.Minute, "the DNS of the cluster", func() bool {
+		out, _ := l.try("", l.kubectl, "-n", "kube-system", "get", "deployment", "coredns", "-o", "jsonpath={.status.readyReplicas}")
+		return out == "1"
 	})
 	// The image by its digest, as a registry would have given it.
 	for _, node := range l.nodes {
@@ -696,6 +705,9 @@ func TestHelm_OneInstanceOfEachServiceOnARealCluster(t *testing.T) {
 		}
 		l.kube(t, "delete", "pod", "unlabelled", "as-authorization", "as-ssh-proxy", "--now")
 	})
+
+	// Before the search for secrets below, which so looks for the providers' too.
+	t.Run("SAML, SCIM and a directory are turned on by an update", func(t *testing.T) { l.turnOnProviders(t, j) })
 
 	t.Run("no secret is in the pods nor in their logs", func(t *testing.T) {
 		pods := l.kube(t, "get", "pods,deployments,statefulsets,configmaps", "-o", "yaml")

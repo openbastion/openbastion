@@ -9,7 +9,7 @@ const preview = process.env.BASE44_PREVIEW_MODE === "1";
 const gateway = process.env.BASE44_GATEWAY_URL ?? "http://api-gateway:8080";
 // `/me` is the User Portal's own read surface (ADR-0196): the portal is relayed below, so its API
 // has to reach the Gateway through here too.
-const apiPaths = ["/auth", "/sessions", "/vault", "/policies", "/reports", "/healthz", "/me"];
+const apiPaths = ["/auth", "/sessions", "/vault", "/policies", "/reports", "/healthz", "/me", "/directory", "/audit"];
 // The User Portal is served by the Gateway under /portal/ (ADR-0185), on its own port in the
 // sandbox — which the preview does not expose. Relaying it here keeps ONE entry point, as in
 // production, and makes the portal visible and verifiable in the preview.

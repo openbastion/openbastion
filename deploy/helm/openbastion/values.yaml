@@ -49,6 +49,8 @@ networkPolicies:
   gatewayClients: []                  # required: your ingress controller
   sshClients: []                      # required with proxies.ssh: where people's SSH clients are
   databaseClients: []                 # required with proxies.database.native
+  agentClients: []                    # required with remoteSites: the sites' public addresses, or your ingress controller
+  hostClients: []                     # required with monitoredHosts: the addresses of the hosts that are watched
   # What else a service reaches: a directory, an identity provider, a webhook, a SIEM.
   # authentication: [{to: [{ipBlock: {cidr: 10.0.0.5/32}}], ports: [{port: 636}]}]
   extraEgress: {}
@@ -92,7 +94,7 @@ features:
   rdp: true
 
 proxies:
-  # What an update leaves the open sessions to finish, 0 to 3600 seconds, before they are cut.
+  # What an update leaves the open sessions to finish, 0 to 3600 seconds, before they are cut. Agent Control too.
   drainSeconds: 300
   ssh:
     enabled: true
@@ -110,6 +112,29 @@ proxies:
       engines: {}               # postgresql: {port: 15432, publicEndpoint: "db-{index}.bastion.example.com:15432"}
       service: {type: LoadBalancer, annotations: {}}
   kubernetes: {enabled: false}  # needs features.webTerminal
+
+# Targets in networks this cluster does not reach (ADR-0250): an agent in each of them comes here, and no port
+# is opened there. docs/administration/remote-sites.md installs it, on Linux, Windows or macOS.
+remoteSites:
+  enabled: false
+  # host:port, as the sites reach it. Required. Each enrolment tells it to its agent: changed, each agent has
+  # to be enrolled again. 443 is the port a site most often lets out.
+  publicEndpoint: ""
+  # One Service before every instance. What stands between must leave TLS as it is: an agent recognises
+  # OpenBastion by its own certificate. ClusterIP with an ingress controller (deploy/helm/examples).
+  service: {type: LoadBalancer, port: 443, annotations: {}}
+
+# Hosts that a Security Agent watches, to know who enters them without OpenBastion (ADR-0251).
+# docs/administration/host-monitoring.md installs it.
+monitoredHosts:
+  enabled: false
+  # host:port, as the hosts reach it. Required. Each enrolment tells it to its agent, as for remoteSites.
+  publicEndpoint: ""
+  # Where OpenBastion comes from, as your targets see it: most often the addresses of the nodes. Networks or
+  # addresses; for the hosts of a remote site, site=address. Empty, sessions with a password alert wrongly.
+  bastionAddresses: []
+  # What stands between must leave TLS as it is.
+  service: {type: LoadBalancer, port: 443, annotations: {}}
 
 # Teams declare targets in their own namespace, and an administrator adopts them one by one (ADR-0242).
 # First apply deploy/helm/openbastiontarget.yaml, which this chart does not install.
@@ -132,6 +157,8 @@ tolerations: []
 #   secret               the Secret of its keys; openbastion-<service> by default
 #   optionalSecretKeys   the keys of that Secret it has beside the required ones, such as KMS_KEY_HEX
 #   configMap, files     a ConfigMap of public files, and the keys it holds, such as LDAP_CA_FILE
+#   identityProviders    of authentication: what its IDENTITY_PROVIDERS_FILE names. files are keys of configMap,
+#                        read at /files/<key>; secrets are keys of secret, read at /keys/<key>
 #   settings             its variables, by name: docs/deployment/configuration.md
 #   poolConnections      what each instance may open on PostgreSQL
 #   resources            requests and limits
@@ -150,3 +177,5 @@ services:
   rdp-vnc-proxy: {replicas: 2}
   database-proxy: {replicas: 2}
   kubernetes-proxy: {replicas: 2}
+  agent-control: {replicas: 2}
+  host-telemetry: {replicas: 2}

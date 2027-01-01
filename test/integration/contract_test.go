@@ -41,6 +41,7 @@ const (
 	whyNoScreen    = "SSH has no screen (ADR-0132): the Broker sends no screen choice, the SSH proxy has nothing to read"
 	whySignature   = "the chain signs every event itself (HMAC, ADR-0027); an emitter's signature is not carried"
 	whyDetails     = "details carries optional metadata (ADR-0068); this emitter has none to add"
+	whyNoResend    = "optional (ADR-0247): this emitter does not send an event again under the same name yet"
 	whyEventTime   = "the event's time stays in the chain; the emitter needs only the id"
 )
 
@@ -50,9 +51,9 @@ var contractPairs = []contractPair{
 	{"services/recording-audit/audit-service/internal/interfaces/http.go", "emitEventResponse", "proto/audit/v1/audit.proto", "EmitEventResponse",
 		nil, map[string]string{"ts": whyEventTime}},
 	{"services/access/session-broker/internal/infrastructure/audit_client.go", "emitEventRequestBody", "proto/audit/v1/audit.proto", "EmitEventRequest",
-		map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature}},
+		map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature, "request_id": whyNoResend}},
 	{"services/recording-audit/command-recorder/internal/infrastructure/audit_client.go", "emitEventRequestBody", "proto/audit/v1/audit.proto", "EmitEventRequest",
-		map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature}},
+		map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature, "request_id": whyNoResend}},
 	{"services/vault/password-vault/internal/interfaces/http.go", "authorizeScopeRequest", "proto/vault/v1/vault.proto", "AuthorizeScopeRequest",
 		map[string]string{"ttl_seconds": whyTTL}, map[string]string{"context": whyContext, "expires_at": whyExpiresAt}},
 	{"services/access/session-broker/internal/infrastructure/vault_client.go", "authorizeScopeRequestBody", "proto/vault/v1/vault.proto", "AuthorizeScopeRequest",
@@ -74,7 +75,7 @@ var contractPairs = []contractPair{
 	{"services/proxy/rdp-vnc-proxy/internal/interfaces/http.go", "revokeResponse", "proto/proxy/v1/proxy_control.proto", "TerminateSessionResponse",
 		map[string]string{"tickets_revoked": "the HTTP proxy reports how many pending tickets were revoked", "connections_cut": "the HTTP proxy reports how many active connections were cut"}, map[string]string{"terminated": "the HTTP route returns counts rather than the gRPC boolean"}},
 	{"services/proxy/rdp-vnc-proxy/internal/infrastructure/audit_client.go", "auditEventRequest", "proto/audit/v1/audit.proto", "EmitEventRequest",
-		map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature}},
+		map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature, "request_id": whyNoResend}},
 	{"services/proxy/ssh-proxy/internal/interfaces/http.go", "revokeSessionRequest", "proto/proxy/v1/proxy_control.proto", "TerminateSessionRequest",
 		map[string]string{"ttl_seconds": "how long the proxy must remember the revocation (ADR-0018)"},
 		map[string]string{"context": whyContext}},
@@ -108,7 +109,7 @@ var contractPairs = []contractPair{
 	{"services/proxy/database-proxy/internal/infrastructure/recorder_client.go", "wireEntry", "proto/recording/v1/recording.proto", "CommandEntry", nil, nil},
 	{"services/proxy/database-proxy/internal/infrastructure/recorder_client.go", "wireOutcome", "proto/recording/v1/recording.proto", "StatementOutcome", nil, nil},
 	{"services/proxy/database-proxy/internal/infrastructure/audit_client.go", "emitEventRequestBody", "proto/audit/v1/audit.proto", "EmitEventRequest",
-		map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature}},
+		map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature, "request_id": whyNoResend}},
 	// The Kubernetes Proxy (ADR-0238) is told as little.
 	{"services/proxy/kubernetes-proxy/internal/interfaces/control_http.go", "establishSessionRequest", "proto/proxy/v1/proxy_control.proto", "EstablishSessionRequest",
 		map[string]string{"ttl_seconds": whyTTL}, notForPods},
@@ -129,7 +130,7 @@ var contractPairs = []contractPair{
 		nil, map[string]string{"kind": whyDatabase, "statement": whyDatabase, "outcome": whyDatabase}},
 	{"services/proxy/kubernetes-proxy/internal/infrastructure/recorder_client.go", "commandEntriesAck", "proto/recording/v1/recording.proto", "StreamAck", nil, map[string]string{"entries_received": "the HTTP status says it"}},
 	{"services/proxy/kubernetes-proxy/internal/infrastructure/audit_client.go", "emitEventRequestBody", "proto/audit/v1/audit.proto", "EmitEventRequest",
-		map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature}},
+		map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature, "request_id": whyNoResend}},
 	// The clients' side of the same routes (they built their bodies as maps before).
 	{"services/access/session-broker/internal/infrastructure/proxy_client.go", "establishSessionRequestBody", "proto/proxy/v1/proxy_control.proto", "EstablishSessionRequest",
 		map[string]string{"ttl_seconds": whyTTL}, map[string]string{"context": whyContext, "expires_at": whyExpiresAt, "native": whyNative}},
@@ -147,17 +148,17 @@ var contractPairs = []contractPair{
 	{"services/proxy/ssh-proxy/internal/infrastructure/audit_client.go", "emitEventRequestBody", "proto/audit/v1/audit.proto", "EmitEventRequest",
 		map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature}},
 	{"services/vault/password-vault/internal/infrastructure/audit_client.go", "emitEventRequestBody", "proto/audit/v1/audit.proto", "EmitEventRequest",
-		map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature}},
+		map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature, "request_id": whyNoResend}},
 	// ADR-0064: the Authentication Service writes logins and the second factor's gestures.
 	{"services/access/authentication/internal/infrastructure/audit_client.go", "emitEventRequestBody", "proto/audit/v1/audit.proto", "EmitEventRequest",
-		map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature}},
+		map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature, "request_id": whyNoResend}},
 	// ADR-0225: the Authorization Service writes the policies it creates.
 	{"services/access/authorization/internal/infrastructure/audit_client.go", "emitEventRequestBody", "proto/audit/v1/audit.proto", "EmitEventRequest",
-		map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature}},
+		map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature, "request_id": whyNoResend}},
 	// ADR-0070: the Video Recorder's clients of the Authorization and Audit routes. It sends details:
 	// the range a read served (ADR-0093).
 	{"services/recording-audit/video-recorder/internal/infrastructure/http_clients.go", "emitEventRequestBody", "proto/audit/v1/audit.proto", "EmitEventRequest",
-		map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature}},
+		map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature, "request_id": whyNoResend}},
 	{"services/recording-audit/video-recorder/internal/infrastructure/http_clients.go", "emitEventResponseBody", "proto/audit/v1/audit.proto", "EmitEventResponse",
 		nil, map[string]string{"ts": whyEventTime}},
 	// ADR-0097: action-bound MFA step-up uses the Authentication contract over mTLS.
@@ -187,7 +188,18 @@ var contractPairs = []contractPair{
 	{"services/access/authentication/internal/interfaces/http.go", "userAuthorizationContextResponse", "proto/authentication/v1/user_directory.proto", "UserAuthorizationContext", nil, nil},
 	{"services/access/workflow-service/internal/infrastructure/http_clients.go", "userAuthorizationContextResponse", "proto/authentication/v1/user_directory.proto", "UserAuthorizationContext", nil, nil},
 	{"services/access/session-broker/internal/infrastructure/user_directory_client.go", "userAuthorizationContextResponse", "proto/authentication/v1/user_directory.proto", "UserAuthorizationContext", nil, nil},
-	{"services/access/workflow-service/internal/infrastructure/http_clients.go", "auditEmitEventRequest", "proto/audit/v1/audit.proto", "EmitEventRequest", map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature}},
+	{"pkg/agentlink/client.go", "TunnelRequest", "proto/agent/v1/control.proto", "TunnelRequest", nil, nil},
+	{"pkg/agentlink/client.go", "TunnelError", "proto/agent/v1/control.proto", "TunnelError", nil, nil},
+	{"pkg/agentlink/message.go", "Message", "proto/agent/v1/control.proto", "AgentMessage", nil, nil},
+	{"services/proxy/agent-control/internal/infrastructure/http_clients.go", "emitEventRequestBody", "proto/audit/v1/audit.proto", "EmitEventRequest", map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature, "request_id": whyNoResend}},
+	{"services/recording-audit/host-telemetry/internal/infrastructure/http_clients.go", "emitEventRequestBody", "proto/audit/v1/audit.proto", "EmitEventRequest", map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature, "request_id": whyNoResend}},
+	{"pkg/agentlink/hostevents/hostevents.go", "EnrollRequest", "proto/agent/v1/host_events.proto", "HostEnrollRequest", nil, nil},
+	{"pkg/agentlink/hostevents/hostevents.go", "EnrollAnswer", "proto/agent/v1/host_events.proto", "HostEnrollAnswer", nil, nil},
+	{"pkg/agentlink/hostevents/hostevents.go", "Batch", "proto/agent/v1/host_events.proto", "HostEventBatch", nil, nil},
+	{"pkg/agentlink/hostevents/hostevents.go", "Ack", "proto/agent/v1/host_events.proto", "HostEventAck", nil, nil},
+	{"pkg/agentlink/hostevents/hostevents.go", "Event", "proto/agent/v1/host_events.proto", "HostEvent", nil, nil},
+	{"pkg/agentlink/hostevents/hostevents.go", "File", "proto/agent/v1/host_events.proto", "WatchedFile", nil, nil},
+	{"services/access/workflow-service/internal/infrastructure/http_clients.go", "auditEmitEventRequest", "proto/audit/v1/audit.proto", "EmitEventRequest", map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature, "request_id": whyNoResend}},
 	{"services/access/workflow-service/internal/interfaces/http.go", "requestContext", "proto/common/v1/common.proto", "RequestContext", nil, map[string]string{"trace_id": "no trace context is propagated by this HTTP adapter", "calling_service_id": "the caller is authenticated by its mTLS certificate, not a body field"}},
 	{"services/access/workflow-service/internal/interfaces/http.go", "setManagerRequest", "proto/workflow/v1/approval_workflow.proto", "SetManagerRequest", nil, map[string]string{"user_id": "the user ID is carried in the HTTP route path"}},
 	{"services/access/workflow-service/internal/interfaces/http.go", "deleteManagerRequest", "proto/workflow/v1/approval_workflow.proto", "DeleteManagerRequest", nil, map[string]string{"user_id": "the user ID is carried in the HTTP route path"}},
@@ -206,6 +218,10 @@ var contractPairs = []contractPair{
 	{"pkg/cmdguard/review_client.go", "commandReviewCancel", "proto/access/v1/session_orchestration.proto", "CancelCommandReviewRequest", nil, map[string]string{"review_id": "the review ID is carried in the HTTP route path"}},
 	{"services/proxy/ssh-proxy/internal/infrastructure/command_recorder_client.go", "commandEntriesAck", "proto/recording/v1/recording.proto", "StreamAck", nil, map[string]string{"entries_received": "the HTTP status says it"}},
 	{"services/access/session-broker/internal/interfaces/command_reviews.go", "commandReviewCreateRequest", "proto/access/v1/session_orchestration.proto", "RequestCommandReviewRequest", nil, nil},
+	{"services/access/session-broker/internal/interfaces/recognise_login.go", "recogniseLoginBody", "proto/access/v1/session_orchestration.proto", "RecogniseLoginRequest", nil, nil},
+	{"services/access/session-broker/internal/interfaces/recognise_login.go", "recogniseLoginResponse", "proto/access/v1/session_orchestration.proto", "RecogniseLoginResponse", nil, nil},
+	{"services/recording-audit/host-telemetry/internal/infrastructure/http_clients.go", "recogniseLoginRequest", "proto/access/v1/session_orchestration.proto", "RecogniseLoginRequest", nil, nil},
+	{"services/recording-audit/host-telemetry/internal/infrastructure/http_clients.go", "recogniseLoginResponse", "proto/access/v1/session_orchestration.proto", "RecogniseLoginResponse", nil, nil},
 	{"services/access/session-broker/internal/interfaces/command_reviews.go", "commandReviewStatusResponse", "proto/access/v1/session_orchestration.proto", "CommandReviewStatus", nil, nil},
 	{"services/access/session-broker/internal/interfaces/command_reviews.go", "commandReviewClaimRequest", "proto/access/v1/session_orchestration.proto", "ClaimCommandReviewRequest", nil, map[string]string{"review_id": "the review ID is carried in the HTTP route path"}},
 	{"services/access/session-broker/internal/interfaces/command_reviews.go", "commandReviewCancelRequest", "proto/access/v1/session_orchestration.proto", "CancelCommandReviewRequest", nil, map[string]string{"review_id": "the review ID is carried in the HTTP route path"}},
@@ -240,7 +256,7 @@ var contractPairs = []contractPair{
 		map[string]string{"callerId": "verified actor identity, flattened by the Gateway", "actorRoles": "verified roles are flattened for Broker authorization"},
 		map[string]string{"context": "the Broker reconstructs RequestContext from the verified caller and mTLS identity", "session_id": "derived from the route and stored session", "account_id": "derived from the stored session", "protocol": "derived from the stored session", "action": "fixed to secret:inject by the Broker"}},
 	{"services/access/api-gateway/internal/interfaces/http_audit.go", "gatewayAuditEventRequest", "proto/audit/v1/audit.proto", "EmitEventRequest",
-		map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature}},
+		map[string]string{"actor_id": whyActor}, map[string]string{"context": whyContext, "signature": whySignature, "request_id": whyNoResend}},
 }
 
 // notMirrored are internal JSON structs with no message in proto/, each with its reason.
@@ -324,6 +340,10 @@ var notMirrored = map[string]string{
 	"authentication/userProfileResponse":                     "réponse HTTP/JSON interne du profil d'un utilisateur (ADR-0163), décrite dans docs/api/grpc/README.md § 20 ; pas de RPC Protobuf ajouté ; un compte inconnu ou désactivé n'en porte que exists et active",
 	"authentication/userProfileMFAState":                     "réponse HTTP/JSON interne du profil d'un utilisateur (ADR-0163), décrite dans docs/api/grpc/README.md § 20 ; pas de RPC Protobuf ajouté ; ni secret, ni identifiant de clé",
 	"authentication/userProfileKeyState":                     "réponse HTTP/JSON interne du profil d'un utilisateur (ADR-0163), décrite dans docs/api/grpc/README.md § 20 ; pas de RPC Protobuf ajouté",
+	"command-recorder/recordRequest":                         "a batch of CommandEntry with the id that names it (ADR-0245); the Protobuf streams entries and has no message for a batch",
+	"ssh-proxy/recordRequest":                                "a batch of CommandEntry with the id that names it (ADR-0245); the Protobuf streams entries and has no message for a batch",
+	"kubernetes-proxy/recordRequest":                         "a batch of CommandEntry with the id that names it (ADR-0245); the Protobuf streams entries and has no message for a batch",
+	"database-proxy/recordRequest":                           "a batch of CommandEntry with the id that names it (ADR-0245); the Protobuf streams entries and has no message for a batch",
 	"api-gateway/workflowManagerResponse":                    "HTTP wrapper for a nullable manager relation; the Protobuf ManagerRelation represents absence with an empty manager_user_id",
 	"workflow-service/authorizationCheckAccessRequest":       "Authorization CheckAccess HTTP/JSON request; the authorization service contract is documented in docs/api/grpc/README.md §8 and has no Protobuf message",
 	"workflow-service/authorizationCheckAccessResponse":      "Authorization CheckAccess HTTP/JSON response; the authorization service contract is documented in docs/api/grpc/README.md §8 and has no Protobuf message",
@@ -358,6 +378,10 @@ var notMirrored = map[string]string{
 	"api-gateway/publicSessionAlertAcknowledgement":          "allowlisted public acknowledgement response DTO for the Gateway facade (ADR-0117/0122/0136), no Protobuf RPC added",
 	"api-gateway/sessionAlertAcknowledgementRequestBody":     "strict public request DTO: expected_revision only; the user identity is not accepted from the public client",
 	"api-gateway/internalSessionAlertAcknowledgementRequest": "private Gateway-to-Audit Service HTTP/JSON DTO; actor_id is reconstructed from the verified bearer token and emitter comes from the Gateway mTLS certificate (ADR-0136)",
+	"agent-control/checkAccessRequest":                       "idem — Agent Control's client of it (ADR-0250)",
+	"agent-control/checkAccessResponse":                      "idem",
+	"host-telemetry/checkAccessRequest":                      "idem — Host Telemetry's client of it (ADR-0251)",
+	"host-telemetry/checkAccessResponse":                     "idem",
 	"session-broker/checkAccessRequestBody":                  "idem — the Broker's client of it",
 	"session-broker/shadowPolicyResponseBody":                "ADR-0205 strict response projection for the Broker-only Password Vault runtime Shadow policy route; documented in docs/api/rest/session-shadow-internal.md, no Protobuf RPC added",
 	"session-broker/checkAccessResponseBody":                 "idem",
@@ -372,6 +396,17 @@ var notMirrored = map[string]string{
 	"authentication/idClaims":                              "the claims of an OIDC identity token: the provider's format (ADR-0035)",
 	"audit-service/anchorLine":                             "a line of the anchor file (ADR-0028), not a message",
 	"audit-service/archiveLine":                            "a line of an archive file (ADR-0032), not a message",
+	"api-gateway/scimProviderUpstream":                     "un fournisseur de la réponse HTTP/JSON interne de GET /auth/v1/internal/scim-status (ADR-0244), lue strictement ; décrite dans docs/api/grpc/README.md, « SCIM »",
+	"api-gateway/accountSCIMUpstream":                      "ce que le fournisseur d'un compte annonce de son titulaire (ADR-0244), lu strictement avec le compte",
+	"authentication/scimStatusResponse":                    "corps HTTP/JSON interne de GET /auth/v1/internal/scim-status (ADR-0244), décrit dans docs/api/grpc/README.md, « SCIM » ; pas de RPC Protobuf ajouté",
+	"authentication/scimProviderResponse":                  "un fournisseur de scimStatusResponse (ADR-0244)",
+	"authentication/accountSCIM":                           "ce que le fournisseur d'un compte annonce de son titulaire (ADR-0244), dans le compte lu avec ?scim=true",
+	"authentication/SCIMConfig":                            "the scim member of an entry of IDENTITY_PROVIDERS_FILE (ADR-0244): a configuration file, not a message",
+	"authentication/scimGroup":                             "corps SCIM d'un groupe (ADR-0244), décrit par la RFC 7643 et dans docs/api/rest/openapi.yaml ; pas de RPC Protobuf ajouté",
+	"authentication/scimMember":                            "membre d'un groupe SCIM (ADR-0244), dans scimGroup",
+	"authentication/scimOperation":                         "une opération d'un PATCH SCIM (ADR-0244, RFC 7644 §3.5.2), lue et jamais rendue",
+	"authentication/scimTokenResponse":                     "corps HTTP/JSON interne des secrets SCIM (ADR-0244), rendu à openbastion-cli seul et décrit dans docs/api/grpc/README.md, « SCIM » ; pas de RPC Protobuf ajouté ; porte le secret une fois, à sa création",
+	"authentication/SAMLEntryConfig":                       "an entry of IDENTITY_PROVIDERS_FILE (ADR-0243): a configuration file, not a message",
 	"authentication/OIDCEntryConfig":                       "an entry of IDENTITY_PROVIDERS_FILE (ADR-0076): a configuration file, not a message",
 	"authentication/DirectoryEntryConfig":                  "idem",
 	"session-broker/secretInjectionOutcomeUnknownBody":     "HTTP error response DTO for the proxy client; carries the explicit outcome_unknown status and operation ID",
@@ -387,7 +422,7 @@ var notMirrored = map[string]string{
 var protoMessage = regexp.MustCompile(`(?ms)^message (\w+) \{(.*?)^\}`)
 
 // A field is a scalar/message type or a map<key, value>: the map's < and , would otherwise hide it.
-var protoField = regexp.MustCompile(`(?m)^\s+(?:repeated\s+)?(?:map<[^>]+>|[\w.]+)\s+(\w+)\s*=\s*\d+`)
+var protoField = regexp.MustCompile(`(?m)^\s+(?:(?:repeated|optional)\s+)?(?:map<[^>]+>|[\w.]+)\s+(\w+)\s*=\s*\d+`)
 
 func protoFields(t *testing.T, root, file, message string) []string {
 	t.Helper()
@@ -518,6 +553,8 @@ func TestContract_EveryInternalRouteCarriesTheFieldsOfItsProtoMessage_OrSaysWhyN
 
 // anonymousAllowed are files whose anonymous snake_case shapes are not routes between services.
 var anonymousAllowed = map[string]string{
+	"services/recording-audit/host-telemetry/internal/infrastructure/postgres_store.go": "the snake_case map literals are the details of an alert, nested in EmitEventRequest.details (ADR-0251); the enclosing emitEventRequestBody is paired with the Audit Protobuf contract",
+	"services/recording-audit/host-telemetry/internal/infrastructure/memory_store.go":   "idem",
 	"services/access/session-broker/internal/interfaces/takeover_http.go":               "ADR-0206 strict HTTP response projections and the private callback DTO; named request DTOs are declared in notMirrored",
 	"services/proxy/rdp-vnc-proxy/internal/interfaces/takeover_http.go":                 "ADR-0206 private mTLS response projections for one-use tickets and confirmed restoration; named request DTOs are declared in notMirrored",
 	"services/access/api-gateway/internal/infrastructure/shadow_attach_redis.go":        "environment-variable translation map used by the Shadow Redis configuration loader; not a JSON body",

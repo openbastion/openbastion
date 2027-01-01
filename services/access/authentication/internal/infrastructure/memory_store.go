@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/openbastion/openbastion/services/access/authentication/internal/domain"
 )
@@ -16,9 +17,10 @@ type InMemoryStore struct {
 	byID       map[string]*domain.User
 	byUsername map[string]*domain.User
 	attempts   map[string]domain.LoginAttempt
-	mfa        memoryMFA               // ADR-0062, in mfa_store.go
-	issuers    map[string]string       // ADR-0078, in issuer_binding_store.go
-	failures   map[string]loginFailure // ADR-0181, in login_failure_store.go
+	samlLogins map[string]domain.SAMLLogin // ADR-0243, in saml_login_store.go
+	mfa        memoryMFA                   // ADR-0062, in mfa_store.go
+	issuers    map[string]string           // ADR-0078, in issuer_binding_store.go
+	failures   map[string]loginFailure     // ADR-0181, in login_failure_store.go
 	// ADR-0177, in recovery_code_store.go: by user id.
 	recoveryCodes map[string][]memoryRecoveryCode
 	// ADR-0178: trusted browser profiles, by account.
@@ -30,11 +32,12 @@ type InMemoryStore struct {
 	resyncs map[string]memoryResync
 	// ADR-0229, in account_store.go: by user id.
 	activations map[string]domain.ActivationCode
+	scim        memorySCIM // ADR-0244, in scim_store.go
 }
 
 func NewInMemoryStore() *InMemoryStore {
-	return &InMemoryStore{byID: map[string]*domain.User{}, byUsername: map[string]*domain.User{}, attempts: map[string]domain.LoginAttempt{},
-		mfa: memoryMFA{challenges: map[string]domain.MFAChallenge{}, totp: map[string]totpState{}, codes: map[string]enrollmentCode{}, keys: map[string][]domain.WebAuthnCredential{}, actionGrants: map[string]memoryActionGrant{}, actionChallenges: map[string]memoryActionChallenge{}, passkeyChallenges: map[string]domain.PasskeyChallenge{}, loginApprovals: map[string]domain.LoginApproval{}}, trustedDevices: map[string][]domain.TrustedDevice{}, resyncs: map[string]memoryResync{}, activations: map[string]domain.ActivationCode{}}
+	return &InMemoryStore{byID: map[string]*domain.User{}, byUsername: map[string]*domain.User{}, attempts: map[string]domain.LoginAttempt{}, samlLogins: map[string]domain.SAMLLogin{},
+		mfa: memoryMFA{challenges: map[string]domain.MFAChallenge{}, totp: map[string]totpState{}, codes: map[string]enrollmentCode{}, keys: map[string][]domain.WebAuthnCredential{}, actionGrants: map[string]memoryActionGrant{}, actionChallenges: map[string]memoryActionChallenge{}, passkeyChallenges: map[string]domain.PasskeyChallenge{}, loginApprovals: map[string]domain.LoginApproval{}}, trustedDevices: map[string][]domain.TrustedDevice{}, resyncs: map[string]memoryResync{}, activations: map[string]domain.ActivationCode{}, scim: memorySCIM{announced: map[string]string{}, cutAt: map[string]time.Time{}, withheld: map[memoryWithheld]time.Time{}, guards: map[string]memoryGuard{}}}
 }
 
 func (s *InMemoryStore) Create(ctx context.Context, u *domain.User) error {

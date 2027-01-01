@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/openbastion/openbastion/pkg/agentlink"
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/pkg/targetdial"
 	"github.com/openbastion/openbastion/pkg/terminalstream"
@@ -880,7 +881,103 @@ func TestDrain_NewShellsAreRefused_TheOpenOneGoesOn(t *testing.T) {
 	if got := late.end(); got != codeStopping {
 		t.Fatalf("the browser is told %q", got)
 	}
+	// It is told before its place is given back, and there are two.
+	b.eventually("the refused shell to leave its place", func() bool {
+		b.shells.mu.Lock()
+		defer b.shells.mu.Unlock()
+		return len(b.shells.open) == 1
+	})
 	b.open("open")
 	term.typeIn("echo still-here\r")
 	term.see("still-here")
+}
+
+// siteDialer is Agent Control, whose agent reaches the cluster of the bench.
+type siteDialer struct {
+	mu    sync.Mutex
+	asked []agentlink.TunnelRequest
+	err   error
+}
+
+func (d *siteDialer) Dial(ctx context.Context, in agentlink.TunnelRequest) (net.Conn, error) {
+	d.mu.Lock()
+	d.asked = append(d.asked, in)
+	d.mu.Unlock()
+	if d.err != nil {
+		return nil, d.err
+	}
+	return (&net.Dialer{}).DialContext(ctx, "tcp", in.Address)
+}
+
+// ADR-0250: every connection to the cluster of a site goes through its agents, and none is looked for
+// directly; this proxy's policy would refuse the address, which is the site's to judge.
+func TestTerminal_AClusterOfASite(t *testing.T) {
+	establish := `{"session_id":"s1","actor_id":"ann","protocol":"kubernetes","vault_scope_token":"scope","ttl_seconds":600,"site":"paris"}`
+	setup := func(t *testing.T, sites *siteDialer) (*bench, *terminal) {
+		b := newBench(t)
+		b.shells.Dial = func(context.Context, string, string) (net.Conn, error) {
+			t.Error("connected directly")
+			return nil, errors.New("no")
+		}
+		if status, body := b.post("/internal/v1/establish-session", establish); status != 503 || !strings.Contains(body, NoSite) {
+			t.Fatalf("without Agent Control: %d %s", status, body)
+		}
+		b.shells.Sites = sites
+		status, body := b.post("/internal/v1/establish-session", establish)
+		var out establishSessionResponse
+		if status != 200 || json.Unmarshal([]byte(body), &out) != nil || out.Site != "paris" {
+			t.Fatalf("%d %s", status, body)
+		}
+		b.vault.fetched.Site = "paris"
+		term, err := b.attach(out.ConnectionTicket)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b, term
+	}
+	t.Run("reached", func(t *testing.T) {
+		sites := &siteDialer{}
+		b, term := setup(t, sites)
+		if kind, text, err := term.read(); err != nil || !strings.Contains(text, "ready") {
+			t.Fatalf("%v %q %v", kind, text, err)
+		}
+		term.see("/ # ")
+		sites.mu.Lock()
+		defer sites.mu.Unlock()
+		for _, in := range sites.asked {
+			if in != (agentlink.TunnelRequest{Site: "paris", Address: b.cluster.Address(), SessionID: "s1", ActorID: "ann"}) {
+				t.Errorf("asked %+v", in)
+			}
+		}
+		if len(sites.asked) == 0 {
+			t.Error("nothing went through the site")
+		}
+	})
+	for name, tc := range map[string]struct {
+		err  error
+		code string
+	}{
+		"no agent": {&agentlink.TunnelError{Code: agentlink.CodeSiteUnreachable}, "site_unreachable"}, "Agent Control down": {errors.New("reset"), "site_unreachable"},
+		"refused there": {&agentlink.TunnelError{Code: agentlink.CodeTargetRefused, Category: "loopback"}, "target_refused"}, "a closed port": {&agentlink.TunnelError{Code: agentlink.CodeTargetUnreachable}, "cluster_unreachable"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b, term := setup(t, &siteDialer{err: tc.err})
+			if got := term.end(); got != tc.code {
+				t.Errorf("ended %q", got)
+			}
+			if got := b.audit.all(); strings.Contains(got, "address refused") {
+				t.Errorf("a refusal that Agent Control has written is written again: %s", got)
+			}
+		})
+	}
+	// The secret of the cluster of another site goes nowhere.
+	b := newBench(t)
+	b.vault.fetched.Site = "rome"
+	term, err := b.attach(b.ticket("s2", 600))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := term.end(); b.cluster.Requests() != nil || got == "" {
+		t.Errorf("ended %q after %v", got, b.cluster.Requests())
+	}
 }

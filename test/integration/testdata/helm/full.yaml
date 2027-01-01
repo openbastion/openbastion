@@ -5,11 +5,15 @@ network:
   allowedTargetCIDRs: [100.64.0.0/10]
   clusterServices: [{namespace: shop, name: db, port: 5432, clusterIP: 10.43.7.9, podLabels: {app: db}, podPort: 15432}]
 targetDiscovery: {enabled: true, namespaces: [shop, billing], cluster: {address: "k8s.test:6443", serverName: k8s.test}}
+remoteSites: {enabled: true, publicEndpoint: "agents.bastion.test:443"}
+monitoredHosts: {enabled: true, publicEndpoint: "hosts.bastion.test:443", bastionAddresses: [10.0.0.0/24, lyon=10.60.0.5]}
 networkPolicies:
   redis: {to: [{ipBlock: {cidr: 10.50.0.2/32}}]}
   objectStorage: {to: [{ipBlock: {cidr: 10.50.0.3/32}}]}
   transit: {to: [{ipBlock: {cidr: 10.50.0.4/32}}]}
   kubernetesApi: {to: [{ipBlock: {cidr: 10.50.0.9/32}}]}
+  agentClients: [{ipBlock: {cidr: 198.51.100.0/24}}]
+  hostClients: [{ipBlock: {cidr: 198.51.100.128/25}}]
   databaseClients: [{ipBlock: {cidr: 10.0.0.0/8}}]
   extraEgress:
     authentication: [{to: [{ipBlock: {cidr: 10.50.0.5/32}}], ports: [{port: 636}]}]

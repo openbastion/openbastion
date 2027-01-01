@@ -5,12 +5,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/services/proxy/ssh-proxy/internal/sshcodec"
 )
 
@@ -96,5 +98,52 @@ func TestAuditHTTPClientFailsClosedOnInvalidBrowserSFTPResult(t *testing.T) {
 	})
 	if err == nil || calls != 0 {
 		t.Fatalf("invalid result must fail before audit I/O: err=%v calls=%d", err, calls)
+	}
+}
+
+func TestAuditHTTPClientNamesATransferEventAndSaysWhetherItWasRefused(t *testing.T) {
+	status, announces := http.StatusOK, false
+	var body emitEventRequestBody
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if announces {
+			w.Header().Set(proxycore.RequestIDsHeader, "1")
+		}
+		if r.URL.Path != "/healthz" {
+			_ = json.NewDecoder(r.Body).Decode(&body)
+		}
+		w.WriteHeader(status)
+	}))
+	defer server.Close()
+	client := &AuditHTTPClient{BaseURL: server.URL, Client: server.Client()}
+	event := sshcodec.BrowserSFTPTransferEvent{RequestID: strings.Repeat("9", 32), SessionID: "session-1", OperationID: strings.Repeat("a", 32), Phase: "intent", Direction: "upload", Path: "a.csv"}
+
+	if client.KnowsRequestIDs(t.Context()) {
+		t.Error("an earlier Audit Service")
+	}
+	status, announces = http.StatusBadGateway, true
+	if client.KnowsRequestIDs(t.Context()) {
+		t.Error("an answer that is not the Audit Service's")
+	}
+	for code, refused := range map[int]bool{http.StatusConflict: true, http.StatusForbidden: true, http.StatusServiceUnavailable: false} {
+		status = code
+		var failure *proxycore.RecordFailure
+		if err := client.RecordBrowserSFTPTransfer(t.Context(), event); !errors.As(err, &failure) || failure.Refused != refused {
+			t.Errorf("%d: %v", code, err)
+		}
+	}
+	if body.RequestID != event.RequestID {
+		t.Errorf("sent under %q", body.RequestID)
+	}
+	status = http.StatusOK
+	if !client.KnowsRequestIDs(t.Context()) {
+		t.Error("it says that it knows them")
+	}
+	server.Close()
+	if !client.KnowsRequestIDs(t.Context()) {
+		t.Error("one that does not answer is taken at its last word")
+	}
+	var failure *proxycore.RecordFailure
+	if err := client.RecordBrowserSFTPTransfer(t.Context(), event); !errors.As(err, &failure) || failure.Refused {
+		t.Errorf("no answer: %v", err)
 	}
 }

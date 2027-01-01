@@ -3,10 +3,12 @@ module github.com/openbastion/openbastion/services/access/authentication
 go 1.26.0
 
 require (
+	github.com/beevik/etree v1.8.1
 	github.com/go-ldap/ldap/v3 v3.4.15
 	github.com/go-webauthn/webauthn v0.18.2
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/lib/pq v1.12.3
+	github.com/russellhaering/goxmldsig v1.6.2 // XML signatures, for SAML (ADR-0243)
 	golang.org/x/crypto v0.62.0
 	golang.org/x/text v0.45.0
 )
@@ -20,6 +22,7 @@ require (
 	github.com/google/go-tpm v0.9.8 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
+	github.com/jonboulle/clockwork v0.5.0 // indirect
 	github.com/philhofer/fwd v1.2.0 // indirect
 	github.com/spf13/cobra v1.10.2 // indirect
 	github.com/spf13/pflag v1.0.9 // indirect

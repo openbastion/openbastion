@@ -2,12 +2,12 @@ package infrastructure
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"time"
 
@@ -20,6 +20,9 @@ import (
 type RecorderClient struct {
 	BaseURL string
 	Client  *http.Client
+	Wait    time.Duration // of Record; zero means proxycore.RecordingWait
+
+	requestIDs proxycore.RequestIDSupport
 }
 
 type wireOutcome struct {
@@ -38,53 +41,49 @@ type wireEntry struct {
 	Outcome   *wireOutcome `json:"outcome,omitempty"`
 }
 
-const (
-	recordAttempts = 2
-	recordBackoff  = 100 * time.Millisecond
-	recordTimeout  = 3 * time.Second
-)
+// recordRequest is a batch, and the id it keeps from one attempt to the next (ADR-0245).
+type recordRequest struct {
+	Entries   []wireEntry `json:"entries"`
+	RequestID string      `json:"request_id"`
+}
 
-// Record sends entry, and once more when the recorder provably did not store it: it appends, so an
-// entry sent twice would be recorded twice.
+// Record goes on for thirty seconds, under the same request id so that entry is recorded once (ADR-0245), if
+// the recorder knows request ids. An earlier one is asked twice, and only when nothing left or it did not
+// confirm.
 func (c *RecorderClient) Record(ctx context.Context, entry application.Entry) error {
 	wire := wireEntry{SessionID: entry.SessionID, At: entry.At, Command: entry.Statement, Kind: "statement", Statement: entry.Number}
 	if entry.Outcome != nil {
 		wire.Kind = "outcome"
 		wire.Outcome = &wireOutcome{State: entry.Outcome.State, DurationMS: entry.Outcome.Took.Milliseconds(), Rows: entry.Outcome.Rows, Code: entry.Outcome.Code}
 	}
-	body, err := json.Marshal(map[string]any{"entries": []wireEntry{wire}})
+	body, err := json.Marshal(recordRequest{Entries: []wireEntry{wire}, RequestID: proxycore.NewRequestID()})
 	if err != nil {
 		return err
 	}
-	for attempt := 1; ; attempt++ {
-		notStored, err := c.send(ctx, body)
-		if err == nil || !notStored || attempt == recordAttempts {
-			return err
-		}
-		select {
-		case <-time.After(recordBackoff):
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
+	retry := proxycore.RecordRetry{Wait: cmp.Or(c.Wait, proxycore.RecordingWait), KnowsIDs: c.knowsRequestIDs}
+	_, err = retry.Do(ctx, func(ctx context.Context) (map[string]int64, error) { return nil, c.send(ctx, body) })
+	return err
 }
 
-func (c *RecorderClient) send(ctx context.Context, body []byte) (notStored bool, err error) {
-	ctx, cancel := context.WithTimeout(ctx, recordTimeout)
+// knowsRequestIDs asks the recorder; one that does not answer is taken at its last word.
+func (c *RecorderClient) knowsRequestIDs(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
+	_ = c.Ready(ctx) // not ready is why it is asked: only what it knows matters
+	return c.requestIDs.Known()
+}
+
+func (c *RecorderClient) send(ctx context.Context, body []byte) error {
 	resp, err := post(ctx, c.Client, c.BaseURL+"/recorder/v1/command-entries", body)
 	if err != nil {
-		// Only a connection that was never made says that nothing left.
-		var op *net.OpError
-		return errors.As(err, &op) && op.Op == "dial", err
+		return proxycore.RecordNotAnswered(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusAccepted {
-		return false, nil
+		return nil
 	}
 	message, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
-	return resp.StatusCode == http.StatusInternalServerError || resp.StatusCode == http.StatusServiceUnavailable,
-		fmt.Errorf("command-recorder: status %d: %s", resp.StatusCode, bytes.TrimSpace(message))
+	return proxycore.RecordNotAccepted(resp.StatusCode, bytes.TrimSpace(message))
 }
 
 // Ready implements proxycore.RecordingGate.
@@ -102,6 +101,7 @@ func (c *RecorderClient) Ready(ctx context.Context) error {
 		return err
 	}
 	defer resp.Body.Close()
+	c.requestIDs.Learn(resp.Header)
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("command-recorder not ready: status %d", resp.StatusCode)
 	}

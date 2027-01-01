@@ -35,7 +35,7 @@ RECORDER_URL ?= unix://$(SOCKET_DIR)/command-recorder/internal.sock
 tls = mkdir -p -m 0750 $(SOCKET_DIR)/$(1) && INTERNAL_SOCKET_DIR=$(SOCKET_DIR) INTERNAL_TLS=$(INTERNAL_TLS) TLS_CERT_FILE=$(PKI_DIR)/$(1)/cert.pem TLS_KEY_FILE=$(PKI_DIR)/$(1)/key.pem TLS_CA_FILE=$(PKI_DIR)/ca.pem
 endif
 
-.PHONY: build version version-check test fuzz test-rdp-interop test-rsync-interop test-rdp-recording test-rdp-windows test-video-restore test-integration test-postgres test-compose helm-tool test-helm vuln scan-images scan-postgres-image ui-build ui-build-takeover ui-build-terminal ui-test ui-icons ui-tokens-test vet pki proto-tools proto-gen proto-lint db-pool-budget-check run-vault run-audit run-authorization run-authentication run-broker run-ssh-proxy run-rdp-vnc-proxy run-database-proxy run-kubernetes-proxy run-recorder run-video-recorder run-workflow-service run-gateway clean license-check adr-index-check help help-check agent-tooling-test
+.PHONY: build version version-check test fuzz test-rdp-interop test-rsync-interop test-rdp-recording test-rdp-windows test-video-restore test-integration test-postgres test-compose helm-tool test-helm agent-packages test-security-agent vuln scan-images scan-postgres-image ui-build ui-build-takeover ui-build-terminal ui-test ui-icons ui-tokens-test vet pki proto-tools proto-gen proto-lint db-pool-budget-check run-vault run-audit run-authorization run-authentication run-broker run-ssh-proxy run-rdp-vnc-proxy run-database-proxy run-kubernetes-proxy run-agent-control run-host-telemetry run-recorder run-video-recorder run-workflow-service run-gateway clean license-check adr-index-check help help-check agent-tooling-test
 
 ## `make` seul affiche l'aide. Chaque cible se décrit sur sa propre ligne (`cible: … ## description`),
 ## et `make help-check` (lancé par `make agent-tooling-test`, en CI) refuse une cible sans description.
@@ -127,6 +127,11 @@ build: proto-gen ## Compile tous les modules, estampillés de leur version
 		./services/proxy/rdp-vnc-proxy/... \
 		./services/proxy/database-proxy/... \
 		./services/proxy/kubernetes-proxy/... \
+		./services/proxy/agent-control/... \
+		./services/recording-audit/host-telemetry/... \
+		./agent/openbastion-agent/... \
+		./agent/openbastion-security-agent/... \
+		./pkg/agentlink/... \
 		./services/vault/password-vault/... \
 		./services/vault/target-discovery/... \
 		./services/recording-audit/audit-service/... \
@@ -180,6 +185,11 @@ vet: proto-gen ## go vet sur tous les modules
 	$(GO) vet ./services/proxy/rdp-vnc-proxy/...
 	$(GO) vet ./services/proxy/database-proxy/...
 	$(GO) vet ./services/proxy/kubernetes-proxy/...
+	$(GO) vet ./services/proxy/agent-control/...
+	$(GO) vet ./services/recording-audit/host-telemetry/...
+	$(GO) vet ./agent/openbastion-agent/...
+	$(GO) vet ./agent/openbastion-security-agent/...
+	$(GO) vet ./pkg/agentlink/...
 	$(GO) vet ./services/vault/password-vault/...
 	$(GO) vet ./services/vault/target-discovery/...
 	$(GO) vet ./services/recording-audit/audit-service/...
@@ -232,6 +242,11 @@ test: proto-gen ## Tests unitaires de tous les modules (hermétique ; PostgreSQL
 		./services/proxy/rdp-vnc-proxy/... \
 		./services/proxy/database-proxy/... \
 		./services/proxy/kubernetes-proxy/... \
+		./services/proxy/agent-control/... \
+		./services/recording-audit/host-telemetry/... \
+		./agent/openbastion-agent/... \
+		./agent/openbastion-security-agent/... \
+		./pkg/agentlink/... \
 		./services/vault/password-vault/... \
 		./services/vault/target-discovery/... \
 		./services/recording-audit/audit-service/... \
@@ -288,8 +303,8 @@ test: proto-gen ## Tests unitaires de tous les modules (hermétique ; PostgreSQL
 ## Fuzz every parser a target or a browser feeds (ADR-0071, increment 4): each Fuzz target of the
 ## protocol packages, FUZZTIME each. A failure leaves its input in the package's testdata/fuzz.
 FUZZTIME ?= 30s
-FUZZ_PACKAGES ?= ./pkg/rdp ./pkg/vnc ./pkg/screenstream ./pkg/cmdpolicy/judge ./pkg/workbench ./pkg/pgclient ./pkg/pgclient/pgwire ./services/proxy/database-proxy/internal/respwire ./services/proxy/database-proxy/internal/mysqlclient ./services/proxy/database-proxy/internal/mywire ./services/proxy/database-proxy/internal/redisclient ./services/proxy/database-proxy/internal/mongoclient ./services/proxy/database-proxy/internal/mongowire ./services/proxy/database-proxy/internal/tdsclient ./services/proxy/database-proxy/internal/tdswire ./services/proxy/database-proxy/internal/engine ./services/proxy/kubernetes-proxy/internal/cluster
-fuzz: ## Chaque fuzzer de pkg/rdp, pkg/vnc, pkg/screenstream, pkg/cmdpolicy, pkg/workbench et des clients PostgreSQL, MySQL, Redis, MongoDB et SQL Server, et des réponses d'un cluster Kubernetes, FUZZTIME (30s) chacun (ADR-0071, ADR-0228, ADR-0237, ADR-0238)
+FUZZ_PACKAGES ?= ./pkg/agentlink ./pkg/agentlink/hostevents ./agent/openbastion-security-agent/internal ./pkg/rdp ./pkg/vnc ./pkg/screenstream ./pkg/cmdpolicy/judge ./pkg/workbench ./pkg/pgclient ./pkg/pgclient/pgwire ./services/proxy/database-proxy/internal/respwire ./services/proxy/database-proxy/internal/mysqlclient ./services/proxy/database-proxy/internal/mywire ./services/proxy/database-proxy/internal/redisclient ./services/proxy/database-proxy/internal/mongoclient ./services/proxy/database-proxy/internal/mongowire ./services/proxy/database-proxy/internal/tdsclient ./services/proxy/database-proxy/internal/tdswire ./services/proxy/database-proxy/internal/engine ./services/proxy/kubernetes-proxy/internal/cluster ./services/access/authentication/internal/infrastructure
+fuzz: ## Chaque fuzzer de pkg/rdp, pkg/vnc, pkg/screenstream, pkg/cmdpolicy, pkg/workbench et des clients PostgreSQL, MySQL, Redis, MongoDB et SQL Server, des réponses d'un cluster Kubernetes et d'un fournisseur SAML, FUZZTIME (30s) chacun (ADR-0071, ADR-0228, ADR-0237, ADR-0238, ADR-0243)
 	@set -e; for p in $(FUZZ_PACKAGES); do \
 		for t in $$($(GO) test -list '^Fuzz' $$p | grep '^Fuzz'); do \
 			echo "fuzz $$p $$t ($(FUZZTIME))"; \
@@ -357,13 +372,22 @@ ui-build-takeover: ## Interfaces avec la prise en main visible, pour son test na
 ## The User Portal with the web terminal shown (ADR-0201), for its browser test alone: the shipped build
 ## hides it. After ui-build, which installs the dependencies.
 TERMINAL_UI_DIR ?= $(CURDIR)/bin/terminal-ui
-ui-build-terminal: ## User Portal avec le terminal web visible, pour son test navigateur (après ui-build ; ADR-0201)
-	cd web/user-portal && VITE_OPENBASTION_WEB_TERMINAL=true npx vite build --outDir $(TERMINAL_UI_DIR) --emptyOutDir
+ui-build-terminal: ## User Portal avec le terminal web et l'explorateur de fichiers visibles, pour leurs tests navigateur (après ui-build ; ADR-0201, ADR-0247)
+	cd web/user-portal && VITE_OPENBASTION_WEB_TERMINAL=true VITE_OPENBASTION_WEB_SFTP=true npx vite build --outDir $(TERMINAL_UI_DIR) --emptyOutDir
 
 ## Les vulnérabilités connues (ADR-0052) : govulncheck, épinglé, sur chaque module du go.work
 ## (une vulnérabilité dont le code est appelé fait échouer), puis audit npm strict sur les lockfiles (Admin UI, User Portal, icônes).
 ## scripts/npm-audit-gate.mjs refuse tout constat npm ; aucune exception n'est configurée.
 GOVULNCHECK ?= golang.org/x/vuln/cmd/govulncheck@v1.9.0
+AGENT_PACKAGES ?= $(CURDIR)/dist/agent
+agent-packages: ## Les paquets des agents : sites isolés (Linux, macOS, Windows) et Security Agent (Linux), dans AGENT_PACKAGES (ADR-0250, ADR-0251)
+	bash agent/build-packages.sh "$(BUILD_VERSION)" "$(AGENT_PACKAGES)"
+
+## Le Security Agent (ADR-0251) contre de vrais journald, sshd et sudo, dans un systemd à lui, sur une copie
+## jetable de cette machine. Root et systemd requis ; trois minutes. En CI : agent.yml, sur la machine même.
+test-security-agent: ## Le Security Agent sur un vrai hôte Linux : connexions, sudo, attaques, journal effacé (root et systemd, ADR-0251)
+	scripts/ci/test-security-agent.sh
+
 ## Le chart Kubernetes (ADR-0241). Helm est épinglé ; les bancs demandent Docker et les images de
 ## scripts/ci/fetch-helm-test-images.sh.
 HELM_VERSION ?= v4.3.3
@@ -431,13 +455,15 @@ test-postgres: proto-gen ## Tests PostgreSQL réels, base purgée à chaque phas
 	psql "$$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -c "TRUNCATE policies, privileged_accounts, vault_secrets, vault_scope_grants, users, oidc_login_attempts, session_workflow_outbox, session_shadow_audit_outbox, session_metadata_unattested, sessions, approver_hierarchy, workflow_requests, workflow_approvals, workflow_audit_outbox, audit_events, alert_outbox, session_alerts, session_alert_detection_outbox, mfa_challenges, mfa_action_challenges, mfa_action_grants, mfa_enrollment_codes, mfa_webauthn_credentials, trusted_devices, identity_provider_bindings RESTART IDENTITY CASCADE;"
 	$(GO) test ./services/vault/password-vault/internal/infrastructure/... -run TestPostgres -v -count=1
 	$(GO) test ./services/access/authorization/internal/infrastructure/... -run TestPostgres -v -count=1
+	$(GO) test ./services/proxy/agent-control/internal/infrastructure/... -run TestPostgres -v -count=1
+	$(GO) test ./services/recording-audit/host-telemetry/internal/infrastructure/... -run TestPostgres -v -count=1
 	$(GO) test ./services/access/authentication/internal/infrastructure/... -run TestPostgres -v -count=1
 	$(GO) test ./services/access/session-broker/internal/infrastructure/... -run TestPostgres -v -count=1
-	$(GO) test ./services/recording-audit/audit-service/internal/infrastructure/... -run TestPostgres -v -count=1
+	$(GO) test ./services/recording-audit/audit-service/internal/application/... ./services/recording-audit/audit-service/internal/infrastructure/... -run TestPostgres -v -count=1
 	$(GO) test ./services/recording-audit/command-recorder/internal/infrastructure/... -run TestPostgres -v -count=1
 	$(GO) test ./services/recording-audit/video-recorder/internal/infrastructure/... -run TestPostgres -v -count=1
 	psql "$$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -c "TRUNCATE policies, privileged_accounts, vault_secrets, vault_scope_grants, users, oidc_login_attempts, session_workflow_outbox, session_shadow_audit_outbox, session_metadata_unattested, sessions, approver_hierarchy, workflow_requests, workflow_approvals, workflow_audit_outbox, audit_events, alert_outbox, session_alerts, session_alert_detection_outbox, mfa_challenges, mfa_action_challenges, mfa_action_grants, mfa_enrollment_codes, mfa_webauthn_credentials, trusted_devices, identity_provider_bindings, video_recording_segments, video_recordings RESTART IDENTITY CASCADE;"
-	$(GO) test ./test/integration/... -run TestPostgresFlow -v -count=1 -timeout=450s
+	$(GO) test ./test/integration/... -run TestPostgresFlow -v -count=1 -timeout=900s
 	$(GO) test ./test/integration/... -run TestScreenFlow -v -count=1 -timeout=300s
 
 ## Les images : celle d'OpenBastion (cible runtime) et l'image PostgreSQL 16 durcie, analysées par
@@ -491,6 +517,14 @@ run-rdp-vnc-proxy: ## Lance le proxy RDP/VNC en local (TARGET_TLS_ROOTS_FILE exp
 run-kubernetes-proxy: ## Lance le Kubernetes Proxy en local (shell dans un pod, ADR-0238)
 	$(call tls,kubernetes-proxy) KUBERNETES_ENABLED=true \
 		$(GO) run ./services/proxy/kubernetes-proxy/cmd/kubernetes-proxy
+# Les agents viennent sur AGENT_LISTEN (:8443) ; AGENT_PUBLIC_ENDPOINT est l'adresse à laquelle ils le joignent.
+run-agent-control: ## Lance Agent Control en local (les agents des sites isolés, ADR-0250)
+	$(call tls,agent-control) AGENT_PUBLIC_ENDPOINT=$${AGENT_PUBLIC_ENDPOINT:-localhost:8443} \
+		$(GO) run ./services/proxy/agent-control/cmd/agent-control
+# Les Security Agents viennent sur HOST_AGENT_LISTEN (:8444) ; HOST_AGENT_PUBLIC_ENDPOINT est l'adresse à laquelle ils le joignent.
+run-host-telemetry: ## Lance Host Telemetry en local (ce que disent les Security Agents, ADR-0251)
+	$(call tls,host-telemetry) HOST_AGENT_PUBLIC_ENDPOINT=$${HOST_AGENT_PUBLIC_ENDPOINT:-localhost:8444} \
+		$(GO) run ./services/recording-audit/host-telemetry/cmd/host-telemetry
 # DATABASE_ENGINES nomme les moteurs servis ; vide, le proxy n'en ouvre aucun (ADR-0237). Les clients natifs
 # demandent en plus DATABASE_NATIVE_* (ADR-0139, docs/deployment/configuration.md), lues dans l'environnement.
 run-database-proxy: ## Lance le Database Proxy en local (PostgreSQL, MySQL, MariaDB, Redis, Valkey, MongoDB, SQL Server ; TARGET_TLS_ROOTS_FILE explicite, ADR-0237)

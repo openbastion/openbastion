@@ -9,6 +9,74 @@
 - **Ne jamais modifier une ligne de `schema_migrations` ni un fichier de migration publié** : le service refuserait de démarrer (voir §10).
 - **Mise à jour vers l'attestation des métadonnées de session (ADR-0116, migration `007_metadata_attestation.sql` du Session Broker)** : elle exige une **fenêtre de maintenance**. La migration refuse de s'appliquer, et le Broker de démarrer, tant qu'une session est en attente ou active, qu'une expiration reste à auditer, ou qu'une fin de session reste à dire au Vault : terminer les sessions, laisser le Broker de la version précédente finir ses balayages, puis mettre à jour. Le Broker exige aussi `SESSION_METADATA_HMAC_KEY_FILE` (voir `configuration.md`). L'historique existant est marqué `legacy_unverified` : visible en lecture seule, jamais reconnecté, décidé, terminé ni signé après coup.
 
+## ADR-0251 (d) — installation des hôtes surveillés
+
+- Rien à faire sans hôte surveillé : le chart et Compose laissent Host Telemetry éteint.
+- **Kubernetes** : créez la base, le certificat et le secret de `host-telemetry` **avant** `monitoredHosts.enabled` ([guide](kubernetes.md#12-hôtes-surveillés)).
+- **Docker Compose** : `init-monitored-hosts.sh` ajoute au `.env` existant le mot de passe de sa base, puis le second fichier l'allume ([guide](../../deploy/docker-compose/README.md#monitored-hosts-adr-0251)).
+- **Host Telemetry déjà lancé à la main** : gardez sa base, et la même adresse pour les agents. Changée, chacun est à réenrôler.
+
+## ADR-0251 (c) — comptes, clés et fichiers surveillés
+
+- Rien à faire sans Host Telemetry.
+- **Mettez à jour `host-telemetry` avant les agents.** L'ancien refuse les nouveaux événements : l'agent attend alors, et l'hôte devient `silent`.
+- La migration 003 de `host-telemetry` ajoute trois colonnes.
+- Les clés SSH autorisées ne sont surveillées que si vous le demandez, sur chaque hôte : `install.sh --watch-keys` ([ce que cela donne](../administration/host-monitoring.md#surveiller-aussi-les-clés-ssh-autorisées)).
+
+## ADR-0251 (b) — connexions hors du bastion
+
+- Rien à faire sans Host Telemetry.
+- **Avec** : mettez à jour `session-broker` et `audit-service` d'abord, puis `host-telemetry`, et renseignez [`HOST_TELEMETRY_BASTION_ADDRESSES`](configuration.md#host-telemetry-et-le-security-agent-adr-0251). Sans elle, chaque session à mot de passe déclenche une fausse alerte.
+- **Mettez aussi à jour l'agent de chaque hôte** : la version précédente ne reconnaissait pas le numéro d'un certificat d'OpenBastion.
+- La migration 002 de `host-telemetry` ajoute des colonnes. Les connexions déjà reçues restent sans origine, et n'alertent pas.
+
+## ADR-0251 (a) — hôtes surveillés
+
+- Rien à faire, et rien ne change, tant que vous n'allumez pas Host Telemetry ([configuration](configuration.md#host-telemetry-et-le-security-agent-adr-0251)).
+
+## ADR-0250 (d) — installation des sites isolés
+
+- Rien à faire sans site isolé : le chart et Compose laissent Agent Control éteint.
+- **Kubernetes** : créez la base, le certificat et le secret d'`agent-control` **avant** `remoteSites.enabled` ([guide](kubernetes.md#11-sites-isolés)).
+- **Docker Compose** : `init-remote-sites.sh` ajoute au `.env` existant le mot de passe de sa base, puis le second fichier l'allume ([guide](../../deploy/docker-compose/README.md#remote-sites-adr-0250)).
+- **Agents déjà installés à la main sous Linux** : arrêtez votre service, puis `install.sh`. Il garde `/etc/openbastion-agent` et l'enrôlement, et le rend au compte `openbastion-agent` : `chown -R openbastion-agent: /etc/openbastion-agent` si votre compte portait un autre nom.
+
+## ADR-0250 (c) — écrans et alerte des sites isolés
+
+- `agent-control` applique la migration 002, une table de plus. Rien à faire sans Agent Control.
+- Mettez à jour l'**Audit Service d'abord** : l'ancien enregistre `agent.site_down` mais ne le pousse pas.
+- Mettez à jour `agent-control` **avant** l'Admin UI, et les agents avant d'utiliser le texte d'enrôlement de l'écran : un agent plus ancien n'en lit que la forme JSON de l'API.
+
+## ADR-0250 (a) — sites isolés, pour SSH
+
+- Rien ne change tant que vous n'allumez pas Agent Control.
+- `password-vault` applique la migration 028. Elle remplace l'unicité « adresse et nom » d'un compte par « site, adresse et nom » : aucun compte existant n'est touché.
+- **Pour l'allumer**, mettez d'abord à jour `authorization`, `audit-service`, `password-vault`, `session-broker`, `ssh-proxy` et `api-gateway`, puis suivez [la configuration](configuration.md#agent-control-et-lagent-adr-0250). Un composant resté en arrière fait refuser les sessions des comptes d'un site ; les autres comptes ne sont pas concernés.
+- **Avant de revenir à une version plus ancienne**, retirez les comptes d'un site : un Vault ancien ne lit pas leur site et les traiterait comme directs.
+
+## ADR-0249 — une lecture de l'audit ne vérifie plus que ce qu'elle sert
+
+- Rien à faire : pas de migration, pas de réglage.
+- `scanned_events` et `archived_events` comptent les événements lus pour la réponse, et non plus toute l'histoire. Un script qui s'en sert pour compter les événements d'audit doit changer.
+- Prévoyez environ 12 Mio de mémoire de plus pour l'Audit Service par 100 000 injections, archivées comprises.
+- **Après le démarrage, le journal, « Mon activité », le relevé et la liste des injections attendent la première vérification complète**, environ 8 secondes par million d'événements. Au-delà de 30 secondes, la Gateway répond une erreur : réessayez.
+
+## ADR-0248 — une ligne enregistrée ne revérifie plus toute la chaîne d'audit
+
+- Rien à faire : pas de migration, pas de réglage obligatoire. `AUDIT_FULL_CHECK_SECONDS` vaut 300.
+- **Déclarez l'alerte** si ce n'est pas fait (`ALERT_NOTIFY_URL`) : `audit.chain_unverified` dit que les sessions ne s'enregistrent plus.
+- Au démarrage, l'Audit Service relit toute la chaîne une fois, en arrière-plan : environ 8 secondes par million d'événements. L'enregistrement n'attend pas la fin s'il y a une ancre.
+- **Relire un enregistrement, en revanche, l'attend** : pendant ce temps, la relecture peut répondre `503`. Réessayez.
+- Prévoyez environ 200 Mio de mémoire pour l'Audit Service par million d'enregistrements, archivés compris.
+
+## ADR-0247 — l'Audit Service reconnaît un événement renvoyé
+
+- La migration `009_audit_event_requests.sql` ajoute une petite table à l'Audit Service, sans fenêtre de maintenance. Rien d'autre à faire.
+- L'explorateur de fichiers du portail attend le retour de l'Audit Service, 30 secondes au plus, une fois l'Audit Service **et** le SSH Proxy à jour. L'ordre est libre : devant un Audit Service plus ancien, le proxy coupe comme avant.
+- Reconstruisez aussi le User Portal : l'ancien écran abandonne après 15 secondes et n'affiche pas l'avis d'attente. **Il n'envoyait aucun fichier** : le proxy refusait sa demande. Si l'explorateur vous est utile, cette mise à jour est nécessaire.
+- La mise à jour remplace aussi la Gateway, par laquelle passe l'explorateur : il se ferme alors, et la personne le rouvre.
+- **Mettez aussi la Gateway à jour.** Avec Redis pour registre, l'ancienne coupait les terminaux et les explorateurs du navigateur au bout d'une à deux secondes sans révocation : elle prenait ce silence pour une panne de Redis.
+
 ## ADR-0203 — base dédiée à l'API Gateway
 
 Les installations Docker Compose créées avant ADR-0203 doivent ajouter le secret PostgreSQL propre à l'API Gateway avant le prochain démarrage de la pile :
@@ -246,3 +314,23 @@ Ne concerne que Docker Compose avec `--profile recording`. `-volume.max` passe d
 ## ADR-0242 (b) et (c) — cibles déclarées dans Kubernetes
 
 Rien ne change tant que `targetDiscovery.enabled` est faux et `network.clusterServices` vide. Aucune migration. Pour les allumer, suivez le [guide](kubernetes.md#9-déclarer-les-cibles-depuis-kubernetes) : le type et le certificat d'abord, puis `helm upgrade`. **Avant de revenir à une version plus ancienne**, retirez les comptes qui visent un service du cluster : ils n'ouvriraient plus de session.
+
+## ADR-0243 (a) — le retour OIDC lié à son onglet
+
+La migration `025` de l'Authentication Service ajoute une colonne, sans rien réécrire. Rien à configurer. Une connexion OIDC en cours au moment de la mise à jour est à recommencer. L'ordre des deux services est libre : le lien n'est vérifié qu'une fois l'Authentication Service et la Gateway à jour, et une connexion servie par deux versions de la Gateway peut être à recommencer. Un client qui appelle `/auth/oidc/*` sans page, un script par exemple, continue de fonctionner sans changement.
+
+## ADR-0243 (b) — connexion SAML
+
+La migration `026` ajoute une table. Rien ne change tant que `IDENTITY_PROVIDERS_FILE` n'a pas de liste `saml`. Mettez à jour l'Authentication Service, la Gateway **et** les deux applications avant d'en déclarer une : une ancienne Gateway n'a pas les routes, et refuse la liste des comptes (`503`) dès qu'un compte SAML existe. **Avant de revenir à une version plus ancienne**, retirez la liste `saml` : le fichier serait refusé, et le service ne démarrerait pas.
+
+## ADR-0244 (a) — les départs par SCIM
+
+La migration `027` ajoute deux tables et une colonne vide à `users`. Rien ne change tant qu'aucune entrée de `IDENTITY_PROVIDERS_FILE` ne porte `scim`. Mettez à jour l'**Audit Service d'abord** : l'ancien enregistre `auth.scim_token_expiring` mais ne le pousse pas. Ensuite l'Authentication Service, **toutes ses répliques**, puis la Gateway, et seulement alors déclarez `scim` : une ancienne réplique laisserait entrer une personne annoncée partie. **Avant de revenir à une version plus ancienne**, retirez `scim` du fichier : il serait refusé, et le service ne démarrerait pas.
+
+## ADR-0244 (b) — les groupes SCIM et la garde de masse
+
+La migration `028` ajoute quatre tables et une colonne vide à `users`. Rien ne change sans `scim` dans `IDENTITY_PROVIDERS_FILE`. Même ordre que pour (a) : l'**Audit Service d'abord**, sinon `auth.scim_departures_held` est enregistré sans être poussé ; puis toutes les répliques de l'Authentication Service, puis la Gateway. Si `scim` est déjà déclaré, une coupure de plus de la moitié des comptes d'un fournisseur en une heure attend désormais un administrateur. **Avant de revenir en arrière**, arrêtez la synchronisation des groupes chez le fournisseur : l'ancienne version répond `404` à `/Groups` et n'a pas de garde.
+
+## ADR-0244 (c) — l'état SCIM dans l'Admin UI
+
+La migration `029` ajoute une colonne vide, `scim_tokens.last_used_at`. Mettez à jour l'**Authentication Service d'abord**, puis la Gateway : l'inverse laisse la carte SCIM des paramètres répondre `503`, sans autre effet. « Dernière requête » reste vide jusqu'au premier appel du fournisseur après la mise à jour. Rien à faire pour revenir en arrière.

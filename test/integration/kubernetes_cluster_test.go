@@ -11,7 +11,7 @@ import (
 
 // Images scripts/ci/fetch-kubernetes-test-images.sh fetches.
 const (
-	k3sImage   = "rancher/k3s:v1.34.2-k3s1"
+	k3sImage   = "rancher/k3s:v1.34.13-k3s1"
 	pauseImage = "rancher/mirrored-pause:3.6"
 	podImage   = "busybox:1.36"
 )

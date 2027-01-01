@@ -1,6 +1,6 @@
 # ADR-0110 — Les événements agent sont attribués et séparés de la preuve d'audit PAM
 
-**Statut** Proposé · 14 novembre 2026
+**Statut** `Accepté` · 14 novembre 2026 · accepté le 1ᵉʳ janvier 2027 par le propriétaire du projet (« Security Agent, accepté »).
 
 **Contexte**
 
@@ -30,3 +30,8 @@ Les agents enrichissent l'audit avec des observations locales, mais l'hôte obse
 - **Écriture directe dans Audit Service comme émetteur de confiance** : rejetée, la télémétrie n'est pas une preuve indépendante.
 - **Signature = événement infalsifiable** : rejetée, une clé compromise peut signer un mensonge.
 - **Ignorer les pertes de collecte** : rejeté, une absence d'événement ne signifie pas absence d'activité.
+
+**Additif du 1ᵉʳ janvier 2027** — *ce que l'acceptation n'autorise pas encore*
+
+- Aucun code n'existe. Un ADR d'incréments fixera le service de réception, le stockage, la rétention, l'accès et les données personnelles, puis une revue des menaces viendra avant le premier code.
+- L'identité de l'agent suivra [ADR-0250](0250-un-agent-installe-dans-un-site-isole-ouvre-les-connexions-vers-ses-cibles.md) (clé enregistrée à l'enrôlement), et non le certificat de 24 heures d'ADR-0104. Là où ce texte dit « certificat mTLS », lire cette clé.

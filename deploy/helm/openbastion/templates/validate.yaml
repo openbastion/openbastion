@@ -29,6 +29,8 @@
 {{- if eq .namespace $.Release.Namespace }}{{ fail (printf "network.clusterServices: %s is in OpenBastion's own namespace, which is never a target" .name) }}{{ end -}}
 {{- if and (eq .namespace "default") (eq .name "kubernetes") }}{{ fail "network.clusterServices: the API of the cluster is never opened here; a Kubernetes account has its own address" }}{{ end -}}
 {{- end -}}
+{{- if and $v.remoteSites.enabled (not $v.remoteSites.publicEndpoint) }}{{ fail "remoteSites.publicEndpoint is required: host:port where the agents reach Agent Control" }}{{ end -}}
+{{- if and $v.monitoredHosts.enabled (not $v.monitoredHosts.publicEndpoint) }}{{ fail "monitoredHosts.publicEndpoint is required: host:port where the agents reach Host Telemetry" }}{{ end -}}
 {{- /* An instance people reach by a native client has an address of its own (ADR-0241 §12). */ -}}
 {{- $endpoints := dict -}}
 {{- if $v.proxies.ssh.enabled }}{{ $_ := set $endpoints "proxies.ssh.publicEndpoint" (list "ssh-proxy" $v.proxies.ssh.publicEndpoint) }}{{ end -}}
@@ -54,6 +56,8 @@
 {{- range $s.values.optionalSecretKeys }}{{ if not (has . ($secrets.optional | default list)) }}{{ fail (printf "%s.optionalSecretKeys: %s is not a secret this service may have" $where .) }}{{ end }}{{ end -}}
 {{- range $s.values.files }}{{ if not (has . ($s.files | default list)) }}{{ fail (printf "%s.files: %s is not a file this service reads" $where .) }}{{ end }}{{ end -}}
 {{- range $s.requiredFiles }}{{ if not (has . ($s.values.files | default list)) }}{{ fail (printf "%s.files must have %s, a key of %s.configMap" $where . $where) }}{{ end }}{{ end -}}
+{{- $named := $s.values.identityProviders | default dict -}}
+{{- if and (or $named.files $named.secrets) (not (has "IDENTITY_PROVIDERS_FILE" ($s.values.files | default list))) }}{{ fail (printf "%s.identityProviders needs IDENTITY_PROVIDERS_FILE in %s.files: it is what names these files" $where $where) }}{{ end -}}
 {{- if and $s.values.files (not $s.values.configMap) }}{{ fail (printf "%s.configMap is required with %s.files" $where $where) }}{{ end -}}
 {{- if has "TRANSIT_ADDR" ($s.settings | default list) -}}
 {{- $local := list "KMS_KEY_HEX" "VIDEO_RECORDER_KMS_KEY_HEX" -}}
@@ -73,6 +77,8 @@
 {{- $needed := dict "postgres.to" .postgres.to "gatewayClients" .gatewayClients -}}
 {{- if $registries }}{{ $_ := set $needed "redis.to" .redis.to }}{{ end -}}
 {{- if $v.proxies.ssh.enabled }}{{ $_ := set $needed "sshClients" .sshClients }}{{ end -}}
+{{- if $v.remoteSites.enabled }}{{ $_ := set $needed "agentClients" .agentClients }}{{ end -}}
+{{- if $v.monitoredHosts.enabled }}{{ $_ := set $needed "hostClients" .hostClients }}{{ end -}}
 {{- if $v.targetDiscovery.enabled }}{{ $_ := set $needed "kubernetesApi.to" .kubernetesApi.to }}{{ end -}}
 {{- if and $v.proxies.database.enabled $v.proxies.database.native.engines }}{{ $_ := set $needed "databaseClients" .databaseClients }}{{ end -}}
 {{- range $name, $s := $services -}}

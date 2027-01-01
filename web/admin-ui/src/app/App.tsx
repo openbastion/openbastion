@@ -3,12 +3,12 @@ import { BrowserRouter, MemoryRouter, Navigate, Route, Routes, useLocation, useN
 import { Api, claims } from "../shared/api";
 import { SignedInContext } from "../shared/session";
 import { Login } from "../pages/login/Login";
-import { OidcCallback } from "../pages/login/OidcCallback";
+import { FederatedCallback } from "../pages/login/FederatedCallback";
 import { Accounts } from "../pages/accounts/Accounts";
 import { Overview } from "../pages/overview/Overview";
 import { AuditCompliance } from "../pages/audit/AuditCompliance";
 import { SecurityCenter } from "../pages/security/SecurityCenter";
-import { Infrastructure } from "../pages/infrastructure/Infrastructure";
+import { Infrastructure, type InfrastructureView } from "../pages/infrastructure/Infrastructure";
 import { Settings } from "../pages/settings/Settings";
 import { Sessions } from "../pages/sessions/Sessions";
 import type { View as AccountsView } from "../pages/accounts/Accounts";
@@ -69,10 +69,11 @@ export function App({
   }, [api, token]);
 
   if (!token) {
-    if (location.pathname.startsWith("/ui/oidc/callback"))
+    const protocol = location.pathname.startsWith("/ui/oidc/callback") ? "oidc" : location.pathname.startsWith("/ui/saml/callback") ? "saml" : null;
+    if (protocol)
       return (
         <>
-          <OidcCallback api={api} onToken={onToken} location={location} />
+          <FederatedCallback api={api} onToken={onToken} location={location} protocol={protocol} />
           <LegalNotice />
         </>
       );
@@ -163,7 +164,7 @@ function SignedInRoutes({ api, who, capabilities, onSignOut }: { api: Api; who: 
       view={view as SessionsView}
       onViewChange={toView("sessions")}
     />,
-    infrastructure: () => <Infrastructure onNavigate={goTo} />,
+    infrastructure: (view) => <Infrastructure onNavigate={goTo} view={view as InfrastructureView} onViewChange={toView("infrastructure")} />,
     security: (view) => <AuditCompliance onNavigate={goTo} view={view as AuditView} onViewChange={toView("security")} />,
     posture: () => <SecurityCenter />,
     settings: (view) => <Settings view={view as SettingsTab} onViewChange={toView("settings")} />,

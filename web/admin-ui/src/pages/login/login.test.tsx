@@ -1,8 +1,12 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Login } from "./Login";
-import { OidcCallback } from "./OidcCallback";
+import { FederatedCallback } from "./FederatedCallback";
 import { fakeApi } from "../../test-helpers";
+
+// ADR-0243 rule 6: where the tab keeps its secret, and what a start carries of it.
+const tabKey = "openbastion.federated-login";
+const challenge = expect.stringMatching(/^[A-Za-z0-9_-]{43}$/);
 
 describe("Login", () => {
   it("is the shared sign-in page (ADR-0168): the reference composition, the Admin UI's accent, and only implemented guarantees", () => {
@@ -186,7 +190,7 @@ describe("Login", () => {
     await screen.findByRole("heading", { name: "Vérifiez votre identité" });
     fireEvent.click(screen.getByRole("button", { name: "Retour à la connexion" }));
     expect(screen.getByLabelText("Mot de passe")).toBeTruthy();
-    expect(calls.map((call) => call.path)).toEqual(["/auth/ldap", "/auth/passkey", "/auth/oidc", "/auth/login"]);
+    expect(calls.map((call) => call.path)).toEqual(["/auth/ldap", "/auth/passkey", "/auth/oidc", "/auth/saml", "/auth/login"]);
   });
 
   it("enrolls with the administrator's code, shows the secret once, and confirms with a first code", async () => {
@@ -269,7 +273,7 @@ describe("Login", () => {
     fireEvent.click(await screen.findByText("Se connecter avec Partenaire"));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("https://idp.partner.example/authorize?state=s"));
     expect(screen.getByText("Se connecter avec Dex A")).toBeTruthy();
-    expect(calls.find((c) => c.path === "/auth/oidc/start")?.body).toEqual({ provider: "partner" });
+    expect(calls.find((c) => c.path === "/auth/oidc/start")?.body).toEqual({ provider: "partner", browserChallenge: challenge });
   });
 
   it("shows no provider button when the Gateway says federation is off", async () => {
@@ -277,6 +281,21 @@ describe("Login", () => {
     render(<Login api={api} onToken={vi.fn()} navigate={vi.fn()} />);
     await waitFor(() => expect(calls.some((c) => c.path === "/auth/oidc")).toBe(true));
     await waitFor(() => expect(screen.queryByText("Se connecter avec le fournisseur d'identité")).toBeNull());
+  });
+
+  it("keeps a secret in the tab and sends its SHA-256 alone (ADR-0243)", async () => {
+    const { api, calls } = fakeApi({ "POST /auth/oidc/start": { body: { authorizationUrl: "https://idp.example/authorize?state=s" } } });
+    const navigate = vi.fn();
+    render(<Login api={api} onToken={vi.fn()} navigate={navigate} />);
+    fireEvent.click(screen.getByText("Se connecter avec le fournisseur d'identité"));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    const secret = sessionStorage.getItem(tabKey) ?? "";
+    expect(secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const sum = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret)));
+    const digest = btoa(String.fromCharCode(...sum)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+    expect(calls.find((c) => c.path === "/auth/oidc/start")?.body).toEqual({ browserChallenge: digest });
+    expect(JSON.stringify(calls)).not.toContain(secret);
+    sessionStorage.clear();
   });
 
   it("starts a federated login by going to the provider's URL", async () => {
@@ -308,7 +327,7 @@ describe("Login, detection by domain (ADR-0180)", () => {
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("https://idp.example/authorize?state=s"));
     expect(calls.filter((c) => c.method === "POST").map((c) => [c.path, c.body])).toEqual([
       ["/auth/discover", { identifier: "alice@example.com" }],
-      ["/auth/oidc/start", { provider: "corp", loginHint: "alice@example.com" }],
+      ["/auth/oidc/start", { provider: "corp", loginHint: "alice@example.com", browserChallenge: challenge }],
     ]);
     expect(screen.queryByLabelText("Mot de passe")).toBeNull();
   });
@@ -337,7 +356,10 @@ describe("Login, detection by domain (ADR-0180)", () => {
   });
 });
 
-describe("OidcCallback", () => {
+describe("FederatedCallback", () => {
+  beforeEach(() => sessionStorage.setItem(tabKey, "s".repeat(43)));
+  afterEach(() => sessionStorage.clear());
+
   const at = (search: string) => ({ pathname: "/ui/oidc/callback", search }) as Location;
 
   it("wipes code and state from the address bar before sending them, once", async () => {
@@ -347,24 +369,106 @@ describe("OidcCallback", () => {
     const request = api.request.bind(api);
     api.request = ((...a: Parameters<typeof request>) => (order.push("request"), request(...a))) as typeof api.request;
     const onToken = vi.fn();
-    render(<OidcCallback api={api} onToken={onToken} location={at("?code=c-1&state=s-1")} />);
+    render(<FederatedCallback api={api} onToken={onToken} location={at("?code=c-1&state=s-1")} />);
     expect(screen.getByRole("main").dataset.portal).toBe("admin"); // the sign-in page's shell (ADR-0168)
     await waitFor(() => expect(onToken).toHaveBeenCalledWith("tok"));
     expect(order).toEqual(["replaceState", "request"]);
     expect(replace).toHaveBeenCalledWith(null, "", "/ui/");
     expect(calls).toHaveLength(1);
-    expect(calls[0].body).toEqual({ code: "c-1", state: "s-1" });
+    expect(calls[0].body).toEqual({ code: "c-1", state: "s-1", browserSecret: "s".repeat(43) });
     replace.mockRestore();
+  });
+
+  it("sends nothing for a login another tab, or another person, began (ADR-0243)", async () => {
+    vi.spyOn(window.history, "replaceState").mockImplementation(() => {});
+    sessionStorage.clear();
+    const { api, calls } = fakeApi({ "POST /auth/oidc/callback": { body: { accessToken: "attacker" } } });
+    const onToken = vi.fn();
+    render(<FederatedCallback api={api} onToken={onToken} location={at("?code=c-1&state=s-1")} />);
+    expect((await screen.findByRole("alert")).textContent).toContain("pas été commencée dans cet onglet");
+    expect(calls).toHaveLength(0);
+    expect(onToken).not.toHaveBeenCalled();
+  });
+
+  it("uses the tab's secret once", async () => {
+    vi.spyOn(window.history, "replaceState").mockImplementation(() => {});
+    const { api } = fakeApi({ "POST /auth/oidc/callback": { body: { accessToken: "tok" } } });
+    const onToken = vi.fn();
+    render(<FederatedCallback api={api} onToken={onToken} location={at("?code=c-1&state=s-1")} />);
+    await waitFor(() => expect(onToken).toHaveBeenCalled());
+    expect(sessionStorage.length).toBe(0);
   });
 
   it("sends nothing when the provider refused, or the return is incomplete", async () => {
     vi.spyOn(window.history, "replaceState").mockImplementation(() => {});
     for (const search of ["?error=access_denied&state=s", "?code=c", "?state=s"]) {
       const { api, calls } = fakeApi({});
-      const { unmount } = render(<OidcCallback api={api} onToken={vi.fn()} location={at(search)} />);
+      const { unmount } = render(<FederatedCallback api={api} onToken={vi.fn()} location={at(search)} />);
       expect(await screen.findByRole("alert")).toBeTruthy();
       expect(calls).toHaveLength(0);
       unmount();
     }
+  });
+});
+
+describe("a login with a SAML provider (ADR-0243)", () => {
+  beforeEach(() => sessionStorage.setItem(tabKey, "s".repeat(43)));
+  afterEach(() => sessionStorage.clear());
+  const at = (search: string) => ({ pathname: "/ui/saml/callback", search }) as Location;
+
+  it("has its button beside the OIDC ones, and starts bound to the tab", async () => {
+    const navigate = vi.fn();
+    const { api, calls } = fakeApi({
+      "GET /auth/oidc": { body: { enabled: true, providers: [{ id: "dex", label: "Dex" }] } },
+      "GET /auth/saml": { body: { enabled: true, providers: [{ id: "corp", label: "Corp" }] } },
+      "POST /auth/saml/start": { body: { authorizationUrl: "https://idp.example/sso?SAMLRequest=x" } },
+    });
+    render(<Login api={api} onToken={vi.fn()} navigate={navigate} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Corp/ }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("https://idp.example/sso?SAMLRequest=x"));
+    expect(screen.getByRole("button", { name: /Dex/ })).toBeTruthy();
+    expect(calls.filter((c) => c.path.endsWith("/start"))).toEqual([expect.objectContaining({ path: "/auth/saml/start", body: { provider: "corp", browserChallenge: challenge } })]);
+  });
+
+  it("shows a SAML provider alone, without a nameless OIDC button", async () => {
+    const { api } = fakeApi({ "GET /auth/oidc": { body: { enabled: false, providers: [] } }, "GET /auth/saml": { body: { enabled: true, providers: [{ id: "corp", label: "Corp" }] } } });
+    render(<Login api={api} onToken={vi.fn()} navigate={vi.fn()} />);
+    expect(await screen.findByRole("button", { name: /Corp/ })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("button", { name: /fournisseur d.identité/i })).toBeNull());
+  });
+
+  it("wipes the code from the address bar, then exchanges it once with the tab's secret", async () => {
+    const replace = vi.spyOn(window.history, "replaceState").mockImplementation(() => {});
+    const { api, calls } = fakeApi({ "POST /auth/saml/finish": { body: { accessToken: "tok" } } });
+    const onToken = vi.fn();
+    render(<FederatedCallback api={api} onToken={onToken} location={at("?code=c-1")} protocol="saml" />);
+    await waitFor(() => expect(onToken).toHaveBeenCalledWith("tok"));
+    expect(replace).toHaveBeenCalledWith(null, "", "/ui/");
+    expect(calls.map((c) => [c.path, c.body])).toEqual([["/auth/saml/finish", { code: "c-1", browserSecret: "s".repeat(43) }]]);
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it.each([
+    ["?error=no_role", "aucun de vos groupes"],
+    ["?error=refused&code=c&state=s", "le fournisseur a refusé la connexion"],
+    ["?error=refused", "le fournisseur a refusé la connexion"],
+    ["?error=unavailable", "réessayez plus tard"],
+    ["?error=%3Cb%3Ex", "le fournisseur a refusé la connexion"],
+    ["", "incomplet"],
+  ])("says why at %s, and sends nothing", async (search, says) => {
+    vi.spyOn(window.history, "replaceState").mockImplementation(() => {});
+    const { api, calls } = fakeApi({});
+    render(<FederatedCallback api={api} onToken={vi.fn()} location={at(search)} protocol="saml" />);
+    expect((await screen.findByRole("alert")).textContent).toContain(says);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("sends nothing for a login another tab began", async () => {
+    vi.spyOn(window.history, "replaceState").mockImplementation(() => {});
+    sessionStorage.clear();
+    const { api, calls } = fakeApi({ "POST /auth/saml/finish": { body: { accessToken: "attacker" } } });
+    render(<FederatedCallback api={api} onToken={vi.fn()} location={at("?code=c-1")} protocol="saml" />);
+    expect((await screen.findByRole("alert")).textContent).toContain("pas été commencée dans cet onglet");
+    expect(calls).toHaveLength(0);
   });
 });

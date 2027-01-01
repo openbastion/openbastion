@@ -1,6 +1,6 @@
 # ADR-0244 — Un fournisseur pousse les départs par SCIM, et ne donne jamais un accès
 
-**Statut** `Proposé` · 30 décembre 2026 · demandé par le propriétaire du projet (« … au profit de SAML et SCIM »)
+**Statut** `Accepté` · proposé et accepté le 30 décembre 2026 par le propriétaire du projet (« Accepter les deux ADR »), avec les trois propositions de fin de document
 
 **Contexte** — Un compte OIDC n'est pas relu entre deux connexions (ADR-0229, règle 13), et un compte SAML ne le serait pas non plus (ADR-0243). Quelqu'un qui quitte l'entreprise garde donc sa session ouverte et son jeton, une heure au plus, tant que personne ne le désactive ici. Les annuaires LDAP, eux, sont relus toutes les 15 minutes. ADR-0229 désignait SCIM comme « la bonne suite », à décider à part.
 
@@ -64,10 +64,41 @@ SCIM 2.0 (RFC 7643 et 7644) renverse le sens : le fournisseur (Entra ID, Okta) a
 - **La bibliothèque `elimity-com/scim`** : sans version publiée, pour un sous-ensemble que la bibliothèque standard couvre.
 - **SCIM pour LDAP** : inutile, l'annuaire est déjà relu.
 
-**À décider par le propriétaire**
+**Décidé par le propriétaire le 30 décembre 2026**
 
-| Question | Proposition |
+| Question | Réponse |
 |---|---|
 | SCIM ne donne jamais un rôle, il attend la connexion suivante ? | oui |
 | `require_provisioned` faux par défaut ? | oui : l'allumer trop tôt fermerait la porte à tous |
 | La garde de masse retient aussi un vrai départ massif, à confirmer à la main ? | oui |
+
+**Livré (a), le 30 décembre 2026.** Personnes, secret, coupure et connexion refusée. Choix pris en l'écrivant, tous renversables :
+
+- **Pas encore de garde de masse** (règle 7, incrément b) : d'ici là, un secret volé peut couper tous les accès de son fournisseur. `/Groups` répond `404`.
+- Une connexion par un fournisseur qui déclare SCIM est refusée si le jeton ne porte pas la valeur de lien (`scim_no_identifier`) : sans elle, un départ ne serait jamais vu.
+- Hors Entra ID, un compte d'avant SCIM est relié par son `sub` ou son identifiant SAML sans attendre sa prochaine connexion. Pour Entra ID, dont le `sub` n'est pas l'`oid`, il faut une connexion, comme prévu.
+- Un `PUT` qui ne dit rien d'`active` ne change pas l'état : l'oubli d'un fournisseur ne réactive personne.
+- Un attribut qu'on ne garde pas est accepté et oublié, au lieu d'être refusé : un refus retiendrait le départ envoyé avec lui.
+- Une action de plus que la règle 11 : `auth.scim_token_expiring`, poussée comme alerte.
+- Le budget par adresse est de 1 500 requêtes par minute, 100 d'un coup (`SCIM_REQUEST_*`).
+- Les formes de requête d'Entra ID et d'Okta sont éprouvées d'après leur documentation lue par un moteur de recherche ; les pages elles-mêmes n'étaient pas joignables. Les échanges ne sont donc **pas** rejoués « tels quels », comme l'ADR l'exige : c'est à faire avec le guide, en (c).
+
+**Livré (b), le 30 décembre 2026.** Groupes, rôles réduits et garde de masse. Choix pris en l'écrivant, tous renversables :
+
+- **Un groupe est reconnu dans la table des rôles** par son `externalId` ou par son `displayName`. S'il n'y est sous aucun des deux, le journal le dit à sa création : le quitter ne retire rien.
+- **Seul un départ du groupe agit.** Les rôles perdus sont ceux que la personne avait par ce groupe et par aucun autre groupe annoncé. Un rôle signé sans que son groupe soit annoncé n'est pas touché.
+- **Un rôle perdu ne revient pas pendant 15 minutes** par une connexion : elle a pu commencer avant. Remettre la personne dans le groupe lève ce délai. Une connexion à qui il ne reste rien est refusée (`scim_roles_withheld`).
+- **La garde ne se rouvre pas avec le temps.** Une fenêtre glissante d'une heure laisserait passer une erreur de masse morceau par morceau, puisque le fournisseur réessaie. Après un refus, seul un administrateur la libère : `openbastion-cli scim confirm-departures`, de 1 à 24 heures, ou `-hours 0` pour garder la garde et repartir de zéro.
+- **Elle compte les comptes qui perdent tous leurs rôles**, par un départ ou par un groupe, hors comptes désactivés. Une perte partielle n'est pas comptée.
+- Une demande qui passerait la limite est annulée entière, jamais faite à moitié.
+- Un `PUT` qui ne dit rien des membres n'en retire aucun. Un `PATCH` répond `204`, sans la liste des membres.
+- Deux actions de plus que la règle 11 : `auth.scim_departures_held`, poussée comme alerte, et `auth.scim_departures_confirmed`.
+
+**Livré (c), le 30 décembre 2026.** L'état SCIM dans l'Admin UI, et le guide [`scim-entra-okta.md`](../administration/scim-entra-okta.md). Choix pris en l'écrivant, tous renversables :
+
+- **« Dernière synchronisation » est la dernière requête faite avec un secret valable**, à la minute près : SCIM ne dit pas quand un cycle finit. Si cette date ne peut pas être écrite, le départ passe quand même.
+- **L'état d'un compte se lit sur son détail, pas dans la liste** : actif, inactif, supprimé ou non annoncé. « Non annoncé » rend visible un `externalId` mal réglé, qui était jusque-là muet.
+- **L'écran ne fait que lire.** Laisser passer des départs retenus reste à la CLI ; la carte en donne la commande.
+- `GET /directory/scim` demande le droit de lire les utilisateurs et n'est pas inscrit à l'audit : il ne nomme personne. Les groupes d'une personne ne sont pas montrés.
+- **Pas d'alerte quand un fournisseur cesse d'appeler** : cela se voit à l'écran seulement.
+- **Les échanges ne sont toujours pas rejoués « tels quels »** depuis les pages de Microsoft et d'Okta, injoignables. Le guide le dit et cite ses sources ; un essai contre un vrai tenant reste à faire.

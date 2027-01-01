@@ -47,10 +47,10 @@ const (
 	// faster, a person who reads the refusal does not.
 	refusalQuiet = 250 * time.Millisecond
 
-	// resizeAfterEnter is how long a resize waits for the line before it to be read, and resizeSettle how
-	// long the target may take to learn of a resize: nothing says when it did.
-	resizeAfterEnter = 100 * time.Millisecond
-	resizeSettle     = time.Second
+	// enterSettle is how long a resize or a Ctrl-C waits for the line before it to be read, and resizeSettle
+	// how long the target may take to learn of a resize: nothing says when it did.
+	enterSettle  = 100 * time.Millisecond
+	resizeSettle = time.Second
 
 	// interruptSettle is how long a shell is left alone after Ctrl-C, to be done with it.
 	interruptSettle = 100 * time.Millisecond
@@ -212,6 +212,9 @@ func (g *Guard) write(p []byte, target io.Writer) error {
 			}
 		}
 		line, submitted, err := g.lines.Keystroke(b)
+		if errors.Is(err, proxycore.ErrLineGivenUp) {
+			return g.givenUp(line, target)
+		}
 		if err != nil {
 			return err
 		}
@@ -401,11 +404,16 @@ func (g *Guard) mayKeepMore(line proxycore.SubmittedLine) bool {
 func (g *Guard) resize(send func() error) error {
 	g.sizing.Lock()
 	defer g.sizing.Unlock()
-	if wait := resizeAfterEnter - g.now().Sub(g.enteredAt); wait > 0 {
-		g.pause(wait)
-	}
+	g.letEnterSettle()
 	g.resizedAt = g.now()
 	return send()
+}
+
+// letEnterSettle leaves the target the time to read the last line that was submitted.
+func (g *Guard) letEnterSettle() {
+	if wait := enterSettle - g.now().Sub(g.enteredAt); wait > 0 {
+		g.pause(wait)
+	}
 }
 
 // lost says whether the target may have lost the beginning of a line of which a part was sent at begun: its
@@ -460,8 +468,10 @@ func (g *Guard) beforeSecret(target io.Writer) error {
 	return g.erase(target)
 }
 
-// interrupt sends Ctrl-C after the keys already accepted.
+// interrupt sends Ctrl-C after the keys already accepted. bash, interrupted while it reads a line, can run it
+// without its first character: "xreboot" and Enter, then Ctrl-C at once, would run "reboot".
 func (g *Guard) interrupt(keys []byte, target io.Writer) error {
+	g.letEnterSettle()
 	if err := g.send(append(keys, ctrlC), target); err != nil {
 		return err
 	}
@@ -560,6 +570,29 @@ func (g *Guard) emit(action string, details map[string]string, success bool) err
 // refuse erases the line at the target, whose Enter is not sent, and tells the operator why. What
 // comes with the line, a paste most often, is dropped until the operator pauses.
 func (g *Guard) refuse(why string, inConstruct, begun bool, target io.Writer) error {
+	if err := g.drop(inConstruct, begun, target); err != nil {
+		return err
+	}
+	// The line is recorded already, as if it had run: whoever reads the recording must know it did not.
+	if err := g.lines.RecordEvent(context.WithoutCancel(g.ctx), notRunMark(why)); err != nil {
+		return err
+	}
+	_, _ = io.WriteString(g.operator, "\r\nopenbastion: refused, nothing was run: "+why+". Press Enter for a prompt.\r\n")
+	return nil
+}
+
+// givenUp erases a line that the operator gave up while it waited for its recording (ADR-0245). The tap
+// says so in the recording, before anything else is recorded.
+func (g *Guard) givenUp(line proxycore.SubmittedLine, target io.Writer) error {
+	begun := !g.begun.IsZero()
+	g.newLine()
+	g.tooLong, g.unsent, g.interruptedLine = false, false, false
+	// A program that asks for a secret has no line to erase: Ctrl-C ends the question, as they asked.
+	return g.drop(g.judge.Open() || line.Secret, begun, target)
+}
+
+// drop erases, at the target, a line whose Enter is not sent.
+func (g *Guard) drop(inConstruct, begun bool, target io.Writer) error {
 	g.judge.Reset()
 	g.dropping, g.lastInput = true, g.now()
 	var err error
@@ -576,15 +609,7 @@ func (g *Guard) refuse(why string, inConstruct, begun bool, target io.Writer) er
 		g.shield = g.shield || g.everInterrupted
 		err = g.discard(target)
 	}
-	if err != nil {
-		return err
-	}
-	// The line is recorded already, as if it had run: whoever reads the recording must know it did not.
-	if err := g.lines.RecordEvent(context.WithoutCancel(g.ctx), notRunMark(why)); err != nil {
-		return err
-	}
-	_, _ = io.WriteString(g.operator, "\r\nopenbastion: refused, nothing was run: "+why+". Press Enter for a prompt.\r\n")
-	return nil
+	return err
 }
 
 // notRunMark is what the recording says after a line that did not run.

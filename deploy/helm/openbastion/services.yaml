@@ -1,14 +1,18 @@
 # What each service is: the one table the templates read. Never a value: an administrator does not change it.
 #
 #   port, grpcPort   what it listens on inside the cluster, under mutual TLS. Neither port nor public: it listens on nothing
-#   calls            variable: the service whose address it takes. Also its network rules, both ways
+#   calls            variable: the service whose address it takes. Also its network rules. Nothing when that one is off
+#   drains           it holds connections, which an update leaves proxies.drainSeconds to finish, as the proxies do
+#   agents           the port that programs installed elsewhere reach, straight to it: its number, what configures it
+#                    in values.yaml, who may reach it in networkPolicies, and the prefix of its two variables
 #   reaches          services it joins at an address it is told at run time
 #   uses             the dependencies it reaches: postgres, redis, targets
 #   database         it has a PostgreSQL database of its own
 #   settings         the variables an administrator may set, and those they must (required)
 #   secrets          the keys of its Secret. A name in _FILE is copied to a private file, any other is a variable
 #   clusterToken     the one service with a token of the cluster: it lists OpenBastionTarget, and nothing else (ADR-0242)
-#   files            the keys of its ConfigMap: files anyone may read, authorities and role maps
+#   files            the keys of its ConfigMap: files anyone may read, authorities and role maps. Those that
+#                    IDENTITY_PROVIDERS_FILE names are the administrator's: services.authentication.identityProviders
 #
 # Checked against the code by test/integration/helm_chart_test.go: a caller that a service admits is
 # in calls or reaches, and every variable here is one its program reads.
@@ -48,7 +52,7 @@ workflow-service:
   secrets: {required: [DATABASE_URL]}
 password-vault:
   port: 8081
-  calls: {AUTHORIZATION_URL: authorization, AUDIT_URL: audit-service, SESSION_BROKER_URL: session-broker}
+  calls: {AUTHORIZATION_URL: authorization, AUDIT_URL: audit-service, SESSION_BROKER_URL: session-broker, AGENT_CONTROL_URL: agent-control}
   uses: [targets]
   database: true
   secrets:
@@ -69,7 +73,7 @@ audit-service:
     required: [DATABASE_URL, AUDIT_CHAIN_KEY_HEX]
     optional: [AUDIT_CHAIN_PREVIOUS_KEYS_HEX, ALERT_NOTIFY_SECRET, ALERT_NOTIFY_URL, AUDIT_EXPORT_KEY_FILE, AUDIT_EXPORT_TOKEN_FILE, S3_ACCESS_KEY, S3_SECRET_KEY, TRANSIT_TOKEN_FILE,
       TRANSIT_ROLE_ID_FILE, TRANSIT_SECRET_ID_FILE]
-  settings: [ALERT_NOTIFY_FORMAT, ALERT_NOTIFY_RETRY_SECONDS, AUDIT_ANCHOR_INTERVAL_SECONDS, AUDIT_EXPORT_NAME, AUDIT_EXPORT_START, AUDIT_EXPORT_URL, AUDIT_POINT_INTERVAL_SECONDS,
+  settings: [ALERT_NOTIFY_FORMAT, ALERT_NOTIFY_RETRY_SECONDS, AUDIT_ANCHOR_INTERVAL_SECONDS, AUDIT_EXPORT_NAME, AUDIT_EXPORT_START, AUDIT_EXPORT_URL, AUDIT_FULL_CHECK_SECONDS, AUDIT_POINT_INTERVAL_SECONDS,
     AUDIT_RETENTION_MONTHS, S3_BUCKET, S3_ENDPOINT, S3_RETENTION_DAYS, S3_TLS_SERVICE, TRANSIT_ADDR, TRANSIT_APPROLE_MOUNT, TRANSIT_KEY, TRANSIT_MOUNT]
   files: [AUDIT_EXPORT_CA_FILE, AUDIT_EXPORT_CERT_FILE, AUDIT_POINT_KEYS_FILE, S3_CA_FILE, TRANSIT_CA_FILE]
 command-recorder:
@@ -99,14 +103,14 @@ ssh-proxy:
   family: ssh
   proxy: SSH
   port: 8085
-  calls: {VAULT_URL: password-vault, AUDIT_URL: audit-service, RECORDER_URL: command-recorder, SESSION_BROKER_URL: session-broker}
+  calls: {VAULT_URL: password-vault, AGENT_CONTROL_URL: agent-control, AUDIT_URL: audit-service, RECORDER_URL: command-recorder, SESSION_BROKER_URL: session-broker}
   uses: [targets]
   settings: [BREAKGLASS_ENABLED, SSH_SESSION_MAX_BYTES_PER_SECOND, SSH_WEB_SFTP_MAX_BYTES_PER_SECOND, SSH_WEB_TERMINAL_MAX_BYTES_PER_SECOND]
 rdp-vnc-proxy:
   family: screen
   proxy: RDP_VNC
   port: 8090
-  calls: {VAULT_URL: password-vault, AUDIT_URL: audit-service, SESSION_BROKER_URL: session-broker, VIDEO_RECORDER_GRPC_URL: video-recorder}
+  calls: {VAULT_URL: password-vault, AGENT_CONTROL_URL: agent-control, AUDIT_URL: audit-service, SESSION_BROKER_URL: session-broker, VIDEO_RECORDER_GRPC_URL: video-recorder}
   uses: [targets]
   settings: [RDP_CONNECT_TIMEOUT_SECONDS, SCREEN_ALLOWED_ORIGINS, SCREEN_CLIPBOARD, SCREEN_DRAW_POINTER, SCREEN_FRAME_INTERVAL_MS, SCREEN_INPUT_BURST, SCREEN_INPUT_RATE_PER_SECOND,
     SCREEN_PARTIAL_FRAMES, SCREEN_RDPGFX, SCREEN_RESIZE, VNC_CONNECT_TIMEOUT_SECONDS]
@@ -116,7 +120,7 @@ database-proxy:
   family: database
   proxy: DATABASE
   port: 8092
-  calls: {VAULT_URL: password-vault, AUDIT_URL: audit-service, COMMAND_RECORDER_URL: command-recorder}
+  calls: {VAULT_URL: password-vault, AGENT_CONTROL_URL: agent-control, AUDIT_URL: audit-service, COMMAND_RECORDER_URL: command-recorder}
   uses: [targets]
   settings: [DATABASE_CONNECT_TIMEOUT_SECONDS, DATABASE_ENGINES, DATABASE_IDLE_TRANSACTION_SECONDS, DATABASE_MAX_CONNECTIONS, DATABASE_MAX_CONNECTIONS_PER_TARGET,
     DATABASE_MAX_CONNECTIONS_PER_USER, DATABASE_MAX_ROWS, DATABASE_RESULT_MEMORY_MIB, DATABASE_STATEMENT_TIMEOUT_MAX_SECONDS, DATABASE_STATEMENT_TIMEOUT_SECONDS]
@@ -126,17 +130,36 @@ kubernetes-proxy:
   family: kubernetes
   proxy: KUBERNETES
   port: 8093
-  calls: {VAULT_URL: password-vault, AUDIT_URL: audit-service, COMMAND_RECORDER_URL: command-recorder, SESSION_BROKER_URL: session-broker}
+  calls: {VAULT_URL: password-vault, AGENT_CONTROL_URL: agent-control, AUDIT_URL: audit-service, COMMAND_RECORDER_URL: command-recorder, SESSION_BROKER_URL: session-broker}
   uses: [targets]
   settings: [KUBERNETES_MAX_SESSIONS, KUBERNETES_TERMINAL_MAX_BYTES_PER_SECOND]
+# Where the agents of remote sites come (ADR-0250).
+agent-control:
+  family: sites
+  port: 8094
+  agents: {port: 8443, values: remoteSites, from: agentClients, prefix: AGENT}
+  drains: true
+  calls: {AUTHORIZATION_URL: authorization, AUDIT_URL: audit-service}
+  database: true
+  secrets: {required: [DATABASE_URL]}
+# Where the Security Agents say who enters their hosts (ADR-0251).
+host-telemetry:
+  family: hosts
+  port: 8095
+  agents: {port: 8444, values: monitoredHosts, from: hostClients, prefix: HOST_AGENT}
+  calls: {AUTHORIZATION_URL: authorization, AUDIT_URL: audit-service, SESSION_BROKER_URL: session-broker}
+  database: true
+  secrets: {required: [DATABASE_URL]}
+  settings: [HOST_TELEMETRY_RETENTION_DAYS]
 api-gateway:
   public: true
   calls: {AUTHENTICATION_URL: authentication, AUTHORIZATION_URL: authorization, SESSION_BROKER_URL: session-broker, WORKFLOW_SERVICE_URL: workflow-service, VAULT_URL: password-vault,
-    COMMAND_RECORDER_URL: command-recorder, VIDEO_RECORDER_GRPC_URL: video-recorder, AUDIT_URL: audit-service}
+    COMMAND_RECORDER_URL: command-recorder, VIDEO_RECORDER_GRPC_URL: video-recorder, AUDIT_URL: audit-service, AGENT_CONTROL_URL: agent-control, HOST_TELEMETRY_URL: host-telemetry}
   reaches: [ssh-proxy, rdp-vnc-proxy, database-proxy, kubernetes-proxy]
   database: true
   secrets:
     required: [DATABASE_URL]
-  settings: [CLIENT_LOGIN_BURST, CLIENT_LOGIN_RATE_PER_MINUTE, CLIENT_REQUEST_BURST, CLIENT_REQUEST_RATE_PER_MINUTE, SCREEN_ALLOWED_ORIGINS, SESSION_ACTION_BURST,
+  settings: [CLIENT_LOGIN_BURST, CLIENT_LOGIN_RATE_PER_MINUTE, CLIENT_REQUEST_BURST, CLIENT_REQUEST_RATE_PER_MINUTE, SCIM_REQUEST_BURST, SCIM_REQUEST_RATE_PER_MINUTE,
+    SCREEN_ALLOWED_ORIGINS, SESSION_ACTION_BURST,
     SESSION_ACTION_RATE_PER_MINUTE, SESSION_REQUEST_BURST, SESSION_REQUEST_RATE_PER_MINUTE, SSH_TERMINAL_REDIS_ACTIVE_LEASE, SSH_TERMINAL_REDIS_RECONCILIATION_INTERVAL,
     VAULT_ACCOUNT_ACTION_BURST, VAULT_ACCOUNT_ACTION_RATE_PER_MINUTE]

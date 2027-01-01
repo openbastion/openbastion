@@ -9,9 +9,19 @@ L'API REST publique est servie par la Gateway sous `/api/v1`. Sa spécification 
 | Endpoint | Méthode | Domaine | Description |
 |---|---|---|---|
 | `/auth/login` | POST | auth | Authentification locale (mot de passe) |
-| `/auth/oidc/start` | POST | auth | Commence une connexion fédérée OIDC : URL du fournisseur (ADR-0035) ; `loginHint` facultatif (ADR-0180) |
+| `/auth/oidc/start` | POST | auth | Commence une connexion fédérée OIDC : URL du fournisseur (ADR-0035) ; `loginHint` (ADR-0180) et `browserChallenge` (ADR-0243) facultatifs |
 | `/auth/discover` | POST | auth | Oriente un identifiant vers le fournisseur OIDC de son domaine, ou vers le mot de passe ; ne cherche aucun compte (ADR-0180) |
-| `/auth/oidc/callback` | POST | auth | Termine une connexion fédérée OIDC : `code` et `state` → jeton (ADR-0035) |
+| `/auth/oidc/callback` | POST | auth | Termine une connexion fédérée OIDC : `code` et `state` → jeton (ADR-0035) ; `browserSecret` si le départ portait `browserChallenge` |
+| `/auth/saml` | GET | auth | Les fournisseurs SAML déclarés (ADR-0243) |
+| `/auth/saml/start` | POST | auth | Commence une connexion SAML ; `browserChallenge` obligatoire (ADR-0243) |
+| `/auth/saml/{provider}/acs` | POST | auth | Reçoit la réponse du fournisseur, postée par le navigateur ; renvoie vers la page de l'application (ADR-0243) |
+| `/auth/saml/finish` | POST | auth | Échange le code de la page de retour contre un jeton, une fois, dans l'onglet de départ (ADR-0243) |
+| `/directory/scim` | GET | auth | Pour chaque fournisseur qui déclare SCIM : dernière requête, personnes, groupes, fin du secret, départs en attente ; aucune personne nommée (ADR-0244) |
+| `/scim/v2/Users` | GET, POST | auth | Pour un fournisseur d'identité, avec son secret : cherche ou annonce une personne (ADR-0244) |
+| `/scim/v2/Users/{id}` | GET, PUT, PATCH, DELETE | auth | Lit, change ou supprime une personne annoncée ; inactive ou supprimée, elle perd tout accès (ADR-0244) |
+| `/scim/v2/Groups` | GET, POST | auth | Cherche ou annonce un groupe, qui ne donne aucun rôle (ADR-0244) |
+| `/scim/v2/Groups/{id}` | GET, PUT, PATCH, DELETE | auth | Lit, change ou supprime un groupe annoncé ; qui le quitte perd les rôles que lui seul valait (ADR-0244) |
+| `/scim/v2/ServiceProviderConfig`, `/scim/v2/ResourceTypes`, `/scim/v2/Schemas` | GET | auth | Ce que ce SCIM sait faire (ADR-0244) |
 | `/auth/ldap` | GET | auth | Dit si la connexion par annuaire est activée (ADR-0061) |
 | `/auth/ldap/login` | POST | auth | Connexion avec le mot de passe de l'annuaire LDAP ou Active Directory → jeton (ADR-0061) |
 | `/auth/mfa/verify` | POST | auth | Second facteur : le défi d'un `401 {mfa: required}` et le code TOTP → jeton (ADR-0062) |
@@ -41,6 +51,12 @@ L'API REST publique est servie par la Gateway sous `/api/v1`. Sa spécification 
 | `/vault/accounts/{id}/screen-profile` | PUT | vault | Profil d'écran d'un compte RDP : canaux (`graphics`, `bitmap`) et profondeurs (16, 32) permis, et leurs défauts ; l'opérateur choisit dans ces limites (ADR-0132) |
 | `/vault/accounts/{id}/kerberos` | PUT | vault | Royaume et KDC (1 à 4) d'un compte RDP : ses sessions s'authentifient par Kerberos seul, sans repli vers NTLM ; le ticket nomme `TERMSRV/<nom épinglé>` ; `null` revient à NTLMv2 (ADR-0100) |
 | `/vault/accounts/{id}/rotate` | POST | vault | Rotation manuelle |
+| `/sites` | GET / POST | sites | Sites isolés, leurs agents et leur état ; en déclarer un (ADR-0250) |
+| `/sites/{site}/agents` | POST | sites | Déclarer un agent ; rend son jeton d'enrôlement, une fois |
+| `/sites/{site}/agents/{agent}/enrollment` et `/revocation` | POST | sites | Nouveau jeton ; révocation, qui coupe ses sessions |
+| `/hosts` | GET / POST | hosts | Hôtes surveillés par un Security Agent et leur état ; en déclarer un, avec le jeton de son agent (ADR-0251) |
+| `/hosts/{host}/enrollment` et `/revocation` | POST | hosts | Nouveau jeton ; révocation, qui n'efface rien |
+| `/host-events` | GET | hosts | Connexions SSH, `sudo` et pertes vues par les agents, sous `host:telemetry:read` ; chaque lecture est auditée |
 | `/policies` | GET / POST | policies | Politiques RBAC |
 | `/audit/events` | GET | audit | Page du journal d'audit vérifié, sous `audit:journal:read` (ADR-0212) |
 | `/audit/events/{id}` | GET | audit | Détail d'un événement, avec signature (ADR-0212), et motif d'une terminaison groupée (ADR-0224), identités d'une session ouverte pour un tiers (ADR-0207) |

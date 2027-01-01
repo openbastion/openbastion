@@ -1,0 +1,9 @@
+# What OpenBastion's values say of watched hosts behind Traefik, with traefik-hosts.yaml beside it.
+monitoredHosts:
+  enabled: true
+  publicEndpoint: hosts.example.com:443
+  service: {type: ClusterIP}
+networkPolicies:
+  hostClients:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+      podSelector: {matchLabels: {app.kubernetes.io/name: traefik}}

@@ -21,7 +21,17 @@ var alertEmitters = map[string]string{
 	"vault.database_account_stuck":     "password-vault", // ADR-0240
 	"session.reevaluation_unavailable": "session-broker", // ADR-0223
 	"auth.directory_resync_failed":     "authentication", // ADR-0229
+	"auth.scim_token_expiring":         "authentication", // ADR-0244
+	"auth.scim_departures_held":        "authentication", // ADR-0244
+	"agent.site_down":                  "agent-control",  // ADR-0250
+	"agent.site_up":                    "agent-control",  // ADR-0250
+	"host.agent_silent":                "host-telemetry", // ADR-0251
+	"host.agent_back":                  "host-telemetry", // ADR-0251
+	"host.agent_conflict":              "host-telemetry", // ADR-0251
+	"host.collection_lost":             "host-telemetry", // ADR-0251
+	"host.login_outside_bastion":       "host-telemetry", // ADR-0251
 	ActionExportFailing:                selfEmitter,      // ADR-0227
+	ActionChainUnverified:              selfEmitter,      // ADR-0248
 }
 
 // AlertActions lists the actions that are pushed, for the start-up log.

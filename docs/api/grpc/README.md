@@ -235,6 +235,8 @@ message EstablishSessionRequest {
   SSHTunnelPolicy ssh_tunnel_policy = 18;
   // SSH et Kubernetes (ADR-0228, ADR-0238) : politique de commande du compte, figée pour cette connexion. Absente : aucune.
   CommandPolicy command_policy = 19;
+  // ADR-0250 : site dont les agents atteignent target_host ; vide : le proxy l'atteint lui-même.
+  string site = 21;
 }
 
 message CommandPolicy {
@@ -290,6 +292,8 @@ message HealthStatus {
 **Database Proxy (ADR-0237).** `POST /internal/v1/establish-session` et `/internal/v1/revoke-session`, appelables par le seul Session Broker. Il ne reçoit que `session_id`, `actor_id`, `protocol`, `vault_scope_token`, `ttl_seconds` et `native` : tout autre champ est refusé (`400`), dont `break_glass`. `actor_id` ne sert qu'à la limite de connexions par personne. La cible, le compte, la base, le mode et l'épinglage viennent du Vault, par `FetchCredential`. Un moteur que `DATABASE_ENGINES` ne nomme pas répond `409`. Avec `native: true` (ADR-0139), le ticket est celui d'un client natif : la réponse porte `native: true`, `ticket_expires_at` et l'adresse publique du moteur ; sans écouteur pour lui, `409` `native database clients disabled`. Le Broker refuse une réponse sans `native: true` : elle vient d'un proxy trop ancien. Le ticket d'un client natif n'ouvre pas l'atelier, ni l'inverse.
 
 **Kubernetes Proxy (ADR-0238).** Mêmes routes et mêmes refus que le Database Proxy, pour le seul protocole `kubernetes`. Il ne prend pas `native`, et reçoit en plus `account_id` et `command_policy`, qu'il applique et confirme comme le SSH Proxy. Le cluster, son autorité, le pod, le conteneur et le shell viennent du Vault, par `FetchCredential` (`kubernetes`). Sans `KUBERNETES_ENABLED=true`, chaque `establish-session` répond `409`.
+
+**Compte d'un site isolé (ADR-0250).** `site` accompagne `establish-session` vers le proxy du protocole, qui le rend dans sa réponse ; sans `AGENT_CONTROL_URL`, il répond `503`. Le Broker refuse la session s'il manque ou diffère : un proxy plus ancien aurait joint la même adresse sur un autre réseau. Le Broker l'envoie aussi au Vault (`authorize-scope`, champ `site`), qui refuse un scope dont le site n'est pas celui du compte ; `FetchCredential` le rend, et le proxy refuse un secret d'un autre site avant de l'envoyer.
 
 **Révocation d'une session (ADR-0018).** `TerminateSession` est implémenté côté proxy SSH par une route HTTP interne, `POST /internal/v1/revoke-session`, **appelable par le seul Session Broker** (ADR-0010 : une règle par route ; Vault, Gateway et outil d'exploitation sont refusés à la porte). Corps : `{"session_id": "...", "ttl_seconds": N}` — `N` est le temps que la session avait encore, plus une marge d'une minute (`RevocationMargin`) : c'est la durée pendant laquelle le proxy se souvient de la révocation (plafonnée à 7 jours). Réponse `200` `{"tickets_revoked": n, "connections_cut": m}` **seulement quand plus aucune connexion de la session ne reste ouverte** ; `503` si une connexion ne s'est pas fermée dans les 5 secondes (ou si le proxy n'a pas de registre), `400` pour un corps invalide (identifiant vide, `ttl_seconds` nul ou négatif), `405` hors `POST`. Idempotente : une session inconnue du proxy est un `200` qui ne coupe rien. Dans cet ordre, le proxy se souvient de la révocation, signale l'arrêt à chaque connexion ouverte (cause `ErrSessionRevoked`), jette les tickets non utilisés (leur jeton de portée Vault avec eux), attend la fin des relais. Dès lors, `establish-session` répond `409` pour cette session, et `Serve` refuse d'enregistrer une connexion pour elle (`proxycore.LiveSessions`, partagé avec le pipeline). Le proxy audite `session.revoked` (succès) pour chaque connexion coupée, puis `session.terminate`. **Limites :** le proxy est en instance unique dans le MVP (tickets, connexions et mémoire des révocations sont en mémoire : avec plusieurs réplicas la révocation en atteindrait un) ; la mémoire est perdue au redémarrage (sans danger : le Broker n'émet plus de ticket pour une session terminée).
 
@@ -609,7 +613,8 @@ message GetCommandRecordingResponse {
 
 - *Admission* — à `EstablishSession` (avant d'émettre le ticket) puis à nouveau à la connexion du client, avant de récupérer le credential, le proxy sonde la disponibilité du recorder (`GET /readyz` dans l'implémentation HTTP/JSON actuelle : le recorder répond `200` seulement s'il pourrait écrire, c'est-à-dire base joignable **et** inscriptible — un réplica en lecture seule est « non prêt »). Non prêt ⇒ `EstablishSession` est refusé (`UNAVAILABLE` ; `503 recording unavailable` en HTTP) et `session.recording_unavailable` est audité.
 - *Acquittement* — le proxy n'envoie une ligne de commande à la cible qu'**après** que le recorder a accepté le lot (tout ou rien). Un échec d'enregistrement ⇒ la commande n'est pas exécutée, la session est terminée, l'opérateur est prévenu, `session.recording_lost` est audité.
-- *Nouvelles tentatives* — deux au plus, uniquement sur erreur de connexion ou `500`/`503` (cas où le recorder garantit n'avoir rien stocké). Le recorder étant en ajout seul, sans déduplication, un échec ambigu (`502`, `504`, délai dépassé, connexion coupée) n'est pas rejoué : il peut sur-enregistrer une commande jamais exécutée, jamais l'inverse.
+- *Nouvelles tentatives* — deux au plus, uniquement sur erreur de connexion ou `500`/`503`. Un `503` peut suivre l'écriture : les entrées sont en base, l'Audit Service ne les a pas confirmées.
+- *Un lot renvoyé ne s'écrit qu'une fois (ADR-0245).* `POST /recorder/v1/command-entries` accepte, à côté de `entries`, un `request_id` facultatif : 32 chiffres hexadécimaux minuscules, tirés au hasard par le proxy et gardés d'un essai à l'autre. Pour une session et un identifiant déjà connus, le recorder n'écrit rien, redemande la confirmation du même point de contrôle et rend le même rang. Le même identifiant avec d'autres entrées répond `409` ; un identifiant mal formé, `400`. Sans identifiant, chaque envoi s'écrit. Le recorder annonce qu'il les connaît par l'en-tête `Openbastion-Request-Ids: 1` de `/readyz`, y compris quand il répond `503`. Pour une ligne tapée dans un shell, une requête de base de données ou son issue, ou un transfert de fichiers SSH (ADR-0246), les proxys s'appuient sur cette annonce pour renvoyer le lot pendant 30 secondes au plus, à 0,1 s puis jusqu'à 1 s d'intervalle, réponse perdue comprise ; jamais après un `4xx`. Sans elle, deux essais. Le contrat Protobuf n'a pas ce champ : il décrit une entrée, pas un lot.
 
 **Break-glass (ADR-0009).** Une session que le Broker a autorisée à déroger (`break_glass` à l'établissement) est admise même si le recorder n'est pas prêt — et seulement alors : un recorder prêt garde à la session son enregistrement acquitté. La dérogation est auditée (`session.breakglass`) **avant** la récupération du credential, et si cet événement ne peut pas être écrit la session est refusée. Ses commandes partent ensuite vers le recorder sans qu'on les attende (comme en mode au mieux) : elles ne bloquent jamais l'opérateur, et une panne du recorder ne coupe plus la session.
 
@@ -648,6 +653,10 @@ message EmitEventRequest {
   // 16 clés max; clés a-z/0-9/_. (1-64 octets), valeurs UTF-8 sans contrôle
   // (1-256 octets); protégées par le hash v4 (ADR-0068).
   map<string, string> details = 7;
+  // Facultatif : 32 chiffres hexadécimaux minuscules, tirés au hasard par l'émetteur et gardés
+  // d'un essai à l'autre. Un même émetteur et un même identifiant n'écrivent qu'un événement ;
+  // avec un autre contenu : ALREADY_EXISTS (409). Compte pour un des 16 détails (ADR-0247).
+  string request_id = 8;
 }
 
 message EmitEventResponse {
@@ -658,7 +667,9 @@ message EmitEventResponse {
 
 Les détails sont des métadonnées bornées (clé `a-z`, chiffres, `_` et `.` ; valeur UTF-8 sans contrôle, 256 octets au plus ; 16 entrées). Ils sont persistés et archivés avec l'événement. Leur première émission fait passer la chaîne au hash v4 ; les événements suivants restent en v4, tandis que les anciens hashes v1 à v3 restent vérifiables. Pour ADR-0067, le Broker y place la référence `ticket`, jamais un secret.
 
-**Alertes poussées (ADR-0045).** Le contrat d'`EmitEvent` ne change pas. Après l'écriture, un événement dont le couple (action, émetteur du certificat) est une alerte déclarée — aujourd'hui `vault.rotation_overdue` et `vault.database_account_stuck` écrits par `password-vault`, `session.reevaluation_unavailable` écrit par `session-broker`, `auth.directory_resync_failed` écrit par `authentication` et `audit.export_failing` écrit par l'Audit Service lui-même — est poussé par l'Audit Service vers `ALERT_NOTIFY_URL`, hors de la requête : la réponse n'attend pas le canal et n'en dit rien. Le même événement écrit par un autre émetteur est enregistré et n'est pas poussé. Le message sortant est décrit dans `docs/administration/notifications.md` ; ce n'est pas un contrat gRPC.
+**Un événement renvoyé ne s'écrit qu'une fois (ADR-0247).** `POST /audit/v1/emit-event` accepte un `request_id` facultatif : 32 chiffres hexadécimaux minuscules, tirés au hasard par l'émetteur et gardés d'un essai à l'autre. Pour un émetteur (celui du certificat) et un identifiant déjà connus, l'Audit Service n'écrit rien et rend l'`event_id` déjà écrit, après avoir vérifié la signature de l'événement et son contenu ; aucune alerte ne part une deuxième fois. Le même identifiant avec un autre contenu, ou un événement absent de la base ou altéré, répond `409`, à ne pas réessayer ; un identifiant mal formé, `400`. L'identifiant est signé avec l'événement, dans le détail `request_id` : il compte pour un des 16 détails, et un émetteur ne peut pas fournir lui-même un détail de ce nom à côté. Sans identifiant, chaque envoi s'écrit. L'Audit Service annonce qu'il les connaît par l'en-tête `Openbastion-Request-Ids: 1` de `/healthz`, ouvert à tous les services. Le SSH Proxy s'en sert pour les transferts de l'explorateur de fichiers du portail ; les autres émetteurs n'en envoient pas.
+
+**Alertes poussées (ADR-0045).** Le contrat d'`EmitEvent` ne change pas. Après l'écriture, un événement dont le couple (action, émetteur du certificat) est une alerte déclarée — aujourd'hui `vault.rotation_overdue` et `vault.database_account_stuck` écrits par `password-vault`, `session.reevaluation_unavailable` écrit par `session-broker`, `auth.directory_resync_failed`, `auth.scim_token_expiring` et `auth.scim_departures_held` écrits par `authentication`, `agent.site_down` et `agent.site_up` écrits par `agent-control`, et `audit.export_failing` et `audit.chain_unverified` écrits par l'Audit Service lui-même — est poussé par l'Audit Service vers `ALERT_NOTIFY_URL`, hors de la requête : la réponse n'attend pas le canal et n'en dit rien. Le même événement écrit par un autre émetteur est enregistré et n'est pas poussé. Le message sortant est décrit dans `docs/administration/notifications.md` ; ce n'est pas un contrat gRPC.
 
 ## 8. Broker/Gateway/Workflow Service → Authorization Service — `Authorization`
 
@@ -787,6 +798,8 @@ sequenceDiagram
 | `VaultAuthorization` | Session Broker | Vault | Non (scope token uniquement) |
 | `VaultCredentialIssuance` | Proxy protocolaire | Vault | **Oui — seul RPC concerné** |
 | `VaultAccountAdmin` | Administration UI/API Gateway | Vault | Non |
+| `AgentControl` | Proxy protocolaire, Vault | Agent Control | Non (§13) |
+| `HostEvents` | Security Agent | Host Telemetry | Non, et aucun secret dans l'autre sens (§14) |
 | `SessionRecording` | Proxy protocolaire | Command Recorder | Non (mais le texte d'une commande saisie peut en contenir un — voir §6) |
 | `SessionRecordingQuery` | API Gateway | Command Recorder | Non (idem : le replay est une donnée sensible) |
 | `VideoRecording` | Proxy RDP, API Gateway | Video Recorder | Non (les images enregistrées peuvent contenir des secrets visibles) |
@@ -810,23 +823,57 @@ Le service gRPC est défini dans `proto/recording/v1/recording.proto`. `StreamVi
 `GetVideoInputAuthors` (ADR-0206) est réservé à `api-gateway`, avec les mêmes contrôles et le même audit préalable (`recording_kind=video_input_authors`). Il rend les plages d'entrées consécutives d'un même auteur, sans jamais réunir deux auteurs, deux prises en main ou deux modes. Limites : 100 plages et 100 000 entrées lues par page ; une plage coupée reprend à la page suivante. Route publique : `GET /sessions/{sessionId}/recording/video/authors`.
 
 
-## 13. Contrats gRPC des agents — exception limitée à ADR-0050
+## 13. Agent Control et les agents des sites isolés (ADR-0250)
 
-Les contrats d'agent sont définis séparément sous proto/agent/v1 :
+Trois interfaces, aucune en gRPC. Le contrat est `proto/agent/v1/control.proto`, le code partagé `pkg/agentlink`.
 
-| Fichier | Contrat |
+**Proxy ou Vault → Agent Control : ouvrir un tunnel.** `POST /agents/v1/tunnels` sous mTLS, avec `Connection: Upgrade` et `Upgrade: openbastion-tunnel`, appelable par `ssh-proxy`, `rdp-vnc-proxy`, `database-proxy`, `kubernetes-proxy` et `password-vault`. Corps : `{site, address, session_id, actor_id, account_id, purpose}`. `purpose` vaut `rotation` ou `database_account` : obligatoire pour `password-vault`, refusé aux proxies (`400`). `101` : la connexion devient celle de la cible, octet pour octet. Sinon, `{code, category}`, et rien n'a atteint la cible :
+
+| Code | Statut | Sens |
+|---|---|---|
+| `invalid_request` | 400 | Corps ou adresse illisible |
+| `target_refused` | 403 | L'agent refuse l'adresse ; `category` est sa raison |
+| `unknown_site` | 404 | Site non déclaré |
+| `target_unreachable` | 502 | L'agent n'a pas pu joindre la cible |
+| `site_unreachable` | 503 | Aucun agent disponible en 10 s |
+| `unavailable` | 503 | Registre ou audit muet |
+
+**Gateway → Agent Control : administrer.** Mêmes chemins et mêmes réponses que l'API publique sous `/agents/v1/sites…`, appelables par `api-gateway` seule, qui ajoute `actorId` et `actorRoles` depuis le jeton. `GET /agents/v1/sites/{site}` répond `204` ou `404` : la Gateway l'appelle avant de créer un compte. Agent Control demande chaque droit à Authorization.
+
+**Agent → Agent Control : la liaison.** Port public, TLS 1.3, ouvert par l'agent, qui choisit par l'ALPN : `openbastion-agent/1` pour une liaison, `openbastion-agent-enroll/1` pour s'enrôler. Chaque message est une longueur sur deux octets, puis du JSON strict, 4 Kio au plus :
+
+| Message | Sens | Contenu |
+|---|---|---|
+| `enroll`, `enrolled` | agent, puis réponse | jeton à usage unique ; site et nom |
+| `hello`, `welcome` | agent, puis réponse | version, architecture, tirage du processus ; instance, nombre d'instances |
+| `ping`, `pong` | Agent Control, puis réponse | nombre d'instances |
+| `open` | Agent Control | numéro sans signification, hôte, port. Ni session, ni compte, ni personne |
+| `opened`, `refused`, `failed` | agent | après `opened`, la connexion est le tunnel |
+
+`enrollment.proto` et `agent_common.proto` viennent de la proposition ADR-0104 et ne servent pas. `telemetry.proto` était une proposition ; ADR-0251 ne la reprend pas (§14).
+
+## 14. Host Telemetry et les Security Agents (ADR-0251)
+
+Deux interfaces, aucune en gRPC. Le contrat est `proto/agent/v1/host_events.proto`, le code partagé `pkg/agentlink/hostevents`.
+
+**Agent → Host Telemetry.** Port public, TLS 1.3, HTTP/1.1. L'agent choisit par l'ALPN : `openbastion-security-agent-enroll/1` pour s'enrôler, `openbastion-security-agent/1` ensuite. Un champ inconnu refuse le corps entier.
+
+| Route | Corps | Réponse |
+|---|---|---|
+| `POST /v1/enroll` | `{token, version, arch}` | `200 {host}` ; `403` jeton inconnu, servi ou expiré |
+| `POST /v1/batches` | `{first, version, arch, behind_seconds, events}`, 256 Kio et 500 événements au plus, 2 Kio chacun | `200` gardé ; `409 {last, sha256, last_at}` ce n'est pas la suite ; `429` avec `Retry-After` ; `403` révoqué ; `400` illisible |
+
+`first` est le numéro du premier événement. Un lot renvoyé à l'identique est acquitté sans doublon. Sans événement, c'est un signe de vie. **Aucune réponse ne demande quoi que ce soit à l'agent.** Un genre d'événement inconnu refuse aussi le lot : Host Telemetry se met à jour avant les agents.
+
+**Gateway → Host Telemetry.** Appelable par `api-gateway` seule, qui ajoute `actorId` et `actorRoles` depuis le jeton : `GET` et `POST /host-telemetry/v1/hosts`, `POST /host-telemetry/v1/hosts/{host}/enrollment` et `/revocation`, mêmes réponses que l'API publique ; `POST /host-telemetry/v1/events/search`, dont le corps porte les filtres de `GET /host-events`. Host Telemetry demande chaque droit à Authorization.
+
+**Host Telemetry → Session Broker.** `POST /internal/v1/recognise-login`, appelable par `host-telemetry` seul, et seule route du Broker qui lui réponde. Messages `RecogniseLoginRequest` et `RecogniseLoginResponse` de `proto/access/v1/session_orchestration.proto`.
+
+| Corps | Réponse |
 |---|---|
-| agent_common.proto | Références et types communs |
-| enrollment.proto | Enrôlement initial et renouvellement du certificat |
-| control.proto | Flux bidirectionnel agent-initié, heartbeat et multiplexage TCP |
-| telemetry.proto | Ingestion séquencée et acquittée de télémétrie |
+| `{session_id, site, addresses, account, at}` : ce que dit le certificat, l'hôte d'après son registre, le compte et l'heure d'après l'agent | `200 {recognised, reason}` ; `400` champ manquant ou inconnu ; `503` le Vault ou la base ne répond pas : l'appelant redemandera |
 
-**Portée de l'exception.** ADR-0103 propose gRPC/HTTP2 sous TLS 1.3/mTLS uniquement entre les agents externes et Agent Control/Agent Telemetry. Les RPC entre microservices OpenBastion restent HTTP/JSON sous mTLS (ADR-0050). Les contrats Protobuf ne font pas autorité sur l'identité : le SAN du certificat mTLS reste la seule identité agent. Les champs agent_id sont des assertions de cohérence.
-
-**Sécurité du contrat.** Les capacités sont des JWS EdDSA éphémères ; les destinations sont des IP littérales ; la taille applicative maximale d'une trame tunnel est 64 Kio ; la télémétrie utilise un oneof Protobuf de types d'observation fermés, bornés et versionnés, sans payload libre, secret ni contenu de session. Le serveur doit appliquer quotas, séquences, délais, backpressure et révocation.
-
-**État.** Les fichiers Protobuf sont des contrats proposés, pas du code généré ni un service déployable. Avant implémentation : ajouter la configuration Buf au dépôt, exécuter lint/breaking/generate en CI, vérifier les imports et figer les règles de compatibilité. Aucun changement du transport interservices existant n'est autorisé par cette exception.
-
+`reason` vaut `unknown_session` (ou ligne altérée, ou pas du SSH), `not_open` (à 2 minutes près), `account_gone`, `other_host` ou `other_account`. Rien d'autre n'est rendu de la session, et rien n'est changé.
 
 ## 14. Authentication ↔ Session Broker — `MFAActionStepUp` (ADR-0097)
 
@@ -933,7 +980,7 @@ Transport HTTP/JSON sous mTLS, sans message Protobuf. Route : `GET /vault/v1/usa
 
 Transport HTTP/JSON sous mTLS, sans message Protobuf. Route : `GET /auth/v1/internal/users/{user_id}/profile`, appelable par le seul certificat `api-gateway`, qui y met le `sub` du jeton vérifié. Aucun paramètre de requête n'est accepté (`400`).
 
-- **Compte actif** : `user_id`, `exists: true`, `active: true`, `username`, `display_name`, `identity_source` (`local`, `oidc`, `ldap`), `roles` (liste, même vide), et `mfa` :
+- **Compte actif** : `user_id`, `exists: true`, `active: true`, `username`, `display_name`, `identity_source` (`local`, `oidc`, `saml`, `ldap`), `roles` (liste, même vide), et `mfa` :
   - `totp` : un secret TOTP est enregistré ou non ;
   - `security_keys` : pour chaque clé, `created_at` et, si elle a déjà signé une connexion, `last_used_at`, de la plus ancienne à la plus récente.
 - **Compte inconnu ou désactivé** : `user_id`, `exists`, `active`, et rien d'autre. La Gateway répond alors `401`.
@@ -965,7 +1012,7 @@ Transport HTTP/JSON sous mTLS, sans message Protobuf. **`POST /auth/v1/discover`
 - `400` : identifiant de plus de 256 octets, application inconnue, corps illisible.
 - Aucune base n'est lue (la méthode ne prend pas de contexte), rien n'est écrit au journal ni à l'audit.
 
-La Gateway relit la réponse strictement (champs inconnus refusés ; `password` sans fournisseur ; `oidc` avec un fournisseur de 0 à 32 caractères `[a-z0-9-]`) ; tout écart donne `503`. Elle sert `POST /auth/discover` (`openapi.yaml`). `POST /auth/v1/oidc/start` prend en plus `loginHint` (256 octets au plus, sans caractère de contrôle ; `400` sinon), transmis au fournisseur comme `login_hint`.
+La Gateway relit la réponse strictement (champs inconnus refusés ; `password` sans fournisseur ; `oidc` avec un fournisseur de 0 à 32 caractères `[a-z0-9-]`) ; tout écart donne `503`. Elle sert `POST /auth/discover` (`openapi.yaml`). `POST /auth/v1/oidc/start` prend en plus `loginHint` (256 octets au plus, sans caractère de contrôle ; `400` sinon), transmis au fournisseur comme `login_hint`, et `browserChallenge` (empreinte SHA-256 en base64url, `400` sinon) ; `POST /auth/v1/oidc/callback` prend alors `browserSecret` (ADR-0243).
 
 ## 23. API Gateway → Authentication Service — codes de récupération (ADR-0177)
 
@@ -1022,7 +1069,7 @@ HTTP/JSON sous mTLS, certificat `api-gateway` seulement. La Gateway a vérifié 
 | Route | Corps | Réponse `200` |
 |---|---|---|
 | `POST /auth/v1/internal/accounts/search` | `{text, state, page}` | `{page, page_size, total, accounts}` |
-| `GET /auth/v1/internal/accounts/{user_id}` | — | le compte |
+| `GET /auth/v1/internal/accounts/{user_id}` | — | le compte ; avec `?scim=true`, et si son fournisseur déclare SCIM, `scim` : `state` (`active`, `inactive`, `removed`, `not_announced`) et `changed_at` (ADR-0244) |
 | `POST /auth/v1/internal/accounts` | `{actor_user_id, username, display_name, roles, reason, proof}` | `{account, activation_code, activation_code_expires_at}` |
 | `POST /auth/v1/internal/accounts/{user_id}/roles` | `{actor_user_id, revision, reason, roles, proof}` | le compte |
 | `POST /auth/v1/internal/accounts/{user_id}/disable`, `…/enable` | `{actor_user_id, revision, reason, proof}` | le compte |
@@ -1056,3 +1103,31 @@ Transport HTTP/JSON sous mTLS, sans message Protobuf. Route : `PUT /vault/v1/dec
 - **Audit d'abord** : `vault.target_proposed`, `vault.target_changed`, `vault.target_withdrawn`, sans acteur. Une déclaration inchangée n'écrit rien : la même remise peut être refaite sans effet.
 
 Les décisions passent par la Gateway : `GET /vault/v1/target-declarations`, puis `POST …/{namespace}/{name}/adoption` et `…/dismissal` (`api-gateway` seul). Elle y met `actorId` et `actorRoles`, pris du jeton. Depuis ADR-0242, elle les joint aussi à la création (`actorId` dans le corps) et au retrait d'un compte (`actorId` dans la requête), que le Vault écrit à l'audit avant d'agir.
+
+## Connexion SAML : quatre routes de l'Authentication Service (ADR-0243)
+
+HTTP/JSON sous mTLS, certificat `api-gateway` seulement. Elles portent les routes publiques de `openapi.yaml`.
+
+| Route | Corps | Réponse |
+|---|---|---|
+| `GET /auth/v1/saml` | — | `{"enabled", "providers": [{"id", "label", "applications"}]}` |
+| `POST /auth/v1/saml/start` | `provider`, `application`, `browserChallenge` | `{"authorizationUrl"}` |
+| `POST /auth/v1/saml/response` | `provider`, `response` (le `SAMLResponse` reçu, tel quel) | `200` toujours, sauf fournisseur inconnu (`404`) : `{"application", "code"}` ou `{"application", "error"}`, avec `error` parmi `refused`, `no_role`, `unavailable` |
+| `POST /auth/v1/saml/finish` | `code`, `application`, `browserSecret` | le jeton, comme `/auth/v1/login` |
+
+La Gateway ne renvoie le navigateur que vers une page à elle : une `application`, un `code` ou une `error` d'une autre forme donne `503`.
+
+## SCIM : les routes de l'Authentication Service (ADR-0244)
+
+HTTP/JSON sous mTLS. `/auth/v1/scim/v2/…`, certificat `api-gateway` seulement : les routes publiques de `openapi.yaml`, mêmes chemins, mêmes corps (`application/scim+json`). La Gateway transmet la méthode, le corps (64 Kio au plus), `Authorization` et les paramètres `filter`, `startIndex`, `count` et `excludedAttributes`, rien d'autre ; c'est l'Authentication Service qui dit de quel fournisseur est le secret. Une réponse qui n'est pas du SCIM devient `503`.
+
+`GET /auth/v1/internal/scim-status`, certificat `api-gateway` seulement : `{"providers": […]}`, un par fournisseur qui déclare `scim`, avec `id`, `label`, `source` (`oidc`, `saml`), `require_provisioned`, `last_request_at` (dernière requête au secret valable, écrite une fois par minute au plus), `active_persons`, `inactive_persons`, `groups`, `secret_expires_at` (le plus tardif en vigueur), `held_since`, `confirmed_until`. Une date absente est `null`. Aucune personne n'est nommée.
+
+Les secrets et la garde de masse, certificat `admin-cli` seulement :
+
+| Route | Corps | Réponse |
+|---|---|---|
+| `POST /auth/v1/scim-tokens` | `provider`, `days` (1 à 365) | `200` : `id`, `provider`, `created_at`, `expires_at`, `revoked_at` nul, et `secret`, cette fois seulement ; `400` durée ; `404` ce fournisseur ne porte pas `scim` ; `409` déjà deux en vigueur ; `503` base ou audit |
+| `GET /auth/v1/scim-tokens` | — | `{"tokens": […]}`, sans `secret` ni empreinte |
+| `POST /auth/v1/scim-tokens/revoke` | `id` | `204` ; `404` inconnu, fini ou déjà révoqué |
+| `POST /auth/v1/scim-departures/confirm` | `provider`, `hours` (0 à 24, obligatoire) | `200` : `provider`, `until` ; les départs de ce fournisseur passent tous jusque-là, et `0` garde la garde en repartant de zéro ; `400` durée ; `404` ce fournisseur ne porte pas `scim` ; `503` base ou audit, rien n'est fait |

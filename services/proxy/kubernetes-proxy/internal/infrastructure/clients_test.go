@@ -48,6 +48,7 @@ func answers(t *testing.T, statuses []int, body string) *peer {
 
 func TestRecorder_SendsAgainOnlyWhatWasNotStored(t *testing.T) {
 	entries := []proxycore.CommandEntry{{SessionID: "s1", Timestamp: time.Unix(1, 0).UTC(), Command: "id"}, {SessionID: "s1", Timestamp: time.Unix(2, 0).UTC(), Command: "ls"}}
+	requests := map[string]bool{}
 	for name, tc := range map[string]struct {
 		statuses []int
 		calls    int
@@ -65,9 +66,17 @@ func TestRecorder_SendsAgainOnlyWhatWasNotStored(t *testing.T) {
 		if (err == nil) != tc.ok || len(p.sent()) != tc.calls {
 			t.Errorf("%s: %v after %d call(s)", name, err, len(p.sent()))
 		}
-		if want := `POST /recorder/v1/command-entries {"entries":[{"session_id":"s1","ts":"1970-01-01T00:00:01Z","command":"id"},{"session_id":"s1","ts":"1970-01-01T00:00:02Z","command":"ls"}]}`; p.sent()[0] != want {
+		if want := `POST /recorder/v1/command-entries {"entries":[{"session_id":"s1","ts":"1970-01-01T00:00:01Z","command":"id"},{"session_id":"s1","ts":"1970-01-01T00:00:02Z","command":"ls"}],"request_id":"`; !strings.HasPrefix(p.sent()[0], want) {
 			t.Errorf("%s: sent %s", name, p.sent()[0])
 		}
+		// Sent again, it is the same request to the byte (ADR-0245); the next batch is another one.
+		if n := len(p.sent()); n > 1 && p.sent()[0] != p.sent()[1] {
+			t.Errorf("%s: sent again as %s", name, p.sent()[1])
+		}
+		requests[p.sent()[0]] = true
+	}
+	if len(requests) != 6 {
+		t.Errorf("%d request ids for 6 batches", len(requests))
 	}
 	// The rank by which a review names a line; without it the line is recorded all the same.
 	for body, rank := range map[string]int64{`{"last_sequences":{"s1":7}}`: 7, "": 0, "<html>": 0} {
@@ -84,6 +93,60 @@ func TestRecorder_SendsAgainOnlyWhatWasNotStored(t *testing.T) {
 		p := answers(t, []int{status}, "")
 		if err := (&RecorderClient{BaseURL: p.URL}).Ready(context.Background()); (err == nil) != ready || p.sent()[0] != "GET /readyz " {
 			t.Errorf("%d: %v, %v", status, err, p.sent())
+		}
+	}
+}
+
+// ADR-0245: a line waits for a recorder that knows request ids, and for no other.
+func TestRecorder_WaitsForARecorderThatKnowsRequestIDs(t *testing.T) {
+	entries := []proxycore.CommandEntry{{SessionID: "s1", Command: "id"}}
+	for name, tc := range map[string]struct {
+		header  string
+		asked   bool // the recorder answers when it is asked, and not only when the session began
+		answers []int
+		calls   int
+		ok      bool
+	}{
+		"back at the fourth attempt": {"1", true, []int{503, 0, 502, 202}, 4, true},
+		"known since the session":    {"1", false, []int{503, 0, 502, 202}, 4, true},
+		"refused":                    {"1", true, []int{503, 409, 202}, 2, false},
+		"an earlier recorder":        {"", true, []int{503, 503, 202}, 2, false},
+	} {
+		var bodies []string
+		began := false
+		p := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/readyz" {
+				if began && !tc.asked {
+					panic(http.ErrAbortHandler)
+				}
+				if tc.header != "" {
+					w.Header().Set(proxycore.RequestIDsHeader, tc.header)
+				}
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			body, _ := io.ReadAll(r.Body)
+			bodies = append(bodies, string(body))
+			if status := tc.answers[len(bodies)-1]; status != 0 {
+				w.WriteHeader(status)
+				return
+			}
+			panic(http.ErrAbortHandler)
+		}))
+		c := &RecorderClient{BaseURL: p.URL, Client: &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}, Wait: 20 * time.Second}
+		if !tc.asked {
+			_ = c.Ready(context.Background())
+		}
+		began = true
+		_, err := c.RecordPatiently(context.Background(), entries)
+		p.Close()
+		if (err == nil) != tc.ok || len(bodies) != tc.calls {
+			t.Errorf("%s: %v after %d call(s)", name, err, len(bodies))
+		}
+		for _, body := range bodies {
+			if body != bodies[0] {
+				t.Errorf("%s: another request was sent: %s", name, body)
+			}
 		}
 	}
 }

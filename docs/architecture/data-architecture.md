@@ -170,7 +170,8 @@ CREATE TABLE privileged_accounts (
     created_by       UUID REFERENCES users(id),
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
     disabled_at      TIMESTAMPTZ,
-    UNIQUE (target_host, name),
+    site             TEXT NOT NULL DEFAULT '',                     -- ADR-0250 : site dont les agents atteignent target_host ; vide : connexion directe ; ne change plus
+    UNIQUE (site, target_host, name),
     CHECK ((tls_certificate_sha256 = '' AND target_domain = '') OR
            (tls_certificate_sha256 <> '' AND target_domain <> ''))
 );
@@ -507,6 +508,8 @@ CREATE INDEX idx_session_command_entries_session ON session_command_entries (ses
 -- l'ordre et le curseur de la recherche des sessions (ILIKE … ESCAPE '\' sur ses métadonnées, sans index du texte).
 -- 002_search_window.sql (ADR-0080) : la recherche lit sa fenêtre sur le début de chaque enregistrement.
 -- Aucun index du texte : les commandes ne sont déchiffrées qu'à la volée, et jetées.
+-- 006_request_id.sql (ADR-0245) : recording_checkpoint_outbox.request_id et request_digest (HMAC, 32 octets), uniques par
+-- (session_id, request_id) : un lot renvoyé est reconnu. Voir recording-checkpoint-v1.md.
 CREATE INDEX idx_session_recording_keys_created ON session_recording_keys (created_at DESC, session_id);
 
 -- Video Recorder (ADR-0070) — implémenté : services/recording-audit/video-recorder/migrations.
@@ -704,6 +707,30 @@ Aucun mot de passe n'y entre. La même migration ajoute à `vault_scope_grants` 
 
 Le Command Recorder n'a **pas de nouvelle table** : une requête et son issue sont deux entrées de `session_command_entries`, scellées et chaînées comme les autres. Leur type (`statement` ou `outcome`) est dans le contenu chiffré, donc couvert par la chaîne d'intégrité.
 
+### Sites et agents (ADR-0250)
+
+`services/proxy/agent-control/migrations/001_*.sql`, dans la base d'Agent Control. **Ni secret, ni compte, ni clé privée.**
+
+| Table | Contenu |
+|---|---|
+| `agent_sites` | Nom (clé primaire), description, qui l'a déclaré et quand |
+| `agents` | Site, nom, `key_sha256` (empreinte de la clé publique, vide avant l'enrôlement), `token_sha256` et son échéance (vide une fois servi), enrôlement, révocation. Un nom est unique parmi les agents non révoqués d'un site ; une empreinte l'est pour toujours. |
+| `agent_control_instances` | Les instances en marche et leur dernier signe |
+| `agent_presence` | Par instance et par agent : liaisons en attente, tunnels, version, architecture |
+| `agent_site_outages` | Migration 002 : les sites sans agent connecté, depuis quand, et si l'alerte est partie. Une instance à la fois la dit : la ligne est tenue pendant l'écriture à l'audit. |
+
+`agent_control_instances` et `agent_presence` se réécrivent toutes les 5 secondes : elles disent l'état, pas l'histoire, qui est dans l'audit. Côté Vault, la migration 028 ajoute `privileged_accounts.site` et remplace l'unicité `(target_host, name)` par `(site, target_host, name)`.
+
+### Hôtes surveillés (ADR-0251)
+
+`services/recording-audit/host-telemetry/migrations/001_hosts_and_events.sql`, `002_login_origin.sql` et `003_accounts_keys_files.sql`, dans la base de Host Telemetry. Ni secret, ni preuve ; **des données personnelles**, effacées à leur terme.
+
+| Table | Contenu |
+|---|---|
+| `monitored_hosts` | Nom, site, adresses, empreinte de la clé de l'agent, jeton haché et son échéance, révocation. Et où en est l'agent : dernier numéro, empreinte du dernier lot, dernier signe, ce qu'il peut encore envoyer |
+| `host_events` | Une ligne par événement. Partitionnée par jour de **réception**, `host_events_AAAAMMJJ`, l'heure de l'hôte étant celle de l'agent. Une partition passée son terme est retirée entière. Depuis 002, `origin` et `origin_reason` d'une connexion, et `asked_at`, quand le Session Broker a été interrogé. Depuis 003, `uid`, `watch`, et `file` : ce que le système dit d'un fichier, jamais son contenu |
+| `host_alerts` | Ce qui est à dire à l'audit, et quand cela l'a été ; `count` connexions hors du bastion en une alerte. L'audit ne répond pas : elles attendent ici |
+
 ### Politique de commande (ADR-0228)
 
 `services/vault/password-vault/migrations/017_command_policy.sql` ajoute à `privileged_accounts` la colonne `command_policy`, par exemple `{"rules": [{"command": "systemctl stop", "outcome": "deny"}], "otherwise": "allow"}`. Le défaut ne change rien aux comptes existants. La base borne la forme et le nombre de règles ; le Vault valide le reste à l'écriture et à la lecture (`pkg/cmdpolicy`). La politique appliquée à une connexion n'est pas copiée en base : son empreinte est dans l'événement `session.connect`.
@@ -743,6 +770,69 @@ CREATE TABLE IF NOT EXISTS oidc_login_attempts (
     expires_at  TIMESTAMPTZ NOT NULL -- 10 minutes après le début
 );
 ```
+
+La migration `025` ajoute `browser_challenge` (ADR-0243) : l'empreinte SHA-256 du secret que garde l'onglet, jamais le secret ; vide pour une connexion commencée sans page.
+
+La migration `026` ajoute `saml_logins` (ADR-0243) : ce qu'une assertion SAML vérifiée a dit, entre la réponse du fournisseur et la page qui finit la connexion. La demande SAML elle-même est une ligne de `oidc_login_attempts`, sans `verifier` ni `nonce`.
+
+```sql
+CREATE TABLE IF NOT EXISTS saml_logins (
+    code_hash BYTEA PRIMARY KEY,      -- SHA-256 du code ; pris une fois (DELETE … RETURNING)
+    provider TEXT NOT NULL, application TEXT NOT NULL,
+    browser_challenge TEXT NOT NULL,  -- l'empreinte du secret de l'onglet
+    subject TEXT NOT NULL, display_name TEXT NOT NULL, roles TEXT[] NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL   -- une minute
+);
+```
+
+Ni la réponse du fournisseur ni ses groupes ne sont gardés. Une ligne jamais reprise est effacée une heure après sa fin, à la connexion SAML suivante.
+
+La migration `027` ajoute SCIM (ADR-0244) : les personnes qu'un fournisseur annonce, qui ne sont pas des comptes, et l'empreinte de ses secrets.
+
+```sql
+CREATE TABLE IF NOT EXISTS scim_persons (
+    id TEXT PRIMARY KEY, provider TEXT NOT NULL,
+    external_id TEXT NOT NULL,        -- ce que le fournisseur signe de la personne ; unique par fournisseur
+    user_name TEXT NOT NULL,          -- unique par fournisseur, sans casse, hors personnes supprimées
+    display_name TEXT NOT NULL, active BOOLEAN NOT NULL,
+    created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ,
+    deleted_at TIMESTAMPTZ            -- la marque d'une personne supprimée : elle reste refusée
+);
+CREATE TABLE IF NOT EXISTS scim_tokens (
+    id TEXT PRIMARY KEY, provider TEXT NOT NULL,
+    token_hash BYTEA NOT NULL UNIQUE, -- SHA-256 du secret, jamais le secret
+    created_at TIMESTAMPTZ, expires_at TIMESTAMPTZ, revoked_at TIMESTAMPTZ,
+    expiry_told BOOLEAN NOT NULL      -- l'alerte des 30 jours est partie
+);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS announced_id TEXT NOT NULL DEFAULT ''; -- l'external_id signé à la dernière connexion
+```
+
+Un compte est relié à une personne par `announced_id`, posé à la connexion ; tant qu'il est vide, par `external_subject`. Un changement de personne et une connexion du même fournisseur s'excluent (verrou consultatif `scim:<fournisseur>`).
+
+La migration `028` ajoute les groupes et la garde de masse (ADR-0244 b) :
+
+```sql
+CREATE TABLE IF NOT EXISTS scim_groups (
+    id TEXT PRIMARY KEY, provider TEXT NOT NULL,
+    external_id TEXT NOT NULL,        -- '' si le fournisseur n'en donne pas ; sinon unique par fournisseur
+    display_name TEXT NOT NULL,       -- unique par fournisseur, sans casse, parmi les groupes sans external_id
+    created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ
+);
+CREATE TABLE IF NOT EXISTS scim_members (group_id TEXT, person_id TEXT, PRIMARY KEY (group_id, person_id));
+CREATE TABLE IF NOT EXISTS scim_withheld_roles ( -- rôles perdus il y a moins de 15 minutes : une connexion ne les rend pas
+    provider TEXT, external_id TEXT, role TEXT, until TIMESTAMPTZ, PRIMARY KEY (provider, external_id, role)
+);
+CREATE TABLE IF NOT EXISTS scim_guards (
+    provider TEXT PRIMARY KEY,
+    held_at TIMESTAMPTZ,              -- des coupures attendent un administrateur depuis
+    told_at TIMESTAMPTZ, confirmed_until TIMESTAMPTZ
+);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS scim_cut_at TIMESTAMPTZ; -- la dernière fois que SCIM a retiré tous ses rôles
+```
+
+La migration `029` ajoute `scim_tokens.last_used_at TIMESTAMPTZ` : la dernière requête faite avec ce secret, écrite une fois par minute au plus (ADR-0244 c).
+
+Aucun rôle ne se lit dans ces tables : un groupe ne sert qu'à savoir ce que perd qui le quitte.
 
 Un compte OIDC a `password_hash` vide (la connexion locale le refuse) et s'appelle `oidc:<sub>`.
 
@@ -901,6 +991,20 @@ CREATE TABLE IF NOT EXISTS alert_outbox (
 CREATE INDEX IF NOT EXISTS idx_alert_outbox_due ON alert_outbox (due_at);
 ```
 
+### Événements renvoyés (ADR-0247)
+
+`services/recording-audit/audit-service/migrations/009_audit_event_requests.sql` : quel événement a écrit chaque envoi identifié, une ligne par envoi, écrite dans la transaction de l'événement. Sans l'identifiant, un émetteur n'y laisse rien. La table n'est pas signée et n'acquitte rien seule : un renvoi n'est accepté que si l'événement signé porte le même identifiant, le même émetteur et le même contenu. Les lignes ne sont pas effacées.
+
+```sql
+CREATE TABLE IF NOT EXISTS audit_event_requests (
+    emitter        TEXT NOT NULL,        -- le service du certificat (ADR-0027)
+    request_id     TEXT NOT NULL,        -- 32 chiffres hexadécimaux, tirés par l'émetteur
+    audit_event_id TEXT NOT NULL,        -- absent d'audit_events une fois l'événement archivé (ADR-0032)
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (emitter, request_id)
+);
+```
+
 ### Curseur de l'export vers un SIEM (ADR-0227)
 
 `services/recording-audit/audit-service/migrations/008_audit_export_cursor.sql` : jusqu'où chaque série est allée, une ligne par série. Les événements ne sont pas recopiés : `audit_events` est la file. La ligne n'avance que si elle porte encore le numéro que le service y a laissé.
@@ -927,7 +1031,7 @@ CREATE TABLE IF NOT EXISTS audit_export_cursor (
 - `session_alert_detection_outbox` conserve uniquement `source_event_id`, la version du catalogue, le nombre de tentatives, la prochaine échéance et un code d’erreur interne borné. La FK ajoutée en migration 006 vers `audit_events` empêche l’archivage d’un événement source tant que sa détection n’est pas terminée.
 - `session_alerts` est créée en migration 006 comme projection métier distincte de la preuve source : règle/version, identifiant source, session, sévérité, statut, résumé borné, dates, révision et champs d’acquittement. L’unicité `(source_event_id, rule_id)` rend la projection idempotente. Les trois champs d’acquittement sont tous nuls ou tous renseignés. Leur passage à l’état renseigné, la révision et l’événement signé `session.alert.acknowledged` sont commis dans la même transaction PostgreSQL ; aucun DDL supplémentaire n’est requis pour l’acquittement.
 - La limite de 4 096 éléments est vérifiée dans la transaction d’insertion ; si elle est atteinte, l’événement source candidat n’est pas ajouté. Le verrou consultatif PostgreSQL sérialise le contrôle de capacité entre réplicas.
-- Le worker vérifie la chaîne avant d’interpréter l’événement. L’insertion de `session.alert.detected`, de la projection et la suppression de l’outbox forment une transaction ; une reprise ne peut donc pas laisser une demi-alerte. Une erreur conserve l’élément et applique un délai de reprise borné.
+- Le worker vérifie la fin de la chaîne et la signature de l’événement avant de l’interpréter (ADR-0249). L’insertion de `session.alert.detected`, de la projection et la suppression de l’outbox forment une transaction ; une reprise ne peut donc pas laisser une demi-alerte. Une erreur conserve l’élément et applique un délai de reprise borné.
 
 Catalogue v1 activé uniquement pour les couples authentifiés déjà émis : `session-broker/session.breakglass_requested`, `ssh-proxy/session.secret_injection_failed` et `rdp-vnc-proxy/session.secret_injection_failed`. Les sévérités sont fixées côté serveur (`high`). Aucun contenu de credential, presse-papiers, commande brute ou détail d’injection n’est copié dans la projection. Les lectures internes mTLS de liste, résumé et détail sont servies par l’Audit Service à la seule identité `api-gateway`. La Gateway expose les trois lectures après vérification Authorization de `session-alerts:read` sur `session-alerts:all` ou `session-alerts:{id}` et l’acquittement après vérification `session-alerts:acknowledge` sur l’occurrence exacte. L’événement `session.alert.acknowledged` et la projection sont mis à jour atomiquement. L’Admin UI consomme les routes Gateway, affiche les compteurs et la file filtrable/paginée, et acquitte avec la révision attendue après confirmation ; elle n'accède jamais directement à l'Audit Service ni aux sessions associées sans permission propre.
 
@@ -1005,6 +1109,7 @@ Les tables déjà livrées sont conservées ici comme référence du schéma ré
 | `policies_conditional` | Authorization | Politiques `allow` avec des conditions d'horaire, de réseau ou de second facteur (ADR-0236 §17) |
 | `policies_withdrawn` | Authorization | Politiques retirées, avec l'auteur, la date et le motif ; aucune décision ne la lit (ADR-0231 §8) |
 | `directory_resyncs` | Authentication | Échéance de la relecture de chaque annuaire, et échec déjà signalé (ADR-0229 §12) |
+| `scim_persons`, `scim_tokens`, `scim_groups`, `scim_members`, `scim_withheld_roles`, `scim_guards` | Authentication | Personnes et groupes annoncés par un fournisseur, empreinte de ses secrets SCIM, rôles retirés à l'instant, garde de masse (ADR-0244) |
 | `user_activation_codes` | Authentication | Empreinte du code d'activation d'un compte local, 24 h, une fois (ADR-0229 §8) |
 | `approval_hierarchy_state`, `approver_hierarchy`, `workflow_requests`, `workflow_approvals`, `workflow_audit_outbox` | Workflow Service | Hiérarchie N+1, snapshot immuable, décisions optimistes, expiration et outbox d'audit (ADR-0138) |
 | `notification_log` | Notification Service | Traçabilité des envois Slack/Teams/email |

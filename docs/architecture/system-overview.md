@@ -108,6 +108,10 @@ Neuf domaines fonctionnels structurent le système : **Périmètre & Accès**, *
 | Hyperviseurs / cloud privé | Consoles VMware, Hyper-V, Proxmox, OpenStack | **Hypervisor Console Proxy** |
 | Consoles web | HTTP/HTTPS avec injection de credential côté proxy | **HTTP/HTTPS Web Proxy** |
 
+**Sites isolés** : **Agent Control** et l'agent installé dans le site ouvrent les connexions du proxy vers un réseau qu'OpenBastion ne joint pas (ADR-0250, tous les protocoles, agent sous Linux, Windows et macOS ; [`agent-framework.md`](agent-framework.md)).
+
+**Hôtes surveillés** : **Host Telemetry** reçoit ce que le Security Agent d'un hôte Linux y lit, connexions SSH, `sudo`, comptes, clés et fichiers des accès, rattache une connexion à une session quand il le peut, et alerte de celle qui n'est pas passée par OpenBastion (ADR-0251, éteint par défaut, [même page](agent-framework.md#le-security-agent-et-host-telemetry-adr-0251)).
+
 Tous ces proxies partagent un **pipeline commun** (ADR-0006 ; l'invariant qu'il tient : `docs/architecture/principles.md`) : ils sont les seuls composants du système autorisés à détenir un secret en mémoire, de façon transitoire.
 
 ### Coffre-fort et gestion des secrets
@@ -152,7 +156,7 @@ Tous ces proxies partagent un **pipeline commun** (ADR-0006 ; l'invariant qu'il 
 | **Entra ID Connector** | Fédération Microsoft Entra ID : un profil OIDC lié à un tenant déclaré (ADR-0079), dans l'Authentication Service. Ni SAML, ni Graph API, ni provisioning à ce jour. |
 | **OpenID Connect Connector** | Fédération OIDC/OAuth2 générique (tout IdP conforme). |
 | **SAML Connector** | Fédération SAML 2.0 générique. |
-| **SCIM Provisioning Service** | Provisionnement/déprovisionnement automatique des identités et groupes. |
+| **SCIM** | Départs et groupes quittés, annoncés par un fournisseur OIDC ou SAML, dans l'Authentication Service : retire des accès, n'en donne jamais (ADR-0244). |
 
 Kerberos et RADIUS sont supportés comme protocoles secondaires d'authentification au sein de l'Authentication Service et de l'AD Connector, plutôt que comme microservices dédiés.
 

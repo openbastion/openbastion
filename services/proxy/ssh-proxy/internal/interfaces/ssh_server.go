@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"sync"
@@ -15,6 +16,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/openbastion/openbastion/pkg/agentlink"
 	"github.com/openbastion/openbastion/pkg/cmdguard"
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/pkg/targetdial"
@@ -52,6 +54,9 @@ type SSHServer struct {
 	// Targets opens every connection to a target, and holds the policy the tunnels follow without
 	// its exceptions (ADR-0222). Nil is the strict default.
 	Targets *targetdial.Dialer
+	// Sites opens the connections to the targets of remote sites, through their agents (ADR-0250). Nil: no
+	// session on such a target is accepted.
+	Sites agentlink.SiteDialer
 	// TargetAudit writes session.target_refused.
 	TargetAudit  TargetRefusalAuditor
 	tunnelMu     sync.Mutex
@@ -60,7 +65,7 @@ type SSHServer struct {
 	// SecretTyperReady registers the active SSH target input stream for the
 	// authenticated session-control path (ADR-0097). It is deliberately a
 	// callback: this listener does not expose an unauthenticated injection API.
-	SecretTyperReady func(ctx context.Context, sessionID, protocol, targetHost, targetUser string, typer proxycore.SecretTyper, recorder proxycore.SecretInputRecorder) func()
+	SecretTyperReady func(ctx context.Context, sessionID, protocol, targetHost, targetUser, site string, typer proxycore.SecretTyper, recorder proxycore.SecretInputRecorder) func()
 }
 
 // recordingRefusedMessage is what the operator reads when the recording policy
@@ -85,6 +90,9 @@ const proxyStoppingMessage = "\r\nopenbastion: the proxy is restarting; open the
 // refused address included (ADR-0222): the network's own words would tell a closed port from a
 // filtered one. The cause is in the proxy's log, a refusal in the audit.
 const targetUnreachableMessage = "\r\nopenbastion: target_unreachable: the target could not be reached. Report this to an administrator.\r\n"
+
+// siteUnreachableMessage: the target was not even tried (ADR-0250), and the site's administrators can say why.
+const siteUnreachableMessage = "\r\nopenbastion: site_unreachable: the site of this target cannot be reached for now: none of its agents answers. Report this to an administrator.\r\n"
 
 // hostKeyMismatchMessage is what the operator reads when the target is not the one pinned
 // (ADR-0039): the secret was not sent. The fingerprints are in the proxy's log and the audit.
@@ -144,7 +152,7 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 
 	sessionChannels, tunnelChannels := dispatchClientChannels(chans)
 	go s.serveTunnelChannels(connCtx, resolved, tunnelChannels)
-	clientChannel, cleanup, shellRequested, starts, err := acceptSessionChannel(sessionChannels)
+	clientChannel, cleanup, shellRequested, starts, left, err := acceptSessionChannel(sessionChannels)
 	if err != nil {
 		if !errors.Is(err, errClientClosedBeforeSession) {
 			log.Printf("ssh-proxy: %v", err)
@@ -163,6 +171,11 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 		return
 	}
 
+	var toClient io.Writer = clientChannel
+	if started.mode != sshcodec.ModeShell {
+		toClient = clientChannel.Stderr() // the standard output of a transfer carries its protocol (ADR-0246)
+	}
+
 	// A client that leaves does not leave a connection being opened behind it.
 	go func() {
 		_ = sshConn.Wait()
@@ -170,7 +183,7 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 	}()
 	targetConn, err := s.dialTarget(connCtx, resolved)
 	if err != nil {
-		tell(clientChannel, shellRequested, targetUnreachableMessage)
+		tell(toClient, shellRequested, unreachableMessage(err))
 		return
 	}
 	defer targetConn.Close()
@@ -184,7 +197,7 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 	admission, err := s.Listener.AdmitSession(ctx, resolved.SessionID, resolved.BreakGlass)
 	if err != nil {
 		log.Printf("ssh-proxy: session %s refused: %v", resolved.SessionID, err)
-		tell(clientChannel, shellRequested, recordingRefusedMessage)
+		tell(toClient, shellRequested, recordingRefusedMessage)
 		return
 	}
 	if admission.Waived() {
@@ -193,13 +206,14 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 	recordingTap, err := s.Listener.Recording.NewTapFor(admission)
 	if err != nil {
 		log.Printf("ssh-proxy: session %s refused: %v", resolved.SessionID, err)
-		tell(clientChannel, shellRequested, recordingRefusedMessage)
+		tell(toClient, shellRequested, recordingRefusedMessage)
 		return
 	}
 
 	meta := proxycore.SessionMetadata{
 		SessionID:  resolved.SessionID,
 		TargetHost: resolved.TargetHost,
+		Site:       resolved.Site,
 		ScopeToken: resolved.ScopeToken,
 		ExpiresAt:  resolved.ExpiresAt,
 		BreakGlass: resolved.BreakGlass,
@@ -228,6 +242,7 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 		SessionRateLimiter: sessionRateLimiter,
 		// The address the session names: it must be the Vault's for this secret (ADR-0039).
 		TargetHost: resolved.TargetHost,
+		Site:       resolved.Site,
 		// SFTP and SCP: each transfer recorded before it is relayed (ADR-0038).
 		Mode: started.mode,
 		SCP:  started.scp,
@@ -235,25 +250,37 @@ func (s *SSHServer) handleConnection(ctx context.Context, conn net.Conn) {
 		Rsync:  started.rsync,
 		Events: recordingTap,
 		// What the operator types, judged before it runs (ADR-0228).
-		Commands: s.commandPolicy(resolved),
+		Commands:     s.commandPolicy(resolved),
+		OperatorLeft: left,
+		Explain:      explain,
 	}
 
 	defer s.Listener.Live.Hold()() // until the operator is told why it ended
 	if err := s.Listener.Serve(ctx, meta, codec, clientChannel, targetConn); err != nil {
 		log.Printf("ssh-proxy: session %s: %v", meta.SessionID, err)
-		switch {
-		case errors.Is(err, proxycore.ErrRecordingUnavailable):
-			tell(clientChannel, shellRequested, recordingRefusedMessage)
-		case errors.Is(err, proxycore.ErrSessionExpired):
-			tell(clientChannel, shellRequested, sessionExpiredMessage)
-		case errors.Is(err, proxycore.ErrSessionRevoked):
-			tell(clientChannel, shellRequested, sessionRevokedMessage)
-		case errors.Is(err, proxycore.ErrProxyStopping):
-			tell(clientChannel, shellRequested, proxyStoppingMessage)
-		case errors.Is(err, proxycore.ErrHostKeyMismatch):
-			tell(clientChannel, shellRequested, hostKeyMismatchMessage)
+		if message := explain(err); message != "" {
+			tell(toClient, shellRequested, message)
 		}
 	}
+}
+
+// explain is what the person at the client reads of what ended the session; "" when there is nothing to say.
+func explain(err error) string {
+	for _, known := range []struct {
+		err     error
+		message string
+	}{
+		{proxycore.ErrRecordingUnavailable, recordingRefusedMessage},
+		{proxycore.ErrSessionExpired, sessionExpiredMessage},
+		{proxycore.ErrSessionRevoked, sessionRevokedMessage},
+		{proxycore.ErrProxyStopping, proxyStoppingMessage},
+		{proxycore.ErrHostKeyMismatch, hostKeyMismatchMessage},
+	} {
+		if errors.Is(err, known.err) {
+			return known.message
+		}
+	}
+	return ""
 }
 
 // commandPolicy is the command policy of a session, as its ticket froze it (ADR-0228).
@@ -267,7 +294,7 @@ func (s *SSHServer) commandPolicy(pending *infrastructure.PendingSession) cmdgua
 // is closed sees "connection closed" and never the reason. So wait (briefly:
 // a client that never asks for a shell is not owed the wait) for the shell
 // request, then write.
-func tell(ch ssh.Channel, shellRequested <-chan struct{}, msg string) {
+func tell(ch io.Writer, shellRequested <-chan struct{}, msg string) {
 	select {
 	case <-shellRequested:
 	case <-time.After(2 * time.Second):
@@ -322,12 +349,12 @@ func dispatchClientChannels(channels <-chan ssh.NewChannel) (<-chan ssh.NewChann
 // before ADR-0038.
 //
 // The returned start channel delivers what was asked, once; shellRequested is closed then too
-// (tell waits on it).
-func acceptSessionChannel(chans <-chan ssh.NewChannel) (ssh.Channel, func(), <-chan struct{}, <-chan sessionStart, error) {
+// (tell waits on it). The last channel is closed once the client's channel is.
+func acceptSessionChannel(chans <-chan ssh.NewChannel) (ssh.Channel, func(), <-chan struct{}, <-chan sessionStart, <-chan struct{}, error) {
 	for newCh := range chans {
 		ch, requests, err := newCh.Accept()
 		if err != nil {
-			return nil, nil, nil, nil, fmt.Errorf("accepting session channel: %w", err)
+			return nil, nil, nil, nil, nil, fmt.Errorf("accepting session channel: %w", err)
 		}
 		shellRequested := make(chan struct{})
 		start := make(chan sessionStart, 1)
@@ -340,7 +367,9 @@ func acceptSessionChannel(chans <-chan ssh.NewChannel) (ssh.Channel, func(), <-c
 			})
 			return started
 		}
+		closed := make(chan struct{})
 		go func() {
+			defer close(closed) // the requests of a channel end with it
 			for req := range requests {
 				ok := false
 				started := false
@@ -378,7 +407,7 @@ func acceptSessionChannel(chans <-chan ssh.NewChannel) (ssh.Channel, func(), <-c
 				}
 			}
 		}()
-		return ch, func() { _ = ch.Close() }, shellRequested, start, nil
+		return ch, func() { _ = ch.Close() }, shellRequested, start, closed, nil
 	}
-	return nil, nil, nil, nil, errClientClosedBeforeSession
+	return nil, nil, nil, nil, nil, errClientClosedBeforeSession
 }
