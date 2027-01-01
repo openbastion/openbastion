@@ -9192,3 +9192,9 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Installation du chart bloquée une fois en CI** : l'ordonnanceur de Kubernetes 1.34 oublie parfois un pod dont le volume vient d'être lié, et ne le reprend qu'après cinq minutes (4 fois sur 381 sur k3s). Le banc prend une classe `WaitForFirstConsumer` (0 sur 600), que la documentation recommande.
 - **Trouvé par l'essai réel en CI** : un échec SSH à cheval sur deux minutes compte dans chacune. C'est une limite connue, dite et testée : la lever empêcherait l'agent de reprendre le journal n'importe où. L'essai attend le début d'une minute.
 - **Reste** : signer les archives, ce qui demande des certificats payants au nom du propriétaire.
+
+## 1ᵉʳ janvier 2027 — Une alerte quand un fournisseur SCIM n'appelle plus : proposée (ADR-0252)
+
+- **Rédigé, pas codé** : trois causes, dont deux certaines (plus aucun secret en vigueur, un secret périmé encore utilisé) et un soupçon (aucune requête depuis 7 jours, réglable).
+- **Corrigé en passant** : le guide disait qu'un fournisseur appelle même sans rien à dire ; c'est faux pour Okta et non confirmé pour Entra ID. Il dit aussi qu'Okta n'annonce pas une personne suspendue.
+- **Trouvé, à corriger avec l'ADR** : l'écran affiche `REÇOIT` pour toujours dès qu'un fournisseur a appelé une fois.

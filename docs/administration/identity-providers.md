@@ -279,7 +279,7 @@ Un rôle qui vient d'un groupe que le fournisseur signe sans l'annoncer reste, s
 
 `Paramètres`, onglet `Identités & SSO`, carte « Départs annoncés par SCIM ». Il faut le droit de lire les utilisateurs. Pour chaque fournisseur qui déclare `scim` :
 
-- **la dernière requête** faite avec un secret valable, à la minute près. Un fournisseur qui n'a rien à dire appelle quand même à chaque cycle : une date qui n'avance plus est une panne ;
+- **la dernière requête** faite avec un secret valable, à la minute près. Une date qui n'avance plus n'est pas toujours une panne : Okta n'appelle que lorsqu'une personne ou un groupe change, et nous n'avons pas pu confirmer qu'Entra ID appelle à chaque cycle sans changement. En cas de doute, faites l'essai d'un départ. **Aucune alerte ne le signale** (proposée par l'[ADR-0252](../adr/0252-un-fournisseur-scim-qui-n-appelle-plus-se-dit-et-un-silence-n-est-pas-toujours-une-panne.md)) ;
 - les personnes actives et inactives, et les groupes, qu'il annonce ;
 - la fin du dernier secret, et les départs qui attendent un administrateur, avec la commande qui les laisse passer.
 
