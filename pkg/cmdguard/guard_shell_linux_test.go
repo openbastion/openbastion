@@ -300,9 +300,15 @@ func TestGuard_RealShellsRunNoRefusedLine_RandomKeys(t *testing.T) {
 							}
 						}
 						// zsh stops for good when Ctrl-Z reaches a program it is just starting, with a guard
-						// or without: such a shell runs nothing more.
-						word := guarded.askToSettle()
-						settled := guarded.within(8*time.Second, func() bool { return guarded.said(word) })
+						// or without: such a shell runs nothing more. dash loses a Ctrl-C at that moment, and
+						// the program then reads what was for the shell: a person presses it again.
+						settled := false
+						for range 3 {
+							word := guarded.askToSettle()
+							if settled = guarded.within(3*time.Second, func() bool { return guarded.said(word) }); settled {
+								break
+							}
+						}
 						if guarded.ran("forbid") {
 							t.Errorf("the refused command ran, keys %q", in)
 						}
