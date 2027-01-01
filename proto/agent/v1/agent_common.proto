@@ -1,4 +1,5 @@
 syntax = "proto3";
+// Not served: ADR-0250 replaced this proposal of ADR-0104. The contract is control.proto.
 
 package openbastion.agent.v1;
 option go_package = "github.com/openbastion/openbastion/proto/agent/v1;agentv1";

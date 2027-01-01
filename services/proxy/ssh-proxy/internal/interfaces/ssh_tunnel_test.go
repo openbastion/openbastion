@@ -85,6 +85,11 @@ func (d *tunnelTestDialer) snapshot() []string {
 
 func startSSHTunnelTest(t *testing.T, allowed bool, policy sshtunnel.Policy, answers []net.IPAddr, failAudit string) (*ssh.Client, *proxycore.Listener, *tunnelTestAudit, *tunnelTestDialer, string) {
 	t.Helper()
+	return startSSHTunnelTestOfSite(t, "", allowed, policy, answers, failAudit)
+}
+
+func startSSHTunnelTestOfSite(t *testing.T, site string, allowed bool, policy sshtunnel.Policy, answers []net.IPAddr, failAudit string) (*ssh.Client, *proxycore.Listener, *tunnelTestAudit, *tunnelTestDialer, string) {
+	t.Helper()
 	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -116,7 +121,7 @@ func startSSHTunnelTest(t *testing.T, allowed bool, policy sshtunnel.Policy, ans
 	ticket := pending.Register(&infrastructure.PendingSession{
 		SessionID: sessionID, ExpiresAt: time.Now().Add(time.Minute),
 		ActorID: "operator-17", AccountID: "prod-ssh-01", TunnelAllowed: allowed,
-		TunnelPolicy: policy,
+		TunnelPolicy: policy, Site: site,
 	})
 	listener := proxycore.NewListener(nil, nil)
 	audit := &tunnelTestAudit{failAction: failAudit}

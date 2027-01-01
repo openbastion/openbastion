@@ -18,6 +18,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/openbastion/openbastion/pkg/agentlink"
 	"github.com/openbastion/openbastion/pkg/buildinfo"
 	"github.com/openbastion/openbastion/pkg/cmdguard"
 	"github.com/openbastion/openbastion/pkg/command"
@@ -193,6 +194,15 @@ func runService() {
 		DialTimeout:                  10 * time.Second,
 		MaxBytesPerSecond:            maxBytesPerSecond,
 		SecretTyperReady:             secretInputs.Register,
+	}
+
+	// The agents of remote sites (ADR-0250): unset, no session on such a target is accepted here.
+	if address := os.Getenv("AGENT_CONTROL_URL"); address != "" {
+		if _, err := rt.Origin(mtls.Peer{URL: address, Service: mtls.AgentControl}); err != nil {
+			log.Fatalf("ssh-proxy: AGENT_CONTROL_URL: %v — refusing to start", err)
+		}
+		server.Sites = &agentlink.Dialer{Runtime: rt, Address: address}
+		log.Printf("ssh-proxy: the targets of remote sites are reached through agent-control at %s", address)
 	}
 
 	var asyncRecorder *infrastructure.AsyncRecorder

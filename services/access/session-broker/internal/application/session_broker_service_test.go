@@ -91,6 +91,7 @@ func (f *fakeAudit) EmitEventWithDetails(ctx context.Context, actorID, action, r
 type fakeAccountLookup struct {
 	targetHost string
 	targetUser string
+	site       string // ADR-0250
 	err        error
 	checkErr   error // what CheckAccount answers (ADR-0043); nil: the account exists, pinned
 
@@ -136,9 +137,9 @@ func (f *fakeAccountLookup) CheckAccount(context.Context, string) (bool, string,
 	return f.approvalRequired, protocol, f.checkErr
 }
 
-func (f *fakeAccountLookup) GetAccount(ctx context.Context, accountID string) (string, string, error) {
+func (f *fakeAccountLookup) GetAccount(ctx context.Context, accountID string) (string, string, string, error) {
 	if f.err != nil {
-		return "", "", f.err
+		return "", "", "", f.err
 	}
 	host, user := f.targetHost, f.targetUser
 	if host == "" {
@@ -147,7 +148,7 @@ func (f *fakeAccountLookup) GetAccount(ctx context.Context, accountID string) (s
 	if user == "" {
 		user = "root"
 	}
-	return host, user, nil
+	return host, user, f.site, nil
 }
 
 type fakeProxyClient struct {
@@ -163,6 +164,7 @@ type fakeProxyClient struct {
 	sshTunnelAllowed           bool
 	sshTunnelActorID           string
 	sshTunnelAccountID         string
+	site                       string
 	sshTunnelPolicySupported   *bool
 	commandPolicy              cmdpolicy.Policy
 	lastBreakGlass             bool
@@ -195,9 +197,10 @@ func (f *fakeProxyClient) SupportsSSHTunnelPolicy(string) bool {
 	return f.sshTunnelPolicySupported == nil || *f.sshTunnelPolicySupported
 }
 
-func (f *fakeProxyClient) EstablishSessionWithSSHTunnelPolicy(_ context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy, commands cmdpolicy.Policy) (string, string, error) {
+func (f *fakeProxyClient) EstablishSessionWithSSHTunnelPolicy(_ context.Context, sessionID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, breakGlass bool, clipboard domain.ClipboardRights, screen domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, actorID, accountID string, allowed bool, policy sshtunnel.Policy, commands cmdpolicy.Policy, site string) (string, string, error) {
 	f.sshTunnelPolicy = policy
 	f.commandPolicy = commands
+	f.site = site
 	f.sshTunnelAllowed = allowed
 	f.sshTunnelActorID = actorID
 	f.sshTunnelAccountID = accountID

@@ -103,18 +103,24 @@ func runService() {
 		log.Printf("api-gateway: DATABASE_URL not set; personal snippets are unavailable")
 	}
 
-	// One HTTP client for the five HTTP upstreams, each known by the identity it must
+	// One HTTP client for the HTTP upstreams, each known by the identity it must
 	// answer with: the Gateway forwards a user's request, and a user's identity
 	// header, only to the service it is meant for.
-	upstreams, err := rt.Client(
-		mtls.Peer{URL: authenticationURL, Service: mtls.Authentication},
-		mtls.Peer{URL: sessionBrokerURL, Service: mtls.SessionBroker},
-		mtls.Peer{URL: vaultURL, Service: mtls.PasswordVault},
-		mtls.Peer{URL: authorizationURL, Service: mtls.Authorization},
-		mtls.Peer{URL: workflowServiceURL, Service: mtls.WorkflowService},
-		mtls.Peer{URL: commandRecorderURL, Service: mtls.CommandRecorder},
-		mtls.Peer{URL: auditURL, Service: mtls.AuditService},
-	)
+	peers := []mtls.Peer{
+		{URL: authenticationURL, Service: mtls.Authentication},
+		{URL: sessionBrokerURL, Service: mtls.SessionBroker},
+		{URL: vaultURL, Service: mtls.PasswordVault},
+		{URL: authorizationURL, Service: mtls.Authorization},
+		{URL: workflowServiceURL, Service: mtls.WorkflowService},
+		{URL: commandRecorderURL, Service: mtls.CommandRecorder},
+		{URL: auditURL, Service: mtls.AuditService},
+	}
+	// Remote sites (ADR-0250): unset, this installation has none.
+	agentControlURL := os.Getenv("AGENT_CONTROL_URL")
+	if agentControlURL != "" {
+		peers = append(peers, mtls.Peer{URL: agentControlURL, Service: mtls.AgentControl})
+	}
+	upstreams, err := rt.Client(peers...)
 	if err != nil {
 		log.Fatalf("api-gateway: %v", err)
 	}
@@ -190,6 +196,10 @@ func runService() {
 		WithAuditServiceURL(origin(auditURL, mtls.AuditService)).
 		WithWorkflowServiceURL(origin(workflowServiceURL, mtls.WorkflowService)).
 		WithSnippetStore(snippetStore)
+	if agentControlURL != "" {
+		srv.WithAgentControlURL(origin(agentControlURL, mtls.AgentControl))
+		log.Printf("api-gateway: remote sites are administered through agent-control at %s", agentControlURL)
+	}
 
 	// The screens and the workbenches: in memory for one Gateway, in Redis for several (ADR-0241 §16).
 	// Redis chosen and not usable stops the start; there is no way back to memory.

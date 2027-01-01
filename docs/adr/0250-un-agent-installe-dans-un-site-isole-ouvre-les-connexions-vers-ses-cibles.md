@@ -1,6 +1,6 @@
 # ADR-0250 — Un agent installé dans un site isolé ouvre les connexions vers ses cibles, sans rien voir des secrets
 
-**Statut** `Accepté` · 31 décembre 2026 · accepté par le propriétaire du projet le même jour (« Accepter et commencer »), avec les trois choix recommandés en fin de document. Mise en œuvre : incrément (a) commencé.
+**Statut** `Accepté` · 31 décembre 2026 · accepté par le propriétaire du projet le même jour (« Accepter et commencer »), avec les trois choix recommandés en fin de document. Mise en œuvre : incrément (a) livré, voir l'additif.
 
 **Contexte** — Un proxy d'OpenBastion ne joint que les cibles que son réseau atteint. Pour un site derrière un NAT ou un pare-feu (agence, usine, réseau d'un client, second nuage), il faut aujourd'hui un VPN ou un port ouvert vers le site. L'analyse d'écarts en fait GAP-008.
 
@@ -122,3 +122,13 @@ Neuf ADR décrivent déjà des agents (ADR-0102 à ADR-0110, 14 novembre 2026), 
 1. **Un nouveau service, et un binaire à installer chez les clients ?** Oui : aucun service existant ne devrait recevoir des connexions de l'extérieur à côté de secrets.
 2. **Des clés enregistrées, ou une autorité avec des certificats de 24 h (ADR-0104) ?** Les clés. L'autorité limite à un jour l'usage d'une clé volée, mais la clé de cette autorité devient le secret le plus précieux du service, et un site coupé plus d'un jour doit être enrôlé de nouveau.
 3. **Sans capacité signée par tunnel (ADR-0105) ?** Oui, sans. Elle ne protégerait que si un autre service la signait ; elle ajoute des clés à distribuer aux sites et une horloge à tenir. La liste locale borne déjà un Agent Control compromis, et les secrets ne passent pas par lui.
+
+**Additif du 31 décembre 2026, incrément (a) livré** — *choix renversables et mesures*
+
+- **Le tunnel d'un proxy est une requête HTTP/1.1 qui devient la connexion** (`Upgrade: openbastion-tunnel`), sous le mTLS interne : pas de port de plus, et la règle par route s'applique.
+- **Les messages entre l'agent et Agent Control sont du JSON précédé de sa longueur**, 4 Kio au plus.
+- Le refus du proxy est un message de plus pour l'opérateur, `site_unreachable`, dit après 10 secondes sans agent.
+- **Le port public borne** les connexions pas encore reconnues : 256, dont 64 par adresse. L'ADR le demandait sans chiffre.
+- Après un remplacement par un autre processus de même clé, l'ancien attend 5 minutes avant de revenir.
+- **Mesuré** sur 14 processus réels, 4 cœurs, sans délai réseau : 200 tunnels demandés d'un coup, tous ouverts en 610 ms ; une session coupée 5 ms après la révocation ; sur quatre sessions réparties, les deux de l'instance restée debout ont survécu à la mort de l'autre.
+- **Toujours non mesuré** : un vrai lien avec des pertes, un vrai répartiteur. Renvoyé à (d).

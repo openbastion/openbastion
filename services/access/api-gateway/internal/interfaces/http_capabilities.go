@@ -45,6 +45,9 @@ var capabilityCatalogue = []struct {
 	{"accounts.databaseMode", []capabilityCheck{{"vault:account-admin:", "vault:account:database-mode", true}}},                  // ADR-0237
 	{"accounts.databaseIdentity", []capabilityCheck{{"vault:account-admin:", "vault:account:database-identity", true}}},          // ADR-0240
 	{"accounts.kubernetesNodeAccess", []capabilityCheck{{"vault:account-admin:", "vault:account:kubernetes-node-access", true}}}, // ADR-0238
+	// Agent Control (ADR-0250): the list asks the literal "*" resource.
+	{"sites.read", []capabilityCheck{{"agent-site:*", "agent:site:read", false}}},
+	{"sites.manage", []capabilityCheck{{"agent-site:", "agent:site:manage", true}}},
 	// Authorization (requirePolicyAdmin).
 	{"policies.create", []capabilityCheck{{"authz:policy-admin", "authz:policy:create", false}}},
 	{"policies.read", []capabilityCheck{{"authz:policy-admin", "authz:policy:read", false}}},                                                               // ADR-0225

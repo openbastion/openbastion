@@ -15,15 +15,10 @@ Le monorepo est organisé en **modules Go indépendants** (`go.work`), pas en un
 
 ```
 openbastion/
-├── agents/                       # binaires distribués proposés en v0.0.3
-│   ├── network-agent/             # passerelle TCP sortante, sans privilège root permanent
-│   └── security-agent/            # collecte hôte en lecture seule, identité séparée
+├── agent/
+│   └── openbastion-agent/         # agent des sites isolés (ADR-0250), un binaire sans port ni commande
 │
 ├── services/                     # microservices backend, un dossier par domaine (§4 docs/architecture/system-overview.md)
-│   ├── agents/                    # services centraux du framework d'agents (v0.0.3)
-│   │   ├── agent-registry/        # enrôlement, identité, certificats et révocation
-│   │   ├── agent-control/         # présence, capacités et multiplexage des tunnels
-│   │   └── agent-telemetry/       # ingestion, validation et acquittement de télémétrie
 │   ├── access/
 │   │   ├── api-gateway/
 │   │   ├── authentication/
@@ -43,6 +38,7 @@ openbastion/
 │   │   ├── winrm-proxy/
 │   │   ├── database-proxy/
 │   │   ├── kubernetes-proxy/
+│   │   ├── agent-control/         # sites, agents et leurs tunnels (ADR-0250)
 │   │   ├── docker-proxy/
 │   │   ├── hypervisor-console-proxy/
 │   │   └── http-web-proxy/
@@ -68,7 +64,7 @@ openbastion/
 │       └── scheduler/
 │
 ├── proto/                        # contrats Protobuf (source de vérité des messages)
-│   ├── agent/v1/                  # contrats agent (gRPC streaming, ADR-0103)
+│   ├── agent/v1/                  # sites isolés (ADR-0250) ; aucun gRPC
 │   ├── access/v1/
 │   ├── proxy/v1/
 │   ├── vault/v1/
@@ -305,23 +301,11 @@ Une page n'existe que si son contenu décrit ce que fait le code ; ce qui est pr
 - `pkg/tlspin` : épinglage TLS des cibles, avec validation PKI conservée en production et chemin pin-only compilé uniquement avec `-tags development`.
 
 
-## 10. Agents distribués — structure cible v0.0.3
+- `pkg/agentlink` : messages, identités et relais entre un agent et Agent Control, et le client dont un proxy se sert pour atteindre un site (ADR-0250) ; stdlib et `pkg/mtls`.
 
-L'organisation suivante est **proposée** par ADR-0102 à ADR-0110 ; elle ne décrit pas des binaires ou services déjà présents.
+## 10. Agents des sites isolés (ADR-0250)
 
-```text
-agents/
-├── network-agent/
-│   ├── cmd/openbastion-network-agent/
-│   └── internal/{identity,enrollment,control,tunnel,policy,telemetry}
-└── security-agent/
-    ├── cmd/openbastion-security-agent/
-    └── internal/{collectors/linux,collectors/windows,queue,telemetry,health}
+- `agent/openbastion-agent/` : le binaire installé dans un site. Il n'importe rien des services.
+- `services/proxy/agent-control/` : le service central, dans les couches habituelles.
 
-services/agents/
-├── agent-registry/       # enrôlement PKI, inventaire, révocation
-├── agent-control/        # flux gRPC, capacités, tunnels, présence
-└── agent-telemetry/      # validation, acquittement et provenance
-```
-
-Les agents ne partagent pas de processus, de compte système, de clé privée ni de socket IPC privilégié. Les packages communs éventuels doivent rester sans état et ne pas introduire de privilèges partagés. Les contrats de référence sont sous `proto/agent/v1/`; l'architecture est décrite dans `docs/architecture/agent-framework.md`.
+Le Security Agent d'ADR-0106 et ADR-0107 reste une proposition, sans dossier. L'architecture est dans `docs/architecture/agent-framework.md`.

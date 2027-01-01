@@ -51,6 +51,7 @@ message AuthorizeScopeRequest {
   // Exigés pour un compte qui en crée un par session (ADR-0240) ; ignorés pour tout autre.
   string operator_id = 6;          // à qui est la session
   google.protobuf.Timestamp session_ends_at = 7; // quand elle finit : le compte créé ne lui survit pas
+  string site = 8;                 // le site par lequel la session passera ; autre que celui du compte : refusé (ADR-0250)
 }
 
 message AuthorizeScopeResponse {
@@ -83,6 +84,7 @@ message FetchCredentialResponse {
   string database_name = 12;       // la base qu'un compte postgresql, mysql, redis, mongodb ou sqlserver ouvre (ADR-0237) ; vide pour tout autre
   string database_mode = 13;       // "read_only" ou "read_write" : ce que la session peut y faire
   KubernetesTarget kubernetes = 14; // compte "kubernetes" seulement (ADR-0238)
+  string site = 16;                // le site de target_host (ADR-0250) ; vide : le proxy l'atteint lui-même ; il refuse une session qui en nomme un autre
   string client_user = 15;         // le nom qu'un client natif donne quand target_user a été créé pour sa session (ADR-0240) : le profil ; vide : target_user
 }
 
@@ -113,6 +115,7 @@ message OnboardAccountRequest {
   string database_name = 13;       // obligatoire pour "postgresql", "mysql", "redis", "mongodb" et "sqlserver", refusé pour les autres (ADR-0237)
   KubernetesTarget kubernetes = 14; // obligatoire pour "kubernetes", refusé pour les autres (ADR-0238)
   string owner = 15;               // qui répond du compte ; affiché seulement, 128 caractères au plus (ADR-0127)
+  string site = 16;                // site dont les agents atteignent target_host (ADR-0250) ; SSH et "manual" seulement ; ne change plus
 }
 
 message GetAccountRequest {

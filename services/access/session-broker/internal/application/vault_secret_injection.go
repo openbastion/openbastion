@@ -54,7 +54,11 @@ func (s *SessionBrokerService) InjectVaultSecretWithStepUp(ctx context.Context, 
 	if err != nil {
 		return err
 	}
-	scopeToken, _, err := s.vault.AuthorizeScope(ctx, ScopeRequest{SessionID: binding.SessionID, AccountID: binding.AccountID, ProxyServiceID: proxyServiceID, TTL: SecretInjectionScopeTTL})
+	_, _, site, err := s.accounts.GetAccount(ctx, binding.AccountID)
+	if err != nil {
+		return fmt.Errorf("%w: resolving account: %v", domain.ErrUnavailable, err)
+	}
+	scopeToken, _, err := s.vault.AuthorizeScope(ctx, ScopeRequest{SessionID: binding.SessionID, AccountID: binding.AccountID, ProxyServiceID: proxyServiceID, TTL: SecretInjectionScopeTTL, Site: site})
 	if err != nil {
 		return fmt.Errorf("%w: authorizing one-use injection scope: %v", domain.ErrUnavailable, err)
 	}

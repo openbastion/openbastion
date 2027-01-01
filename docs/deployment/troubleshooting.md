@@ -221,6 +221,21 @@
 | Le terminal sonne ; Tab, les flèches ou les lettres accentuées ne font rien | Le compte a une politique qui refuse : ces touches ne partent pas vers la cible | Attendu. Taper la ligne en entier, sans lettre hors ASCII, ou n'employer que `alert` sur ce compte |
 | « the command must be signalled, and the audit does not answer » | L'Audit Service ne répond pas : une commande en `alert` ne part pas sans sa trace | Rétablir l'Audit Service, puis retaper la ligne |
 
+### Sites isolés et agents (ADR-0250)
+
+Le journal de l'agent et `GET /sites` répondent à la plupart des questions.
+
+| Symptôme | Cause probable | Action |
+|---|---|---|
+| L'opérateur attend 10 secondes, puis lit `site_unreachable` | Aucun agent du site n'est connecté, ou tous ont 256 tunnels | `GET /sites`, puis le journal de l'agent |
+| L'opérateur lit `target_unreachable`, et l'audit porte `agent.tunnel_failed` | `category` dit pourquoi : `not_allowed_by_site`, la liste locale ne permet pas cette adresse et ce port ; une autre valeur, la garde d'adresse ; sans `category`, la cible ne répond pas | Corriger `allowed-targets`, prise en compte à la connexion suivante, ou la cible |
+| L'agent écrit « the link is refused: this agent is revoked, or was enrolled a few seconds ago » | Révoqué, ou l'instance n'a pas encore relu son registre | Attendre 5 secondes ; sinon, déclarer un nouvel agent |
+| `enroll` refuse le jeton | Déjà utilisé, ou plus de 10 minutes | `POST /sites/{site}/agents/{agent}/enrollment` en donne un autre |
+| L'agent écrit une erreur de certificat | Un équipement ou un répartiteur termine le TLS, ou l'autorité de l'installation a changé | Laisser passer le TCP tel quel ; ou lui donner la nouvelle autorité |
+| L'agent écrit « another process has the key of this agent » | Son dossier a été copié | Révoquer, déclarer un agent par hôte |
+| L'agent n'est connecté qu'à une instance sur deux | Le répartiteur garde un même client sur la même instance | Désactiver l'affinité par adresse |
+| `POST /vault/accounts` répond `501` ou « no such site » | `AGENT_CONTROL_URL` manque à la Gateway, ou le site n'est pas déclaré | L'ajouter, ou déclarer le site |
+
 ### Registre des rattachements SSH Web (ADR-0215)
 
 | Symptôme | Cause probable | Action |

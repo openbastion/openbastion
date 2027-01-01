@@ -170,7 +170,8 @@ CREATE TABLE privileged_accounts (
     created_by       UUID REFERENCES users(id),
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
     disabled_at      TIMESTAMPTZ,
-    UNIQUE (target_host, name),
+    site             TEXT NOT NULL DEFAULT '',                     -- ADR-0250 : site dont les agents atteignent target_host ; vide : connexion directe ; ne change plus
+    UNIQUE (site, target_host, name),
     CHECK ((tls_certificate_sha256 = '' AND target_domain = '') OR
            (tls_certificate_sha256 <> '' AND target_domain <> ''))
 );
@@ -705,6 +706,19 @@ Aucun mot de passe n'y entre. La même migration ajoute à `vault_scope_grants` 
 `vault_target_namespaces` garde, par espace, sa dernière lecture complète (`read_at`) et ce qui l'empêche depuis (`problem`). L'état affiché (proposée, écartée, adoptée, refusée, sans déclaration) se déduit de ces colonnes ; aucune ne le contient. L'adoption verrouille la ligne et écrit le compte dans la même transaction.
 
 Le Command Recorder n'a **pas de nouvelle table** : une requête et son issue sont deux entrées de `session_command_entries`, scellées et chaînées comme les autres. Leur type (`statement` ou `outcome`) est dans le contenu chiffré, donc couvert par la chaîne d'intégrité.
+
+### Sites et agents (ADR-0250)
+
+`services/proxy/agent-control/migrations/001_*.sql`, dans la base d'Agent Control. **Ni secret, ni compte, ni clé privée.**
+
+| Table | Contenu |
+|---|---|
+| `agent_sites` | Nom (clé primaire), description, qui l'a déclaré et quand |
+| `agents` | Site, nom, `key_sha256` (empreinte de la clé publique, vide avant l'enrôlement), `token_sha256` et son échéance (vide une fois servi), enrôlement, révocation. Un nom est unique parmi les agents non révoqués d'un site ; une empreinte l'est pour toujours. |
+| `agent_control_instances` | Les instances en marche et leur dernier signe |
+| `agent_presence` | Par instance et par agent : liaisons en attente, tunnels, version, architecture |
+
+Les deux dernières se réécrivent toutes les 5 secondes : elles disent l'état, pas l'histoire, qui est dans l'audit. Côté Vault, la migration 028 ajoute `privileged_accounts.site` et remplace l'unicité `(target_host, name)` par `(site, target_host, name)`.
 
 ### Politique de commande (ADR-0228)
 

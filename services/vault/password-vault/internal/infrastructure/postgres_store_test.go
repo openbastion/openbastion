@@ -496,6 +496,41 @@ func TestPostgresStore_Create_ADuplicateIsErrAlreadyExists(t *testing.T) {
 	}
 }
 
+// ADR-0250 on a real database: an account keeps its site, and one address in two sites is two targets.
+func TestPostgresStore_Site(t *testing.T) {
+	store := infrastructure.NewPostgresStore(testDB(t))
+	ctx, name := context.Background(), uniqueID("site")
+	create := func(site string) (string, error) {
+		id := uniqueID("site")
+		return id, store.Create(ctx, &domain.PrivilegedAccount{ID: id, Name: name, Username: "u", TargetHost: "10.0.0.1:22", Site: site, Protocol: "ssh", RotationPolicy: domain.RotationManual})
+	}
+	for _, site := range []string{"", "paris", "rome"} {
+		id, err := create(site)
+		if err != nil {
+			t.Fatalf("site %q: %v", site, err)
+		}
+		if got, err := store.Get(ctx, id); err != nil || got.Site != site {
+			t.Fatalf("site %q, read back as %q: %v", site, got.Site, err)
+		}
+		if _, err := create(site); !errors.Is(err, domain.ErrAlreadyExists) {
+			t.Fatalf("the same name on the same target of site %q: %v", site, err)
+		}
+	}
+	accounts, _, err := store.List(ctx, 1, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sites := map[string]bool{}
+	for _, a := range accounts {
+		if a.Name == name {
+			sites[a.Site] = true
+		}
+	}
+	if len(sites) != 3 {
+		t.Fatalf("the list says the sites %v", sites)
+	}
+}
+
 // ADR-0044 on a real database: a debt keeps its earliest date, a new one lifts the delay after
 // an attempt, a debt is due whatever the schedule (and alone when scheduled is false), and a
 // rotation clears it.

@@ -77,8 +77,8 @@ func (browserSFTPAccount) GetCommandPolicy(context.Context, string) (cmdpolicy.P
 func (browserSFTPAccount) GetSSHTunnelPolicy(context.Context, string) (sshtunnel.Policy, error) {
 	return sshtunnel.Policy{}, nil
 }
-func (browserSFTPAccount) GetAccount(context.Context, string) (string, string, error) {
-	return "10.0.0.5:22", "root", nil
+func (browserSFTPAccount) GetAccount(context.Context, string) (string, string, string, error) {
+	return "10.0.0.5:22", "root", "", nil
 }
 
 type browserSFTPProxy struct{ policy domain.BrowserSFTPPolicy }
@@ -94,7 +94,7 @@ func (p *browserSFTPProxy) EstablishSessionWithBrowserSFTPPolicy(_ context.Conte
 	return "ssh-proxy:2222", "opaque-ticket", nil
 }
 func (p *browserSFTPProxy) SupportsSSHTunnelPolicy(string) bool { return true }
-func (p *browserSFTPProxy) EstablishSessionWithSSHTunnelPolicy(_ context.Context, _, _, _, _, _ string, _ time.Duration, _ bool, _ domain.ClipboardRights, _ domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, _, _ string, _ bool, _ sshtunnel.Policy, _ cmdpolicy.Policy) (string, string, error) {
+func (p *browserSFTPProxy) EstablishSessionWithSSHTunnelPolicy(_ context.Context, _, _, _, _, _ string, _ time.Duration, _ bool, _ domain.ClipboardRights, _ domain.ScreenChoice, browserSFTP domain.BrowserSFTPPolicy, _, _ string, _ bool, _ sshtunnel.Policy, _ cmdpolicy.Policy, _ string) (string, string, error) {
 	p.policy = browserSFTP
 	return "ssh-proxy:2222", "opaque-ticket", nil
 }
@@ -124,8 +124,8 @@ func (oneAccount) GetSSHTunnelPolicy(context.Context, string) (sshtunnel.Policy,
 	return sshtunnel.Policy{}, nil
 }
 
-func (oneAccount) GetAccount(context.Context, string) (string, string, error) {
-	return "10.0.0.5:22", "root", nil
+func (oneAccount) GetAccount(context.Context, string) (string, string, string, error) {
+	return "10.0.0.5:22", "root", "", nil
 }
 
 type failingProxy struct{ err error }
@@ -138,7 +138,7 @@ func (p failingProxy) EstablishSession(context.Context, string, string, string, 
 	return "", "", p.err
 }
 func (p failingProxy) SupportsSSHTunnelPolicy(string) bool { return true }
-func (p failingProxy) EstablishSessionWithSSHTunnelPolicy(context.Context, string, string, string, string, string, time.Duration, bool, domain.ClipboardRights, domain.ScreenChoice, domain.BrowserSFTPPolicy, string, string, bool, sshtunnel.Policy, cmdpolicy.Policy) (string, string, error) {
+func (p failingProxy) EstablishSessionWithSSHTunnelPolicy(context.Context, string, string, string, string, string, time.Duration, bool, domain.ClipboardRights, domain.ScreenChoice, domain.BrowserSFTPPolicy, string, string, bool, sshtunnel.Policy, cmdpolicy.Policy, string) (string, string, error) {
 	return "", "", p.err
 }
 
@@ -432,8 +432,8 @@ func (vncAccount) CheckAccount(context.Context, string) (bool, string, error) {
 	return false, "vnc", nil
 }
 
-func (vncAccount) GetAccount(context.Context, string) (string, string, error) {
-	return "10.0.0.6:5900", "operator", nil
+func (vncAccount) GetAccount(context.Context, string) (string, string, string, error) {
+	return "10.0.0.6:5900", "operator", "", nil
 }
 
 // A break-glass request on a screen is a 409 that says why (ADR-0071 §8): its recording cannot be

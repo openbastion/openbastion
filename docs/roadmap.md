@@ -101,6 +101,8 @@ Suivre [ADR-0071](adr/0071-le-proxy-rdp-vnc-termine-la-cible-en-go-pur-et-sert-u
 
 ## 5. v0.0.3 — Fondations du framework d'agents distribués
 
+> **31 décembre 2026** : la partie réseau a été reprise et simplifiée par ADR-0250, dont l'incrément (a) est livré. Le tableau garde le plan d'origine ; là où il diffère, l'ADR fait foi.
+
 **Objectif** : concevoir et valider les contrats et les garanties de sécurité des agents avant toute implémentation connectée à un réseau réel. La v0.0.3 est un jalon d'architecture et de sécurité ; elle ne prétend pas livrer des agents de production.
 
 | Domaine | Livrables v0.0.3 |
@@ -225,8 +227,8 @@ Ces écrans n'ont pas encore de maquette : elle est à produire dans le fichier 
 
 | Élément | Statut documentaire | Porte de sécurité |
 |---|---|---|
-| ADR-0102 à ADR-0110 | Proposés dans cette branche | Acceptation propriétaire |
-| Contrats Protobuf agent | Définis dans proto/agent/v1 | Buf lint, breaking et génération |
-| STRIDE/DREAD | Analyse initiale publiée dans docs/security/threat-model-agents.md | Revue des menaces P0 et validation des contrôles |
-| Implémentation Network Agent | ADR-0250 accepté le 31 décembre 2026 | Incrément (a), puis (b) à (d) ; revue STRIDE avec (a) |
+| ADR-0102 à ADR-0110 | La partie réseau est reprise par ADR-0250 ; le Security Agent reste proposé | Acceptation propriétaire |
+| Contrats Protobuf agent | `control.proto` livré avec ADR-0250 ; `telemetry.proto` proposé | Buf lint et génération |
+| STRIDE | Revu sur le code de (a), docs/security/threat-model-agents.md | À reprendre avec (b) et avant tout Security Agent |
+| Implémentation de l'agent réseau | ADR-0250, incrément (a) livré le 31 décembre 2026 : SSH, par l'API | (b) autres protocoles, (c) écrans, (d) chart, compose et paquet |
 | Implémentation Security Agent | Non commencée | Après ADR-0106 à ADR-0110 et revue STRIDE |

@@ -294,3 +294,54 @@ func TestDialer_AFailureThatIsNotARefusalIsNotOne_AndTheTimeoutHolds(t *testing.
 		t.Fatalf("waited %s", waited)
 	}
 }
+
+// Permits only refuses more (ADR-0250): what the policy refuses stays refused, whatever it says, and no
+// packet leaves for what it refuses.
+func TestDialer_PermitsRefusesMoreAndNeverLess(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	reached := make(chan struct{}, 8)
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			reached <- struct{}{}
+			_ = c.Close()
+		}
+	}()
+	open, err := ParsePolicy("127.0.0.0/8", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	refusal := &RefusedError{Category: "not_allowed_by_site"}
+	for name, tc := range map[string]struct {
+		policy  Policy
+		permits error
+		want    string
+	}{"both": {open, nil, ""}, "the list alone refuses": {open, refusal, "not_allowed_by_site"}, "the policy alone refuses": {Policy{}, nil, "loopback"}} {
+		var asked []string
+		d := &Dialer{Policy: tc.policy, Permits: func(a netip.AddrPort) error { asked = append(asked, a.String()); return tc.permits }}
+		conn, err := d.DialContext(context.Background(), "tcp", ln.Addr().String())
+		if err == nil {
+			_ = conn.Close()
+			<-reached
+		}
+		var refused *RefusedError
+		if errors.As(err, &refused); (tc.want == "") != (err == nil) || refused != nil && refused.Category != tc.want {
+			t.Errorf("%s: %v", name, err)
+		}
+		if tc.want != "loopback" && (len(asked) != 1 || asked[0] != ln.Addr().String()) {
+			t.Errorf("%s: asked of %v", name, asked)
+		}
+	}
+	select {
+	case <-reached:
+		t.Error("a refused address was connected to")
+	case <-time.After(50 * time.Millisecond):
+	}
+}

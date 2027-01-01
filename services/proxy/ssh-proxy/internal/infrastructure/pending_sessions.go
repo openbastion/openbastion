@@ -20,6 +20,8 @@ import (
 type PendingSession struct {
 	SessionID  string
 	TargetHost string
+	// Site whose agents reach TargetHost (ADR-0250); empty: this proxy reaches it itself.
+	Site       string
 	TargetUser string
 	ScopeToken string
 	ExpiresAt  time.Time

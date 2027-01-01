@@ -244,6 +244,38 @@ Il ouvre un shell enregistré dans un pod, depuis le terminal web des deux conso
 
 L'autorité du cluster n'est pas ici : elle est dans chaque compte.
 
+## Agent Control et l'agent (ADR-0250)
+
+Pour joindre des cibles SSH dans des sites isolés. **Éteint par défaut** : sans `AGENT_CONTROL_URL`, la Gateway répond `501` sur `/sites`, et aucun compte ne peut nommer de site. Ni Docker Compose ni le chart ne le lancent encore.
+
+1. Émettez le certificat `agent-control` : `openbastion-pki all` le fait avec les autres.
+2. Donnez au service sa base PostgreSQL, et lancez-le.
+3. Donnez son adresse interne à la Gateway et au SSH Proxy.
+4. Publiez **seulement** `AGENT_LISTEN`, en TCP : un répartiteur ne doit pas terminer le TLS, ni envoyer toujours un même agent à la même instance.
+
+| Variable d'Agent Control | Défaut | Rôle |
+|---|---|---|
+| `AGENT_PUBLIC_ENDPOINT` | **obligatoire** | `hôte:port` que les agents appellent. Donné à chaque enrôlement. |
+| `AGENT_LISTEN` | `:8443` | Où il attend les agents. |
+| `DATABASE_URL` | mémoire | Sa base. Sans elle, tout est perdu à l'arrêt : développement seulement. |
+| `AGENT_CONTROL_INSTANCE` | nom de l'hôte | Nom de cette instance. Deux instances ont deux noms. |
+| `AUTHORIZATION_URL`, `AUDIT_URL` | leurs sockets | Services appelés. Sans l'Audit Service, aucun tunnel ne s'ouvre. |
+| `PORT` | aucun | Port interne, 8094 d'habitude, à ne jamais publier. |
+
+`INTERNAL_TLS=disabled` l'empêche de démarrer : les agents le reconnaissent à son certificat.
+
+| Variable de la Gateway et du SSH Proxy | Rôle |
+|---|---|
+| `AGENT_CONTROL_URL` | Adresse interne d'Agent Control. Donnez-la aux deux. |
+
+Les agents gardent une copie de l'autorité de l'installation. **Si vous la remplacez, donnez la nouvelle à chaque agent avant de retirer l'ancienne**, dans `authority` de son `agent.json`, puis redémarrez-le.
+
+| Variable de l'agent | Rôle |
+|---|---|
+| `TARGET_ALLOWED_CIDRS`, `TARGET_DENIED_CIDRS` | Voir plus haut. Jugées en plus de sa liste `allowed-targets`, qui ne peut que restreindre. |
+
+La garde d'adresse des proxies ne juge pas l'adresse d'une cible de site : c'est l'agent qui le fait.
+
 ## Cibles déclarées dans Kubernetes (ADR-0242)
 
 Éteint par défaut, et pour une installation sur Kubernetes seulement. Le chart pose toutes ces variables à partir de `targetDiscovery` : partez du [guide](kubernetes.md#9-déclarer-les-cibles-depuis-kubernetes).

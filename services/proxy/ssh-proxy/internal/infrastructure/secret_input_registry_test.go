@@ -83,7 +83,7 @@ func TestSecretInputRegistry_FetchesFromVaultAndTypesOnlyIntoLiveTarget(t *testi
 	registry := infrastructure.NewSecretInputRegistry()
 	typer := &secretTyper{}
 	recorder := &secretRecorder{}
-	cleanup := registry.Register(context.Background(), "session-1", "ssh", "10.0.0.5:22", "root", typer, recorder)
+	cleanup := registry.Register(context.Background(), "session-1", "ssh", "10.0.0.5:22", "root", "", typer, recorder)
 	defer cleanup()
 	auditor := &secretAuditor{}
 
@@ -122,7 +122,7 @@ func TestSecretInputRegistry_RejectsCredentialForDifferentTargetAndPurges(t *tes
 	material := []byte("wrong-target-secret")
 	vault := &secretVault{fetched: proxycore.Fetched{Type: "password", Material: material, TargetHost: "other:22", TargetUser: "root"}}
 	registry := infrastructure.NewSecretInputRegistry()
-	cleanup := registry.Register(context.Background(), "session-1", "ssh", "10.0.0.5:22", "root", &secretTyper{}, &secretRecorder{})
+	cleanup := registry.Register(context.Background(), "session-1", "ssh", "10.0.0.5:22", "root", "", &secretTyper{}, &secretRecorder{})
 	defer cleanup()
 	err := registry.InjectVaultScope(context.Background(), "session-1", "account", "scope", proxycore.NewCredentialFetcher(vault, "ssh-proxy"), &secretAuditor{})
 	if !errors.Is(err, proxycore.ErrSecretInjectionInvalid) {
@@ -139,9 +139,9 @@ func TestSecretInputRegistry_RefusesAmbiguousSessionWithMultipleShells(t *testin
 	vault := &secretVault{fetched: proxycore.Fetched{Type: "password", Material: []byte("secret"), TargetHost: "host:22", TargetUser: "root"}}
 	registry := infrastructure.NewSecretInputRegistry()
 	ctx := context.Background()
-	firstCleanup := registry.Register(ctx, "session-1", "ssh", "host:22", "root", &secretTyper{}, &secretRecorder{})
+	firstCleanup := registry.Register(ctx, "session-1", "ssh", "host:22", "root", "", &secretTyper{}, &secretRecorder{})
 	secondTyper := &secretTyper{}
-	secondCleanup := registry.Register(ctx, "session-1", "ssh", "host:22", "root", secondTyper, &secretRecorder{})
+	secondCleanup := registry.Register(ctx, "session-1", "ssh", "host:22", "root", "", secondTyper, &secretRecorder{})
 	defer secondCleanup()
 	err := registry.InjectVaultScope(ctx, "session-1", "account", "scope", proxycore.NewCredentialFetcher(vault, "ssh-proxy"), &secretAuditor{})
 	if !errors.Is(err, infrastructure.ErrSecretSessionAmbiguous) {
@@ -188,7 +188,7 @@ func TestSecretInputRegistry_CancelsInFlightInjectionWhenSessionIsRevoked(t *tes
 		t.Fatal(err)
 	}
 	typer := &revocationBlockingTyper{started: make(chan struct{})}
-	registry.Register(sessionCtx, "session-1", "ssh", "host:22", "root", typer, &secretRecorder{})
+	registry.Register(sessionCtx, "session-1", "ssh", "host:22", "root", "", typer, &secretRecorder{})
 	result := make(chan error, 1)
 	go func() {
 		result <- registry.InjectVaultScope(context.Background(), "session-1", "account", "scope",
@@ -226,7 +226,7 @@ func TestSecretInputRegistry_DoesNotFetchAfterSessionContextIsCanceled(t *testin
 	vault := &secretVault{fetched: proxycore.Fetched{Type: "password", Material: []byte("secret"), TargetHost: "host:22", TargetUser: "root"}}
 	registry := infrastructure.NewSecretInputRegistry()
 	sessionCtx, cancel := context.WithCancel(context.Background())
-	registry.Register(sessionCtx, "session-1", "ssh", "host:22", "root", &secretTyper{}, &secretRecorder{})
+	registry.Register(sessionCtx, "session-1", "ssh", "host:22", "root", "", &secretTyper{}, &secretRecorder{})
 	cancel()
 	err := registry.InjectVaultScope(context.Background(), "session-1", "account", "scope", proxycore.NewCredentialFetcher(vault, "ssh-proxy"), &secretAuditor{})
 	if !errors.Is(err, infrastructure.ErrSecretSessionInactive) {
@@ -234,5 +234,17 @@ func TestSecretInputRegistry_DoesNotFetchAfterSessionContextIsCanceled(t *testin
 	}
 	if vault.calls != 0 {
 		t.Fatalf("Vault called after session cancellation: %d", vault.calls)
+	}
+}
+
+// ADR-0250: the same address in another site is another target.
+func TestSecretInputRegistry_RejectsTheSecretOfAnotherSite(t *testing.T) {
+	for _, site := range []string{"", "rome"} {
+		vault := &secretVault{fetched: proxycore.Fetched{Type: "password", Material: []byte("secret"), TargetHost: "host:22", Site: site, TargetUser: "root"}}
+		registry, typer := infrastructure.NewSecretInputRegistry(), &secretTyper{}
+		defer registry.Register(context.Background(), "s", "ssh", "host:22", "root", "paris", typer, &secretRecorder{})()
+		if err := registry.InjectVaultScope(context.Background(), "s", "a", "scope", proxycore.NewCredentialFetcher(vault, "ssh-proxy"), &secretAuditor{}); err == nil || typer.input != nil {
+			t.Errorf("the secret of site %q was typed in site paris: %v", site, err)
+		}
 	}
 }

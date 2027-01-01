@@ -93,7 +93,7 @@ func (s *InMemoryStore) Create(ctx context.Context, a *domain.PrivilegedAccount)
 func (s *InMemoryStore) create(a *domain.PrivilegedAccount) error {
 	// The same uniqueness as the database (ADR-0043): this store used to overwrite.
 	for _, other := range s.accounts {
-		if other.ID == a.ID || (other.TargetHost == a.TargetHost && other.Name == a.Name) {
+		if other.ID == a.ID || (other.Site == a.Site && other.TargetHost == a.TargetHost && other.Name == a.Name) {
 			return domain.ErrAlreadyExists
 		}
 	}
@@ -257,7 +257,7 @@ func (s *InMemoryStore) IsDatabaseCreator(ctx context.Context, a *domain.Privile
 	defer s.mu.Unlock()
 	for _, other := range s.accounts {
 		if other.DatabaseIdentity == domain.DatabasePerSession && other.Username == a.Username &&
-			(strings.EqualFold(other.TargetHost, a.TargetHost) || (a.TLSCertificateSHA256 != "" && other.TLSCertificateSHA256 == a.TLSCertificateSHA256)) {
+			((other.Site == a.Site && strings.EqualFold(other.TargetHost, a.TargetHost)) || (a.TLSCertificateSHA256 != "" && other.TLSCertificateSHA256 == a.TLSCertificateSHA256)) {
 			return true, nil
 		}
 	}

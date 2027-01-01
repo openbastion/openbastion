@@ -183,7 +183,7 @@ func TestProxyClient_SendsSSHTunnelCapabilityAndExactAccountPolicy(t *testing.T)
 	}))
 	defer srv.Close()
 	policy := sshtunnel.Policy{Destinations: []sshtunnel.Destination{{Host: "DB.INTERNAL.", Port: 5432}}}
-	endpoint, ticket, err := (&infrastructure.ProxyClientHTTPClient{BaseURL: srv.URL}).EstablishSessionWithSSHTunnelPolicy(context.Background(), "session-1", "ssh", "target:22", "root", "opaque-scope", time.Minute, false, domain.ClipboardRights{}, domain.ScreenChoice{}, domain.BrowserSFTPPolicy{UploadEnabled: true}, "operator-1", "account-1", true, policy, cmdpolicy.Policy{})
+	endpoint, ticket, err := (&infrastructure.ProxyClientHTTPClient{BaseURL: srv.URL}).EstablishSessionWithSSHTunnelPolicy(context.Background(), "session-1", "ssh", "target:22", "root", "opaque-scope", time.Minute, false, domain.ClipboardRights{}, domain.ScreenChoice{}, domain.BrowserSFTPPolicy{UploadEnabled: true}, "operator-1", "account-1", true, policy, cmdpolicy.Policy{}, "")
 	if err != nil || endpoint != "ssh-proxy:2222" || ticket != "ticket_x" {
 		t.Fatalf("endpoint=%q ticket=%q err=%v", endpoint, ticket, err)
 	}
@@ -224,7 +224,7 @@ func TestProxyClient_TheCommandPolicyIsAcknowledgedOrTheSessionDoesNotOpen(t *te
 			_ = json.NewDecoder(r.Body).Decode(&got)
 			_, _ = fmt.Fprintf(w, `{"proxy_endpoint":"p:2222","connection_ticket":"t","command_policy_sha256":%q}`, tc.answer)
 		}))
-		_, ticket, err := (&infrastructure.ProxyClientHTTPClient{BaseURL: srv.URL}).EstablishSessionWithSSHTunnelPolicy(context.Background(), "s", "ssh", "h:22", "root", "scope", time.Minute, false, domain.ClipboardRights{}, domain.ScreenChoice{}, domain.BrowserSFTPPolicy{}, "operator", "account", false, sshtunnel.Policy{}, tc.policy)
+		_, ticket, err := (&infrastructure.ProxyClientHTTPClient{BaseURL: srv.URL}).EstablishSessionWithSSHTunnelPolicy(context.Background(), "s", "ssh", "h:22", "root", "scope", time.Minute, false, domain.ClipboardRights{}, domain.ScreenChoice{}, domain.BrowserSFTPPolicy{}, "operator", "account", false, sshtunnel.Policy{}, tc.policy, "")
 		srv.Close()
 		if (err == nil) != tc.ok || (ticket != "") != tc.ok {
 			t.Errorf("%s: ticket %q, %v", tc.name, ticket, err)
@@ -234,7 +234,7 @@ func TestProxyClient_TheCommandPolicyIsAcknowledgedOrTheSessionDoesNotOpen(t *te
 			t.Errorf("%s: the proxy got %s", tc.name, raw)
 		}
 	}
-	if _, _, err := (&infrastructure.ProxyClientHTTPClient{BaseURL: "http://127.0.0.1:1"}).EstablishSessionWithSSHTunnelPolicy(context.Background(), "s", "ssh", "h:22", "root", "scope", time.Minute, false, domain.ClipboardRights{}, domain.ScreenChoice{}, domain.BrowserSFTPPolicy{}, "operator", "account", false, sshtunnel.Policy{}, cmdpolicy.Policy{Otherwise: "later"}); !errors.Is(err, cmdpolicy.ErrInvalidPolicy) {
+	if _, _, err := (&infrastructure.ProxyClientHTTPClient{BaseURL: "http://127.0.0.1:1"}).EstablishSessionWithSSHTunnelPolicy(context.Background(), "s", "ssh", "h:22", "root", "scope", time.Minute, false, domain.ClipboardRights{}, domain.ScreenChoice{}, domain.BrowserSFTPPolicy{}, "operator", "account", false, sshtunnel.Policy{}, cmdpolicy.Policy{Otherwise: "later"}, ""); !errors.Is(err, cmdpolicy.ErrInvalidPolicy) {
 		t.Errorf("an invalid policy: %v", err)
 	}
 }
@@ -248,7 +248,7 @@ func TestProxyClient_RejectsMalformedSSHTunnelMetadataBeforeSending(t *testing.T
 		{actorID: "operator", accountID: "account", protocol: "ssh", policy: sshtunnel.Policy{Destinations: []sshtunnel.Destination{{Host: "*", Port: 22}}}},
 		{actorID: "operator", accountID: "", protocol: "ssh"},
 	} {
-		_, _, err := (&infrastructure.ProxyClientHTTPClient{BaseURL: "http://127.0.0.1:1"}).EstablishSessionWithSSHTunnelPolicy(context.Background(), "s", tc.protocol, "h", "u", "scope", time.Minute, false, domain.ClipboardRights{}, domain.ScreenChoice{}, domain.BrowserSFTPPolicy{}, tc.actorID, tc.accountID, true, tc.policy, cmdpolicy.Policy{})
+		_, _, err := (&infrastructure.ProxyClientHTTPClient{BaseURL: "http://127.0.0.1:1"}).EstablishSessionWithSSHTunnelPolicy(context.Background(), "s", tc.protocol, "h", "u", "scope", time.Minute, false, domain.ClipboardRights{}, domain.ScreenChoice{}, domain.BrowserSFTPPolicy{}, tc.actorID, tc.accountID, true, tc.policy, cmdpolicy.Policy{}, "")
 		if err == nil {
 			t.Fatalf("invalid metadata accepted: %+v", tc)
 		}

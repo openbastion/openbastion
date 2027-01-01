@@ -235,6 +235,8 @@ message EstablishSessionRequest {
   SSHTunnelPolicy ssh_tunnel_policy = 18;
   // SSH et Kubernetes (ADR-0228, ADR-0238) : politique de commande du compte, figée pour cette connexion. Absente : aucune.
   CommandPolicy command_policy = 19;
+  // SSH (ADR-0250) : site dont les agents atteignent target_host ; vide : le proxy l'atteint lui-même.
+  string site = 21;
 }
 
 message CommandPolicy {
@@ -290,6 +292,8 @@ message HealthStatus {
 **Database Proxy (ADR-0237).** `POST /internal/v1/establish-session` et `/internal/v1/revoke-session`, appelables par le seul Session Broker. Il ne reçoit que `session_id`, `actor_id`, `protocol`, `vault_scope_token`, `ttl_seconds` et `native` : tout autre champ est refusé (`400`), dont `break_glass`. `actor_id` ne sert qu'à la limite de connexions par personne. La cible, le compte, la base, le mode et l'épinglage viennent du Vault, par `FetchCredential`. Un moteur que `DATABASE_ENGINES` ne nomme pas répond `409`. Avec `native: true` (ADR-0139), le ticket est celui d'un client natif : la réponse porte `native: true`, `ticket_expires_at` et l'adresse publique du moteur ; sans écouteur pour lui, `409` `native database clients disabled`. Le Broker refuse une réponse sans `native: true` : elle vient d'un proxy trop ancien. Le ticket d'un client natif n'ouvre pas l'atelier, ni l'inverse.
 
 **Kubernetes Proxy (ADR-0238).** Mêmes routes et mêmes refus que le Database Proxy, pour le seul protocole `kubernetes`. Il ne prend pas `native`, et reçoit en plus `account_id` et `command_policy`, qu'il applique et confirme comme le SSH Proxy. Le cluster, son autorité, le pod, le conteneur et le shell viennent du Vault, par `FetchCredential` (`kubernetes`). Sans `KUBERNETES_ENABLED=true`, chaque `establish-session` répond `409`.
+
+**Compte d'un site isolé (ADR-0250).** `site` accompagne `establish-session` vers le SSH Proxy, qui le rend dans sa réponse. Le Broker refuse la session s'il manque ou diffère : un proxy plus ancien aurait joint la même adresse sur un autre réseau. Le Broker l'envoie aussi au Vault (`authorize-scope`, champ `site`), qui refuse un scope dont le site n'est pas celui du compte ; `FetchCredential` le rend, et le proxy refuse un secret d'un autre site avant de l'envoyer. Les autres protocoles refusent un compte qui porte un site.
 
 **Révocation d'une session (ADR-0018).** `TerminateSession` est implémenté côté proxy SSH par une route HTTP interne, `POST /internal/v1/revoke-session`, **appelable par le seul Session Broker** (ADR-0010 : une règle par route ; Vault, Gateway et outil d'exploitation sont refusés à la porte). Corps : `{"session_id": "...", "ttl_seconds": N}` — `N` est le temps que la session avait encore, plus une marge d'une minute (`RevocationMargin`) : c'est la durée pendant laquelle le proxy se souvient de la révocation (plafonnée à 7 jours). Réponse `200` `{"tickets_revoked": n, "connections_cut": m}` **seulement quand plus aucune connexion de la session ne reste ouverte** ; `503` si une connexion ne s'est pas fermée dans les 5 secondes (ou si le proxy n'a pas de registre), `400` pour un corps invalide (identifiant vide, `ttl_seconds` nul ou négatif), `405` hors `POST`. Idempotente : une session inconnue du proxy est un `200` qui ne coupe rien. Dans cet ordre, le proxy se souvient de la révocation, signale l'arrêt à chaque connexion ouverte (cause `ErrSessionRevoked`), jette les tickets non utilisés (leur jeton de portée Vault avec eux), attend la fin des relais. Dès lors, `establish-session` répond `409` pour cette session, et `Serve` refuse d'enregistrer une connexion pour elle (`proxycore.LiveSessions`, partagé avec le pipeline). Le proxy audite `session.revoked` (succès) pour chaque connexion coupée, puis `session.terminate`. **Limites :** le proxy est en instance unique dans le MVP (tickets, connexions et mémoire des révocations sont en mémoire : avec plusieurs réplicas la révocation en atteindrait un) ; la mémoire est perdue au redémarrage (sans danger : le Broker n'émet plus de ticket pour une session terminée).
 
@@ -794,6 +798,7 @@ sequenceDiagram
 | `VaultAuthorization` | Session Broker | Vault | Non (scope token uniquement) |
 | `VaultCredentialIssuance` | Proxy protocolaire | Vault | **Oui — seul RPC concerné** |
 | `VaultAccountAdmin` | Administration UI/API Gateway | Vault | Non |
+| `AgentControl` | SSH Proxy | Agent Control | Non (§13) |
 | `SessionRecording` | Proxy protocolaire | Command Recorder | Non (mais le texte d'une commande saisie peut en contenir un — voir §6) |
 | `SessionRecordingQuery` | API Gateway | Command Recorder | Non (idem : le replay est une donnée sensible) |
 | `VideoRecording` | Proxy RDP, API Gateway | Video Recorder | Non (les images enregistrées peuvent contenir des secrets visibles) |
@@ -817,23 +822,34 @@ Le service gRPC est défini dans `proto/recording/v1/recording.proto`. `StreamVi
 `GetVideoInputAuthors` (ADR-0206) est réservé à `api-gateway`, avec les mêmes contrôles et le même audit préalable (`recording_kind=video_input_authors`). Il rend les plages d'entrées consécutives d'un même auteur, sans jamais réunir deux auteurs, deux prises en main ou deux modes. Limites : 100 plages et 100 000 entrées lues par page ; une plage coupée reprend à la page suivante. Route publique : `GET /sessions/{sessionId}/recording/video/authors`.
 
 
-## 13. Contrats gRPC des agents — exception limitée à ADR-0050
+## 13. Agent Control et les agents des sites isolés (ADR-0250)
 
-Les contrats d'agent sont définis séparément sous proto/agent/v1 :
+Trois interfaces, aucune en gRPC. Le contrat est `proto/agent/v1/control.proto`, le code partagé `pkg/agentlink`.
 
-| Fichier | Contrat |
-|---|---|
-| agent_common.proto | Références et types communs |
-| enrollment.proto | Enrôlement initial et renouvellement du certificat |
-| control.proto | Flux bidirectionnel agent-initié, heartbeat et multiplexage TCP |
-| telemetry.proto | Ingestion séquencée et acquittée de télémétrie |
+**Proxy → Agent Control : ouvrir un tunnel.** `POST /agents/v1/tunnels` sous mTLS, avec `Connection: Upgrade` et `Upgrade: openbastion-tunnel`, appelable par `ssh-proxy` seul. Corps : `{site, address, session_id, actor_id, account_id}`. `101` : la connexion devient celle de la cible, octet pour octet. Sinon, `{code, category}`, et rien n'a atteint la cible :
 
-**Portée de l'exception.** ADR-0103 propose gRPC/HTTP2 sous TLS 1.3/mTLS uniquement entre les agents externes et Agent Control/Agent Telemetry. Les RPC entre microservices OpenBastion restent HTTP/JSON sous mTLS (ADR-0050). Les contrats Protobuf ne font pas autorité sur l'identité : le SAN du certificat mTLS reste la seule identité agent. Les champs agent_id sont des assertions de cohérence.
+| Code | Statut | Sens |
+|---|---|---|
+| `invalid_request` | 400 | Corps ou adresse illisible |
+| `target_refused` | 403 | L'agent refuse l'adresse ; `category` est sa raison |
+| `unknown_site` | 404 | Site non déclaré |
+| `target_unreachable` | 502 | L'agent n'a pas pu joindre la cible |
+| `site_unreachable` | 503 | Aucun agent disponible en 10 s |
+| `unavailable` | 503 | Registre ou audit muet |
 
-**Sécurité du contrat.** Les capacités sont des JWS EdDSA éphémères ; les destinations sont des IP littérales ; la taille applicative maximale d'une trame tunnel est 64 Kio ; la télémétrie utilise un oneof Protobuf de types d'observation fermés, bornés et versionnés, sans payload libre, secret ni contenu de session. Le serveur doit appliquer quotas, séquences, délais, backpressure et révocation.
+**Gateway → Agent Control : administrer.** Mêmes chemins et mêmes réponses que l'API publique sous `/agents/v1/sites…`, appelables par `api-gateway` seule, qui ajoute `actorId` et `actorRoles` depuis le jeton. `GET /agents/v1/sites/{site}` répond `204` ou `404` : la Gateway l'appelle avant de créer un compte. Agent Control demande chaque droit à Authorization.
 
-**État.** Les fichiers Protobuf sont des contrats proposés, pas du code généré ni un service déployable. Avant implémentation : ajouter la configuration Buf au dépôt, exécuter lint/breaking/generate en CI, vérifier les imports et figer les règles de compatibilité. Aucun changement du transport interservices existant n'est autorisé par cette exception.
+**Agent → Agent Control : la liaison.** Port public, TLS 1.3, ouvert par l'agent, qui choisit par l'ALPN : `openbastion-agent/1` pour une liaison, `openbastion-agent-enroll/1` pour s'enrôler. Chaque message est une longueur sur deux octets, puis du JSON strict, 4 Kio au plus :
 
+| Message | Sens | Contenu |
+|---|---|---|
+| `enroll`, `enrolled` | agent, puis réponse | jeton à usage unique ; site et nom |
+| `hello`, `welcome` | agent, puis réponse | version, architecture, tirage du processus ; instance, nombre d'instances |
+| `ping`, `pong` | Agent Control, puis réponse | nombre d'instances |
+| `open` | Agent Control | numéro sans signification, hôte, port. Ni session, ni compte, ni personne |
+| `opened`, `refused`, `failed` | agent | après `opened`, la connexion est le tunnel |
+
+`enrollment.proto` et `agent_common.proto` viennent de la proposition ADR-0104 et ne servent pas. `telemetry.proto` reste une proposition (ADR-0107).
 
 ## 14. Authentication ↔ Session Broker — `MFAActionStepUp` (ADR-0097)
 

@@ -116,6 +116,8 @@ type onboardAccountRequest struct {
 	Kubernetes *kubetarget.Target `json:"kubernetes"`
 	// Owner: who answers for the account (ADR-0127).
 	Owner string `json:"owner"`
+	// Site whose agents reach the target (ADR-0250); empty: OpenBastion reaches it itself.
+	Site string `json:"site"`
 }
 
 func (s *HTTPServer) handleOnboardAccount(w http.ResponseWriter, r *http.Request) {
@@ -127,7 +129,7 @@ func (s *HTTPServer) handleOnboardAccount(w http.ResponseWriter, r *http.Request
 	err := s.svc.OnboardPinned(r.Context(), req.ActorRoles, application.OnboardInput{ActorID: req.ActorID, ID: req.ID, Name: req.Name, Username: req.Username,
 		TargetHost: req.TargetHost, Protocol: req.Protocol, Policy: domain.RotationPolicy(req.RotationPolicy), InitialSecret: req.InitialSecret,
 		ReconciliationAccountID: req.ReconciliationAccountID, HostKey: req.HostKey, RotationIntervalDays: req.RotationIntervalDays,
-		ApprovalRequired: req.ApprovalRequired, SSHAuthentication: req.SSHAuthentication, DatabaseName: req.DatabaseName, Kubernetes: req.Kubernetes, Owner: req.Owner})
+		ApprovalRequired: req.ApprovalRequired, SSHAuthentication: req.SSHAuthentication, DatabaseName: req.DatabaseName, Kubernetes: req.Kubernetes, Owner: req.Owner, Site: req.Site})
 	if err != nil {
 		writeAdminError(w, "onboarding account "+req.ID, err)
 		return
@@ -233,7 +235,7 @@ func writeAdminError(w http.ResponseWriter, what string, err error) {
 		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, domain.ErrInvalidShadowPolicy), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH), errors.Is(err, application.ErrNoShell),
 		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, application.ErrKerberosNeedsName), errors.Is(err, sshtunnel.ErrInvalidPolicy), errors.Is(err, cmdpolicy.ErrInvalidPolicy), errors.Is(err, judge.ErrInvalidTrial),
 		errors.Is(err, domain.ErrInvalidDatabaseName), errors.Is(err, domain.ErrInvalidDatabaseMode), errors.Is(err, application.ErrNotDatabase), errors.Is(err, domain.ErrInvalidDatabaseProfile), errors.Is(err, application.ErrPerSessionEngine), errors.Is(err, application.ErrPerSessionOff), errors.As(err, new(*application.CreatorRefused)),
-		errors.Is(err, kubetarget.ErrInvalid), errors.Is(err, kubetarget.ErrInvalidToken), errors.Is(err, application.ErrBadClusterAddress), errors.Is(err, application.ErrNotKubernetes), errors.Is(err, domain.ErrBadOwner):
+		errors.Is(err, kubetarget.ErrInvalid), errors.Is(err, kubetarget.ErrInvalidToken), errors.Is(err, application.ErrBadClusterAddress), errors.Is(err, application.ErrNotKubernetes), errors.Is(err, domain.ErrBadOwner), errors.Is(err, application.ErrBadSite), errors.Is(err, application.ErrSiteUnsupported), errors.Is(err, application.ErrSiteRotation):
 		msg = err.Error()
 	default:
 		status, msg = http.StatusServiceUnavailable, "a dependency of the Vault is unavailable: nothing was changed, try again shortly"
@@ -279,7 +281,7 @@ func adminErrorStatus(err error) int {
 		errors.Is(err, domain.ErrInvalidScreenProfile), errors.Is(err, domain.ErrInvalidShadowPolicy), errors.Is(err, application.ErrNotRDP), errors.Is(err, application.ErrNotSSH), errors.Is(err, application.ErrNoShell),
 		errors.Is(err, domain.ErrInvalidKerberos), errors.Is(err, application.ErrKerberosNotRDP), errors.Is(err, sshtunnel.ErrInvalidPolicy), errors.Is(err, cmdpolicy.ErrInvalidPolicy), errors.Is(err, judge.ErrInvalidTrial),
 		errors.Is(err, domain.ErrInvalidDatabaseName), errors.Is(err, domain.ErrInvalidDatabaseMode), errors.Is(err, application.ErrNotDatabase), errors.Is(err, domain.ErrInvalidDatabaseProfile), errors.Is(err, application.ErrPerSessionEngine),
-		errors.Is(err, kubetarget.ErrInvalid), errors.Is(err, kubetarget.ErrInvalidToken), errors.Is(err, application.ErrBadClusterAddress), errors.Is(err, application.ErrNotKubernetes), errors.Is(err, domain.ErrBadOwner):
+		errors.Is(err, kubetarget.ErrInvalid), errors.Is(err, kubetarget.ErrInvalidToken), errors.Is(err, application.ErrBadClusterAddress), errors.Is(err, application.ErrNotKubernetes), errors.Is(err, domain.ErrBadOwner), errors.Is(err, application.ErrBadSite), errors.Is(err, application.ErrSiteUnsupported), errors.Is(err, application.ErrSiteRotation):
 		return http.StatusBadRequest
 	case errors.Is(err, application.ErrAccessDenied):
 		return http.StatusForbidden
@@ -297,6 +299,8 @@ type authorizeScopeRequest struct {
 	// For an account that makes one for each session (ADR-0240): whose it is, and when it ends.
 	OperatorID    string     `json:"operator_id,omitempty"`
 	SessionEndsAt *time.Time `json:"session_ends_at,omitempty"`
+	// Site the Broker will have the proxy go through (ADR-0250).
+	Site string `json:"site,omitempty"`
 }
 
 type authorizeScopeResponse struct {
@@ -311,7 +315,7 @@ func (s *HTTPServer) handleAuthorizeScope(w http.ResponseWriter, r *http.Request
 		return
 	}
 	scope := application.ScopeRequest{SessionID: req.SessionID, AccountID: req.PrivilegedAccountID, ProxyServiceID: req.ProxyServiceID,
-		TTL: time.Duration(req.TTLSeconds) * time.Second, OperatorID: req.OperatorID}
+		TTL: time.Duration(req.TTLSeconds) * time.Second, OperatorID: req.OperatorID, Site: req.Site}
 	if req.SessionEndsAt != nil {
 		scope.SessionEndsAt = *req.SessionEndsAt
 	}
@@ -360,6 +364,8 @@ type fetchCredentialResponse struct {
 	CredentialMaterial []byte `json:"credential_material"`
 	// The target identity for the secret: SSH host key or graphical TLS pin/name (ADR-0039, ADR-0071).
 	TargetHost string `json:"target_host"`
+	// Site whose agents reach target_host (ADR-0250); absent: the proxy reaches it itself.
+	Site       string `json:"site,omitempty"`
 	HostKey    string `json:"host_key"`
 	TargetUser string `json:"target_user"`
 	// ClientUser: what a native client calls itself, when target_user was made for its session (ADR-0240).
@@ -430,7 +436,7 @@ func (s *HTTPServer) handleFetchCredential(w http.ResponseWriter, r *http.Reques
 		http.Error(w, err.Error(), status)
 		return
 	}
-	response := fetchCredentialResponse{CredentialType: d.Type, CredentialMaterial: d.Material, TargetHost: d.TargetHost, HostKey: d.HostKey, TargetUser: d.TargetUser, ClientUser: d.ClientUser, TLSCertificateSHA256: d.TLSCertificateSHA256, TargetDomain: d.TargetDomain}
+	response := fetchCredentialResponse{CredentialType: d.Type, CredentialMaterial: d.Material, TargetHost: d.TargetHost, Site: d.Site, HostKey: d.HostKey, TargetUser: d.TargetUser, ClientUser: d.ClientUser, TLSCertificateSHA256: d.TLSCertificateSHA256, TargetDomain: d.TargetDomain}
 	if d.DatabaseName != "" {
 		response.DatabaseName, response.DatabaseMode = d.DatabaseName, d.DatabaseMode
 	}
@@ -479,6 +485,8 @@ type accountResponse struct {
 	RotationUnconfirmedSince *time.Time `json:"rotationUnconfirmedSince,omitempty"`
 	// Owner: who answers for the account (ADR-0127); absent: nobody is named.
 	Owner string `json:"owner,omitempty"`
+	// Site whose agents reach the target (ADR-0250); absent: OpenBastion reaches it itself.
+	Site string `json:"site,omitempty"`
 	// ApprovalRequired: a session waits for another person's approval (ADR-0067).
 	ApprovalRequired bool `json:"approvalRequired"`
 	// ScreenProfile: what a session on an RDP account may use for its screen (ADR-0132); absent:
@@ -531,7 +539,7 @@ func (s *HTTPServer) toAccountResponse(a *domain.PrivilegedAccount) accountRespo
 		HostKey: a.HostKey, HostKeyFingerprint: application.HostKeyFingerprint(a.HostKey),
 		TLSCertificateSHA256: a.TLSCertificateSHA256, TargetDomain: a.TargetDomain,
 		RotationIntervalDays: a.RotationIntervalDays, NextRotationAt: a.RotationDueAt(), RotationFailures: a.RotationFailures, RotationOwedSince: a.RotationOwedSince,
-		RotationUnconfirmedSince: a.RotationUnconfirmedSince, Owner: a.Owner,
+		RotationUnconfirmedSince: a.RotationUnconfirmedSince, Owner: a.Owner, Site: a.Site,
 		ApprovalRequired: a.ApprovalRequired, ScreenProfile: a.ScreenProfile, BrowserSFTPPolicy: a.BrowserSFTPPolicy, SSHTunnelPolicy: a.SSHTunnelPolicy, CommandPolicy: a.CommandPolicy, Kerberos: a.Kerberos, Kubernetes: a.Kubernetes,
 	}
 	if a.Protocol == "ssh" {
