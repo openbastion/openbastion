@@ -799,6 +799,7 @@ sequenceDiagram
 | `VaultCredentialIssuance` | Proxy protocolaire | Vault | **Oui — seul RPC concerné** |
 | `VaultAccountAdmin` | Administration UI/API Gateway | Vault | Non |
 | `AgentControl` | Proxy protocolaire, Vault | Agent Control | Non (§13) |
+| `HostEvents` | Security Agent | Host Telemetry | Non, et aucun secret dans l'autre sens (§14) |
 | `SessionRecording` | Proxy protocolaire | Command Recorder | Non (mais le texte d'une commande saisie peut en contenir un — voir §6) |
 | `SessionRecordingQuery` | API Gateway | Command Recorder | Non (idem : le replay est une donnée sensible) |
 | `VideoRecording` | Proxy RDP, API Gateway | Video Recorder | Non (les images enregistrées peuvent contenir des secrets visibles) |
@@ -849,7 +850,22 @@ Trois interfaces, aucune en gRPC. Le contrat est `proto/agent/v1/control.proto`,
 | `open` | Agent Control | numéro sans signification, hôte, port. Ni session, ni compte, ni personne |
 | `opened`, `refused`, `failed` | agent | après `opened`, la connexion est le tunnel |
 
-`enrollment.proto` et `agent_common.proto` viennent de la proposition ADR-0104 et ne servent pas. `telemetry.proto` reste une proposition (ADR-0107).
+`enrollment.proto` et `agent_common.proto` viennent de la proposition ADR-0104 et ne servent pas. `telemetry.proto` était une proposition ; ADR-0251 ne la reprend pas (§14).
+
+## 14. Host Telemetry et les Security Agents (ADR-0251)
+
+Deux interfaces, aucune en gRPC. Le contrat est `proto/agent/v1/host_events.proto`, le code partagé `pkg/agentlink/hostevents`.
+
+**Agent → Host Telemetry.** Port public, TLS 1.3, HTTP/1.1. L'agent choisit par l'ALPN : `openbastion-security-agent-enroll/1` pour s'enrôler, `openbastion-security-agent/1` ensuite. Un champ inconnu refuse le corps entier.
+
+| Route | Corps | Réponse |
+|---|---|---|
+| `POST /v1/enroll` | `{token, version, arch}` | `200 {host}` ; `403` jeton inconnu, servi ou expiré |
+| `POST /v1/batches` | `{first, version, arch, behind_seconds, events}`, 256 Kio et 500 événements au plus, 2 Kio chacun | `200` gardé ; `409 {last, sha256, last_at}` ce n'est pas la suite ; `429` avec `Retry-After` ; `403` révoqué ; `400` illisible |
+
+`first` est le numéro du premier événement. Un lot renvoyé à l'identique est acquitté sans doublon. Sans événement, c'est un signe de vie. **Aucune réponse ne demande quoi que ce soit à l'agent.**
+
+**Gateway → Host Telemetry.** Appelable par `api-gateway` seule, qui ajoute `actorId` et `actorRoles` depuis le jeton : `GET` et `POST /host-telemetry/v1/hosts`, `POST /host-telemetry/v1/hosts/{host}/enrollment` et `/revocation`, mêmes réponses que l'API publique ; `POST /host-telemetry/v1/events/search`, dont le corps porte les filtres de `GET /host-events`. Host Telemetry demande chaque droit à Authorization.
 
 ## 14. Authentication ↔ Session Broker — `MFAActionStepUp` (ADR-0097)
 

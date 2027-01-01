@@ -113,4 +113,29 @@ Un lien lointain avec pertes, des coupures et un répartiteur de charge sont mes
 ## Ce qui n'existe pas
 
 - Une mise à jour automatique de l'agent, et la signature de ses programmes pour Windows et macOS.
-- Le **Security Agent** (collecte sur les hôtes, ADR-0106, ADR-0107, ADR-0110) est accepté depuis le 1ᵉʳ janvier 2027, mais n'a ni code, ni service. Ses incréments sont fixés par [ADR-0251](../adr/0251-le-security-agent-dit-qui-entre-sur-un-hote-sans-passer-par-le-bastion.md).
+- Le **Security Agent** (collecte sur les hôtes, ADR-0106, ADR-0107, ADR-0110) n'est pas décrit ici : c'est un autre programme, avec un autre service, [plus bas](#le-security-agent-et-host-telemetry-adr-0251).
+
+## Le Security Agent et Host Telemetry (ADR-0251)
+
+**Livré** : l'incrément (a), sous Linux. **Mode d'emploi** : [`../administration/host-monitoring.md`](../administration/host-monitoring.md) · **Menaces** : [`../security/threat-model-security-agent.md`](../security/threat-model-security-agent.md)
+
+```mermaid
+flowchart LR
+  J[journald] -->|journalctl| SA[openbastion-security-agent]
+  SA -->|lots HTTPS, TLS 1.3| HT[Host Telemetry]
+  GW[API Gateway] -->|hôtes et événements| HT
+  HT --> DB[(sa base)]
+  HT -->|droits| AZ[Authorization]
+  HT -->|host.* seulement| AU[Audit Service]
+```
+
+Rien n'est partagé avec l'autre agent, sauf des bibliothèques. Aucun service du chemin d'une session n'appelle Host Telemetry : arrêté, les sessions continuent.
+
+| Question | Réponse |
+|---|---|
+| Qui croit-on ? | Une ligne vaut ce que journald dit de son émetteur, pas ce qu'elle raconte. `sshd` : sous le compte 0. `sudo` : par son programme, et le nom qu'il écrit doit être celui du compte qui l'a lancé |
+| Et si `sudo` est déjà parti ? | Il se termine aussitôt qu'il a refusé : journald n'a plus son chemin, mais encore son nom et ses capacités, qui suffisent. Sur un hôte très chargé, même cela peut manquer : la ligne est comptée, pas crue |
+| Où est la file d'attente ? | C'est le journal du système. L'agent ne garde que sa place, avancée après l'accusé. Arrêté n'importe où, il ne perd ni ne répète rien |
+| Et si le journal a effacé la suite ? | La première entrée relue n'est pas celle attendue : `collection.lost` |
+| Comment le centre voit-il un clone ? | Les événements sont numérotés, et le dernier lot est connu par son empreinte |
+| Combien de temps ? | Une partition par jour de réception, retirée entière à son terme |

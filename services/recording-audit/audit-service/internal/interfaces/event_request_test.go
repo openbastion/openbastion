@@ -61,3 +61,25 @@ func TestHTTP_HealthzAnnouncesTheRequestIDs(t *testing.T) {
 		t.Errorf("%d %q", rec.Code, rec.Header().Get("Openbastion-Request-Ids"))
 	}
 }
+
+// ADR-0251: an intruder on a host, or in Host Telemetry, writes nothing that reads like the session of
+// somebody.
+func TestHTTP_HostTelemetryWritesHostEventsOnly(t *testing.T) {
+	store := infrastructure.NewInMemoryStore()
+	h := interfaces.NewHTTPServer(application.NewAuditService(store)).Routes()
+	for _, c := range []struct {
+		emitter, action string
+		want            int
+	}{
+		{mtls.HostTelemetry, "host.agent_silent", http.StatusOK}, {mtls.HostTelemetry, "host.telemetry_read", http.StatusOK},
+		{mtls.HostTelemetry, "session.connect", http.StatusForbidden}, {mtls.HostTelemetry, "hosts", http.StatusForbidden}, {mtls.HostTelemetry, "", http.StatusForbidden},
+		{mtls.SSHProxy, "session.connect", http.StatusOK},
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/audit/v1/emit-event", strings.NewReader(`{"action":"`+c.action+`","resource_type":"host","resource_id":"web-1","success":true}`))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req.WithContext(mtls.WithCaller(req.Context(), c.emitter)))
+		if rec.Code != c.want {
+			t.Errorf("%s, %q: %d, want %d", c.emitter, c.action, rec.Code, c.want)
+		}
+	}
+}

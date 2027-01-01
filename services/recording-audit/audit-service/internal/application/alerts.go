@@ -25,6 +25,10 @@ var alertEmitters = map[string]string{
 	"auth.scim_departures_held":        "authentication", // ADR-0244
 	"agent.site_down":                  "agent-control",  // ADR-0250
 	"agent.site_up":                    "agent-control",  // ADR-0250
+	"host.agent_silent":                "host-telemetry", // ADR-0251
+	"host.agent_back":                  "host-telemetry", // ADR-0251
+	"host.agent_conflict":              "host-telemetry", // ADR-0251
+	"host.collection_lost":             "host-telemetry", // ADR-0251
 	ActionExportFailing:                selfEmitter,      // ADR-0227
 	ActionChainUnverified:              selfEmitter,      // ADR-0248
 }

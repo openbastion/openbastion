@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/openbastion/openbastion/agent/openbastion-agent/internal"
+	"github.com/openbastion/openbastion/pkg/agentlink"
 	"github.com/openbastion/openbastion/pkg/buildinfo"
 	"github.com/openbastion/openbastion/pkg/command"
 	"github.com/openbastion/openbastion/pkg/targetdial"
@@ -52,7 +53,7 @@ func newRootCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			e, err := internal.ReadEnrollment(text)
+			e, err := agentlink.ReadEnrollment(text)
 			if err != nil {
 				return err
 			}

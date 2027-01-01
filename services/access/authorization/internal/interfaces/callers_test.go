@@ -35,6 +35,8 @@ func TestCallerRules(t *testing.T) {
 		mtlstest.Allow("session-broker", "POST", "/authz/v1/check-access"),
 		mtlstest.Allow("workflow-service", "POST", "/authz/v1/check-access"),
 		mtlstest.Allow("password-vault", "POST", "/authz/v1/check-access"),
+		mtlstest.Allow("host-telemetry", "POST", "/authz/v1/check-access"), // ADR-0251
+		mtlstest.Deny("host-telemetry", "POST", "/authz/v1/capabilities"),
 		mtlstest.Allow("command-recorder", "POST", "/authz/v1/check-access"),
 		mtlstest.Allow("video-recorder", "POST", "/authz/v1/check-access"),
 		mtlstest.Deny("rdp-vnc-proxy", "POST", "/authz/v1/check-access"),

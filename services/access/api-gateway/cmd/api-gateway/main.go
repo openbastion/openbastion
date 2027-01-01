@@ -120,6 +120,11 @@ func runService() {
 	if agentControlURL != "" {
 		peers = append(peers, mtls.Peer{URL: agentControlURL, Service: mtls.AgentControl})
 	}
+	// The hosts a Security Agent watches (ADR-0251): unset, this installation watches none.
+	hostTelemetryURL := os.Getenv("HOST_TELEMETRY_URL")
+	if hostTelemetryURL != "" {
+		peers = append(peers, mtls.Peer{URL: hostTelemetryURL, Service: mtls.HostTelemetry})
+	}
 	upstreams, err := rt.Client(peers...)
 	if err != nil {
 		log.Fatalf("api-gateway: %v", err)
@@ -199,6 +204,10 @@ func runService() {
 	if agentControlURL != "" {
 		srv.WithAgentControlURL(origin(agentControlURL, mtls.AgentControl))
 		log.Printf("api-gateway: remote sites are administered through agent-control at %s", agentControlURL)
+	}
+	if hostTelemetryURL != "" {
+		srv.WithHostTelemetryURL(origin(hostTelemetryURL, mtls.HostTelemetry))
+		log.Printf("api-gateway: watched hosts are read through host-telemetry at %s", hostTelemetryURL)
 	}
 
 	// The screens and the workbenches: in memory for one Gateway, in Redis for several (ADR-0241 §16).

@@ -221,6 +221,21 @@
 | Le terminal sonne ; Tab, les flèches ou les lettres accentuées ne font rien | Le compte a une politique qui refuse : ces touches ne partent pas vers la cible | Attendu. Taper la ligne en entier, sans lettre hors ASCII, ou n'employer que `alert` sur ce compte |
 | « the command must be signalled, and the audit does not answer » | L'Audit Service ne répond pas : une commande en `alert` ne part pas sans sa trace | Rétablir l'Audit Service, puis retaper la ligne |
 
+### Hôtes surveillés (ADR-0251)
+
+`journalctl -u openbastion-security-agent` et `GET /hosts` répondent à la plupart des questions.
+
+| Symptôme | Cause probable | Action |
+|---|---|---|
+| Le service de l'agent ne démarre pas, sans erreur | Il n'est pas encore enrôlé | `enroll`, puis `systemctl start openbastion-security-agent` |
+| « Host Telemetry cannot be reached, or refuses the key of this agent » | Port fermé, TLS terminé en route, autorité remplacée, ou hôte révoqué | La suite du message le précise ; révoqué, déclarer l'hôte de nouveau |
+| « the journal shows no entry » ; l'hôte devient `silent` | Le compte de l'agent n'est plus dans `systemd-journal`, ou l'hôte n'a pas de journal | Relancer `install.sh` ; vérifier `journalctl -n1` |
+| « Host Telemetry holds events of this host that this agent did not send » et `host.agent_conflict` | Machine clonée avec sa clé, ou hôte remis à un état antérieur | Révoquer l'hôte, `install.sh --purge`, et l'enrôler de nouveau |
+| `collection.lost`, `journal_erased` | Le journal est trop petit pour la durée d'une coupure | `SystemMaxUse=` dans `journald.conf` ; et regarder qui l'a rempli |
+| `collection.unparsed` qui revient | Une version de `sshd` ou de `sudo` écrit une ligne que l'agent ne connaît pas | Le signaler, avec la ligne sans ses noms |
+| Les connexions n'apparaissent pas, `collection.unverified` monte | `sshd` n'est pas à un chemin connu (`/usr/sbin/sshd`, ou `sshd-session` depuis OpenSSH 9.8) | Le signaler, avec son chemin |
+| `GET /hosts` répond `501` | `HOST_TELEMETRY_URL` manque à la Gateway | L'ajouter |
+
 ### Sites isolés et agents (ADR-0250)
 
 Le journal de l'agent et `GET /sites` répondent à la plupart des questions.

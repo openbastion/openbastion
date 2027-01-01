@@ -52,6 +52,9 @@ L'API REST publique est servie par la Gateway sous `/api/v1`. Sa spécification 
 | `/sites` | GET / POST | sites | Sites isolés, leurs agents et leur état ; en déclarer un (ADR-0250) |
 | `/sites/{site}/agents` | POST | sites | Déclarer un agent ; rend son jeton d'enrôlement, une fois |
 | `/sites/{site}/agents/{agent}/enrollment` et `/revocation` | POST | sites | Nouveau jeton ; révocation, qui coupe ses sessions |
+| `/hosts` | GET / POST | hosts | Hôtes surveillés par un Security Agent et leur état ; en déclarer un, avec le jeton de son agent (ADR-0251) |
+| `/hosts/{host}/enrollment` et `/revocation` | POST | hosts | Nouveau jeton ; révocation, qui n'efface rien |
+| `/host-events` | GET | hosts | Connexions SSH, `sudo` et pertes vues par les agents, sous `host:telemetry:read` ; chaque lecture est auditée |
 | `/policies` | GET / POST | policies | Politiques RBAC |
 | `/audit/events` | GET | audit | Page du journal d'audit vérifié, sous `audit:journal:read` (ADR-0212) |
 | `/audit/events/{id}` | GET | audit | Détail d'un événement, avec signature (ADR-0212), et motif d'une terminaison groupée (ADR-0224), identités d'une session ouverte pour un tiers (ADR-0207) |

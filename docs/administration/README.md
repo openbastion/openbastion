@@ -7,6 +7,7 @@ Pour l'administrateur de la plateforme, une fois l'installation faite ([`../depl
 | [`initial-setup.md`](initial-setup.md) | Les premiers gestes après l'installation |
 | [`privileged-accounts.md`](privileged-accounts.md) | Comptes privilégiés au Vault : onboarding, clé d'hôte, rotation, SFTP et SCP |
 | [`remote-sites.md`](remote-sites.md) | Sites isolés : installer un agent, dire ce qu'il peut joindre, le révoquer (ADR-0250) |
+| [`host-monitoring.md`](host-monitoring.md) | Surveiller un hôte : installer le Security Agent, lire qui s'y connecte et qui utilise `sudo` (ADR-0251) |
 | [`ssh-certificates.md`](ssh-certificates.md) | Sessions SSH par certificat : mise en place sur la cible, changement d'autorité, dépannage (ADR-0226) |
 | [`access-policies.md`](access-policies.md) | Politiques RBAC |
 | [`approval-workflows.md`](approval-workflows.md) | Accès d'urgence (break-glass) : bornes, double validation, notification |

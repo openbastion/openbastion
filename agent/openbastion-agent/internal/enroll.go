@@ -1,16 +1,10 @@
 package internal
 
 import (
-	"bytes"
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"net"
@@ -40,14 +34,6 @@ const allowedTemplate = `# What this agent may reach, one network and its ports 
 # [fd00:20::/32]:22
 `
 
-// Enrollment is what the installation gives with the token.
-type Enrollment struct {
-	Server      string `json:"server"`
-	TrustDomain string `json:"trustDomain"`
-	Authority   string `json:"authority"`
-	Token       string `json:"token"`
-}
-
 // Config is what an enrolled agent knows.
 type Config struct {
 	Server      string `json:"server"`
@@ -57,36 +43,8 @@ type Config struct {
 	Agent       string `json:"agent"`
 }
 
-// ReadEnrollment understands what the API answers, the enrolment itself or the whole answer, and what the
-// screen of the administrator shows: the same in base64, in lines a terminal does not cut.
-func ReadEnrollment(data []byte) (Enrollment, error) {
-	if text := bytes.Join(bytes.Fields(data), nil); len(text) > 0 && text[0] != '{' {
-		if decoded, err := base64.StdEncoding.DecodeString(string(text)); err == nil {
-			data = decoded
-		}
-	}
-	var in struct {
-		Enrollment
-		Whole Enrollment `json:"enrollment"`
-	}
-	if err := json.Unmarshal(data, &in); err != nil {
-		return Enrollment{}, errors.New("not an enrolment, or only a part of one") // the error could quote the token
-	}
-	e := in.Enrollment
-	if e.Token == "" {
-		e = in.Whole
-	}
-	if _, _, err := net.SplitHostPort(e.Server); err != nil || e.TrustDomain == "" || e.Token == "" {
-		return Enrollment{}, errors.New("the enrolment is incomplete: it holds server, trustDomain, authority and token")
-	}
-	if !x509.NewCertPool().AppendCertsFromPEM([]byte(e.Authority)) {
-		return Enrollment{}, errors.New("the enrolment holds no certificate of the authority")
-	}
-	return e, nil
-}
-
 // Enroll makes the key of this agent, has it registered for the token, and writes both in dir.
-func Enroll(ctx context.Context, dir string, e Enrollment) (Config, error) {
+func Enroll(ctx context.Context, dir string, e agentlink.Enrollment) (Config, error) {
 	if _, err := os.Stat(filepath.Join(dir, configFile)); err == nil {
 		return Config{}, fmt.Errorf("%s holds an enrolled agent: to enrol another, give it another directory", dir)
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -96,23 +54,15 @@ func Enroll(ctx context.Context, dir string, e Enrollment) (Config, error) {
 		return Config{}, err
 	}
 	// A key per attempt: one that a lost answer left on the register does not serve twice.
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		return Config{}, err
-	}
-	der, err := x509.MarshalPKCS8PrivateKey(key)
+	identity, text, err := agentlink.NewKey()
 	if err != nil {
 		return Config{}, err
 	}
 	// Before it is registered: a disk that is full uses up no token.
-	if err := writeFile(filepath.Join(dir, keyFile), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})); err != nil {
+	if err := writeFile(filepath.Join(dir, keyFile), text); err != nil {
 		return Config{}, err
 	}
 	config := Config{Server: e.Server, TrustDomain: e.TrustDomain, Authority: e.Authority}
-	identity, err := agentlink.SelfSigned(key)
-	if err != nil {
-		return Config{}, err
-	}
 	conn, err := connect(ctx, config, identity, agentlink.EnrollProtocol)
 	if err != nil {
 		return Config{}, err
@@ -136,7 +86,7 @@ func Enroll(ctx context.Context, dir string, e Enrollment) (Config, error) {
 		return Config{}, fmt.Errorf("the enrolment is refused (%s)", agentlink.Printable(answer.Category, 32))
 	}
 	config.Site, config.Agent = agentlink.Printable(answer.Site, 63), agentlink.Printable(answer.Agent, 63)
-	text, err := json.MarshalIndent(config, "", "  ")
+	text, err = json.MarshalIndent(config, "", "  ")
 	if err != nil {
 		return Config{}, err
 	}
@@ -190,20 +140,11 @@ func Load(dir string) (Config, tls.Certificate, error) {
 	if err != nil {
 		return Config{}, tls.Certificate{}, err
 	}
-	block, _ := pem.Decode(text)
-	if block == nil {
-		return Config{}, tls.Certificate{}, fmt.Errorf("%s holds no key", path)
-	}
-	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	identity, err := agentlink.ParseKey(text)
 	if err != nil {
-		return Config{}, tls.Certificate{}, fmt.Errorf("%s holds no key", path)
+		return Config{}, tls.Certificate{}, fmt.Errorf("%s: %w", path, err)
 	}
-	key, ok := parsed.(*ecdsa.PrivateKey)
-	if !ok {
-		return Config{}, tls.Certificate{}, fmt.Errorf("%s holds a key of another kind", path)
-	}
-	identity, err := agentlink.SelfSigned(key)
-	return config, identity, err
+	return config, identity, nil
 }
 
 // connect opens a connection to Agent Control, and to nothing else.

@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/openbastion/openbastion/pkg/mtls"
@@ -125,6 +126,12 @@ func (s *HTTPServer) handleEmitEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	// Who wrote it is the certificate's, never the body's (ADR-0027): empty without internal TLS.
 	emitter, _ := mtls.CallerFrom(r.Context())
+	// What Host Telemetry says comes from hosts that an intruder may hold (ADR-0251): it speaks of them, and
+	// writes nothing that reads like another service's.
+	if emitter == mtls.HostTelemetry && !strings.HasPrefix(req.Action, "host.") {
+		http.Error(w, "this service writes host events only", http.StatusForbidden)
+		return
+	}
 	var event *domain.Event
 	var err error
 	if req.RequestID != "" {

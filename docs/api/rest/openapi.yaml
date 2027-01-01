@@ -33,6 +33,7 @@ tags:
   - name: approval-hierarchy
   - name: vault
   - name: sites
+  - name: hosts
   - name: policies
   - name: audit
   - name: snippets
@@ -4972,6 +4973,139 @@ paths:
         "501": { description: Cette installation n'a pas de sites (AGENT_CONTROL_URL) }
         "503": { description: "L'audit ou une autre dépendance ne répond pas ; rien n'est fait" }
 
+  /hosts:
+    get:
+      tags: [hosts]
+      summary: Les hôtes surveillés par un Security Agent, et leur état
+      description: Demande `host:agent:read` sur `host-agent:*` (ADR-0251). Les hôtes révoqués y sont.
+      responses:
+        "200":
+          description: Tous les hôtes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/MonitoredHost" }
+        "401": { description: Jeton absent ou invalide }
+        "403": { description: Refusé par l'Authorization Service }
+        "501": { description: Cette installation ne surveille aucun hôte (HOST_TELEMETRY_URL) }
+        "503": { description: Une dépendance ne répond pas }
+    post:
+      tags: [hosts]
+      summary: Déclare un hôte, et donne de quoi enrôler son agent
+      description: >-
+        Demande `host:agent:manage` sur `host-agent:<nom>`. Écrit `host.declared` à l'audit d'abord. Le jeton
+        n'est rendu que cette fois. Un hôte a un seul agent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, addresses]
+              properties:
+                name: { $ref: "#/components/schemas/MonitoredHostName" }
+                site: { type: string, description: "Site isolé des comptes qui visent cet hôte ; absent : joint directement" }
+                addresses:
+                  type: array
+                  minItems: 1
+                  maxItems: 16
+                  items: { type: string }
+                  description: Les adresses de l'hôte, sans port, telles que les comptes les écrivent
+      responses:
+        "201":
+          description: Hôte déclaré
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MonitoredHostEnrollment" }
+        "400": { description: Nom ou adresses invalides }
+        "401": { description: Jeton absent ou invalide }
+        "403": { description: Refusé par l'Authorization Service }
+        "409": { description: "Ce nom, ou l'une de ces adresses dans ce site, est à un autre hôte" }
+        "429": { description: Trop d'actions sur les comptes }
+        "501": { description: Cette installation ne surveille aucun hôte (HOST_TELEMETRY_URL) }
+        "503": { description: "L'audit ou une autre dépendance ne répond pas ; rien n'est fait" }
+
+  /hosts/{host}/enrollment:
+    parameters:
+      - { name: host, in: path, required: true, schema: { $ref: "#/components/schemas/MonitoredHostName" } }
+    post:
+      tags: [hosts]
+      summary: Donne un nouveau jeton à un hôte dont l'agent n'est pas encore enrôlé
+      description: Demande `host:agent:manage`, sans corps. Annule le jeton précédent. Écrit `host.token_issued` à l'audit d'abord.
+      responses:
+        "200":
+          description: Nouveau jeton
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MonitoredHostEnrollment" }
+        "401": { description: Jeton absent ou invalide }
+        "403": { description: Refusé par l'Authorization Service }
+        "404": { description: Hôte inconnu ou révoqué }
+        "409": { description: "Déjà enrôlé : le révoquer, puis déclarer l'hôte de nouveau" }
+        "429": { description: Trop d'actions sur les comptes }
+        "501": { description: Cette installation ne surveille aucun hôte (HOST_TELEMETRY_URL) }
+        "503": { description: "L'audit ou une autre dépendance ne répond pas ; rien n'est fait" }
+
+  /hosts/{host}/revocation:
+    parameters:
+      - { name: host, in: path, required: true, schema: { $ref: "#/components/schemas/MonitoredHostName" } }
+    post:
+      tags: [hosts]
+      summary: Révoque l'agent d'un hôte
+      description: >-
+        Demande `host:agent:manage`, sans corps. Écrit `host.revoked` à l'audit d'abord. L'agent est refusé dès son
+        prochain envoi, et sa clé ne sert plus jamais ; le nom de l'hôte peut resservir. Ce qu'il a déjà dit reste
+        jusqu'à son terme.
+      responses:
+        "204": { description: Révoqué }
+        "401": { description: Jeton absent ou invalide }
+        "403": { description: Refusé par l'Authorization Service }
+        "404": { description: Hôte inconnu ou déjà révoqué }
+        "429": { description: Trop d'actions sur les comptes }
+        "501": { description: Cette installation ne surveille aucun hôte (HOST_TELEMETRY_URL) }
+        "503": { description: "L'audit ou une autre dépendance ne répond pas ; rien n'est fait" }
+
+  /host-events:
+    get:
+      tags: [hosts]
+      summary: Ce que les Security Agents ont vu sur les hôtes
+      description: >-
+        Demande `host:telemetry:read`, sur `host-telemetry:<hôte>` si `host` est donné, sur `host-telemetry:*` sinon.
+        Aucun rôle ne l'a d'office. `host.telemetry_read` est écrit à l'audit avant la réponse. Le plus récent d'abord.
+        Ce sont les dires d'un agent, pas une preuve : qui est root sur l'hôte peut mentir (ADR-0251).
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date-time }, description: "Par défaut, 24 heures avant `to`" }
+        - { name: to, in: query, schema: { type: string, format: date-time }, description: "Par défaut, maintenant ; 366 jours au plus entre les deux" }
+        - { name: host, in: query, schema: { $ref: "#/components/schemas/MonitoredHostName" } }
+        - { name: kind, in: query, schema: { $ref: "#/components/schemas/HostEventKind" } }
+        - { name: account, in: query, schema: { type: string }, description: "Le compte sur l'hôte, exactement" }
+        - { name: address, in: query, schema: { type: string }, description: "L'adresse d'où vient la connexion, exactement" }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { name: cursor, in: query, schema: { type: string }, description: "`nextCursor` de la page précédente" }
+      responses:
+        "200":
+          description: Une page d'événements
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/HostEvent" }
+                  nextCursor: { type: string, description: "Vide : il n'y a plus rien" }
+        "400": { description: Filtre inconnu, répété ou invalide }
+        "401": { description: Jeton absent ou invalide }
+        "403": { description: Refusé par l'Authorization Service }
+        "501": { description: Cette installation ne surveille aucun hôte (HOST_TELEMETRY_URL) }
+        "503": { description: "L'audit ou une autre dépendance ne répond pas ; rien n'est rendu" }
+
   /vault/target-declarations:
     get:
       tags: [vault]
@@ -7021,6 +7155,9 @@ components:
             users.assignRoles: false
             sites.read: false
             sites.manage: false
+            hosts.read: false
+            hosts.manage: false
+            hosts.telemetry: false
     User:
       type: object
       properties:
@@ -7629,6 +7766,74 @@ components:
             authority: { type: string, description: "Autorité de l'installation, en PEM" }
             token: { type: string }
             expiresAt: { type: string, format: date-time }
+
+    MonitoredHostName:
+      type: string
+      pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
+      example: web-1
+
+    MonitoredHost:
+      type: object
+      required: [id, name, site, addresses, status, createdBy, createdAt, behindSeconds]
+      properties:
+        id: { type: string }
+        name: { $ref: "#/components/schemas/MonitoredHostName" }
+        site: { type: string, description: "Vide : joint directement" }
+        addresses: { type: array, items: { type: string } }
+        status: { type: string, enum: [pending, reporting, silent, revoked], description: "pending : agent pas encore enrôlé ; silent : rien reçu depuis 5 minutes" }
+        keySha256: { type: string, description: "Empreinte de la clé publique de l'agent ; absente avant l'enrôlement" }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        enrolledAt: { type: string, format: date-time }
+        revokedBy: { type: string }
+        revokedAt: { type: string, format: date-time }
+        lastSeenAt: { type: string, format: date-time }
+        agentVersion: { type: string, description: "Ce que l'agent dit de lui-même" }
+        agentArch: { type: string, description: "Ce que l'agent dit de lui-même" }
+        behindSeconds: { type: integer, description: "Retard de l'agent sur le journal de l'hôte, d'après lui" }
+
+    MonitoredHostEnrollment:
+      type: object
+      description: À donner tel quel à `openbastion-security-agent enroll`. Contient un jeton à usage unique, valable dix minutes.
+      required: [host, enrollment]
+      properties:
+        host: { $ref: "#/components/schemas/MonitoredHost" }
+        enrollment:
+          type: object
+          required: [server, trustDomain, authority, token, expiresAt]
+          properties:
+            server: { type: string, example: "hosts.bastion.example.com:8444" }
+            trustDomain: { type: string }
+            authority: { type: string, description: "Autorité de l'installation, en PEM" }
+            token: { type: string }
+            expiresAt: { type: string, format: date-time }
+
+    HostEventKind:
+      type: string
+      enum: [ssh.login, ssh.login_failed, sudo.command, collection.started, collection.lost, collection.unparsed, collection.unverified]
+
+    HostEvent:
+      type: object
+      description: Les champs présents dépendent de `kind`. Jamais une ligne du journal, ni les arguments d'une commande.
+      required: [id, host, receivedAt, kind, at]
+      properties:
+        id: { type: integer, format: int64 }
+        host: { $ref: "#/components/schemas/MonitoredHostName" }
+        receivedAt: { type: string, format: date-time, description: "L'heure d'OpenBastion" }
+        kind: { $ref: "#/components/schemas/HostEventKind" }
+        at: { type: string, format: date-time, description: "L'heure de l'hôte, comme `until`" }
+        until: { type: string, format: date-time, description: "Fin de la minute d'échecs, ou de la période perdue" }
+        account: { type: string, description: "Absent après un échec : aucun compte de ce nom sur l'hôte, et ce qui a été tapé n'est pas envoyé" }
+        target: { type: string, description: "sudo : le compte dont les droits sont demandés" }
+        method: { type: string, example: publickey }
+        address: { type: string }
+        port: { type: integer }
+        key: { type: string, description: "Empreinte de la clé présentée" }
+        claimedSession: { type: string, description: "Le numéro de session que porte un certificat éphémère. Non vérifié pour l'instant" }
+        program: { type: string, description: "Le chemin du programme, sans ses arguments ; sshd ou sudo pour les lignes comptées" }
+        refused: { type: boolean }
+        reason: { type: string, enum: [journal_erased, position_lost, centre_went_back, journal_rate_limit] }
+        count: { type: integer }
 
     TargetDeclaration:
       type: object

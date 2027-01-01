@@ -1,0 +1,48 @@
+# The Security Agent (ADR-0251). It only observes: it opens no port, has no privilege, and its group is what
+# lets it read the journal of the system, where it learns who entered this host and who used sudo.
+[Unit]
+Description=OpenBastion Security Agent: who enters this host
+Documentation=https://github.com/openbastion/openbastion/blob/main/docs/administration/host-monitoring.md
+Wants=network-online.target
+After=network-online.target
+# Not before it is enrolled.
+ConditionPathExists=/etc/openbastion-security-agent/agent.json
+
+[Service]
+User=openbastion-security-agent
+Group=openbastion-security-agent
+SupplementaryGroups=systemd-journal
+ExecStart=/usr/local/bin/openbastion-security-agent run
+# Where it is in the journal, and nothing of what it read there.
+StateDirectory=openbastion-security-agent
+StateDirectoryMode=0700
+Restart=always
+RestartSec=5
+UMask=0077
+
+CapabilityBoundingSet=
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+# It changes nothing on this host but the directory above.
+ProtectSystem=strict
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target
