@@ -555,13 +555,18 @@ jobs:
           rm -f "$RUNNER_TEMP/windows/test.env" "$RUNNER_TEMP/windows/compose.env"
           rm -rf "$RUNNER_TEMP/windows/shared/run"
 
-  # On demand only (early_close_cycles): the black desktop Windows Server 2022 leaves when a
-  # connection closes too early (NOTES_SANDBOX.md, 25 December 2026). Several runners, since the
-  # failure is rare: its rate is what is measured.
+  # Experimental, manual-only resilience probe for ADR-0233; this is not a migration or
+  # required CI check. It measures the Windows Server 2022 black-desktop regression caused by
+  # closing an RDP connection before Windows announces that the user session is open.
+  # Four independent runners estimate the rare failure rate across repeated early-close/reconnect
+  # cycles. Success means every cycle reconnects to a usable session (no persistent black screen);
+  # a failed cycle fails the job and must be investigated against the ADR-0233 behavior.
+  # Keep this probe while it provides regression evidence. Retire it only after the underlying
+  # failure mode is no longer reproducible and equivalent reconnect coverage remains elsewhere.
   early-close:
     needs: validate
     if: ${{ inputs.early_close_cycles }}
-    name: Early close against Windows Server 2022 (runner ${{ matrix.runner }})
+    name: Experimental — RDP early-close resilience (runner ${{ matrix.runner }})
     strategy:
       fail-fast: false
       matrix:
@@ -659,7 +664,7 @@ jobs:
           export RDP_WINDOWS_CONTAINER="$WINDOWS_SERVICE_ID"
           export RDP_WINDOWS_GUEST_STATE="$GITHUB_WORKSPACE/test/integration/testdata/rdp/windows/guest-state.sh"
           go test ./services/proxy/rdp-vnc-proxy/internal/engine/ -run '^TestRDPWindows_Ready' -v -count=1 -timeout=100m
-      - name: Close the connection early, open it again, look at the screen
+      - name: Experimental — close RDP early, reconnect, and verify the session remains usable
         env:
           WINDOWS_SERVICE_ID: ${{ job.services.windows.id }}
           RDP_WINDOWS_EARLY_CLOSE_CYCLES: ${{ inputs.early_close_cycles }}
