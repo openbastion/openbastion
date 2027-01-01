@@ -3,7 +3,9 @@ package integration_test
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -46,7 +48,8 @@ func TestAdminUI_EveryScreenIsReadableInBothThemes(t *testing.T) {
 		}
 		t.Skip("Chrome or the built Admin UI is missing: ", ui)
 	}
-	rig := startWorkbenchRig(t, 20960, ui, "")
+	site := &remoteSite{name: fmt.Sprint("lyon-", time.Now().UnixNano())}
+	rig := startWorkbenchRigIn(t, 20960, "127.0.0.0/8", site, ui, "")
 	// Every screen, so every right, for the role of this run alone; the review of an emergency access must be named (ADR-0191).
 	for i, resource := range []string{"*", "breakglass-review:account:*"} {
 		if _, err := rig.db.Exec(`INSERT INTO policies (id, name, role, resource_pattern, action_pattern, effect) VALUES ($1, 'it', $2, $3, '*', 'allow')`, fmt.Sprintf("it-contrast-%d-%s", i, rig.run), "adm"+rig.run, resource); err != nil {
@@ -54,6 +57,22 @@ func TestAdminUI_EveryScreenIsReadableInBothThemes(t *testing.T) {
 		}
 	}
 	rig.session(rig.good)
+	// Every colour of the remote sites (ADR-0250): an agent connected, one that waits, one revoked, and a site
+	// whose only agent never came.
+	agent := func(site, name string) string {
+		t.Helper()
+		return rig.gateway.must(rig.admin, http.MethodPost, "/sites/"+site+"/agents", map[string]any{"name": name}, http.StatusCreated)
+	}
+	agent(site.name, "waits")
+	agent(site.name, "revoked")
+	rig.gateway.must(rig.admin, http.MethodPost, "/sites/"+site.name+"/agents/revoked/revocation", nil, http.StatusNoContent)
+	gone := "gone-" + rig.run
+	rig.gateway.must(rig.admin, http.MethodPost, "/sites", map[string]any{"name": gone}, http.StatusCreated)
+	enrol := exec.Command(site.bin, "--dir", t.TempDir(), "enroll")
+	enrol.Stdin = strings.NewReader(agent(gone, "a1"))
+	if out, err := enrol.CombinedOutput(); err != nil {
+		t.Fatalf("enrol: %v %s", err, out)
+	}
 
 	page := startHeadlessChrome(t, chrome)
 	page.dump = os.Getenv("WORKBENCH_BROWSER_DUMP")
@@ -76,7 +95,7 @@ func TestAdminUI_EveryScreenIsReadableInBothThemes(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		page.eval(fmt.Sprintf(`document.documentElement.dataset.theme = %q, true`, theme))
 		for _, path := range []string{
-			"/overview", "/infrastructure", "/security",
+			"/overview", "/infrastructure/overview", "/infrastructure/sites", "/security",
 			"/access/resources", "/access/accounts", "/access/policies", "/access/requests", "/access/hierarchy", "/access/users",
 			"/sessions/live", "/sessions/mine", "/sessions/history", "/sessions/recordings", "/sessions/alerts", "/sessions/reviews", "/sessions/commands",
 			"/audit/journal", "/audit/reports", "/audit/evidence", "/audit/retention",
@@ -88,6 +107,10 @@ func TestAdminUI_EveryScreenIsReadableInBothThemes(t *testing.T) {
 			page.waitTrue(path, fmt.Sprintf(`location.pathname === "/ui%s" && !!document.querySelector("main h1") && !document.querySelector('main [aria-busy="true"]')`, path), 20*time.Second)
 			time.Sleep(500 * time.Millisecond) // what the services answer replaces what the screen shows while it asks
 			name := theme + " " + path
+			if path == "/infrastructure/sites" {
+				page.eval(`document.querySelector('main [role="checkbox"][aria-checked="false"], main input[type="checkbox"]:not(:checked)')?.click(), true`)
+				page.waitTrue("every state of a site and of an agent", `["Joignable", "Injoignable depuis", "Connecté", "Déconnecté", "À enrôler", "Révoqué"].every((s) => document.querySelector("main").innerText.includes(s))`, 20*time.Second)
+			}
 			if string(page.eval(`!!document.querySelector('[data-status="403"]')`)) == "true" {
 				t.Errorf("%s is refused to this user: its screen was not read", name)
 			}
