@@ -1,7 +1,8 @@
 # What each service is: the one table the templates read. Never a value: an administrator does not change it.
 #
 #   port, grpcPort   what it listens on inside the cluster, under mutual TLS. Neither port nor public: it listens on nothing
-#   calls            variable: the service whose address it takes. Also its network rules, both ways
+#   calls            variable: the service whose address it takes. Also its network rules. Nothing when that one is off
+#   drains           it holds connections, which an update leaves proxies.drainSeconds to finish, as the proxies do
 #   reaches          services it joins at an address it is told at run time
 #   uses             the dependencies it reaches: postgres, redis, targets
 #   database         it has a PostgreSQL database of its own
@@ -49,7 +50,7 @@ workflow-service:
   secrets: {required: [DATABASE_URL]}
 password-vault:
   port: 8081
-  calls: {AUTHORIZATION_URL: authorization, AUDIT_URL: audit-service, SESSION_BROKER_URL: session-broker}
+  calls: {AUTHORIZATION_URL: authorization, AUDIT_URL: audit-service, SESSION_BROKER_URL: session-broker, AGENT_CONTROL_URL: agent-control}
   uses: [targets]
   database: true
   secrets:
@@ -100,14 +101,14 @@ ssh-proxy:
   family: ssh
   proxy: SSH
   port: 8085
-  calls: {VAULT_URL: password-vault, AUDIT_URL: audit-service, RECORDER_URL: command-recorder, SESSION_BROKER_URL: session-broker}
+  calls: {VAULT_URL: password-vault, AGENT_CONTROL_URL: agent-control, AUDIT_URL: audit-service, RECORDER_URL: command-recorder, SESSION_BROKER_URL: session-broker}
   uses: [targets]
   settings: [BREAKGLASS_ENABLED, SSH_SESSION_MAX_BYTES_PER_SECOND, SSH_WEB_SFTP_MAX_BYTES_PER_SECOND, SSH_WEB_TERMINAL_MAX_BYTES_PER_SECOND]
 rdp-vnc-proxy:
   family: screen
   proxy: RDP_VNC
   port: 8090
-  calls: {VAULT_URL: password-vault, AUDIT_URL: audit-service, SESSION_BROKER_URL: session-broker, VIDEO_RECORDER_GRPC_URL: video-recorder}
+  calls: {VAULT_URL: password-vault, AGENT_CONTROL_URL: agent-control, AUDIT_URL: audit-service, SESSION_BROKER_URL: session-broker, VIDEO_RECORDER_GRPC_URL: video-recorder}
   uses: [targets]
   settings: [RDP_CONNECT_TIMEOUT_SECONDS, SCREEN_ALLOWED_ORIGINS, SCREEN_CLIPBOARD, SCREEN_DRAW_POINTER, SCREEN_FRAME_INTERVAL_MS, SCREEN_INPUT_BURST, SCREEN_INPUT_RATE_PER_SECOND,
     SCREEN_PARTIAL_FRAMES, SCREEN_RDPGFX, SCREEN_RESIZE, VNC_CONNECT_TIMEOUT_SECONDS]
@@ -117,7 +118,7 @@ database-proxy:
   family: database
   proxy: DATABASE
   port: 8092
-  calls: {VAULT_URL: password-vault, AUDIT_URL: audit-service, COMMAND_RECORDER_URL: command-recorder}
+  calls: {VAULT_URL: password-vault, AGENT_CONTROL_URL: agent-control, AUDIT_URL: audit-service, COMMAND_RECORDER_URL: command-recorder}
   uses: [targets]
   settings: [DATABASE_CONNECT_TIMEOUT_SECONDS, DATABASE_ENGINES, DATABASE_IDLE_TRANSACTION_SECONDS, DATABASE_MAX_CONNECTIONS, DATABASE_MAX_CONNECTIONS_PER_TARGET,
     DATABASE_MAX_CONNECTIONS_PER_USER, DATABASE_MAX_ROWS, DATABASE_RESULT_MEMORY_MIB, DATABASE_STATEMENT_TIMEOUT_MAX_SECONDS, DATABASE_STATEMENT_TIMEOUT_SECONDS]
@@ -127,13 +128,21 @@ kubernetes-proxy:
   family: kubernetes
   proxy: KUBERNETES
   port: 8093
-  calls: {VAULT_URL: password-vault, AUDIT_URL: audit-service, COMMAND_RECORDER_URL: command-recorder, SESSION_BROKER_URL: session-broker}
+  calls: {VAULT_URL: password-vault, AGENT_CONTROL_URL: agent-control, AUDIT_URL: audit-service, COMMAND_RECORDER_URL: command-recorder, SESSION_BROKER_URL: session-broker}
   uses: [targets]
   settings: [KUBERNETES_MAX_SESSIONS, KUBERNETES_TERMINAL_MAX_BYTES_PER_SECOND]
+# Where the agents of remote sites come (ADR-0250): the one service, with the Gateway, that the outside reaches.
+agent-control:
+  family: sites
+  port: 8094
+  drains: true
+  calls: {AUTHORIZATION_URL: authorization, AUDIT_URL: audit-service}
+  database: true
+  secrets: {required: [DATABASE_URL]}
 api-gateway:
   public: true
   calls: {AUTHENTICATION_URL: authentication, AUTHORIZATION_URL: authorization, SESSION_BROKER_URL: session-broker, WORKFLOW_SERVICE_URL: workflow-service, VAULT_URL: password-vault,
-    COMMAND_RECORDER_URL: command-recorder, VIDEO_RECORDER_GRPC_URL: video-recorder, AUDIT_URL: audit-service}
+    COMMAND_RECORDER_URL: command-recorder, VIDEO_RECORDER_GRPC_URL: video-recorder, AUDIT_URL: audit-service, AGENT_CONTROL_URL: agent-control}
   reaches: [ssh-proxy, rdp-vnc-proxy, database-proxy, kubernetes-proxy]
   database: true
   secrets:

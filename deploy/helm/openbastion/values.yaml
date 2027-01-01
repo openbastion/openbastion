@@ -49,6 +49,7 @@ networkPolicies:
   gatewayClients: []                  # required: your ingress controller
   sshClients: []                      # required with proxies.ssh: where people's SSH clients are
   databaseClients: []                 # required with proxies.database.native
+  agentClients: []                    # required with remoteSites: the sites' public addresses, or your ingress controller
   # What else a service reaches: a directory, an identity provider, a webhook, a SIEM.
   # authentication: [{to: [{ipBlock: {cidr: 10.0.0.5/32}}], ports: [{port: 636}]}]
   extraEgress: {}
@@ -92,7 +93,7 @@ features:
   rdp: true
 
 proxies:
-  # What an update leaves the open sessions to finish, 0 to 3600 seconds, before they are cut.
+  # What an update leaves the open sessions to finish, 0 to 3600 seconds, before they are cut. Agent Control too.
   drainSeconds: 300
   ssh:
     enabled: true
@@ -110,6 +111,17 @@ proxies:
       engines: {}               # postgresql: {port: 15432, publicEndpoint: "db-{index}.bastion.example.com:15432"}
       service: {type: LoadBalancer, annotations: {}}
   kubernetes: {enabled: false}  # needs features.webTerminal
+
+# Targets in networks this cluster does not reach (ADR-0250): an agent in each of them comes here, and no port
+# is opened there. docs/administration/remote-sites.md installs it, on Linux, Windows or macOS.
+remoteSites:
+  enabled: false
+  # host:port, as the sites reach it. Required. Each enrolment tells it to its agent: changed, each agent has
+  # to be enrolled again. 443 is the port a site most often lets out.
+  publicEndpoint: ""
+  # One Service before every instance. What stands between must leave TLS as it is: an agent recognises
+  # OpenBastion by its own certificate. ClusterIP with an ingress controller (deploy/helm/examples).
+  service: {type: LoadBalancer, port: 443, annotations: {}}
 
 # Teams declare targets in their own namespace, and an administrator adopts them one by one (ADR-0242).
 # First apply deploy/helm/openbastiontarget.yaml, which this chart does not install.
@@ -152,3 +164,4 @@ services:
   rdp-vnc-proxy: {replicas: 2}
   database-proxy: {replicas: 2}
   kubernetes-proxy: {replicas: 2}
+  agent-control: {replicas: 2}

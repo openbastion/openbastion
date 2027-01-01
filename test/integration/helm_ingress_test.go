@@ -33,13 +33,20 @@ func TestHelmIngress_TraefikStandsBeforeTheGateway(t *testing.T) {
 	if out, err := l.try("", l.kubectl, "apply", "-f", filepath.Join(examples, "traefik.yaml")); err != nil {
 		t.Fatalf("traefik.yaml: %v\n%s", err, out)
 	}
-	raw, err := os.ReadFile(filepath.Join(examples, "traefik-values.yaml"))
-	if err != nil {
-		t.Fatal(err)
+	if out, err := l.try("", l.kubectl, "apply", "-f", filepath.Join(examples, "traefik-agents.yaml")); err != nil {
+		t.Fatalf("traefik-agents.yaml: %v\n%s", err, out)
 	}
-	var example object
-	if err := yaml.Unmarshal(raw, &example); err != nil {
-		t.Fatal(err)
+	example := l.prepareSites(t, "", nil)
+	for _, name := range []string{"traefik-values.yaml", "traefik-agents-values.yaml"} {
+		raw, err := os.ReadFile(filepath.Join(examples, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var values object
+		if err := yaml.Unmarshal(raw, &values); err != nil {
+			t.Fatal(err)
+		}
+		mergeInto(example, values)
 	}
 	screens, onboardScreen := l.withScreens(t)
 	l.install(t, "install", l.values(1, screens, object{"gateway": object{"service": object{"type": "ClusterIP"}}}, example))
@@ -61,16 +68,26 @@ func TestHelmIngress_TraefikStandsBeforeTheGateway(t *testing.T) {
 		}
 	})
 
+	t.Run("the agent of a remote site, on the same port", func(t *testing.T) {
+		s := l.addSite(t, j, "agents.example.com:"+l.ip(10))
+		s.addAgent(t, "a1")
+		waitUntil(t, time.Minute, "the agent to wait", func() bool { return s.present()["a1"] == 1 })
+		s.several(t, 1)
+	})
+
 	t.Run("nothing but Traefik reaches the Gateway", func(t *testing.T) {
 		l.probePod(t, "default", "outsider", object{})
 		l.probePod(t, "kube-system", "neighbour", object{})
-		gateway := l.podIP(t, "api-gateway") + ":8443"
+		gateway, agents := l.podIP(t, "api-gateway")+":8443", l.podIP(t, "agent-control")+":8443"
 		for _, pod := range [][2]string{{"default", "outsider"}, {"kube-system", "neighbour"}} {
 			if !l.reaches(pod[0], pod[1], l.ip(labTarget)+":2022") {
 				t.Fatalf("%s reaches nothing: this proves nothing", pod[1])
 			}
 			if l.reaches(pod[0], pod[1], gateway) {
 				t.Errorf("%s reaches the Gateway", pod[1])
+			}
+			if l.reaches(pod[0], pod[1], agents) {
+				t.Errorf("%s reaches the port of the agents", pod[1])
 			}
 		}
 	})

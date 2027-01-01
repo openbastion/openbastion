@@ -136,7 +136,7 @@ func openbastionImage(t *testing.T, dir string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	packages = append(packages, filepath.Join(root, "cli/openbastion-cli"), filepath.Join(root, "test/integration/cmd/demo-ssh-target"))
+	packages = append(packages, filepath.Join(root, "cli/openbastion-cli"), filepath.Join(root, "test/integration/cmd/demo-ssh-target"), filepath.Join(root, "agent/openbastion-agent/cmd/openbastion-agent"))
 	build := exec.Command("go", append([]string{"build", "-trimpath", "-ldflags=-s -w", "-o", binaries + "/"}, packages...)...)
 	build.Dir, build.Env = root, append(os.Environ(), "CGO_ENABLED=0", "GOFLAGS=", "GOWORK="+filepath.Join(root, "go.work"))
 	if out, err := build.CombinedOutput(); err != nil {
@@ -144,13 +144,16 @@ func openbastionImage(t *testing.T, dir string) string {
 	}
 	for path, content := range map[string]string{
 		"admin-ui/index.html": "<html></html>", "user-portal/index.html": "<html></html>",
-		"Dockerfile": "FROM scratch\nCOPY bin/ /usr/local/bin/\nCOPY admin-ui/ /usr/local/share/openbastion/admin-ui/\nCOPY user-portal/ /usr/local/share/openbastion/user-portal/\nUSER 65532:65532\n",
+		"Dockerfile": "FROM scratch\nCOPY --chown=65532:65532 agent/ /var/lib/openbastion/agent/\nCOPY bin/ /usr/local/bin/\nCOPY admin-ui/ /usr/local/share/openbastion/admin-ui/\nCOPY user-portal/ /usr/local/share/openbastion/user-portal/\nUSER 65532:65532\n",
 	} {
 		path = filepath.Join(dir, "image", path)
 		_ = os.MkdirAll(filepath.Dir(path), 0o755)
 		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "image", "agent"), 0o755); err != nil { // an agent's files go there, as in the distributed image
+		t.Fatal(err)
 	}
 	const image = "openbastion-helm-test:latest"
 	if out, err := dockerRun("build", "-q", "-t", image, filepath.Join(dir, "image")); err != nil {

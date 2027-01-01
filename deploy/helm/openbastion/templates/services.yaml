@@ -72,8 +72,8 @@ spec:
       serviceAccountName: {{ if $s.clusterToken }}openbastion-target-discovery{{ else }}openbastion{{ end }}
       automountServiceAccountToken: false
       enableServiceLinks: false
-      # A proxy lets its sessions finish, then writes their end: 30 s more than the drain.
-      terminationGracePeriodSeconds: {{ if $s.proxy }}{{ add 30 $root.Values.proxies.drainSeconds }}{{ else }}30{{ end }}
+      # What holds sessions lets them finish, then writes their end: 30 s more than the drain.
+      terminationGracePeriodSeconds: {{ if or $s.proxy $s.drains }}{{ add 30 $root.Values.proxies.drainSeconds }}{{ else }}30{{ end }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
@@ -123,6 +123,9 @@ spec:
             {{- end }}
             {{- if eq $name "ssh-proxy" }}
             - {name: ssh, containerPort: 2222}
+            {{- end }}
+            {{- if eq $name "agent-control" }}
+            - {name: agents, containerPort: 8443}
             {{- end }}
             {{- if eq $name "database-proxy" }}
             {{- range $engine, $e := $root.Values.proxies.database.native.engines }}
@@ -249,6 +252,34 @@ spec:
   maxUnavailable: 1
   selector:
     matchLabels: {{- include "ob.selector" $ctx | nindent 6 }}
+{{- end }}
+{{- if eq $name "agent-control" }}
+{{- with $root.Values.remoteSites.service }}
+---
+# One address for every instance: an agent opens connections until it is on each of them.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-public
+  labels: {{- include "ob.labels" $ctx | nindent 4 }}
+  {{- with .annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .type }}
+  {{- if ne .type "ClusterIP" }}
+  # The port bounds the connections it does not know yet by their address, which has to be the site's.
+  externalTrafficPolicy: Local
+  {{- end }}
+  selector: {{- include "ob.selector" $ctx | nindent 4 }}
+  ports:
+    - name: agents
+      port: {{ int .port }}
+      targetPort: agents
+      {{- with .nodePort }}
+      nodePort: {{ int . }}
+      {{- end }}
+{{- end }}
 {{- end }}
 {{- /* The address of each instance people reach with a native client (ADR-0241 §12). */}}
 {{- $public := dict }}

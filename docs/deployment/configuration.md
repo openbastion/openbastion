@@ -120,11 +120,12 @@ Un ticket ne vaut que sur l'instance qui l'a émis : **ne mettez pas d'équilibr
 
 | Service | Variable | Défaut | Rôle |
 |---|---|---|---|
-| SSH, RDP/VNC, Database et Kubernetes Proxy | `PROXY_DRAIN_SECONDS` | `0` | Le temps, en secondes, laissé aux sessions ouvertes quand le proxy reçoit `SIGTERM` ou `SIGINT` : un entier de 0 à 3600. Toute autre valeur arrête le proxy au démarrage. À `0`, il coupe tout de suite. |
+| SSH, RDP/VNC, Database et Kubernetes Proxy, Agent Control | `PROXY_DRAIN_SECONDS` | `0` | Le temps, en secondes, laissé aux sessions ouvertes quand le proxy reçoit `SIGTERM` ou `SIGINT` : un entier de 0 à 3600. Toute autre valeur arrête le proxy au démarrage. À `0`, il coupe tout de suite. |
 
 Pendant ce délai, le proxy refuse toute nouvelle session, même si son ticket est déjà émis. Une session ouverte continue, et peut ouvrir un autre onglet ou un autre tunnel. Une terminaison reste immédiate. Le proxy part avec la dernière session, ou à la fin du délai : il coupe alors ce qui reste, et l'opérateur lit que le bastion redémarre. L'audit porte `session.terminate` en échec, sans `session.revoked`. **Un second signal met fin à l'attente.**
 
 - **Donnez à l'orchestrateur plus de temps que ce délai**, au moins 30 s de plus, sinon il tue le proxy avant la fin. Docker Compose : `PROXY_STOP_GRACE_PERIOD=330s` avec `PROXY_DRAIN_SECONDS=300`. systemd : `TimeoutStopSec`. Kubernetes : `terminationGracePeriodSeconds`.
+- **Agent Control** ne prend plus de connexion et ferme les liaisons qui attendent : les agents vont sur les autres instances. Les sessions des sites qui passent par lui finissent ; une révocation les coupe toujours.
 - **Une session attribuée à ce proxy ne peut pas s'ouvrir ailleurs** : elle est refusée (`503`) jusqu'à son retour. Une nouvelle demande peut tomber sur une autre instance.
 - **Une connexion SSH sans rien d'ouvert ne retient pas le proxy** : un `ssh -N` dont aucun tunnel ne sert est coupé.
 
@@ -246,7 +247,7 @@ L'autorité du cluster n'est pas ici : elle est dans chaque compte.
 
 ## Agent Control et l'agent (ADR-0250)
 
-Pour joindre des cibles dans des sites isolés. **Éteint par défaut** : sans `AGENT_CONTROL_URL`, la Gateway répond `501` sur `/sites`, et aucun compte ne peut nommer de site. Ni Docker Compose ni le chart ne le lancent encore.
+Pour joindre des cibles dans des sites isolés. **Éteint par défaut** : sans `AGENT_CONTROL_URL`, la Gateway répond `501` sur `/sites`, et aucun compte ne peut nommer de site. Avec [Docker Compose](../../deploy/docker-compose/README.md#remote-sites-adr-0250) ou [Kubernetes](kubernetes.md#11-sites-isolés), suivez leur guide : ils posent tout ce qui suit.
 
 1. Émettez le certificat `agent-control` : `openbastion-pki all` le fait avec les autres.
 2. Donnez au service sa base PostgreSQL, et lancez-le.
@@ -261,6 +262,7 @@ Pour joindre des cibles dans des sites isolés. **Éteint par défaut** : sans `
 | `AGENT_CONTROL_INSTANCE` | nom de l'hôte | Nom de cette instance. Deux instances ont deux noms. |
 | `AUTHORIZATION_URL`, `AUDIT_URL` | leurs sockets | Services appelés. Sans l'Audit Service, aucun tunnel ne s'ouvre. |
 | `PORT` | aucun | Port interne, 8094 d'habitude, à ne jamais publier. |
+| `PROXY_DRAIN_SECONDS` | `0` | Comme pour un proxy, [plus haut](#arrêter-un-proxy-sans-couper-les-sessions-ouvertes-adr-0241). |
 
 `INTERNAL_TLS=disabled` l'empêche de démarrer : les agents le reconnaissent à son certificat.
 

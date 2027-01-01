@@ -37,7 +37,7 @@ services/
     audit-service/               journal chaîné par hash, signé
     command-recorder/            replay texte, chiffrement enveloppe AES-256-GCM
     video-recorder/              segments PNG chiffrés, S3-compatible + PostgreSQL, replay audité (ADR-0070)
-agent/openbastion-agent/         l'agent installé dans un site isolé (ADR-0250) ; n'écoute sur aucun port, n'exécute rien
+agent/openbastion-agent/         l'agent installé dans un site isolé (ADR-0250) ; n'écoute sur aucun port, n'exécute rien ; packaging/ : archives et scripts d'installation Linux, Windows, macOS
 proto/                           contrats Protobuf (`docs/api/grpc/README.md`) — la forme des messages
 cli/openbastion-cli/             outil d'exploitation sous l'identité admin-cli : user create, disable, enable, set-roles, audit verify-chain (ADR-0033) ; stdlib + pkg/mtls
 web/admin-ui/                    Admin UI React + TypeScript + Vite, servie par la Gateway sous /ui/ (ADMIN_UI_DIR) ; API publique seulement ; jeton en mémoire — ADR-0036
@@ -46,7 +46,7 @@ web/packages/screen/             client du protocole d'écran (@openbastion/scre
 web/packages/workbench/          atelier de base de données (@openbastion/workbench) partagé par les deux applications et chargé à la demande ; sans route, jeton ni stockage ; ses tests vivent dans l'Admin UI — ADR-0237
 web/packages/terminal/           un volet de terminal (@openbastion/terminal), SSH et Kubernetes, partagé par les deux applications ; sans route, jeton ni stockage — ADR-0238
 web/packages/auth-ui/            connexion partagée (@openbastion/auth-ui) : AuthShell (la page commune, accent par data-portal, ADR-0168), AuthFlow, SecondFactor, EnrollWizard et les cérémonies WebAuthn ; sans client HTTP, jeton, stockage ni texte propre ; ses tests vivent dans les applications — ADR-0165
-deploy/helm/                     openbastion/ (le chart : services.yaml est la table des services, ADR-0241), admin-cli.sh, examples/ (Traefik devant la Gateway)
+deploy/helm/                     openbastion/ (le chart : services.yaml est la table des services, ADR-0241), admin-cli.sh, examples/ (Traefik devant la Gateway et Agent Control)
 deploy/docker-compose/           Dockerfile (une image, tous les binaires, distroless non root), docker-compose.yml (mTLS, bases isolées, 2 ports sur 127.0.0.1 ; Video Recorder/SeaweedFS sous profil `recording`), init.sh, pki.sh, postgres-init.sh, seaweedfs-config.sh (identité S3 limitée au bucket), seaweedfs-start.sh (seul S3 sur le réseau, bucket créé sur la boucle locale), postgres-start.sh (rôle du Video Recorder créé par la socket locale ; certificat rechargé à son renouvellement), postgres/pg_hba.conf (réseau en TLS seul) — ADR-0033/0070/0187/0188/0189
 test/integration/                scénarios sur processus réels (binaires compilés, ports 18xxx) ; compose_test.go sous COMPOSE_TEST=1 ; cmd/demo-ssh-target (cible SSH de démonstration)
 docs/                            plan et table « ancien nom → nouveau fichier » : docs/README.md

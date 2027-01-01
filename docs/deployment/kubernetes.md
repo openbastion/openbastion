@@ -234,7 +234,31 @@ Un nom de fichier est en minuscules, avec chiffres, `.`, `-` et `_`.
 
 **Une erreur n'arrête pas ce qui tourne.** Le nouveau pod ne démarre pas, l'ancien continue de servir. Un nom absent de la `ConfigMap` ou du `Secret` se lit dans `kubectl -n acme get events` ; un fichier refusé, dans `kubectl -n acme logs -l app.kubernetes.io/component=authentication --prefix --tail=20`, avec l'entrée et le champ. Corrigez avant tout redémarrage de nœud : l'ancien pod ne serait pas remplacé.
 
-## 11. Limites
+## 11. Sites isolés
+
+Pour des cibles que le cluster ne joint pas (ADR-0250). Un agent installé dans chaque site vient à **Agent Control**, le seul service exposé avec la Gateway.
+
+1. **Une base de plus** : rôle et base `agent_control`, comme pour les autres services.
+2. **Un certificat et un secret de plus** : `openbastion-agent-control-tls` au nom de `agent-control`, sauf avec cert-manager, et `openbastion-agent-control` avec `DATABASE_URL`.
+3. Dans vos valeurs :
+
+   ```yaml
+   remoteSites:
+     enabled: true
+     publicEndpoint: agents.example.com:443     # ce que les agents appellent ; changé, chacun est à réenrôler
+     service: {type: LoadBalancer, port: 443}
+   networkPolicies:
+     agentClients: [{ipBlock: {cidr: 203.0.113.0/24}}]   # les adresses publiques de vos sites
+   ```
+4. `helm upgrade`, faites pointer le nom vers le service `agent-control-public`, puis suivez [le guide des sites](../administration/remote-sites.md).
+
+**Une seule adresse pour toutes les instances**, à l'inverse des proxies : l'agent ouvre des connexions jusqu'à être sur chacune. Le répartiteur ne doit ni terminer le TLS, ni toujours envoyer un même agent à la même instance.
+
+**Avec Traefik**, sur le port 443 qu'il a déjà, ajoutez `deploy/helm/examples/traefik-agents-values.yaml` à vos valeurs et appliquez `traefik-agents.yaml`, éprouvés tels quels en CI. Traefik lit le nom demandé et passe la connexion sans l'ouvrir. Agent Control voit alors tous les sites sous l'adresse de Traefik : ils partagent la borne de 64 connexions pas encore reconnues.
+
+@@MEASURES@@
+
+## 12. Limites
 
 - **L'Audit Service est un point unique** : pendant son absence, aucune session ne s'ouvre. Une commande de shell, une requête de base ou un transfert de fichiers attend 30 secondes, puis sa session est coupée.
 - **Un nœud perdu peut couper une session d'un autre nœud.** Si une commande y est validée avant que le cluster ait retiré le nœud perdu, et que le Command Recorder joint était dessus, la commande n'est pas exécutée et la session est coupée. Une session laissée au repos continue.

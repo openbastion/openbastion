@@ -103,6 +103,10 @@ func mtlsConstants(t *testing.T, root string) map[string]string {
 func TestCompose_AServiceReachesOnlyTheSocketsOfThoseThatAdmitIt(t *testing.T) {
 	root := repoRoot(t)
 	services := composeServiceLines(t, filepath.Join(root, "deploy/docker-compose/docker-compose.yml"))
+	// Agent Control and the way to it are in a file of their own (ADR-0250): read as Compose merges them.
+	for service, lines := range composeServiceLines(t, filepath.Join(root, "deploy/docker-compose/docker-compose.remote-sites.yml")) {
+		services[service] = append(services[service], lines...)
+	}
 	services[mtls.AdminCLI] = services["cli"] // its name in the Compose file
 	delete(services, "cli")
 
@@ -115,12 +119,6 @@ func TestCompose_AServiceReachesOnlyTheSocketsOfThoseThatAdmitIt(t *testing.T) {
 	internal := map[string]bool{}
 	for _, path := range files {
 		service := filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(path))))
-		if service == notYetInstalled {
-			if services[service] != nil {
-				t.Errorf("the Compose file knows %s: compare it as the others", service)
-			}
-			continue
-		}
 		if services[service] == nil {
 			t.Errorf("%s has callers and is not in the Compose file", service)
 		}
@@ -132,7 +130,7 @@ func TestCompose_AServiceReachesOnlyTheSocketsOfThoseThatAdmitIt(t *testing.T) {
 			mounts[caller][service] = true
 		}
 	}
-	if len(internal) != 12 || len(mounts) < 10 {
+	if len(internal) != 13 || len(mounts) < 10 {
 		t.Fatalf("%d internal services and %d callers read: a callers.go was lost, or one is new", len(internal), len(mounts))
 	}
 
@@ -185,10 +183,10 @@ func TestCompose_AServiceReachesOnlyTheSocketsOfThoseThatAdmitIt(t *testing.T) {
 		}
 	}
 
-	// Nothing but the public API and SSH is published, and only from the two that serve them.
+	// Nothing but the public API, SSH and the port of the agents is published, each from the one that serves it.
 	for service, lines := range services {
 		published := slices.Contains(lines, "ports:")
-		if want := service == mtls.APIGateway || service == mtls.SSHProxy; published != want {
+		if want := service == mtls.APIGateway || service == mtls.SSHProxy || service == mtls.AgentControl; published != want {
 			t.Errorf("%s publishes a port: %v, want %v", service, published, want)
 		}
 	}

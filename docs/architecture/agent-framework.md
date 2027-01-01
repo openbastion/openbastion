@@ -1,6 +1,6 @@
 # Agents installés dans les sites isolés
 
-**Décision** : [ADR-0250](../adr/0250-un-agent-installe-dans-un-site-isole-ouvre-les-connexions-vers-ses-cibles.md) · **Livré** : les incréments (a) et (b), pour tous les protocoles et par l'API · **Mode d'emploi** : [`../administration/remote-sites.md`](../administration/remote-sites.md) · **Menaces** : [`../security/threat-model-agents.md`](../security/threat-model-agents.md)
+**Décision** : [ADR-0250](../adr/0250-un-agent-installe-dans-un-site-isole-ouvre-les-connexions-vers-ses-cibles.md) · **Livré** : les quatre incréments · **Mode d'emploi** : [`../administration/remote-sites.md`](../administration/remote-sites.md) · **Menaces** : [`../security/threat-model-agents.md`](../security/threat-model-agents.md)
 
 Un agent relaie des connexions depuis un réseau qu'OpenBastion ne joint pas. Il n'ouvre aucun port, n'exécute aucune commande, et ne reçoit ni secret ni contenu : le proxy central reste le seul à parler le protocole de la cible, à tenir le secret et à enregistrer.
 
@@ -58,6 +58,21 @@ sequenceDiagram
 
 Deux connexions n'appartiennent à aucune session : une rotation, et la création ou le retrait d'un compte de base. Le Vault les demande lui-même, en disant laquelle ; l'audit l'écrit sous le compte. Un proxy ne peut pas le faire.
 
+## Arrêter une instance d'Agent Control
+
+Elle ne prend plus rien, ferme les liaisons qui attendent et quitte la liste des instances : les agents vont sur les autres. Elle laisse finir les tunnels ouverts pendant `PROXY_DRAIN_SECONDS`, puis coupe. Elle relit le registre pendant ce temps : une révocation coupe toujours en 5 secondes.
+
+## L'agent sur chaque système
+
+| | Linux | Windows | macOS |
+|---|---|---|---|
+| Lancé par | systemd | le gestionnaire de services | launchd |
+| Compte | `openbastion-agent`, sans capacité | `NT SERVICE\openbastion-agent`, sans privilège ni mot de passe | `_openbastion-agent` |
+| Sa clé | `0600`, refusée si d'autres la lisent | propriétaire : les administrateurs ; refusée si un autre compte que le système, les administrateurs et le service peut l'ouvrir | `0600`, refusée si d'autres la lisent |
+| Sa mémoire | pas de copie mémoire ni de débogueur | hors des rapports d'erreur de Windows | pas de copie mémoire ni de débogueur |
+
+Un administrateur de l'hôte lit toujours la clé, sur les trois.
+
 ## Identités
 
 | Sens | Preuve |
@@ -97,5 +112,5 @@ L'effet d'un lien lent est mesuré dans l'ADR. **Non mesuré** : un vrai lien av
 
 ## Ce qui n'existe pas
 
-- La suite d'ADR-0250 : (c) les écrans, (d) chart, compose et paquet Linux.
+- Une mise à jour automatique de l'agent, et la signature de ses programmes pour Windows et macOS.
 - Le **Security Agent** (collecte sur les hôtes, ADR-0106, ADR-0107, ADR-0110) est accepté depuis le 1ᵉʳ janvier 2027, mais n'a ni code, ni service. Il lui faut d'abord un ADR d'incréments et une revue des menaces.
