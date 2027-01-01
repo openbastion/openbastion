@@ -150,3 +150,25 @@ Neuf ADR décrivent déjà des agents (ADR-0102 à ADR-0110, 14 novembre 2026), 
 - **L'alerte part après deux minutes sans agent**, une fois par panne pour toutes les instances, et le retour aussi. Elle est écrite à l'audit d'abord, puis poussée par le canal existant (ADR-0045). Si l'audit ne répond pas, elle est réessayée.
 - Deux événements nouveaux, `agent.site_down` et `agent.site_up`. `agent.site_unreachable` reste ce qu'il était : une connexion demandée que personne n'a pu ouvrir.
 - **Le texte d'enrôlement s'affiche en base64, en lignes de 76 caractères** : un terminal macOS coupe une ligne collée à 1 024 caractères. L'agent lit aussi le JSON de l'API.
+
+**Additif du 1ᵉʳ janvier 2027, incrément (d) livré** — *l'installation ; remplace « Linux d'abord » et « hors périmètre : Windows »*
+
+- **Linux, Windows et macOS, en amd64 et arm64, à la demande du propriétaire du projet.** L'agent est un service du système, sous un compte à lui : systemd, le gestionnaire de services de Windows, launchd. Sous Windows, sa clé appartient aux administrateurs, et il refuse de démarrer si un autre compte peut l'ouvrir.
+- **Une archive par système et un script d'installation**, pas de `.deb`, `.rpm`, `.msi` ni `.pkg`. Le même commit donne les mêmes octets, et la CI atteste les archives (ADR-0094). Écarté pour l'instant : quatre formats à construire et à éprouver pour trois fichiers à poser.
+- **Ni signature Windows, ni notarisation Apple** : elles demandent un certificat et un compte payants au nom du propriétaire. Une limite, dite dans le guide.
+- **Une seule image de conteneur** : celle d'OpenBastion contient aussi l'agent. Écarté : une seconde image, à analyser et à attester pour un binaire.
+- **Une instance d'Agent Control qui s'arrête laisse finir ses tunnels**, pendant `PROXY_DRAIN_SECONDS`, comme un proxy. Sans cela, mettre à jour le chart coupait toutes les sessions des sites. L'agent, lui, n'a pas d'arrêt progressif.
+- **Une adresse pour toutes les instances** dans le chart, et non une par instance comme pour les proxies : l'agent ouvre des connexions jusqu'à être sur chacune.
+- **Éteint par défaut** : `remoteSites.enabled` dans le chart, un second fichier pour Docker Compose.
+- **Le répartiteur est mesuré** : deux agents se retrouvent sur les deux instances derrière un répartiteur TCP devant trois nœuds k3s, et derrière le Traefik de k3s, qui passe le TLS sans l'ouvrir. Les durées de chaque panne sont dans [le guide](../deployment/kubernetes.md#11-sites-isolés).
+- **Le lien lointain est mesuré**, par un lien simulé entre deux espaces réseau, 50 ms aller-retour, quatre sessions SSH de 120 échos chacune :
+
+| Pertes, dans chaque sens | Écho médian | 95 % | 99 % | Ouverture médiane | Ouverture la plus longue |
+|---|---|---|---|---|---|
+| sans distance ni perte | 12 ms | 16 ms | 18 ms | 79 ms | 83 ms |
+| 0 % | 63 ms | 66 ms | 68 ms | 566 ms | 576 ms |
+| 1 % | 60 ms | 64 ms | 338 ms | 565 ms | 855 ms |
+| 3 % | 61 ms | 316 ms | 438 ms | 565 ms | 1,1 s |
+
+- **Une session SSH au repos survit à une coupure totale de 10, 25 et 50 secondes** du lien, et répond à son retour ; une nouvelle s'ouvre alors en 2,4 s au plus.
+- **Toujours non mesuré** : un vrai lien entre deux lieux ; un répartiteur de fournisseur de nuage ; un site de centaines de sessions ouvertes.

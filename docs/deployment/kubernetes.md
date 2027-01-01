@@ -127,13 +127,14 @@ Mesuré le 30 décembre 2026 sur un k3s à trois nœuds, tous sur une même mach
 | Stockage objet absent | Non rejoué : un écran qui ne s'enregistre plus est coupé | SSH s'ouvre ; écrans refusés jusqu'à son retour, plus 29,6 s, dues surtout au redémarrage du SeaweedFS de l'essai |
 | Mise à jour de tous les services | **Continuent** pendant `drainSeconds` ; une commande de shell attend le retour de l'Audit Service, 8,7 s au plus (12 sessions, une commande chaque seconde), une requête de base aussi ; un transfert de fichiers également, 9,1 s au plus (4 clients SFTP, 273 fichiers, aucun coupé) | Trou le plus long : 8,6 s, avec 45 s d'attente (31 décembre 2026) |
 | Un nœud vidé (`kubectl drain`) qui portait l'Audit Service | Même arrêt progressif, non rejoué avec des sessions ouvertes | Trou le plus long : 5,9 s |
+| Un nœud perdu, sans l'Audit Service | Celles du nœud sont perdues ; ailleurs, elles continuent | S'ouvrent après 57 s (mesuré sur un site isolé, §11), **sauf celles confiées au proxy de ce nœud**, refusées jusqu'à ce qu'une personne agisse (§8) |
 | Un nœud perdu, avec l'Audit Service | Celles du nœud sont perdues ; ailleurs, elles continuent au repos | **Aucune, jusqu'à ce qu'une personne agisse** (§8) |
 
 Pour le nœud perdu : ce qui est en deux exemplaires répond de nouveau après 51 s, le temps que le cluster constate la perte. Une fois le nœud marqué, les sessions s'ouvrent après 12,7 s.
 
 ## 8. Un nœud est perdu
 
-**Kubernetes ne remplace pas seul un proxy ni l'Audit Service d'un nœud muet, et c'est voulu.** Le nœud tourne peut-être encore, coupé du réseau, avec des sessions ouvertes et le disque de l'Audit. Tant que personne n'a tranché, aucune nouvelle session ne s'ouvre et une terminaison de la famille concernée répond `503`.
+**Kubernetes ne remplace pas seul un proxy ni l'Audit Service d'un nœud muet, et c'est voulu.** Le nœud tourne peut-être encore, coupé du réseau, avec des sessions ouvertes et le disque de l'Audit. Tant que personne n'a tranché, aucune nouvelle session ne s'ouvre s'il portait l'Audit Service, celles confiées à son proxy sont refusées sinon, et une terminaison de la famille concernée répond `503`.
 
 1. **Repérez** le nœud : `kubectl get nodes` le dit `NotReady`, et `kubectl -n acme get pods -o wide` montre ce qu'il portait.
 2. **Vérifiez qu'il est arrêté.** Éteignez-le depuis l'hyperviseur, la console du fournisseur ou l'alimentation, et constatez-le là. Un `ping` sans réponse ne prouve rien.
@@ -256,7 +257,14 @@ Pour des cibles que le cluster ne joint pas (ADR-0250). Un agent installé dans 
 
 **Avec Traefik**, sur le port 443 qu'il a déjà, ajoutez `deploy/helm/examples/traefik-agents-values.yaml` à vos valeurs et appliquez `traefik-agents.yaml`, éprouvés tels quels en CI. Traefik lit le nom demandé et passe la connexion sans l'ouvrir. Agent Control voit alors tous les sites sous l'adresse de Traefik : ils partagent la borne de 64 connexions pas encore reconnues.
 
-@@MEASURES@@
+**Ce que fait chaque panne** d'un site à deux agents, mesuré le 1ᵉʳ janvier 2027 sur un k3s à trois nœuds, tous sur une même machine à 4 cœurs, deux instances d'Agent Control, dix sessions ouvertes. Un ou deux passages : des ordres de grandeur, pas des engagements. Chaque panne est rejouée en CI.
+
+| Panne | Sessions ouvertes vers le site | Nouvelles sessions |
+|---|---|---|
+| Une instance d'`agent-control` s'arrête net | **Les siennes se ferment** en 0,1 s, les autres continuent : 3 sur 10 dans l'essai, la répartition n'est pas égale | Trou le plus long : 1,3 s. Les agents sont de nouveau sur les deux instances en 6 à 8 s |
+| Un agent s'arrête net | **Les siennes se ferment** en 0,3 s, celles de l'autre continuent (5 sur 10) | Trou le plus long : 2,7 s, sans refus |
+| Mise à jour d'`agent-control` | **Continuent** pendant `proxies.drainSeconds` (10 sur 10, 30 s d'essai) | Trou le plus long : 3 s, sans refus |
+| Un nœud perdu, autre que celui de l'Audit Service | Celles qui passent par lui sont perdues (4 sur 10 restent) | S'ouvrent de nouveau après 57 s. **Une session confiée au proxy SSH de ce nœud reste refusée** jusqu'à ce qu'il soit marqué (§8), site isolé ou non ; ensuite, 15 de suite s'ouvrent en 42 s |
 
 ## 12. Limites
 

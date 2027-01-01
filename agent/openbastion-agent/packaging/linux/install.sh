@@ -43,6 +43,8 @@ systemctl daemon-reload
 systemctl enable $name >/dev/null 2>&1
 
 if [ -e "$dir/agent.json" ]; then
+	# An agent that has just failed several times may not start, for systemd, until this.
+	systemctl reset-failed $name 2>/dev/null || true
 	systemctl restart $name
 	echo "Updated to $("$program" version --short), and restarted."
 	exit 0

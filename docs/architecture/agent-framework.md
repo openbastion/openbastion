@@ -108,7 +108,7 @@ Le 31 décembre 2026, sur une machine de 4 cœurs, 14 processus réels sous mTLS
 - 200 tunnels demandés d'un coup : la moitié ouverts en 396 ms, tous en 610 ms ;
 - une session coupée 5 ms après la demande de révocation.
 
-L'effet d'un lien lent est mesuré dans l'ADR. **Non mesuré** : un vrai lien avec des pertes, un vrai répartiteur de charge.
+Un lien lointain avec pertes, des coupures et un répartiteur de charge sont mesurés dans l'ADR, chaque panne sur Kubernetes dans [le guide](../deployment/kubernetes.md#11-sites-isolés). **Non mesuré** : un vrai lien entre deux lieux, un site de centaines de sessions ouvertes.
 
 ## Ce qui n'existe pas
 

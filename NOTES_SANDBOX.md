@@ -9106,3 +9106,16 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Contre-épreuves** : 11 protections de l'alerte retirées une à une. Deux avaient d'abord survécu (une panne finie datait la suivante ; une instance qui démarre alertait aussitôt) ; leurs tests sont ajoutés. Une troisième survit parce qu'elle est redondante : un site connecté noté par erreur est effacé par la requête suivante.
 - **Trouvé en route** : un terminal macOS coupe une ligne collée à 1 024 caractères. Le texte d'enrôlement de l'écran est donc en lignes de 76.
 - **Écrans regardés** dans Chromium, en 1 440 et 420 pixels, avec une API simulée.
+
+## 1ᵉʳ janvier 2027 — Installer les sites isolés, sous Linux, Windows et macOS (ADR-0250 d, ADR complet)
+
+- **Livré** : Agent Control dans le chart et dans Docker Compose, éteint par défaut ; l'exemple Traefik ; les six archives de l'agent avec leur script ; l'arrêt progressif d'Agent Control. Windows et macOS à la demande du propriétaire.
+- **Installé pour de vrai** par le gestionnaire de services de sept machines de GitHub : Ubuntu 24.04 (amd64, arm64), macOS 15 (amd64, arm64), Windows Server 2022 et 2025, Windows 11 arm64. Chaque essai installe, enrôle, relaie, tue l'agent, élargit les droits de sa clé, met à jour et retire.
+- **Trouvé par ces machines** : sous Windows, la clé appartenait à la personne qui enrôle, et le service la refusait ; et un redémarrage programmé par Windows pouvait tomber au milieu d'une mise à jour. Les deux sont corrigés.
+- **Sur k3s à trois nœuds**, en 307 s : arrêt brutal d'une instance, d'un agent, d'un nœud, et mise à jour. Durées dans `docs/deployment/kubernetes.md` §11. Derrière le Traefik de k3s, l'agent passe sur le port 443.
+- **Trouvé en route, pas propre aux sites** : quand un nœud est perdu sans l'Audit Service, le Broker continue de confier des sessions au proxy SSH de ce nœud, et elles sont refusées jusqu'à ce qu'il soit marqué. C'était vrai avant ; le guide le dit maintenant.
+- **Docker Compose** : un site ajouté à une installation qui existait, en 76 s, agent en conteneur dans un réseau que la pile ne joint pas.
+- **Lien lointain simulé** (ce noyau n'a pas `netem` : deux interfaces TUN et un programme qui retarde et perd) : tableau dans l'additif d'ADR-0250.
+- **Contre-épreuves** : 20 protections retirées une à une, dix de l'arrêt progressif, dix du chart. Deux du chart avaient d'abord survécu (la règle réseau du port des agents) ; leur test est ajouté.
+- **Prévisualisation Base44** : inchangée, Agent Control n'y tourne pas.
+- **Limites** : `docs/security/known-limitations.md`, « Sites isolés ». Aucune signature Windows ni notarisation Apple.

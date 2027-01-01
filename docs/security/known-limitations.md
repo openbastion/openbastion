@@ -119,7 +119,7 @@
 - La même clé employée par deux processus reliés à deux instances différentes n'est pas détectée.
 - Un agent tout juste enrôlé peut être refusé jusqu'à 5 secondes par une autre instance.
 - Si aucun agent ne répond, l'opérateur attend 10 secondes avant de le savoir.
-- **Non éprouvé** : un vrai lien distant avec des pertes ; un vrai répartiteur de charge ; arm64. Les fichiers, le terminal web et les clients natifs passent par la même fonction de connexion, testée à part ; pour SSH, seul le terminal d'un client a été joué sur processus réels. Pour les autres protocoles, ont été joués à travers un agent : PostgreSQL (atelier, `psql`, compte par session), une rotation SSH, VNC et un shell Kubernetes. MySQL, Redis, MongoDB, SQL Server et RDP, Kerberos compris, le sont par les tests de leur connexion, sans agent réel.
+- **Non éprouvé** : un vrai lien entre deux lieux, le lien avec pertes étant simulé ; le répartiteur d'un fournisseur de nuage ; un site de centaines de sessions ouvertes ; les réglages `TARGET_*` de l'agent sous Windows et macOS. Les fichiers, le terminal web et les clients natifs passent par la même fonction de connexion, testée à part ; pour SSH, seul le terminal d'un client a été joué sur processus réels. Pour les autres protocoles, ont été joués à travers un agent : PostgreSQL (atelier, `psql`, compte par session), une rotation SSH, VNC et un shell Kubernetes. MySQL, Redis, MongoDB, SQL Server et RDP, Kerberos compris, le sont par les tests de leur connexion, sans agent réel.
 
 ### Admin UI — supervision des sessions
 
