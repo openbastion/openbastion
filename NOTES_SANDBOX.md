@@ -9126,3 +9126,9 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Corrigé** : un Ctrl-C attend que 100 ms soient passées depuis l'Entrée. C'est le seul effet visible, et seulement sous une politique qui refuse ou demande une revue.
 - **Mesuré avec un vrai bash**, sans délai entre les deux touches : 10 exécutions sur 2 340 avant, aucune sur 2 100 après. Cette mesure est hors de la suite, trop longue pour elle ; la suite vérifie l'attente, avec une horloge simulée.
 - **Limite** : un réseau qui retarde la ligne de 100 ms peut encore rapprocher les deux touches chez la cible (`docs/security/known-limitations.md`).
+
+## 1ᵉʳ janvier 2027 — Rédigé, non codé : les incréments du Security Agent (ADR-0251)
+
+- **Mesuré avant d'écrire**, avec de vrais journald, `sshd` et `sudo` dans cet environnement, hors de systemd : un utilisateur sans privilège fabrique une connexion au bon format et au bon programme, et seul `_UID` la trahit ; un mot de passe tapé à la place du nom est dans le journal ; `journalctl`, repris depuis un repère effacé, continue plus loin sans erreur.
+- **Rien n'est livré** : la sonde n'est pas dans le dépôt. Les essais dus sont nommés dans `docs/security/threat-model-security-agent.md`.
+- **Accepté par le propriétaire** le même jour, avec les trois recommandations. L'une change un point d'ADR-0107, qui reçoit un additif.

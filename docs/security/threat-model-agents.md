@@ -2,7 +2,7 @@
 
 **Portée** : les incréments (a) et (b) d'[ADR-0250](../adr/0250-un-agent-installe-dans-un-site-isole-ouvre-les-connexions-vers-ses-cibles.md), revu sur le code le 31 décembre 2026, puis le 1ᵉʳ janvier 2027 pour (b). Il remplace l'analyse de conception du 14 novembre 2026. Il complète [`threat-model.md`](threat-model.md) ; l'architecture est dans [`../architecture/agent-framework.md`](../architecture/agent-framework.md).
 
-Le Security Agent, accepté le 1ᵉʳ janvier 2027 (ADR-0107, ADR-0110), n'est pas couvert : rien n'en est codé, et une revue est due avant d'en écrire.
+Le Security Agent, accepté le 1ᵉʳ janvier 2027 (ADR-0107, ADR-0110), n'est pas couvert ici : sa conception a sa propre revue, [`threat-model-security-agent.md`](threat-model-security-agent.md).
 
 ## Ce qui est protégé
 
