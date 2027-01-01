@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/agentlink/hostevents"
 	"gopkg.in/yaml.v3"
 )
 
@@ -33,11 +34,14 @@ func TestHelmIngress_TraefikStandsBeforeTheGateway(t *testing.T) {
 	if out, err := l.try("", l.kubectl, "apply", "-f", filepath.Join(examples, "traefik.yaml")); err != nil {
 		t.Fatalf("traefik.yaml: %v\n%s", err, out)
 	}
-	if out, err := l.try("", l.kubectl, "apply", "-f", filepath.Join(examples, "traefik-agents.yaml")); err != nil {
-		t.Fatalf("traefik-agents.yaml: %v\n%s", err, out)
+	for _, name := range []string{"traefik-agents.yaml", "traefik-hosts.yaml"} {
+		if out, err := l.try("", l.kubectl, "apply", "-f", filepath.Join(examples, name)); err != nil {
+			t.Fatalf("%s: %v\n%s", name, err, out)
+		}
 	}
 	example := l.prepareSites(t, "", object{})
-	for _, name := range []string{"traefik-values.yaml", "traefik-agents-values.yaml"} {
+	l.prepareService(t, "host-telemetry")
+	for _, name := range []string{"traefik-values.yaml", "traefik-agents-values.yaml", "traefik-hosts-values.yaml"} {
 		raw, err := os.ReadFile(filepath.Join(examples, name))
 		if err != nil {
 			t.Fatal(err)
@@ -73,6 +77,22 @@ func TestHelmIngress_TraefikStandsBeforeTheGateway(t *testing.T) {
 		s.addAgent(t, "a1")
 		waitUntil(t, time.Minute, "the agent to wait", func() bool { return s.present()["a1"] == 1 })
 		s.several(t, 1)
+	})
+
+	t.Run("the agent of a watched host, on the same port", func(t *testing.T) {
+		for _, resource := range []string{"host-agent", "host-telemetry"} {
+			if status := gatewayCreatePolicy(t, j.gateway, j.admin, resource, "vault-admin", resource+":*", "allow", "ignored"); status != http.StatusCreated {
+				t.Fatalf("the policy of %s: %d", resource, status)
+			}
+		}
+		status, enrolment := l.request(j, j.admin, http.MethodPost, "/hosts", object{"name": "web", "addresses": []string{"web.example"}})
+		if status != http.StatusCreated {
+			t.Fatalf("a host: %d %s", status, enrolment)
+		}
+		enrolHost(t, enrolment, l.ip(10)+":443").say(t, hostevents.Event{Kind: hostevents.KindLogin, At: time.Now().UTC(), Account: "root", Method: "publickey", Address: "203.0.113.9", Port: 4022})
+		if kept := l.loginsOf(t, j, "web"); kept[4022] != 1 {
+			t.Errorf("the login is not there: %v", kept)
+		}
 	})
 
 	t.Run("nothing but Traefik reaches the Gateway", func(t *testing.T) {

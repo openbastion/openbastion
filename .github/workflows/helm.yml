@@ -26,6 +26,8 @@ jobs:
             tests: "^TestHelm_EveryFailure"
           - name: a remote site, every failure on three nodes
             tests: "^TestHelmSites"
+          - name: hosts that are watched, every failure on three nodes
+            tests: "^TestHelmHosts"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

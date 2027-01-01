@@ -59,7 +59,7 @@ REVOKE ALL ON DATABASE :"role" FROM PUBLIC;
 SQL
 }
 
-for service in api_gateway:PG_PASSWORD_API_GATEWAY video_recorder:PG_PASSWORD_VIDEO_RECORDER agent_control:PG_PASSWORD_AGENT_CONTROL; do
+for service in api_gateway:PG_PASSWORD_API_GATEWAY video_recorder:PG_PASSWORD_VIDEO_RECORDER agent_control:PG_PASSWORD_AGENT_CONTROL host_telemetry:PG_PASSWORD_HOST_TELEMETRY; do
   name=${service%%:*} variable=${service#*:}
   eval "password=\${$variable:-}"
   if [ -z "$password" ] && [ "$name" != api_gateway ]; then

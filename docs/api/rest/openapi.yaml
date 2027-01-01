@@ -4993,6 +4993,7 @@ paths:
         "401": { description: Jeton absent ou invalide }
         "403": { description: Refusé par l'Authorization Service }
         "501": { description: Cette installation ne surveille aucun hôte (HOST_TELEMETRY_URL) }
+        "502": { description: Host Telemetry ne répond pas }
         "503": { description: Une dépendance ne répond pas }
     post:
       tags: [hosts]
@@ -5028,6 +5029,7 @@ paths:
         "409": { description: "Ce nom, ou l'une de ces adresses dans ce site, est à un autre hôte" }
         "429": { description: Trop d'actions sur les comptes }
         "501": { description: Cette installation ne surveille aucun hôte (HOST_TELEMETRY_URL) }
+        "502": { description: Host Telemetry ne répond pas }
         "503": { description: "L'audit ou une autre dépendance ne répond pas ; rien n'est fait" }
 
   /hosts/{host}/enrollment:
@@ -5049,6 +5051,7 @@ paths:
         "409": { description: "Déjà enrôlé : le révoquer, puis déclarer l'hôte de nouveau" }
         "429": { description: Trop d'actions sur les comptes }
         "501": { description: Cette installation ne surveille aucun hôte (HOST_TELEMETRY_URL) }
+        "502": { description: Host Telemetry ne répond pas }
         "503": { description: "L'audit ou une autre dépendance ne répond pas ; rien n'est fait" }
 
   /hosts/{host}/revocation:
@@ -5068,6 +5071,7 @@ paths:
         "404": { description: Hôte inconnu ou déjà révoqué }
         "429": { description: Trop d'actions sur les comptes }
         "501": { description: Cette installation ne surveille aucun hôte (HOST_TELEMETRY_URL) }
+        "502": { description: Host Telemetry ne répond pas }
         "503": { description: "L'audit ou une autre dépendance ne répond pas ; rien n'est fait" }
 
   /host-events:
@@ -5105,6 +5109,7 @@ paths:
         "401": { description: Jeton absent ou invalide }
         "403": { description: Refusé par l'Authorization Service }
         "501": { description: Cette installation ne surveille aucun hôte (HOST_TELEMETRY_URL) }
+        "502": { description: Host Telemetry ne répond pas }
         "503": { description: "L'audit ou une autre dépendance ne répond pas ; rien n'est rendu" }
 
   /vault/target-declarations:

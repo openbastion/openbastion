@@ -1,7 +1,7 @@
 {{/* The table of services.yaml, without those of a family that is off; the values of each beside it. */}}
 {{- define "ob.services" -}}
 {{- $out := dict -}}
-{{- $families := merge (dict "discovery" .Values.targetDiscovery "sites" .Values.remoteSites) .Values.proxies -}}
+{{- $families := merge (dict "discovery" .Values.targetDiscovery "sites" .Values.remoteSites "hosts" .Values.monitoredHosts) .Values.proxies -}}
 {{- range $name, $s := .Files.Get "services.yaml" | fromYaml -}}
 {{- if or (not $s.family) (index $families (default "" $s.family) | default dict).enabled -}}
 {{- $_ := set $out $name (merge (dict "values" (index $.Values.services $name | default dict)) $s) -}}
@@ -96,9 +96,11 @@ imagePullPolicy: IfNotPresent
 {{- end -}}
 {{- end -}}
 {{- if or $s.proxy $s.drains }}{{ $_ := set $env "PROXY_DRAIN_SECONDS" (toString $v.proxies.drainSeconds) }}{{ end -}}
-{{- if eq $name "agent-control" -}}
-{{- $_ := set $env "AGENT_LISTEN" ":8443" }}{{ $_ := set $env "AGENT_PUBLIC_ENDPOINT" $v.remoteSites.publicEndpoint }}{{ $_ := set $env "AGENT_CONTROL_INSTANCE" "$(POD_NAME)" -}}
+{{- with $s.agents -}}
+{{- $_ := set $env (printf "%s_LISTEN" .prefix) (printf ":%v" .port) }}{{ $_ := set $env (printf "%s_PUBLIC_ENDPOINT" .prefix) (index $v .values).publicEndpoint -}}
 {{- end -}}
+{{- if eq $name "agent-control" }}{{ $_ := set $env "AGENT_CONTROL_INSTANCE" "$(POD_NAME)" }}{{ end -}}
+{{- if eq $name "host-telemetry" }}{{ $_ := set $env "HOST_TELEMETRY_BASTION_ADDRESSES" (join "," $v.monitoredHosts.bastionAddresses) }}{{ end -}}
 {{- if and $s.proxy (ne $name "ssh-proxy") -}}
 {{- $_ := set $env (printf "%s_PROXY_PUBLIC_ENDPOINT" $s.proxy) (printf "$(POD_NAME).%s:%v" $name $s.port) -}}
 {{- end -}}

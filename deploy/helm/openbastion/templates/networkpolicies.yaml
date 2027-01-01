@@ -51,9 +51,9 @@ spec:
     - from: {{- toYaml $np.sshClients | nindent 8 }}
       ports: [{port: 2222}]
     {{- end }}
-    {{- if eq $name "agent-control" }}
-    - from: {{- toYaml $np.agentClients | nindent 8 }}
-      ports: [{port: 8443}]
+    {{- with $s.agents }}
+    - from: {{- toYaml (index $np .from) | nindent 8 }}
+      ports: [{port: {{ .port }}}]
     {{- end }}
     {{- if and (eq $name "database-proxy") $root.Values.proxies.database.native.engines }}
     - from: {{- toYaml $np.databaseClients | nindent 8 }}

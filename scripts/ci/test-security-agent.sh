@@ -4,13 +4,18 @@
 #   scripts/ci/test-security-agent.sh                  in a systemd of its own, over a copy of this root that
 #                                                      is gone at the end
 #   scripts/ci/test-security-agent.sh --on-this-host   on this one: a machine that is thrown away
+# OPENBASTION_SECURITY_AGENT_PACKAGE is the directory of an unpacked package; without it, one is made here.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 work=$(mktemp -d /var/tmp/security-agent-XXXXXX)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/package"
-cp -p agent/openbastion-security-agent/packaging/linux/* "$work/package/"
-CGO_ENABLED=0 go build -trimpath -o "$work/package/openbastion-security-agent" ./agent/openbastion-security-agent/cmd/openbastion-security-agent
+if [[ -n ${OPENBASTION_SECURITY_AGENT_PACKAGE:-} ]]; then
+	cp -p "$OPENBASTION_SECURITY_AGENT_PACKAGE"/* "$work/package/"
+else
+	cp -p agent/openbastion-security-agent/packaging/linux/* "$work/package/"
+	CGO_ENABLED=0 go build -trimpath -o "$work/package/openbastion-security-agent" ./agent/openbastion-security-agent/cmd/openbastion-security-agent
+fi
 go test -c -o "$work/real-host.test" ./services/recording-audit/host-telemetry/internal/interfaces
 chmod -R a+rX "$work"
 export OPENBASTION_SECURITY_AGENT_PACKAGE=$work/package

@@ -9,6 +9,13 @@
 - **Ne jamais modifier une ligne de `schema_migrations` ni un fichier de migration publié** : le service refuserait de démarrer (voir §10).
 - **Mise à jour vers l'attestation des métadonnées de session (ADR-0116, migration `007_metadata_attestation.sql` du Session Broker)** : elle exige une **fenêtre de maintenance**. La migration refuse de s'appliquer, et le Broker de démarrer, tant qu'une session est en attente ou active, qu'une expiration reste à auditer, ou qu'une fin de session reste à dire au Vault : terminer les sessions, laisser le Broker de la version précédente finir ses balayages, puis mettre à jour. Le Broker exige aussi `SESSION_METADATA_HMAC_KEY_FILE` (voir `configuration.md`). L'historique existant est marqué `legacy_unverified` : visible en lecture seule, jamais reconnecté, décidé, terminé ni signé après coup.
 
+## ADR-0251 (d) — installation des hôtes surveillés
+
+- Rien à faire sans hôte surveillé : le chart et Compose laissent Host Telemetry éteint.
+- **Kubernetes** : créez la base, le certificat et le secret de `host-telemetry` **avant** `monitoredHosts.enabled` ([guide](kubernetes.md#12-hôtes-surveillés)).
+- **Docker Compose** : `init-monitored-hosts.sh` ajoute au `.env` existant le mot de passe de sa base, puis le second fichier l'allume ([guide](../../deploy/docker-compose/README.md#monitored-hosts-adr-0251)).
+- **Host Telemetry déjà lancé à la main** : gardez sa base, et la même adresse pour les agents. Changée, chacun est à réenrôler.
+
 ## ADR-0251 (c) — comptes, clés et fichiers surveillés
 
 - Rien à faire sans Host Telemetry.

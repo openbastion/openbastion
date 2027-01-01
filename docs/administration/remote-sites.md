@@ -35,7 +35,7 @@ Un nom a 1 à 63 lettres minuscules, chiffres ou tirets. Le site ne se renomme p
 
 Sous Linux, Windows ou macOS, en amd64 ou arm64. L'agent n'ouvre aucun port et tourne sous un compte à lui, sans privilège.
 
-**1. Prenez l'archive.** Rien n'est encore publié : construisez les six archives et leurs empreintes avec `make agent-packages`, qui les met dans `dist/agent/`. Comparez avec `SHA256SUMS` sur l'hôte. Une archive construite par la CI du dépôt sur `main` se vérifie aussi avec `gh attestation verify <archive> --repo openbastion/openbastion`.
+**1. Prenez l'archive.** Rien n'est encore publié : construisez les archives et leurs empreintes avec `make agent-packages`, qui les met dans `dist/agent/`. Comparez avec `SHA256SUMS` sur l'hôte. Une archive construite par la CI du dépôt sur `main` se vérifie aussi avec `gh attestation verify <archive> --repo openbastion/openbastion`.
 
 **2. Installez, enrôlez, permettez, démarrez**, en administrateur :
 

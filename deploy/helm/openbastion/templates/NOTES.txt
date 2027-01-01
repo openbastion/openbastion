@@ -7,6 +7,11 @@ Then, in docs/deployment/kubernetes.md:
   - send your ingress controller to the service api-gateway, over https;
   - create the first administrator with the admin CLI;
   - check that your cluster applies the network policies.
+{{- if and .Values.monitoredHosts.enabled (not .Values.monitoredHosts.bastionAddresses) }}
+
+WARNING: monitoredHosts.bastionAddresses is empty: a session without an ephemeral certificate will be said to
+have gone around OpenBastion, and alert.
+{{- end }}
 {{- if not .Values.networkPolicies.enabled }}
 
 WARNING: networkPolicies.enabled is false: any pod of the cluster may try the port of every service.

@@ -124,8 +124,8 @@ spec:
             {{- if eq $name "ssh-proxy" }}
             - {name: ssh, containerPort: 2222}
             {{- end }}
-            {{- if eq $name "agent-control" }}
-            - {name: agents, containerPort: 8443}
+            {{- with $s.agents }}
+            - {name: agents, containerPort: {{ .port }}}
             {{- end }}
             {{- if eq $name "database-proxy" }}
             {{- range $engine, $e := $root.Values.proxies.database.native.engines }}
@@ -253,10 +253,11 @@ spec:
   selector:
     matchLabels: {{- include "ob.selector" $ctx | nindent 6 }}
 {{- end }}
-{{- if eq $name "agent-control" }}
-{{- with $root.Values.remoteSites.service }}
+{{- with $s.agents }}
+{{- with (index $root.Values .values).service }}
 ---
-# One address for every instance: an agent opens connections until it is on each of them.
+# One address for every instance: an agent of a site opens connections until it is on each of them, and that of
+# a host needs only one.
 apiVersion: v1
 kind: Service
 metadata:

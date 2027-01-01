@@ -8,7 +8,7 @@ ci:
     integration: .github/workflows/integration.yml
     postgres: .github/workflows/postgres.yml
     helm: .github/workflows/helm.yml            # le chart sur k3s, un puis trois nœuds, chaque panne (ADR-0241)
-    agent: .github/workflows/agent.yml          # les six paquets de l'agent, deux fois les mêmes octets, puis installés sous Linux, Windows et macOS (ADR-0250)
+    agent: .github/workflows/agent.yml          # les huit paquets des deux agents, deux fois les mêmes octets, puis installés sous Linux, Windows et macOS (ADR-0250)
     frontend: .github/workflows/frontend.yml
     security: .github/workflows/security.yml
     containers: .github/workflows/containers.yml
