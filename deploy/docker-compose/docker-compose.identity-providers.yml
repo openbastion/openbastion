@@ -1,0 +1,13 @@
+# Identity providers, OIDC, LDAP/AD, SAML and SCIM (ADR-0076, ADR-0243, ADR-0244): the file that declares them, and
+# those it names, in one directory of the host. Added to docker-compose.yml, with the files and the profiles in use;
+# see README.md, "Identity providers".
+services:
+  authentication:
+    environment:
+      IDENTITY_PROVIDERS_FILE: /etc/openbastion/identity/providers.json
+    volumes:
+      - type: bind
+        source: ${IDENTITY_PROVIDERS_DIR:?the absolute path of the directory that holds providers.json}
+        target: /etc/openbastion/identity
+        read_only: true
+        bind: {create_host_path: false}

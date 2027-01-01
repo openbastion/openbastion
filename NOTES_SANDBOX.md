@@ -9200,3 +9200,12 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Contre-épreuves** : 27 gardes retirées, toutes vues, dont trois après l'ajout d'un test.
 - **Choix renversables** : l'attente d'une heure après un démarrage pour le seul soupçon ; un soupçon levé par un réglage disparaît sans message.
 - **Limites** : `docs/security/known-limitations.md`, « SCIM ». Rien n'a été essayé contre un vrai Entra ID ni un vrai Okta.
+
+## 1ᵉʳ janvier 2027 — L'essai de SAML et SCIM avec un vrai annuaire est prêt
+
+- **Trouvé en le préparant** : la pile Docker Compose ne transmettait aucun fournisseur d'identité à l'Authentication Service ; ni OIDC, ni LDAP, ni SAML, ni SCIM n'y étaient possibles sans modifier son fichier.
+- **Livré** : `docker-compose.identity-providers.yml`, et `docs/administration/identity-provider-trial.md`, pas à pas pour Entra ID et Okta, avec le tableau à rapporter.
+- **Répété pour de vrai** (`TestCompose_AnIdentityProviderAddedToAnInstallation`) : sur une installation existante, connexion SAML par un vrai Keycloak, secret SCIM par la CLI, départ dans la forme d'Entra ID, jeton refusé.
+- **Essayé à la main** : le `Caddyfile` du guide (Caddy 2.11, certificat interne, devant un serveur d'essai) n'ouvre à une adresse étrangère que `/scim/`, chemins détournés compris.
+- **`make test-compose`** : sa limite passe de 900 à 1 200 s ; il prenait 645 s en CI avant ce test.
+- **Limites** : rien n'a encore été essayé contre un vrai Entra ID ni un vrai Okta. Pour le Caddyfile, ni certificat public ni vraie pile derrière.
