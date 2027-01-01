@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strconv"
 	"strings"
 	"time"
 
@@ -184,7 +185,7 @@ func (s *PostgresStore) Revoke(ctx context.Context, id, by string) error {
 	return changed(result, err, domain.ErrNotFound)
 }
 
-func (s *PostgresStore) Take(ctx context.Context, id string, b hostevents.Batch, sha256 string) (taken domain.Taken, err error) {
+func (s *PostgresStore) Take(ctx context.Context, id string, b hostevents.Batch, sha256 string, origin func(hostevents.Event) string) (taken domain.Taken, err error) {
 	err = s.in(ctx, func(tx *sql.Tx) error {
 		var lastAt, seen sql.NullTime
 		var silent bool
@@ -211,8 +212,14 @@ func (s *PostgresStore) Take(ctx context.Context, id string, b hostevents.Batch,
 		alert, again := judge(b, sha256, taken.Last, taken.SHA256)
 		taken.Kept = alert == nil
 		if taken.Kept && !again && len(b.Events) > 0 {
-			if err := insert(ctx, tx, id, b); err != nil {
+			placed := place(b.Events, origin)
+			if err := insert(ctx, tx, id, b.First, placed); err != nil {
 				return err
+			}
+			if n, last := outside(placed); n > 0 {
+				if err := raiseOutside(ctx, tx, id, n, outsideDetails(last, "")); err != nil {
+					return err
+				}
 			}
 			taken.Last, taken.SHA256, taken.LastAt = taken.Last+int64(len(b.Events)), sha256, now
 			for _, e := range b.Events {
@@ -270,19 +277,54 @@ func lossDetails(e hostevents.Event) map[string]string {
 	return map[string]string{"reason": e.Reason, "from": e.At.UTC().Format(time.RFC3339), "to": e.Until.UTC().Format(time.RFC3339), "said_by": "agent"}
 }
 
-func insert(ctx context.Context, tx *sql.Tx, id string, b hostevents.Batch) error {
-	events, err := json.Marshal(b.Events)
+// placedEvent is an event, and where it came from if it is a login.
+type placedEvent struct {
+	hostevents.Event
+	Origin string `json:"origin,omitempty"`
+}
+
+func place(events []hostevents.Event, origin func(hostevents.Event) string) []placedEvent {
+	out := make([]placedEvent, len(events))
+	for i, e := range events {
+		out[i].Event = e
+		if e.Kind == hostevents.KindLogin {
+			out[i].Origin = origin(e)
+		}
+	}
+	return out
+}
+
+// outside counts the logins that came from elsewhere, and gives the last one.
+func outside(events []placedEvent) (n int, last hostevents.Event) {
+	for _, e := range events {
+		if e.Origin == domain.OriginOutside {
+			n, last = n+1, e.Event
+		}
+	}
+	return n, last
+}
+
+func outsideDetails(e hostevents.Event, reason string) map[string]string {
+	d := map[string]string{"account": e.Account, "address": e.Address, "method": e.Method, "at": e.At.UTC().Format(time.RFC3339), "said_by": "agent"}
+	if e.Session != "" {
+		d["claimed_session"], d["reason"] = e.Session, reason
+	}
+	return d
+}
+
+func insert(ctx context.Context, tx *sql.Tx, id string, first int64, placed []placedEvent) error {
+	events, err := json.Marshal(placed)
 	if err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `
-		INSERT INTO host_events (host_id, number, kind, at, until, account, target, method, address, port, key, session, program, refused, reason, count)
+		INSERT INTO host_events (host_id, number, kind, at, until, account, target, method, address, port, key, session, program, refused, reason, count, origin)
 		SELECT $1, $2 + n - 1, kind, at, until, coalesce(account, ''), coalesce(target, ''), coalesce(method, ''), coalesce(address, ''), coalesce(port, 0), coalesce(key, ''),
-		       coalesce(session, ''), coalesce(program, ''), coalesce(refused, false), coalesce(reason, ''), coalesce(count, 0)
+		       coalesce(session, ''), coalesce(program, ''), coalesce(refused, false), coalesce(reason, ''), coalesce(count, 0), coalesce(origin, '')
 		FROM ROWS FROM (jsonb_to_recordset($3::jsonb) AS (kind text, at timestamptz, until timestamptz, account text, target text, method text, address text, port int,
-		       key text, session text, program text, refused bool, reason text, count int)) WITH ORDINALITY
-		     AS e (kind, at, until, account, target, method, address, port, key, session, program, refused, reason, count, n)
-		ORDER BY n`, id, b.First, string(events))
+		       key text, session text, program text, refused bool, reason text, count int, origin text)) WITH ORDINALITY
+		     AS e (kind, at, until, account, target, method, address, port, key, session, program, refused, reason, count, origin, n)
+		ORDER BY n`, id, first, string(events))
 	return err
 }
 
@@ -296,6 +338,62 @@ func raise(ctx context.Context, tx *sql.Tx, id, action string, details map[strin
 		INSERT INTO host_alerts (host_id, action, details) VALUES ($1, $2, $3)
 		ON CONFLICT (host_id, action) DO UPDATE SET details = excluded.details, raised_at = excluded.raised_at, told_at = NULL
 		WHERE $4 = 0 OR (host_alerts.told_at IS NOT NULL AND host_alerts.raised_at <= clock_timestamp() - make_interval(secs => $4))`, id, action, string(text), after.Seconds())
+	return err
+}
+
+// raiseOutside adds n logins to what the next alert will say, which shows the last of them.
+func raiseOutside(ctx context.Context, tx *sql.Tx, id string, n int, details map[string]string) error {
+	text, err := json.Marshal(details)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO host_alerts (host_id, action, details, count) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (host_id, action) DO UPDATE SET details = excluded.details, count = host_alerts.count + excluded.count,
+		       raised_at = CASE WHEN host_alerts.count = 0 THEN excluded.raised_at ELSE host_alerts.raised_at END`, id, domain.AlertOutside, string(text), n)
+	return err
+}
+
+func (s *PostgresStore) Claims(ctx context.Context, perHost int) ([]domain.Claim, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT e.id, e.received_at, h.id, h.site, h.addresses, e.at, e.account, e.method, e.address, e.port, e.session
+		FROM monitored_hosts h CROSS JOIN LATERAL
+		     (SELECT * FROM host_events WHERE host_id = h.id AND origin = 'pending' ORDER BY asked_at NULLS FIRST, id LIMIT $1) e
+		ORDER BY e.asked_at NULLS FIRST, e.id`, perHost)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.Claim
+	for rows.Next() {
+		c := domain.Claim{Event: hostevents.Event{Kind: hostevents.KindLogin}}
+		var addresses []byte
+		if err := rows.Scan(&c.EventID, &c.ReceivedAt, &c.HostID, &c.Site, &addresses, &c.At, &c.Account, &c.Method, &c.Address, &c.Port, &c.Session); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(addresses, &c.Addresses); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func (s *PostgresStore) Settle(ctx context.Context, c domain.Claim, origin, reason string) error {
+	return s.in(ctx, func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, `UPDATE host_events SET origin = $3, origin_reason = $4 WHERE id = $1 AND received_at = $2 AND origin = 'pending'`, c.EventID, c.ReceivedAt, origin, reason)
+		if err != nil {
+			return err
+		}
+		if n, err := result.RowsAffected(); err != nil || n == 0 || origin != domain.OriginOutside {
+			return err // another instance was told the same, or there is nothing to say
+		}
+		return raiseOutside(ctx, tx, c.HostID, 1, outsideDetails(c.Event, reason))
+	})
+}
+
+func (s *PostgresStore) Postpone(ctx context.Context, c domain.Claim) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE host_events SET asked_at = clock_timestamp() WHERE id = $1 AND received_at = $2 AND origin = 'pending'`, c.EventID, c.ReceivedAt)
 	return err
 }
 
@@ -340,9 +438,11 @@ func (s *PostgresStore) Tell(ctx context.Context, tell func(domain.Alert) error)
 	err = s.in(ctx, func(tx *sql.Tx) error {
 		var a domain.Alert
 		var details []byte
+		var count int
 		err := tx.QueryRowContext(ctx, `
-			SELECT a.host_id, h.name, a.action, a.details FROM host_alerts a JOIN monitored_hosts h ON h.id = a.host_id
-			WHERE a.told_at IS NULL ORDER BY a.raised_at LIMIT 1 FOR UPDATE OF a SKIP LOCKED`).Scan(&a.HostID, &a.Host, &a.Action, &details)
+			SELECT a.host_id, h.name, a.action, a.details, a.count FROM host_alerts a JOIN monitored_hosts h ON h.id = a.host_id
+			WHERE a.told_at IS NULL OR (a.count > 0 AND a.told_at <= clock_timestamp() - make_interval(secs => $1))
+			ORDER BY a.raised_at LIMIT 1 FOR UPDATE OF a SKIP LOCKED`, domain.OutsideAgain.Seconds()).Scan(&a.HostID, &a.Host, &a.Action, &details, &count)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -352,11 +452,14 @@ func (s *PostgresStore) Tell(ctx context.Context, tell func(domain.Alert) error)
 		if err := json.Unmarshal(details, &a.Details); err != nil {
 			return err
 		}
+		if count > 0 {
+			a.Details["count"] = strconv.Itoa(count)
+		}
 		if err := tell(a); err != nil {
 			return err
 		}
 		told = true
-		_, err = tx.ExecContext(ctx, `UPDATE host_alerts SET told_at = clock_timestamp() WHERE host_id = $1 AND action = $2`, a.HostID, a.Action)
+		_, err = tx.ExecContext(ctx, `UPDATE host_alerts SET told_at = clock_timestamp(), count = 0 WHERE host_id = $1 AND action = $2`, a.HostID, a.Action)
 		return err
 	})
 	return told && err == nil, err
@@ -384,11 +487,14 @@ func (s *PostgresStore) Search(ctx context.Context, f domain.Filter) ([]domain.S
 	if f.Address != "" {
 		add("e.address = ?", f.Address)
 	}
+	if f.Origin != "" {
+		add("e.origin = ?", f.Origin)
+	}
 	if f.BeforeID != 0 {
 		add("(e.at, e.id) < (?, ?)", f.BeforeAt, f.BeforeID)
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT e.id, h.name, e.received_at, e.kind, e.at, e.until, e.account, e.target, e.method, e.address, e.port, e.key, e.session, e.program, e.refused, e.reason, e.count
+		SELECT e.id, h.name, e.received_at, e.kind, e.at, e.until, e.account, e.target, e.method, e.address, e.port, e.key, e.session, e.program, e.refused, e.reason, e.count, e.origin, e.origin_reason
 		FROM host_events e JOIN monitored_hosts h ON h.id = e.host_id WHERE `+strings.Join(where, " AND ")+` ORDER BY e.at DESC, e.id DESC LIMIT $3`, args...)
 	if err != nil {
 		return nil, err
@@ -398,7 +504,7 @@ func (s *PostgresStore) Search(ctx context.Context, f domain.Filter) ([]domain.S
 	for rows.Next() {
 		var e domain.Seen
 		var until sql.NullTime
-		if err := rows.Scan(&e.ID, &e.Host, &e.ReceivedAt, &e.Kind, &e.At, &until, &e.Account, &e.Target, &e.Method, &e.Address, &e.Port, &e.Key, &e.Session, &e.Program, &e.Refused, &e.Reason, &e.Count); err != nil {
+		if err := rows.Scan(&e.ID, &e.Host, &e.ReceivedAt, &e.Kind, &e.At, &until, &e.Account, &e.Target, &e.Method, &e.Address, &e.Port, &e.Key, &e.Session, &e.Program, &e.Refused, &e.Reason, &e.Count, &e.Origin, &e.OriginReason); err != nil {
 			return nil, err
 		}
 		e.Until = until.Time

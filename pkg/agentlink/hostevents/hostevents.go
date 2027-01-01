@@ -104,7 +104,7 @@ var (
 	accountShape = regexp.MustCompile(`^[\pL\pN_.@\\$+#-]{1,64}$`)
 	methodShape  = regexp.MustCompile(`^[a-z][a-z0-9/-]{0,31}$`)
 	keyShape     = regexp.MustCompile(`^SHA256:[A-Za-z0-9+/]{43}$`)
-	sessionShape = regexp.MustCompile(`^sess_[A-Za-z0-9_-]{1,64}$`)
+	sessionShape = regexp.MustCompile(`^session_[0-9a-f]{16}$`)
 	programShape = regexp.MustCompile(`^[!-~]{1,256}$`)
 )
 

@@ -57,6 +57,12 @@ type Auditor interface {
 	Emit(ctx context.Context, e domain.Event) error
 }
 
+// Broker knows the sessions. Recognise says whether a login is the session its certificate names, and if
+// not, why in a word; an error is no answer.
+type Broker interface {
+	Recognise(ctx context.Context, c domain.Claim) (recognised bool, why string, err error)
+}
+
 // Actor is who asks, as the Gateway verified it.
 type Actor struct {
 	ID    string
@@ -76,12 +82,15 @@ type Service struct {
 	store domain.Store
 	authz Authorizer
 	audit Auditor
-	days  int // of retention
-	now   func() time.Time
+	// broker and bastion relate a login to OpenBastion.
+	broker  Broker
+	bastion Bastion
+	days    int // of retention
+	now     func() time.Time
 }
 
-func NewService(store domain.Store, authz Authorizer, audit Auditor, days int) *Service {
-	return &Service{store: store, authz: authz, audit: audit, days: days, now: time.Now}
+func NewService(store domain.Store, authz Authorizer, audit Auditor, broker Broker, bastion Bastion, days int) *Service {
+	return &Service{store: store, authz: authz, audit: audit, broker: broker, bastion: bastion, days: days, now: time.Now}
 }
 
 func (s *Service) allow(ctx context.Context, by Actor, resource, action string) error {
@@ -278,7 +287,7 @@ func (s *Service) Take(ctx context.Context, key string, b hostevents.Batch, sha2
 	if err != nil {
 		return domain.Taken{}, known(err)
 	}
-	taken, err := s.store.Take(ctx, h.ID, b, sha256)
+	taken, err := s.store.Take(ctx, h.ID, b, sha256, func(e hostevents.Event) string { return s.origin(h.Site, e) })
 	return taken, known(err)
 }
 
@@ -286,6 +295,7 @@ func (s *Service) Take(ctx context.Context, key string, b hostevents.Batch, sha2
 type Query struct {
 	From, To                     time.Time
 	Host, Kind, Account, Address string
+	Origin                       string
 	Limit                        int
 	Cursor                       string
 }
@@ -310,7 +320,7 @@ func (s *Service) Read(ctx context.Context, by Actor, q Query) (Page, error) {
 		return Page{}, err
 	}
 	details := map[string]string{"from": f.From.Format(time.RFC3339), "to": f.To.Format(time.RFC3339), "limit": strconv.Itoa(f.Limit)}
-	for name, value := range map[string]string{"kind": f.Kind, "account": f.Account, "address": f.Address, "cursor": q.Cursor} {
+	for name, value := range map[string]string{"kind": f.Kind, "account": f.Account, "address": f.Address, "origin": f.Origin, "cursor": q.Cursor} {
 		if value != "" {
 			details[name] = value
 		}
@@ -334,7 +344,7 @@ func (s *Service) Read(ctx context.Context, by Actor, q Query) (Page, error) {
 }
 
 func (s *Service) filter(q Query) (domain.Filter, error) {
-	f := domain.Filter{From: q.From.UTC(), To: q.To.UTC(), Host: q.Host, Kind: q.Kind, Account: q.Account, Limit: q.Limit}
+	f := domain.Filter{From: q.From.UTC(), To: q.To.UTC(), Host: q.Host, Kind: q.Kind, Account: q.Account, Origin: q.Origin, Limit: q.Limit}
 	if q.To.IsZero() {
 		f.To = s.now().UTC()
 	}
@@ -350,7 +360,8 @@ func (s *Service) filter(q Query) (domain.Filter, error) {
 		f.Limit = DefaultLimit
 	}
 	if f.Limit < 1 || f.Limit > MaxLimit || !f.From.Before(f.To) || f.To.Sub(f.From) > maxPeriod ||
-		f.Host != "" && !agentlink.ValidName(f.Host) || f.Account != "" && !hostevents.ValidAccount(f.Account) || f.Kind != "" && !hostevents.ValidKind(f.Kind) {
+		f.Host != "" && !agentlink.ValidName(f.Host) || f.Account != "" && !hostevents.ValidAccount(f.Account) || f.Kind != "" && !hostevents.ValidKind(f.Kind) ||
+		f.Origin != "" && !slices.Contains([]string{domain.OriginSession, domain.OriginBastion, domain.OriginOutside, domain.OriginPending}, f.Origin) {
 		return f, ErrBadFilter
 	}
 	if q.Cursor != "" {
@@ -386,7 +397,11 @@ func (s *Service) Run(ctx context.Context, every time.Duration) {
 			heard = now.Add(every) // at the earliest
 		}
 		if err == nil {
-			err = s.tell(ctx)
+			// What the Broker cannot answer now waits, and the alerts do not wait for it.
+			relating := s.relate(ctx)
+			if err = s.tell(ctx); err == nil {
+				err = relating
+			}
 		}
 		if err != nil && !failed && ctx.Err() == nil {
 			log.Printf("host-telemetry: %v", err)

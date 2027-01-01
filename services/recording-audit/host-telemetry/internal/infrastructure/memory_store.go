@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -30,12 +31,15 @@ type memoryHost struct {
 type memoryEvent struct {
 	hostID string
 	domain.Seen
+	asked time.Time
 }
 
 type memoryAlert struct {
 	domain.Alert
 	raised time.Time
 	told   bool
+	toldAt time.Time
+	count  int
 }
 
 func NewMemoryStore() *MemoryStore { return &MemoryStore{} }
@@ -139,7 +143,7 @@ func (s *MemoryStore) Revoke(_ context.Context, id, by string) error {
 	return nil
 }
 
-func (s *MemoryStore) Take(_ context.Context, id string, b hostevents.Batch, sha string) (domain.Taken, error) {
+func (s *MemoryStore) Take(_ context.Context, id string, b hostevents.Batch, sha string, origin func(hostevents.Event) string) (domain.Taken, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	h, err := s.find(func(h *memoryHost) bool { return h.ID == id })
@@ -163,8 +167,13 @@ func (s *MemoryStore) Take(_ context.Context, id string, b hostevents.Batch, sha
 		return domain.Taken{Last: h.LastEvent, SHA256: h.sha, LastAt: h.lastAt}, nil
 	}
 	if !again && len(b.Events) > 0 {
-		for _, e := range b.Events {
-			s.events = append(s.events, memoryEvent{id, domain.Seen{ID: int64(len(s.events) + 1), Host: h.Name, ReceivedAt: now, Event: e}})
+		placed := place(b.Events, origin)
+		if n, last := outside(placed); n > 0 {
+			s.raiseOutside(h, n, outsideDetails(last, ""))
+		}
+		for _, p := range placed {
+			e := p.Event
+			s.events = append(s.events, memoryEvent{id, domain.Seen{ID: int64(len(s.events) + 1), Host: h.Name, ReceivedAt: now, Event: e, Origin: p.Origin}, time.Time{}})
 			if e.Kind == hostevents.KindLost {
 				s.raise(h, domain.AlertLost, lossDetails(e), domain.AlertAgain)
 			}
@@ -194,6 +203,60 @@ func (s *MemoryStore) raise(h *memoryHost, action string, details map[string]str
 	s.alerts = append(s.alerts, &memoryAlert{Alert: domain.Alert{HostID: h.ID, Host: h.Name, Action: action, Details: details}, raised: now})
 }
 
+func (s *MemoryStore) raiseOutside(h *memoryHost, n int, details map[string]string) {
+	i := slices.IndexFunc(s.alerts, func(a *memoryAlert) bool { return a.HostID == h.ID && a.Action == domain.AlertOutside })
+	if i < 0 {
+		s.alerts = append(s.alerts, &memoryAlert{Alert: domain.Alert{HostID: h.ID, Host: h.Name, Action: domain.AlertOutside}, raised: time.Now()})
+		i = len(s.alerts) - 1
+	}
+	s.alerts[i].Details = details
+	s.alerts[i].count += n
+}
+
+func (s *MemoryStore) Claims(_ context.Context, perHost int) ([]domain.Claim, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var pending []memoryEvent
+	for _, e := range s.events {
+		if e.Origin == domain.OriginPending {
+			pending = append(pending, e)
+		}
+	}
+	slices.SortStableFunc(pending, func(a, b memoryEvent) int { return a.asked.Compare(b.asked) })
+	of, out := map[string]int{}, []domain.Claim(nil)
+	for _, e := range pending {
+		if of[e.hostID]++; of[e.hostID] <= perHost {
+			h := s.hosts[slices.IndexFunc(s.hosts, func(h *memoryHost) bool { return h.ID == e.hostID })]
+			out = append(out, domain.Claim{EventID: e.ID, ReceivedAt: e.ReceivedAt, HostID: h.ID, Site: h.Site, Addresses: h.Addresses, Event: e.Event})
+		}
+	}
+	return out, nil
+}
+
+// pending does what is asked to a login that still waits.
+func (s *MemoryStore) pending(c domain.Claim, do func(*memoryEvent)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if i := slices.IndexFunc(s.events, func(e memoryEvent) bool { return e.ID == c.EventID && e.Origin == domain.OriginPending }); i >= 0 {
+		do(&s.events[i])
+	}
+}
+
+func (s *MemoryStore) Settle(_ context.Context, c domain.Claim, origin, reason string) error {
+	s.pending(c, func(e *memoryEvent) {
+		e.Origin, e.OriginReason = origin, reason
+		if origin == domain.OriginOutside {
+			s.raiseOutside(s.hosts[slices.IndexFunc(s.hosts, func(h *memoryHost) bool { return h.ID == e.hostID })], 1, outsideDetails(e.Event, reason))
+		}
+	})
+	return nil
+}
+
+func (s *MemoryStore) Postpone(_ context.Context, c domain.Claim) error {
+	s.pending(c, func(e *memoryEvent) { e.asked = time.Now() })
+	return nil
+}
+
 func (s *MemoryStore) NoteSilent(_ context.Context, after time.Duration, heard time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -217,11 +280,14 @@ func (s *MemoryStore) Tell(_ context.Context, tell func(domain.Alert) error) (bo
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, a := range s.alerts {
-		if !a.told {
+		if !a.told || a.count > 0 && time.Since(a.toldAt) >= domain.OutsideAgain {
+			if a.count > 0 {
+				a.Details["count"] = strconv.Itoa(a.count)
+			}
 			if err := tell(a.Alert); err != nil {
 				return false, err
 			}
-			a.told = true
+			a.told, a.toldAt, a.count = true, time.Now(), 0
 			return true, nil
 		}
 	}
@@ -234,7 +300,7 @@ func (s *MemoryStore) Search(_ context.Context, f domain.Filter) ([]domain.Seen,
 	var out []domain.Seen
 	for _, e := range s.events {
 		if e.At.Before(f.From) || !e.At.Before(f.To) || f.Host != "" && e.Host != f.Host || f.Kind != "" && e.Kind != f.Kind ||
-			f.Account != "" && e.Account != f.Account && e.Target != f.Account || f.Address != "" && e.Address != f.Address ||
+			f.Account != "" && e.Account != f.Account && e.Target != f.Account || f.Address != "" && e.Address != f.Address || f.Origin != "" && e.Origin != f.Origin ||
 			f.BeforeID != 0 && cmp.Or(e.At.Compare(f.BeforeAt), cmp.Compare(e.ID, f.BeforeID)) >= 0 {
 			continue
 		}

@@ -126,6 +126,8 @@ func alertText(e domain.Event) string {
 		return fmt.Sprintf("OpenBastion alert: what the security agent of host %s sends does not follow what it sent before: its key may be used elsewhere, or the host was put back to an earlier state (audit event %s).", res, id)
 	case "host.collection_lost":
 		return fmt.Sprintf("OpenBastion alert: a part of the journal of host %s was not read; what happened there meanwhile is not known here (audit event %s).", res, id)
+	case "host.login_outside_bastion":
+		return fmt.Sprintf("OpenBastion alert: somebody logged in to host %s without going through OpenBastion, according to its security agent (audit event %s).", res, id)
 	case "audit.chain_unverified":
 		return fmt.Sprintf("OpenBastion alert: the audit chain no longer verifies, or could not be verified for too long; sessions are not recorded any more, so they end (audit event %s).", id)
 	case "audit.export_failing":

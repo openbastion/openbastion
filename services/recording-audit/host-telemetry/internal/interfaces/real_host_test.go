@@ -114,7 +114,7 @@ for u in alice bob; do useradd -m -s /bin/bash $u; echo "$u:real-password" | chp
 echo 'alice ALL=(ALL) NOPASSWD: /usr/bin/id, /usr/bin/true' > /etc/sudoers.d/openbastion-real-host; chmod 0440 /etc/sudoers.d/openbastion-real-host
 for k in host ca key user-host; do ssh-keygen -q -t ed25519 -N '' -f $k; done
 cp key alone # ssh offers the certificate it finds beside a key
-ssh-keygen -q -s ca -I sess_0123456789abcdef -n alice -V +1h key.pub
+ssh-keygen -q -s ca -I session_0123456789abcdef -n alice -V +1h key.pub
 install -d -m 0700 -o alice -g alice ~alice/.ssh own; install -m 0600 -o alice -g alice key.pub ~alice/.ssh/authorized_keys
 printf 'Port 2200\nListenAddress 127.0.0.1\nHostKey %s/host\nUsePAM yes\nPasswordAuthentication yes\nTrustedUserCAKeys %s/ca.pub\nPidFile %s/sshd.pid\nMaxStartups 100\n' "$W" "$W" "$W" > sshd.conf
 install -d -m 0755 /run/sshd; /usr/sbin/sshd -f "$W/sshd.conf"
@@ -146,7 +146,7 @@ as alice sudo -n /usr/bin/id --password="$SECRET" >/dev/null 2>&1 || true
 as alice sudo -n -u bob /usr/bin/true
 mkdir -p "/var/tmp/x ; USER=bob ; COMMAND=/usr/bin/true"; cd "/var/tmp/x ; USER=bob ; COMMAND=/usr/bin/true"; as alice sudo -n /usr/bin/true; rmdir "$PWD"`)
 	logins := until("three logins", hostevents.KindLogin, 15*time.Second, atLeast(3))
-	for i, want := range []event{{Method: "password"}, {Method: "publickey"}, {Method: "publickey", ClaimedSession: "sess_0123456789abcdef"}} {
+	for i, want := range []event{{Method: "password"}, {Method: "publickey"}, {Method: "publickey", ClaimedSession: "session_0123456789abcdef"}} {
 		if got := logins[i]; len(logins) != 3 || got.Account != "alice" || got.Address != "127.0.0.1" || got.Port == 0 || got.Method != want.Method || got.ClaimedSession != want.ClaimedSession || (got.Key != "") != (want.Method == "publickey") {
 			t.Errorf("login %d: %+v, want %+v", i, got, want)
 		}
@@ -184,7 +184,7 @@ as bob logger -t sudo "   alice : TTY=pts/0 ; PWD=/ ; USER=root ; COMMAND=/usr/b
 chown bob own; cp host own/host; cp key.pub own/keys; chown bob own/host own/keys; chmod 0600 own/host
 printf 'Port 2201\nListenAddress 127.0.0.1\nHostKey %s/own/host\nUsePAM no\nStrictModes no\nAuthorizedKeysFile %s/own/keys\nTrustedUserCAKeys %s/ca.pub\nPidFile %s/own/sshd.pid\n' "$W" "$W" "$W" "$W" > own/conf; chmod 0644 own/conf; chmod 0711 own
 as bob /usr/sbin/sshd -f "$W/own/conf"
-ssh-keygen -q -s ca -I sess_ffffffffffffffff -n bob -V +1h key.pub
+ssh-keygen -q -s ca -I session_ffffffffffffffff -n bob -V +1h key.pub
 PORT=2201 ./login publickey bob -i "$W/key" -o CertificateFile="$W/key-cert.pub"
 cp "$(readlink -f /usr/bin/python3)" own/python; chmod 0755 own/python
 cat > own/forge.py <<'P'

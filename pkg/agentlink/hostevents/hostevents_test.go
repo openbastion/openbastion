@@ -11,7 +11,7 @@ var at = time.Date(2027, 1, 1, 10, 0, 0, 0, time.UTC)
 
 func samples() map[string]Event {
 	return map[string]Event{
-		KindLogin:       {Kind: KindLogin, At: at, Account: "alice", Method: "publickey", Address: "192.0.2.7", Port: 4022, Key: "SHA256:" + strings.Repeat("a", 43), Session: "sess_0123456789"},
+		KindLogin:       {Kind: KindLogin, At: at, Account: "alice", Method: "publickey", Address: "192.0.2.7", Port: 4022, Key: "SHA256:" + strings.Repeat("a", 43), Session: "session_0123456789abcdef"},
 		KindLoginFailed: {Kind: KindLoginFailed, At: at, Until: at.Add(time.Minute), Method: "password", Address: "2001:db8::1", Count: 12},
 		KindSudo:        {Kind: KindSudo, At: at, Account: `CORP\bénédicte`, Target: "root", Program: "/usr/bin/id", Refused: true},
 		KindStarted:     {Kind: KindStarted, At: at},

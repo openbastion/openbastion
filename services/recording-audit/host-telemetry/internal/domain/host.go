@@ -64,12 +64,33 @@ type Seen struct {
 	Host       string
 	ReceivedAt time.Time
 	hostevents.Event
+	Origin       string // of a login
+	OriginReason string // why the session it claims was not recognised
+}
+
+// Where a login came from (ADR-0251 §18): never more than is known.
+const (
+	OriginSession = "session" // the Session Broker recognises the session its certificate names
+	OriginBastion = "bastion" // from an address declared as OpenBastion's: which session, nobody knows
+	OriginOutside = "outside" // everything else
+	OriginPending = "pending" // its certificate names a session, and the Broker has not answered yet
+)
+
+// Claim is a login whose certificate names a session, as the Broker must be asked about it.
+type Claim struct {
+	EventID    int64
+	ReceivedAt time.Time
+	HostID     string
+	Site       string
+	Addresses  []string
+	hostevents.Event
 }
 
 // Filter says which events are read: the latest first, of a period of the hosts' own clocks.
 type Filter struct {
 	From, To                     time.Time
 	Host, Kind, Account, Address string
+	Origin                       string
 	Limit                        int
 	// The last one already read, if any.
 	BeforeAt time.Time
@@ -82,9 +103,12 @@ const (
 	AlertBack     = "host.agent_back"
 	AlertConflict = "host.agent_conflict"
 	AlertLost     = "host.collection_lost"
+	AlertOutside  = "host.login_outside_bastion"
 
-	// AlertAgain is how long the last two are not repeated.
+	// AlertAgain is how long AlertConflict and AlertLost are not repeated.
 	AlertAgain = time.Hour
+	// OutsideAgain is how long AlertOutside is not: the next one then says how many there were.
+	OutsideAgain = 10 * time.Minute
 )
 
 // Alert waits to be said on the audit trail.
@@ -114,7 +138,15 @@ type Store interface {
 
 	// Take keeps a batch of the host id, whole or not at all, if it is what comes next or what was kept
 	// last. It raises the alerts that the batch calls for. ErrNotFound: the host is revoked.
-	Take(ctx context.Context, id string, b hostevents.Batch, sha256 string) (Taken, error)
+	// origin says where a login came from.
+	Take(ctx context.Context, id string, b hostevents.Batch, sha256 string, origin func(hostevents.Event) string) (Taken, error)
+	// Claims are logins that wait for the Broker, at most perHost of one host: no host makes the others
+	// wait. Those nobody was asked about come first.
+	Claims(ctx context.Context, perHost int) ([]Claim, error)
+	// Settle keeps the answer, and raises the alert it calls for; once over all the instances.
+	Settle(ctx context.Context, c Claim, origin, reason string) error
+	// Postpone puts a claim nobody could answer for behind the others.
+	Postpone(ctx context.Context, c Claim) error
 	Search(ctx context.Context, f Filter) ([]Seen, error)
 
 	// NoteSilent raises an alert for each host not heard for after, nor since heard.

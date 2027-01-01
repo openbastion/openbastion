@@ -68,8 +68,24 @@ var (
 
 func newService() (*Service, *infrastructure.MemoryStore, *trail) {
 	store, audit := infrastructure.NewMemoryStore(), &trail{}
-	return NewService(store, policy, audit, 30), store, audit
+	return NewService(store, policy, audit, nobody, bastion, 30), store, audit
 }
+
+// broker answers for each session: "" recognises it, "down" is no answer.
+type broker func(domain.Claim) string
+
+func (b broker) Recognise(_ context.Context, c domain.Claim) (bool, string, error) {
+	why := b(c)
+	if why == "down" {
+		return false, "", errors.New("no answer")
+	}
+	return why == "", why, nil
+}
+
+var (
+	nobody     = broker(func(domain.Claim) string { return "unknown_session" })
+	bastion, _ = ParseBastion("192.0.2.0/24")
+)
 
 func TestTheLifeOfAnAgent(t *testing.T) {
 	s, _, audit := newService()
@@ -234,7 +250,7 @@ func TestRead_PagesAndBounds(t *testing.T) {
 		t.Fatalf("%v, then %q", ids, q.Cursor)
 	}
 	now := time.Now()
-	for _, q := range []Query{{Limit: -1}, {Limit: MaxLimit + 1}, {From: now, To: now}, {From: now.AddDate(-2, 0, 0)}, {Host: "a b"}, {Host: "*"}, {Kind: "x"}, {Account: "a b"}, {Address: "a"}, {Cursor: "x"}, {Cursor: "1"}, {Cursor: "1.0"}, {Cursor: "1.-4"}} {
+	for _, q := range []Query{{Limit: -1}, {Limit: MaxLimit + 1}, {From: now, To: now}, {From: now.AddDate(-2, 0, 0)}, {Host: "a b"}, {Host: "*"}, {Kind: "x"}, {Account: "a b"}, {Origin: "elsewhere"}, {Address: "a"}, {Cursor: "x"}, {Cursor: "1"}, {Cursor: "1.0"}, {Cursor: "1.-4"}} {
 		if _, err := s.Read(ctx, reader, q); !errors.Is(err, ErrBadFilter) {
 			t.Errorf("%+v: %v", q, err)
 		}

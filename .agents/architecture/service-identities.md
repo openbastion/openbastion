@@ -41,7 +41,7 @@ password-vault ──► agent-control (tunnel d'une rotation ou d'un compte de 
 agent-control ──► authorization · audit-service
 openbastion-agent ──TLS 1.3──► agent-control (port public ; ce n'est pas un service : sa clé est dans le registre, pas dans la PKI interne)
 api-gateway ──► host-telemetry (hôtes et événements, ADR-0251)
-host-telemetry ──► authorization · audit-service (actions `host.*` seulement)
+host-telemetry ──► authorization · audit-service (actions `host.*` seulement) · session-broker (recognise-login, ADR-0251 (b))
 openbastion-security-agent ──TLS 1.3──► host-telemetry (port public ; comme l'autre agent, sa clé est dans un registre)
 target-discovery ──► password-vault (declared-targets, ADR-0242) · API du cluster (liste des OpenBastionTarget)
 admin-cli ──► authentication (création utilisateur) · audit-service (vérification chaîne)
@@ -60,6 +60,7 @@ Ports habituels, pris par défaut avec `INTERNAL_TLS=disabled` : Gateway 8080, V
 - Session Broker : seul `session-broker` appelle les routes internes de création idempotente, de lecture de file et de décision d'approbation ; le dispatch est alimenté par son outbox durable.
 - Password Vault, `PUT /vault/v1/declared-targets` (ADR-0242) : `target-discovery` seul, et rien d'autre du Vault ne lui répond ; `/vault/v1/target-declarations` : `api-gateway` seul.
 - Session Broker, `POST /internal/v1/reevaluate-sessions` (ADR-0223) : `authorization` pour `policy`, `authentication` pour `user`, `password-vault` pour `account`, et rien d'autre ; l'appel ne porte aucune décision et n'est jamais nécessaire à l'émetteur.
+- Session Broker, `POST /internal/v1/recognise-login` (ADR-0251) : `host-telemetry` seul ; une lecture, qui répond oui ou pourquoi non.
 - Session Broker, `/internal/v1/command-reviews` (ADR-0228 (c)) : `ssh-proxy` et `kubernetes-proxy` seuls demandent, réclament et abandonnent la revue d'une ligne, chacun pour ses propres sessions ; `/command-reviews` : `api-gateway` seul. Le proxy n'appelle jamais le Workflow Service, et la consommation d'une approbation est réservée à `session-broker`.
 - Command Recorder, `GET /recorder/v1/sessions/{id}/reviewed-lines` : `api-gateway` seul, sous le droit `command-review:account:{id}`.
 - Aucun accès SQL inter-service ; chaque service garde sa propre base.

@@ -71,6 +71,7 @@ type searchRequest struct {
 	Kind    string    `json:"kind"`
 	Account string    `json:"account"`
 	Address string    `json:"address"`
+	Origin  string    `json:"origin"`
 	Limit   int       `json:"limit"`
 	Cursor  string    `json:"cursor"`
 }
@@ -119,8 +120,12 @@ type eventResponse struct {
 	Address    string     `json:"address,omitempty"`
 	Port       int        `json:"port,omitempty"`
 	Key        string     `json:"key,omitempty"`
-	// ClaimedSession: the session an ephemeral certificate names. Nobody confirmed it.
+	// Origin of a login: session, bastion, outside or pending; absent, it was kept before anybody looked.
+	Origin string `json:"origin,omitempty"`
+	// ClaimedSession: the session an ephemeral certificate names. Only Origin session confirms it, and
+	// ClaimRefused says why another does not.
 	ClaimedSession string `json:"claimedSession,omitempty"`
+	ClaimRefused   string `json:"claimRefused,omitempty"`
 	Program        string `json:"program,omitempty"`
 	Refused        bool   `json:"refused,omitempty"`
 	Reason         string `json:"reason,omitempty"`
@@ -145,7 +150,7 @@ func toHost(h domain.Host) hostResponse {
 
 func toEvent(e domain.Seen) eventResponse {
 	out := eventResponse{ID: e.ID, Host: e.Host, ReceivedAt: e.ReceivedAt.UTC(), Kind: e.Kind, At: e.At.UTC(), Account: e.Account, Target: e.Target, Method: e.Method,
-		Address: e.Address, Port: e.Port, Key: e.Key, ClaimedSession: e.Session, Program: e.Program, Refused: e.Refused, Reason: e.Reason, Count: e.Count}
+		Address: e.Address, Port: e.Port, Key: e.Key, Origin: e.Origin, ClaimedSession: e.Session, ClaimRefused: e.OriginReason, Program: e.Program, Refused: e.Refused, Reason: e.Reason, Count: e.Count}
 	if !e.Until.IsZero() {
 		until := e.Until.UTC()
 		out.Until = &until
@@ -236,7 +241,7 @@ func (s *HTTPServer) handleSearch(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	page, err := s.svc.Read(r.Context(), by, application.Query{From: in.From, To: in.To, Host: in.Host, Kind: in.Kind, Account: in.Account, Address: in.Address, Limit: in.Limit, Cursor: in.Cursor})
+	page, err := s.svc.Read(r.Context(), by, application.Query{From: in.From, To: in.To, Host: in.Host, Kind: in.Kind, Account: in.Account, Address: in.Address, Origin: in.Origin, Limit: in.Limit, Cursor: in.Cursor})
 	if err != nil {
 		writeError(w, "reading the events", err)
 		return

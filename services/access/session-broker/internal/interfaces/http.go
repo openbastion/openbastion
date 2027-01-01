@@ -79,6 +79,7 @@ func (s *HTTPServer) Routes() *http.ServeMux {
 	mux.HandleFunc("/internal/v1/takeover-ended", s.handleTakeoverProxyEnded)
 	s.commandReviewRoutes(mux)
 	mux.HandleFunc(reevaluatePath, s.handleReevaluateSessions)
+	mux.HandleFunc(recogniseLoginPath, s.handleRecogniseLogin)
 	if s.metrics != nil {
 		mux.Handle("/metrics", s.metrics)
 	} else {

@@ -15,10 +15,10 @@ const print43 = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ"
 func TestReadSSH(t *testing.T) {
 	key := "SHA256:" + print43
 	for line, want := range map[string]hostevents.Event{
-		"Accepted password for alice from 192.0.2.7 port 4022 ssh2":                                                                             {Kind: "ssh.login", Account: "alice", Method: "password", Address: "192.0.2.7", Port: 4022},
-		"Accepted keyboard-interactive/pam for alice from 2001:db8::1 port 4022 ssh2":                                                           {Kind: "ssh.login", Account: "alice", Method: "keyboard-interactive/pam", Address: "2001:db8::1", Port: 4022},
-		"Accepted publickey for alice from 192.0.2.7 port 4022 ssh2: ED25519 " + key:                                                            {Kind: "ssh.login", Account: "alice", Method: "publickey", Address: "192.0.2.7", Port: 4022, Key: key},
-		"Accepted publickey for alice from 192.0.2.7 port 4022 ssh2: ED25519-CERT " + key + " ID sess_0123456789 (serial 42) CA ED25519 " + key: {Kind: "ssh.login", Account: "alice", Method: "publickey", Address: "192.0.2.7", Port: 4022, Key: key, Session: "sess_0123456789"},
+		"Accepted password for alice from 192.0.2.7 port 4022 ssh2":                                                                                      {Kind: "ssh.login", Account: "alice", Method: "password", Address: "192.0.2.7", Port: 4022},
+		"Accepted keyboard-interactive/pam for alice from 2001:db8::1 port 4022 ssh2":                                                                    {Kind: "ssh.login", Account: "alice", Method: "keyboard-interactive/pam", Address: "2001:db8::1", Port: 4022},
+		"Accepted publickey for alice from 192.0.2.7 port 4022 ssh2: ED25519 " + key:                                                                     {Kind: "ssh.login", Account: "alice", Method: "publickey", Address: "192.0.2.7", Port: 4022, Key: key},
+		"Accepted publickey for alice from 192.0.2.7 port 4022 ssh2: ED25519-CERT " + key + " ID session_0123456789abcdef (serial 42) CA ED25519 " + key: {Kind: "ssh.login", Account: "alice", Method: "publickey", Address: "192.0.2.7", Port: 4022, Key: key, Session: "session_0123456789abcdef"},
 		// Another authority may sign any identity: it says nothing, and does not move the address.
 		"Accepted publickey for alice from 192.0.2.7 port 4022 ssh2: ED25519-CERT " + key + " ID Bony K. from 10.0.0.1 port 22 ssh2 (serial 1) CA ED25519 " + key: {Kind: "ssh.login", Account: "alice", Method: "publickey", Address: "192.0.2.7", Port: 4022, Key: key},
 		"Accepted gssapi-with-mic for alice from ::ffff:192.0.2.7 port 4022 ssh2: alice@EXAMPLE.ORG":                                                              {Kind: "ssh.login", Account: "alice", Method: "gssapi-with-mic", Address: "192.0.2.7", Port: 4022},

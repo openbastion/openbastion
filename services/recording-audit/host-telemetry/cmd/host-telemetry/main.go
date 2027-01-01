@@ -28,6 +28,7 @@ type settings struct {
 	agentListen string // where the agents come
 	server      string // the same, as the hosts reach it
 	days        int    // what the agents said is kept
+	bastion     application.Bastion
 }
 
 // settingsFrom reads what the installation chose. A value written wrong stops the service.
@@ -49,6 +50,9 @@ func settingsFrom(get func(string) string) (settings, error) {
 			return s, fmt.Errorf("HOST_TELEMETRY_RETENTION_DAYS must be between 1 and 365, got %q", value)
 		}
 		s.days = n
+	}
+	if s.bastion, err = application.ParseBastion(get("HOST_TELEMETRY_BASTION_ADDRESSES")); err != nil {
+		return s, fmt.Errorf("HOST_TELEMETRY_BASTION_ADDRESSES: %w", err)
 	}
 	return s, nil
 }
@@ -86,6 +90,10 @@ func runService() {
 	}
 	authorization := upstream("AUTHORIZATION_URL", mtls.Authorization, "127.0.0.1:8083")
 	auditService := upstream("AUDIT_URL", mtls.AuditService, "127.0.0.1:8082")
+	broker := upstream("SESSION_BROKER_URL", mtls.SessionBroker, "127.0.0.1:8084")
+	if len(s.bastion) == 0 {
+		log.Print("host-telemetry: HOST_TELEMETRY_BASTION_ADDRESSES is empty: a session without an ephemeral certificate will be taken for a login outside OpenBastion")
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -108,7 +116,8 @@ func runService() {
 	}
 
 	audit := &infrastructure.AuditHTTPClient{BaseURL: auditService.BaseURL, Client: auditService.Client}
-	service := application.NewService(store, &infrastructure.AuthorizationHTTPClient{BaseURL: authorization.BaseURL, Client: authorization.Client}, audit, s.days)
+	service := application.NewService(store, &infrastructure.AuthorizationHTTPClient{BaseURL: authorization.BaseURL, Client: authorization.Client}, audit,
+		&infrastructure.BrokerHTTPClient{BaseURL: broker.BaseURL, Client: broker.Client}, s.bastion, s.days)
 	internal := interfaces.NewHTTPServer(service, interfaces.Joining{Server: s.server, TrustDomain: rt.Credentials().TrustDomain(),
 		Authority: func() (string, error) {
 			pem, err := os.ReadFile(os.Getenv("TLS_CA_FILE"))

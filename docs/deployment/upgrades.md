@@ -9,6 +9,13 @@
 - **Ne jamais modifier une ligne de `schema_migrations` ni un fichier de migration publié** : le service refuserait de démarrer (voir §10).
 - **Mise à jour vers l'attestation des métadonnées de session (ADR-0116, migration `007_metadata_attestation.sql` du Session Broker)** : elle exige une **fenêtre de maintenance**. La migration refuse de s'appliquer, et le Broker de démarrer, tant qu'une session est en attente ou active, qu'une expiration reste à auditer, ou qu'une fin de session reste à dire au Vault : terminer les sessions, laisser le Broker de la version précédente finir ses balayages, puis mettre à jour. Le Broker exige aussi `SESSION_METADATA_HMAC_KEY_FILE` (voir `configuration.md`). L'historique existant est marqué `legacy_unverified` : visible en lecture seule, jamais reconnecté, décidé, terminé ni signé après coup.
 
+## ADR-0251 (b) — connexions hors du bastion
+
+- Rien à faire sans Host Telemetry.
+- **Avec** : mettez à jour `session-broker` et `audit-service` d'abord, puis `host-telemetry`, et renseignez [`HOST_TELEMETRY_BASTION_ADDRESSES`](configuration.md#host-telemetry-et-le-security-agent-adr-0251). Sans elle, chaque session à mot de passe déclenche une fausse alerte.
+- **Mettez aussi à jour l'agent de chaque hôte** : la version précédente ne reconnaissait pas le numéro d'un certificat d'OpenBastion.
+- La migration 002 de `host-telemetry` ajoute des colonnes. Les connexions déjà reçues restent sans origine, et n'alertent pas.
+
 ## ADR-0251 (a) — hôtes surveillés
 
 - Rien à faire, et rien ne change, tant que vous n'allumez pas Host Telemetry ([configuration](configuration.md#host-telemetry-et-le-security-agent-adr-0251)).
