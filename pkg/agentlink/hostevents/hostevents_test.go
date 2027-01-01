@@ -87,6 +87,7 @@ func TestEvent_WhatIsNotOneIsRefusedWithoutBeingRepeated(t *testing.T) {
 		"a number no account has":         func(s map[string]Event) Event { e := s[KindAccountAdded]; e.UID = new(int64(1 << 32)); return e },
 		"a family nobody watches":         func(s map[string]Event) Event { e := s[KindWatchStarted]; e.Watch = "homes"; return e },
 		"a file elsewhere":                func(s map[string]Event) Event { e := s[KindFileChanged]; e.File.Path = "etc/x"; return e },
+		"a file without a path":           func(s map[string]Event) Event { e := s[KindFileChanged]; *e.File = File{}; return e },
 		"a file with what it holds":       func(s map[string]Event) Event { e := s[KindFileChanged]; e.File.SHA256 = secret; return e },
 		"a file of nobody":                func(s map[string]Event) Event { e := s[KindFileChanged]; e.File.Owner = ""; return e },
 		"a mode that is none":             func(s map[string]Event) Event { e := s[KindFileChanged]; e.File.Mode = "rw-r"; return e },

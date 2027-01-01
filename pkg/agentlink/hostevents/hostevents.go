@@ -262,7 +262,7 @@ func (f File) valid() bool {
 		return f == File{Path: f.Path, State: f.State} && ValidPath(f.Path)
 	}
 	// Windows has neither a mode nor, for who may not read the access list, an owner.
-	owned := ValidAccount(f.Owner) && modeShape.MatchString(f.Mode) || f.Owner == "" && f.Mode == "" && f.Path[0] != '/'
+	owned := ValidAccount(f.Owner) && modeShape.MatchString(f.Mode) || f.Owner == "" && f.Mode == "" && !strings.HasPrefix(f.Path, "/")
 	return ValidPath(f.Path) && (f.State == FileCreated || f.State == FileChanged) && owned &&
 		f.Size >= 0 && plausible(f.Modified) && (f.SHA256 == "" || sha256Shape.MatchString(f.SHA256))
 }

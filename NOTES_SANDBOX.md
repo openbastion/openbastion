@@ -9186,4 +9186,6 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Choix renversables** : l'entrée par le réseau d'un compte ordinaire n'est pas dite ; `--log-sudo` et `--watch-keys` éteints par défaut ; 64 Mio de lignes gardées par l'assistant macOS.
 - **Limites** : `docs/security/known-limitations.md`, « Hôtes surveillés ».
 - **Corrigé en passant** : `TestHelmSites` ouvrait 10 sessions avant de perdre un nœud, et aucune ne pouvait survivre une fois sur 32 (vu en CI) ; il en ouvre 40, 14 ont continué sur k3s.
+- **Trouvé par un fuzzer en CI** : un changement de fichier sans chemin faisait paniquer le décodeur de Host Telemetry ; il est refusé, et un test le dit.
+- **Les fuzzers travaillaient peu** : Go passe jusqu'à 60 s à raccourcir chaque entrée nouvelle, pour 30 s par fuzzer ; celui des journaux Windows n'avait fait que 44 essais. `make fuzz` borne ce temps ; les 83 fuzzers du dépôt passent ainsi, 20 s chacun.
 - **Reste** : signer les archives, ce qui demande des certificats payants au nom du propriétaire.
