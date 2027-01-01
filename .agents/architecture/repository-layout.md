@@ -15,6 +15,7 @@ pkg/
   rdp/                           transport X.224 + HYBRID/TLS épinglé, CredSSP NTLM v5/v6 avec authInfo scellé, MCS/GCC, licences, capacités, affichage, saisie et canaux d'une liste fermée — ADR-0071
   accesscontext/                 faits d'une requête (adresse, second facteur), de la Gateway au Broker, au Vault et à Authorization — ADR-0236 ; stdlib seulement
   agentlink/                     messages, identités et relais entre agent et Agent Control, client des proxys et du Vault — ADR-0250 ; stdlib, pkg/mtls et pkg/targetdial
+  agentlink/agenthost/           ce qu'un agent demande à son système : dossier fermé, service Windows, fichier de journal — ADR-0250, ADR-0251
   agentlink/hostevents/          ce qu'un Security Agent dit à Host Telemetry, et les bornes que les deux vérifient — ADR-0251 ; stdlib
   mtls/                          identité par certificat, Guard, rechargement, PKI de dev — ADR-0010
   migrate/                       migrations de schéma versionnées, sous verrou, une fois, checksum figé (sept magasins PostgreSQL) — ADR-0030 ; stdlib seulement
@@ -40,7 +41,7 @@ services/
     command-recorder/            replay texte, chiffrement enveloppe AES-256-GCM
     video-recorder/              segments PNG chiffrés, S3-compatible + PostgreSQL, replay audité (ADR-0070)
 agent/openbastion-agent/         l'agent installé dans un site isolé (ADR-0250) ; n'écoute sur aucun port, n'exécute rien ; packaging/ : archives et scripts d'installation Linux, Windows, macOS
-agent/openbastion-security-agent/ l'agent qui lit le journal d'un hôte Linux (ADR-0251) ; n'écoute sur aucun port, n'exécute que journalctl ; packaging/linux : install.sh, l'unité systemd, et celles de l'assistant des clés (`authorized-keys`, éteint par défaut, seul à pouvoir lire tout l'hôte)
+agent/openbastion-security-agent/ l'agent qui lit le journal d'un hôte Linux, Windows ou macOS (ADR-0251) ; n'écoute sur aucun port ; packaging/windows, packaging/macos (avec l'assistant root `system-log`), packaging/linux : install.sh, l'unité systemd, et celles de l'assistant des clés (`authorized-keys`, éteint par défaut, seul à pouvoir lire tout l'hôte)
 proto/                           contrats Protobuf (`docs/api/grpc/README.md`) — la forme des messages
 cli/openbastion-cli/             outil d'exploitation sous l'identité admin-cli : user create, disable, enable, set-roles, audit verify-chain (ADR-0033) ; stdlib + pkg/mtls
 web/admin-ui/                    Admin UI React + TypeScript + Vite, servie par la Gateway sous /ui/ (ADMIN_UI_DIR) ; API publique seulement ; jeton en mémoire — ADR-0036
@@ -50,7 +51,7 @@ web/packages/workbench/          atelier de base de données (@openbastion/workb
 web/packages/terminal/           un volet de terminal (@openbastion/terminal), SSH et Kubernetes, partagé par les deux applications ; sans route, jeton ni stockage — ADR-0238
 web/packages/auth-ui/            connexion partagée (@openbastion/auth-ui) : AuthShell (la page commune, accent par data-portal, ADR-0168), AuthFlow, SecondFactor, EnrollWizard et les cérémonies WebAuthn ; sans client HTTP, jeton, stockage ni texte propre ; ses tests vivent dans les applications — ADR-0165
 deploy/helm/                     openbastion/ (le chart : services.yaml est la table des services, ADR-0241), admin-cli.sh, examples/ (Traefik devant la Gateway, Agent Control et Host Telemetry)
-deploy/docker-compose/           Dockerfile (une image, tous les binaires, distroless non root), docker-compose.yml (mTLS, bases isolées, 2 ports sur 127.0.0.1 ; Video Recorder/SeaweedFS sous profil `recording`), init.sh, pki.sh, postgres-init.sh, seaweedfs-config.sh (identité S3 limitée au bucket), seaweedfs-start.sh (seul S3 sur le réseau, bucket créé sur la boucle locale), postgres-start.sh (rôle du Video Recorder créé par la socket locale ; certificat rechargé à son renouvellement), postgres/pg_hba.conf (réseau en TLS seul) — ADR-0033/0070/0187/0188/0189
+deploy/docker-compose/           Dockerfile (une image, tous les binaires, distroless non root), docker-compose.yml (mTLS, bases isolées, 2 ports sur 127.0.0.1 ; Video Recorder/SeaweedFS sous profil `recording`), docker-compose.identity-providers.yml (fournisseurs d'identité, un dossier de l'hôte monté en lecture seule), init.sh, pki.sh, postgres-init.sh, seaweedfs-config.sh (identité S3 limitée au bucket), seaweedfs-start.sh (seul S3 sur le réseau, bucket créé sur la boucle locale), postgres-start.sh (rôle du Video Recorder créé par la socket locale ; certificat rechargé à son renouvellement), postgres/pg_hba.conf (réseau en TLS seul) — ADR-0033/0070/0187/0188/0189
 test/integration/                scénarios sur processus réels (binaires compilés, ports 18xxx) ; compose_test.go sous COMPOSE_TEST=1 ; cmd/demo-ssh-target (cible SSH de démonstration)
 docs/                            plan et table « ancien nom → nouveau fichier » : docs/README.md
   architecture/                  vue d'ensemble, principes, C4 (contexte, conteneurs, composants), modèle de données

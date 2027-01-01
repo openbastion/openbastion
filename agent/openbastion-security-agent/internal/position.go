@@ -3,11 +3,11 @@ package internal
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
-	"syscall"
 	"time"
+
+	"github.com/openbastion/openbastion/pkg/agentlink/agenthost"
 )
 
 const positionFile = "position.json"
@@ -54,30 +54,15 @@ func (p position) save(dir string) error {
 	return writeFile(filepath.Join(dir, positionFile), append(text, '\n'))
 }
 
-// alone keeps a second agent off this directory for as long as the process lives: they would contradict
-// each other under one key.
-func alone(dir string) error {
-	f, err := os.OpenFile(filepath.Join(dir, ".lock"), os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return err
-	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		_ = f.Close()
-		return fmt.Errorf("another agent runs in %s", dir)
-	}
-	lock = f
-	return nil
-}
-
-var lock *os.File // closed, it would let another in
-
 // writeFile puts data at path whole or not at all, for its owner only.
 func writeFile(path string, data []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".new-*") // 0600
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(data)
+	if err = agenthost.Own(f.Name()); err == nil {
+		_, err = f.Write(data)
+	}
 	if err = errors.Join(err, f.Sync(), f.Close()); err == nil {
 		err = os.Rename(f.Name(), path)
 	}

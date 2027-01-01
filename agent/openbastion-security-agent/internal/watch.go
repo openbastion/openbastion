@@ -10,13 +10,14 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/openbastion/openbastion/pkg/agentlink/hostevents"
@@ -33,7 +34,13 @@ const (
 
 // The files that say who may enter and who may become root. This list is here and nowhere else: the centre
 // cannot ask for another (ADR-0251, 12). A directory is watched with what it holds.
-var watchedFiles = []string{"/etc/group", "/etc/passwd", "/etc/ssh/sshd_config", "/etc/ssh/sshd_config.d", "/etc/sudoers", "/etc/sudoers.d"}
+var watchedFiles = map[string][]string{
+	"linux": {"/etc/group", "/etc/passwd", "/etc/ssh/sshd_config", "/etc/ssh/sshd_config.d", "/etc/sudoers", "/etc/sudoers.d"},
+	// Its accounts are not in files that change with them.
+	"darwin": {"/etc/ssh/sshd_config", "/etc/ssh/sshd_config.d", "/etc/sudoers", "/etc/sudoers.d"},
+	// The first holds the keys that open every administrator of a Windows host.
+	"windows": {`C:\ProgramData\ssh\administrators_authorized_keys`, `C:\ProgramData\ssh\sshd_config`, `C:\ProgramData\ssh\sshd_config.d`},
+}[runtime.GOOS]
 
 // facts is what was seen of this host, one text by name. The names begin with their family, and a slash.
 type facts map[string]string
@@ -55,6 +62,7 @@ type watcher struct {
 
 	kept seen
 	next time.Time
+	why  map[string]string // each family that cannot be read, as it was last logged
 }
 
 // change is one difference, and what is said of it: nothing, for what was already there on the first look.
@@ -156,6 +164,7 @@ func (w *watcher) changes() []change {
 		on, known := "on/"+family.name, "known/"+family.name // on: it can be read; known: it once was
 		is, err := family.read()
 		_, was := w.kept.Since[on]
+		w.explain(family.name, err)
 		if err != nil {
 			if was {
 				out = append(out, change{fact: on, gone: true, event: &hostevents.Event{Kind: hostevents.KindWatchStopped, At: now, Watch: family.name}})
@@ -203,6 +212,24 @@ func (w *watcher) changes() []change {
 	}
 	return out
 }
+
+// explain logs why a family is not watched, once.
+func (w *watcher) explain(family string, err error) {
+	if err == nil || errors.Is(err, errElsewhere) || family == hostevents.WatchKeys && errors.Is(err, fs.ErrNotExist) { // nobody asked for it
+		delete(w.why, family)
+		return
+	}
+	if w.why == nil {
+		w.why = map[string]string{}
+	}
+	if why := err.Error(); w.why[family] != why {
+		w.why[family] = why
+		log.Printf("openbastion-security-agent: what it watches of the %s cannot be read: %v", family, err)
+	}
+}
+
+// errElsewhere: the changes of these are read in the journal.
+var errElsewhere = errors.New("the accounts of this system are followed in its log")
 
 // The three below say one difference: before is nil when it is gone, and points to "" when it is new.
 
@@ -263,11 +290,7 @@ func saidOfKey(fact, _ string, before *string) hostevents.Event {
 // accounts reads the local accounts and who is in which group, the primary one included. Nothing else of
 // these files is kept. A name no event can hold is left out.
 func (w *watcher) accounts() (facts, error) {
-	passwd, err := readWhole(w.root + "/etc/passwd")
-	if err != nil {
-		return nil, err
-	}
-	group, err := readWhole(w.root + "/etc/group")
+	list, groupList, err := hostAccounts(w.root)
 	if err != nil {
 		return nil, err
 	}
@@ -277,29 +300,49 @@ func (w *watcher) accounts() (facts, error) {
 			out[hostevents.WatchAccounts+"/member/"+group+"/"+account] = ""
 		}
 	}
-	for line := range strings.Lines(string(group)) {
-		if f := strings.Split(strings.TrimSpace(line), ":"); len(f) == 4 {
-			if _, named := groups[f[2]]; !named {
-				groups[f[2]] = f[0]
-			}
-			for _, account := range strings.Split(f[3], ",") {
-				in(f[0], account)
-			}
+	for _, g := range groupList {
+		if _, named := groups[g.gid]; !named {
+			groups[g.gid] = g.name
+		}
+		for _, account := range g.members {
+			in(g.name, account)
 		}
 	}
-	n := 0
-	for _, p := range readPasswd(passwd) {
+	for _, p := range list {
 		out[hostevents.WatchAccounts+"/is/"+p.name] = p.uid
 		in(groups[p.gid], p.name)
-		n++
 	}
-	if n == 0 {
-		return nil, errors.New("no account in /etc/passwd") // being written, or not what it should be
+	if len(list) == 0 {
+		return nil, errors.New("this host has no account") // its file is being written, or is not what it should be
 	}
 	return out, nil
 }
 
 type account struct{ name, uid, gid, home string }
+
+type accountGroup struct {
+	name, gid string
+	members   []string
+}
+
+// fileAccounts reads the accounts and the groups of a system that keeps them in files.
+func fileAccounts(root string) ([]account, []accountGroup, error) {
+	passwd, err := readWhole(root + "/etc/passwd")
+	if err != nil {
+		return nil, nil, err
+	}
+	text, err := readWhole(root + "/etc/group")
+	if err != nil {
+		return nil, nil, err
+	}
+	var groups []accountGroup
+	for line := range strings.Lines(string(text)) {
+		if f := strings.Split(strings.TrimSpace(line), ":"); len(f) == 4 {
+			groups = append(groups, accountGroup{name: f[0], gid: f[2], members: strings.Split(f[3], ",")})
+		}
+	}
+	return readPasswd(passwd), groups, nil
+}
 
 func readPasswd(text []byte) []account {
 	var out []account
@@ -326,14 +369,17 @@ func (w *watcher) files() (facts, error) {
 		if err != nil {
 			return nil, err
 		}
-		s, ok := info.Sys().(*syscall.Stat_t)
-		if !ok {
-			return nil, errors.New("this system does not say enough of its files")
+		uid, mode, changed, err := describe(w.root+path, info)
+		if err != nil {
+			return nil, err
 		}
 		f := struct {
 			hostevents.File
 			Changed time.Time `json:"changed"`
-		}{hostevents.File{Owner: w.name(strconv.FormatUint(uint64(s.Uid), 10)), Mode: fmt.Sprintf("%04o", s.Mode&0o7777), Size: info.Size(), Modified: info.ModTime().UTC()}, changedAt(s).UTC()}
+		}{hostevents.File{Mode: mode, Size: info.Size(), Modified: info.ModTime().UTC()}, changed.UTC()}
+		if uid != "" {
+			f.Owner = w.name(uid)
+		}
 		if info.Mode().IsRegular() {
 			if text, err := readWhole(w.root + path); err == nil {
 				sum := sha256.Sum256(text)
@@ -357,7 +403,7 @@ func (w *watcher) files() (facts, error) {
 			return nil, err
 		}
 		for _, one := range in {
-			if p := path + "/" + one.Name(); hostevents.ValidPath(p) {
+			if p := filepath.Join(path, one.Name()); hostevents.ValidPath(p) {
 				if _, err := add(p); err != nil {
 					return nil, err
 				}
@@ -404,7 +450,7 @@ func (w *watcher) authorized() (facts, error) {
 
 // readWhole reads a file that is one. Too long, it gives its beginning with the error.
 func readWhole(path string) ([]byte, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0) // a pipe put there would wait for ever
+	f, err := os.OpenFile(path, os.O_RDONLY|dontWait, 0) // a pipe put there would wait for ever
 	if err != nil {
 		return nil, err
 	}

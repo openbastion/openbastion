@@ -17,6 +17,7 @@ import (
 
 	"github.com/openbastion/openbastion/agent/openbastion-agent/internal"
 	"github.com/openbastion/openbastion/pkg/agentlink"
+	"github.com/openbastion/openbastion/pkg/agentlink/agenthost"
 	"github.com/openbastion/openbastion/pkg/buildinfo"
 	"github.com/openbastion/openbastion/pkg/command"
 	"github.com/openbastion/openbastion/pkg/targetdial"
@@ -90,14 +91,14 @@ func newRootCommand() *cobra.Command {
 	run := &cobra.Command{Use: "run", Short: "Se connecte à OpenBastion et attend", Args: cobra.NoArgs, PreRunE: harden,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if logFile == "" {
-				return internal.RunService(cmd.Context(), work)
+				return agenthost.Run(cmd.Context(), internal.ServiceName, work)
 			}
-			journal, err := internal.OpenLog(logFile)
+			journal, err := agenthost.OpenLog(logFile)
 			if err != nil {
 				return err
 			}
 			log.SetOutput(journal)
-			if err = internal.RunService(cmd.Context(), work); err != nil {
+			if err = agenthost.Run(cmd.Context(), internal.ServiceName, work); err != nil {
 				log.Printf("openbastion-agent: %v", err)
 			}
 			return err

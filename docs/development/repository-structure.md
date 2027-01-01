@@ -17,7 +17,7 @@ Le monorepo est organisé en **modules Go indépendants** (`go.work`), pas en un
 openbastion/
 ├── agent/
 │   ├── openbastion-agent/         # agent des sites isolés (ADR-0250), un binaire sans port ni commande
-│   └── openbastion-security-agent/ # lit le journal d'un hôte Linux (ADR-0251)
+│   └── openbastion-security-agent/ # lit le journal d'un hôte (ADR-0251)
 │
 ├── services/                     # microservices backend, un dossier par domaine (§4 docs/architecture/system-overview.md)
 │   ├── access/
@@ -310,6 +310,6 @@ Une page n'existe que si son contenu décrit ce que fait le code ; ce qui est pr
 - `agent/openbastion-agent/` : le binaire installé dans un site. Il n'importe rien des services.
 - `services/proxy/agent-control/` : le service central, dans les couches habituelles.
 
-- `agent/openbastion-security-agent/` et `services/recording-audit/host-telemetry/` : le Security Agent et son service (ADR-0251). Ils ne partagent avec les deux autres que `pkg/agentlink` ; leurs messages sont dans `pkg/agentlink/hostevents`. `scripts/ci/test-security-agent.sh` joue l'agent sur un vrai systemd.
+- `agent/openbastion-security-agent/` et `services/recording-audit/host-telemetry/` : le Security Agent et son service (ADR-0251). Ils ne partagent avec les deux autres que `pkg/agentlink` ; leurs messages sont dans `pkg/agentlink/hostevents`. `scripts/ci/test-security-agent.sh` joue l'agent sur un vrai système : systemd, et en CI Windows et macOS.
 
 L'architecture est dans `docs/architecture/agent-framework.md`.

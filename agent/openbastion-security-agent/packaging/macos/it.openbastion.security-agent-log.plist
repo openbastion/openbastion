@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- macOS shows its log to administrators only. This helper of root starts the program of the system that reads it, and gives what it writes, unread, to another with the account of the agent (ADR-0251). -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>it.openbastion.security-agent-log</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/local/bin/openbastion-security-agent</string>
+		<string>system-log</string>
+		<string>--log-file</string>
+		<string>/var/log/openbastion-security-agent/log/log.log</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>ThrottleInterval</key>
+	<integer>10</integer>
+</dict>
+</plist>

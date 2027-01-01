@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/openbastion/openbastion/pkg/agentlink/hostevents"
 )
 
 // journalctl is the only program this agent runs, by this path and with these arguments.
@@ -27,6 +29,12 @@ type entry struct {
 	Program    string // _EXE, empty when the sender was already ending
 	Ending     string // its name, _COMM, if that is so and it had the capabilities of root
 	Dropped    int    // journald says it dropped that many lines of a service
+
+	// What follows is for the other systems.
+	System bool              // Windows says that its own account wrote this line
+	Fact   *hostevents.Event // it gave facts, not a line, which come to As
+	As     meaning
+	Passed bool // nothing to read: only a place to go on from
 }
 
 // journal reads the system's journal from an entry, that one included: each entry goes to use until it

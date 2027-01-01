@@ -6,7 +6,7 @@ import { useSignedIn } from "../../shared/session";
 import { ReferenceCard, ReferenceFact, ReferenceFacts, ReferenceRow, ReferenceState } from "../../shared/ui/ReferenceCard";
 import { readScimProviders, scimState, secretEndsSoon, type ScimProvider } from "./scimStatus";
 
-const tones = { held: "accent", noSecret: "accent", never: "quiet", receiving: "success" } as const;
+const tones = { held: "accent", noSecret: "accent", silent: "accent", never: "quiet", receiving: "success" } as const;
 
 // Whether each provider still announces its departures (ADR-0244). Nothing is changed here: the
 // secret and the guard are those of openbastion-cli.
@@ -58,6 +58,7 @@ function Provider({ provider: p }: { provider: ScimProvider }) {
         badge={<ReferenceState tone={tones[state]}>{t(`settings.identities.scim.states.${state}`)}</ReferenceState>} />
       {p.heldSince ? <Alert tone="warning"><div className="grid gap-2"><p className="m-0">{t("settings.identities.scim.held", { since: at(p.heldSince) })}</p><code>openbastion-cli scim confirm-departures -provider {p.id}</code></div></Alert> : null}
       {!p.secretExpiresAt ? <Alert tone="warning">{t("settings.identities.scim.noSecret")}</Alert> : null}
+      {state === "silent" ? <Alert tone="warning">{t(`settings.identities.scim.silent.${p.silentReason === "secret_refused" ? "secretRefused" : "noRequest"}`)}</Alert> : null}
       {secretEndsSoon(p, Date.now()) ? <Alert tone="warning">{t("settings.identities.scim.secretSoon", { until: at(p.secretExpiresAt!) })}</Alert> : null}
       <ReferenceFacts>
         <ReferenceFact label={t("settings.identities.scim.lastRequest")} value={when(p.lastRequestAt) ?? t("settings.identities.scim.neverCalled")} />

@@ -15,8 +15,12 @@ import (
 	"time"
 
 	"github.com/openbastion/openbastion/pkg/agentlink"
+	"github.com/openbastion/openbastion/pkg/agentlink/agenthost"
 	"github.com/openbastion/openbastion/pkg/buildinfo"
 )
+
+// ServiceName is the agent's in the service manager of Windows.
+const ServiceName = "openbastion-agent"
 
 // The files of an agent, in its directory. It reads no other.
 const (
@@ -107,7 +111,7 @@ func writeFile(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	if err = own(f.Name()); err == nil {
+	if err = agenthost.Own(f.Name()); err == nil {
 		_, err = f.Write(data)
 	}
 	if err = errors.Join(err, f.Sync(), f.Close()); err == nil {
@@ -133,7 +137,7 @@ func Load(dir string) (Config, tls.Certificate, error) {
 		return Config{}, tls.Certificate{}, fmt.Errorf("%s: %w", configFile, err)
 	}
 	path := filepath.Join(dir, keyFile)
-	if err := private(path); err != nil {
+	if err := agenthost.Private(path, ServiceName); err != nil {
 		return Config{}, tls.Certificate{}, err
 	}
 	text, err = os.ReadFile(path)

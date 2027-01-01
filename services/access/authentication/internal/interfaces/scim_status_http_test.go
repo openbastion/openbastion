@@ -21,6 +21,18 @@ func (s *switchedSCIM) NoteSCIMTokenUsed(ctx context.Context, id string, every t
 	return s.SCIMRepository.NoteSCIMTokenUsed(ctx, id, every)
 }
 
+func (s *switchedSCIM) SCIMStatuses(ctx context.Context, providers []string) (map[string]domain.SCIMStatus, error) {
+	all, err := s.SCIMRepository.SCIMStatuses(ctx, providers)
+	for id, st := range all {
+		if s.silent != "" {
+			since := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+			st.SilentReason, st.SilentSince = s.silent, &since
+			all[id] = st
+		}
+	}
+	return all, err
+}
+
 func (s *switchedSCIM) SCIMAnnounced(ctx context.Context, provider, id string) (domain.SCIMAnnounced, error) {
 	if s.down {
 		return domain.SCIMAnnounced{}, errors.New("pq: connection refused at 10.1.2.3")
@@ -60,6 +72,14 @@ func TestSCIMStatusHTTP_SaysWhoStillCalls(t *testing.T) {
 	s.create("a")
 	if all := status(); all["corp"].LastRequestAt == nil || all["corp"].ActivePersons != 1 || all["partner"].LastRequestAt != nil || all["partner"].ActivePersons != 0 {
 		t.Fatalf("%+v", all)
+	}
+	// ADR-0252: a silence is said to who asks for it; a Gateway of before does not know the field.
+	s.persons.silent = domain.SCIMNoRequest
+	if body := s.internal("scim-status", 200); strings.Contains(body, "silent") {
+		t.Errorf("said unasked: %s", body)
+	}
+	if body := s.internal("scim-status?silence=true", 200); strings.Count(body, `"silent_reason":"no_request","silent_since":"2027-01-01T00:00:00Z"`) != 2 {
+		t.Errorf("not said: %s", body)
 	}
 	// Written once a minute at most.
 	noted := s.persons.noted

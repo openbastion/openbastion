@@ -223,7 +223,7 @@
 
 ### Hôtes surveillés (ADR-0251)
 
-`journalctl -u openbastion-security-agent` et `GET /hosts` répondent à la plupart des questions.
+Le journal de l'agent (`journalctl -u openbastion-security-agent` ; `%ProgramData%\OpenBastion Security Agent\log\agent.log` ; `/var/log/openbastion-security-agent/agent/agent.log` sous macOS) et `GET /hosts` répondent à la plupart des questions.
 
 | Symptôme | Cause probable | Action |
 |---|---|---|
@@ -241,6 +241,10 @@
 | Aucun `ssh_key.added`, et pas de `watch.started` avec `keys` | L'assistant des clés est éteint, c'est le défaut | `install.sh --watch-keys` |
 | `watch.stopped` avec `keys` | L'assistant ne tourne plus depuis 5 minutes, souvent à cause d'un dossier personnel sur un serveur qui ne répond pas | `systemctl status openbastion-security-agent-keys.timer`, puis `journalctl -u openbastion-security-agent-keys` |
 | `watch.stopped` avec `keys` et un compte | Un de ses fichiers de clés ne se lit pas : ce n'est pas un fichier, il dépasse 4 Mio, ou son serveur refuse | Le regarder sur l'hôte : c'est aussi ainsi qu'on cacherait une clé |
+| Windows : aucune connexion, ou `watch.stopped` avec `logins` | La politique d'audit ne les inscrit pas, ou plus | Relancer `install.ps1`, qui donne la commande ; dans un domaine, la stratégie de groupe. Et regarder qui l'a changée |
+| Windows : le journal de l'agent dit « Access is denied » | Le compte du service n'est plus dans « Lecteurs des journaux d'événements » | Relancer `install.ps1` |
+| macOS : `collection.lost` avec `reader_stopped` | L'assistant a été arrêté plus d'une minute | `launchctl print system/it.openbastion.security-agent-log`, puis `/var/log/openbastion-security-agent/log/log.log` |
+| macOS : aucun `sudo` réussi | macOS n'inscrit que les refus | `install.sh --log-sudo` |
 | `GET /hosts` répond `501` | `HOST_TELEMETRY_URL` manque à la Gateway | L'ajouter |
 
 ### Sites isolés et agents (ADR-0250)

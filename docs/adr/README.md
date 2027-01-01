@@ -15,7 +15,7 @@ Les ADR sont regroupés par domaine. Dans chaque domaine, ils sont rangés dans 
 | 1 | [Fondations du code](#1-fondations-du-code) | 7 |
 | 2 | [Communication entre services](#2-communication-entre-services) | 5 |
 | 3 | [Invariants de sécurité transverses](#3-invariants-de-sécurité-transverses) | 10 |
-| 4 | [Identité et authentification](#4-identité-et-authentification) | 22 |
+| 4 | [Identité et authentification](#4-identité-et-authentification) | 23 |
 | 5 | [Coffre, secrets et confiance dans les cibles](#5-coffre-secrets-et-confiance-dans-les-cibles) | 16 |
 | 6 | [Sessions : cycle de vie et contrôle](#6-sessions--cycle-de-vie-et-contrôle) | 16 |
 | 7 | [Break-glass](#7-break-glass) | 6 |
@@ -104,6 +104,7 @@ Qui se connecte, par quel fournisseur, avec quel second facteur ; l'audit des co
 | 20 | [ADR-0229](0229-un-utilisateur-se-desactive-et-ses-roles-se-reverifient-tant-que-son-jeton-vit.md) | Un utilisateur se crée, change de rôles et se désactive par l'API publique ; un compte désactivé n'entre plus, et ses rôles se revérifient tant que son jeton vit | Accepté, mis en œuvre |
 | 21 | [ADR-0243](0243-une-connexion-saml-commence-ici-et-seule-l-assertion-signee-dit-qui-se-connecte.md) | Une connexion SAML commence chez OpenBastion, et seule l'assertion signée dit qui se connecte | Accepté |
 | 22 | [ADR-0244](0244-un-fournisseur-pousse-les-departs-par-scim-et-ne-donne-jamais-un-acces.md) | Un fournisseur pousse les départs par SCIM, et ne donne jamais un accès | Accepté |
+| 23 | [ADR-0252](0252-un-fournisseur-scim-qui-n-appelle-plus-se-dit-et-un-silence-n-est-pas-toujours-une-panne.md) | Un fournisseur SCIM qui n'appelle plus se dit, et un silence n'est pas toujours une panne | Accepté |
 
 ### 5. Coffre, secrets et confiance dans les cibles
 
@@ -681,3 +682,4 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0249](0249-les-lectures-de-l-audit-ne-verifient-que-ce-qu-elles-servent.md) | Une lecture de l'audit ne vérifie plus toute la chaîne, seulement ce qu'elle sert | Accepté | Lectures auditées |
 | [ADR-0250](0250-un-agent-installe-dans-un-site-isole-ouvre-les-connexions-vers-ses-cibles.md) | Un agent installé dans un site isolé ouvre les connexions vers ses cibles, sans rien voir des secrets | Accepté | Agents distribués |
 | [ADR-0251](0251-le-security-agent-dit-qui-entre-sur-un-hote-sans-passer-par-le-bastion.md) | Le Security Agent dit qui entre sur un hôte sans passer par le bastion, en lecture seule | Accepté | Agents distribués |
+| [ADR-0252](0252-un-fournisseur-scim-qui-n-appelle-plus-se-dit-et-un-silence-n-est-pas-toujours-une-panne.md) | Un fournisseur SCIM qui n'appelle plus se dit, et un silence n'est pas toujours une panne | Accepté | Identité et authentification |

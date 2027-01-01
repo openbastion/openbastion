@@ -2,7 +2,7 @@
 
 Ce guide complète [« Recevoir les départs par SCIM »](identity-providers.md#recevoir-les-départs-par-scim-adr-0244), qui dit ce que SCIM fait et ne fait pas (ADR-0244). Commencez par ses étapes 1 et 2 : `scim` déclaré, secret créé.
 
-**Rien ici n'a été essayé contre un vrai tenant.** Les requêtes des deux fournisseurs sont éprouvées d'après leur documentation ; les noms des menus et les valeurs par défaut viennent de sources publiques et peuvent avoir changé. Faites l'essai de la dernière section avant de compter sur SCIM.
+**Rien ici n'a été essayé contre un vrai tenant.** Les requêtes des deux fournisseurs sont éprouvées d'après leur documentation ; les noms des menus et les valeurs par défaut viennent de sources publiques et peuvent avoir changé. Faites l'essai de la dernière section avant de compter sur SCIM ; [`identity-provider-trial.md`](identity-provider-trial.md) le mène de bout en bout.
 
 Deux réglages décident de tout :
 
@@ -45,9 +45,9 @@ Pour les groupes, gardez `externalId` lié à `objectId` : c'est l'identifiant �
 
 ### La portée
 
-*Settings*, *Scope* : *Sync only assigned users and groups*. Affectez les groupes à l'application, puis *Start provisioning*. Entra ID n'annonce pas les membres d'un groupe placé dans un groupe affecté : affectez chaque groupe qui vaut un rôle.
+*Settings*, *Scope* : *Sync only assigned users and groups*. Affectez les groupes à l'application (licence Entra ID P1 ou P2), puis *Start provisioning*. Entra ID n'annonce pas les membres d'un groupe placé dans un groupe affecté : affectez chaque groupe qui vaut un rôle.
 
-Entra ID synchronise par cycles, de l'ordre de 40 minutes. *Provision on demand* envoie une personne tout de suite : utile pour l'essai.
+Entra ID synchronise par cycles, de l'ordre de 40 minutes. Si vous voyez « Dernière requête » avancer même sans changement, `"silence_alert_hours": 4` dit une panne bien plus tôt que les 7 jours par défaut. *Provision on demand* envoie une personne tout de suite : utile pour l'essai. Si la plupart de ses appels échouent, il se met en quarantaine : ses cycles ralentissent jusqu'à un par jour, et **il s'arrête au bout de quatre semaines**. Corrigez la cause, puis *Restart provisioning*.
 
 ## Okta
 
@@ -77,7 +77,9 @@ Changer `subject_attribute` change le compte de chacun : faites-le avant les pre
 
 Affectez les groupes à l'application, puis poussez-les dans *Push Groups*. Okta les annonce par leur nom : écrivez **le nom exact** dans la table des rôles. Renommer un groupe chez Okta retire alors les rôles qu'il valait.
 
-Okta ne supprime pas une personne : il l'annonce inactive, ce qui suffit.
+Okta n'appelle que lorsqu'une personne ou un groupe change. Si l'alerte `no_request` part à tort, relevez `silence_alert_hours`.
+
+Okta ne supprime pas une personne : il l'annonce inactive, ce qui suffit. **Il n'annonce pas une personne seulement suspendue** (*suspended*) : désactivez-la, retirez-la de l'application, ou coupez-la ici avec `openbastion-cli user disable`.
 
 ## Vérifier
 
@@ -88,6 +90,7 @@ Okta ne supprime pas une personne : il l'annonce inactive, ce qui suffit.
 
 | Ce que vous voyez | Cause probable |
 |---|---|
+| `SILENCIEUX` | [Un fournisseur qui n'appelle plus](identity-providers.md#un-fournisseur-qui-nappelle-plus) |
 | Dernière requête : aucune | L'adresse, le secret, ou un pare-feu. Une requête au mauvais secret ne compte pas |
 | **non annoncée**, alors que le nombre de personnes monte | L'`externalId` n'est pas la valeur signée. Avec Entra ID, aussi un compte plus ancien que SCIM : il se relie à sa prochaine connexion |
 | **non annoncée**, et le nombre de personnes ne bouge pas | La personne n'est pas affectée à l'application |
@@ -98,9 +101,11 @@ N'allumez `require_provisioned` qu'après ces quatre points.
 
 ## Sources
 
-Les pages de Microsoft et d'Okta n'étaient pas lisibles depuis l'environnement d'écriture : ce guide s'appuie sur des extraits de recherche et sur des guides de tiers. À relire face aux originaux.
+Ce guide a été écrit d'après des extraits de recherche et des guides de tiers, à relire face aux originaux. Seules la cadence d'Entra ID et sa quarantaine ont été relues chez Microsoft, le 1ᵉʳ janvier 2027.
 
 - [Microsoft : créer un point SCIM pour Entra ID](https://learn.microsoft.com/en-us/entra/identity/app-provisioning/use-scim-to-provision-users-and-groups) et [écarts connus à la norme](https://learn.microsoft.com/en-us/entra/identity/app-provisioning/application-provisioning-config-problem-scim-compatibility)
+- [Microsoft : la quarantaine](https://learn.microsoft.com/en-us/entra/identity/app-provisioning/application-provisioning-quarantine-status)
 - [Google Cloud : SCIM depuis Entra ID](https://docs.cloud.google.com/iam/docs/configure-scim-ms-entra)
 - [Optimizely : SCIM dans Entra ID](https://support.optimizely.com/hc/en-us/articles/24790806016269-Create-a-SCIM-provisioning-app-in-Microsoft-Entra-ID) et [dans Okta](https://support.optimizely.com/hc/en-us/articles/24494074021261-Create-a-SCIM-provisioning-app-in-Okta)
+- [Okta : une personne suspendue n'est pas annoncée](https://support.okta.com/help/s/article/differentiate-scim-update-methods-for-okta-app-integration-wizard-and-okta-integration-network-applications)
 - [Scalekit : SCIM avec Okta](https://www.scalekit.com/blog/scim-implementation-using-okta)

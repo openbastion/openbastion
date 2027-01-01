@@ -360,7 +360,7 @@ func (s *Service) filter(q Query) (domain.Filter, error) {
 		f.Limit = DefaultLimit
 	}
 	if f.Limit < 1 || f.Limit > MaxLimit || !f.From.Before(f.To) || f.To.Sub(f.From) > maxPeriod ||
-		f.Host != "" && !agentlink.ValidName(f.Host) || f.Account != "" && !hostevents.ValidAccount(f.Account) || f.Kind != "" && !hostevents.ValidKind(f.Kind) ||
+		f.Host != "" && !agentlink.ValidName(f.Host) || f.Account != "" && !hostevents.ValidName(f.Account) || f.Kind != "" && !hostevents.ValidKind(f.Kind) ||
 		f.Origin != "" && !slices.Contains([]string{domain.OriginSession, domain.OriginBastion, domain.OriginOutside, domain.OriginPending}, f.Origin) {
 		return f, ErrBadFilter
 	}

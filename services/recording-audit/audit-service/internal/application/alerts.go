@@ -23,6 +23,8 @@ var alertEmitters = map[string]string{
 	"auth.directory_resync_failed":     "authentication", // ADR-0229
 	"auth.scim_token_expiring":         "authentication", // ADR-0244
 	"auth.scim_departures_held":        "authentication", // ADR-0244
+	"auth.scim_provider_silent":        "authentication", // ADR-0252
+	"auth.scim_provider_heard":         "authentication", // ADR-0252
 	"agent.site_down":                  "agent-control",  // ADR-0250
 	"agent.site_up":                    "agent-control",  // ADR-0250
 	"host.agent_silent":                "host-telemetry", // ADR-0251

@@ -1,5 +1,6 @@
 // Package internal is the Security Agent (ADR-0251): it reads the system's journal, and tells Host
-// Telemetry who entered this host. It opens no port, runs nothing but journalctl, and takes no order.
+// Telemetry who entered this host. It opens no port, runs nothing but the program that reads the system's
+// journal or its accounts, and takes no order.
 package internal
 
 import (
@@ -15,13 +16,14 @@ import (
 	"strings"
 
 	"github.com/openbastion/openbastion/pkg/agentlink"
+	"github.com/openbastion/openbastion/pkg/agentlink/agenthost"
 	"github.com/openbastion/openbastion/pkg/agentlink/hostevents"
 	"github.com/openbastion/openbastion/pkg/buildinfo"
 )
 
 const (
-	DefaultDir   = "/etc/openbastion-security-agent"
-	DefaultState = "/var/lib/openbastion-security-agent"
+	// ServiceName is the agent's in the service manager of Windows.
+	ServiceName = "openbastion-security-agent"
 
 	configFile = "agent.json"
 	keyFile    = "agent.key"
@@ -98,12 +100,8 @@ func Load(dir string) (Config, tls.Certificate, error) {
 		return refused(fmt.Errorf("%s: %w", configFile, err))
 	}
 	path := filepath.Join(dir, keyFile)
-	info, err := os.Stat(path)
-	if err != nil {
+	if err := agenthost.Private(path, ServiceName); err != nil {
 		return refused(err)
-	}
-	if info.Mode().Perm()&0o077 != 0 {
-		return refused(fmt.Errorf("%s can be read by others than its owner (%04o): it must be 0600", path, info.Mode().Perm()))
 	}
 	if text, err = os.ReadFile(path); err != nil {
 		return refused(err)

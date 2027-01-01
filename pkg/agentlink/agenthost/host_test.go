@@ -1,4 +1,4 @@
-package internal
+package agenthost
 
 import (
 	"os"
@@ -15,7 +15,7 @@ func TestServiceSID(t *testing.T) {
 }
 
 func TestConfined(t *testing.T) {
-	service := serviceSID(ServiceName)
+	service := serviceSID("openbastion-agent")
 	for sddl, want := range map[string]string{
 		"O:BAD:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;" + service + ")": "",
 		"O:BAD:(A;ID;FA;;;SY)(A;ID;FA;;;BA)":                               "",
@@ -30,7 +30,7 @@ func TestConfined(t *testing.T) {
 		"O:BAD:NO_ACCESS_CONTROL":                                          "no access list",
 		"O:BAD:":                                                           "no access list", "O:BA": "cannot be read", "D:(A;;FA;;;BA)": "cannot be read", "": "cannot be read",
 	} {
-		err := confined(sddl, "S-1-5-21-1-2-3-1001")
+		err := confined(sddl, service, "S-1-5-21-1-2-3-1001")
 		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
 			t.Errorf("%s: %v, want %q", sddl, err, want)
 		}

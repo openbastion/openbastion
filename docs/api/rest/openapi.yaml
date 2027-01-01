@@ -6594,6 +6594,11 @@ components:
               secretExpiresAt: { type: string, format: date-time, description: "Fin du dernier secret en vigueur. Absent : aucun, les départs n'arrivent plus." }
               heldSince: { type: string, format: date-time, description: "Depuis quand des départs trop nombreux attendent un administrateur." }
               confirmedUntil: { type: string, format: date-time, description: "Jusqu'à quand un administrateur les laisse passer." }
+              silentReason:
+                type: string
+                enum: [no_request, secret_refused, no_secret]
+                description: "Le silence déjà dit par une alerte (ADR-0252) : aucune requête depuis le seuil du fournisseur, un soupçon ; un secret révoqué ou fini qui sert encore ; plus aucun secret en vigueur. Absent : rien à dire."
+              silentSince: { type: string, format: date-time, description: "La dernière requête avant ce silence. Absent avec `silentReason` : il n'a jamais appelé." }
     UserAccountsPage:
       type: object
       additionalProperties: false
@@ -7816,13 +7821,13 @@ components:
 
     HostEventKind:
       type: string
-      enum: [ssh.login, ssh.login_failed, sudo.command, account.added, account.changed, account.removed, group.joined, group.left, ssh_key.added, ssh_key.removed, file.changed, watch.started, watch.stopped, collection.started, collection.lost, collection.unparsed, collection.unverified]
+      enum: [ssh.login, ssh.login_failed, remote.login, remote.login_failed, sudo.command, account.added, account.changed, account.renamed, account.enabled, account.disabled, account.password_reset, account.removed, group.joined, group.left, ssh_key.added, ssh_key.removed, file.changed, watch.started, watch.stopped, collection.started, collection.lost, collection.unparsed, collection.unverified]
 
     HostLoginOrigin:
       type: string
       enum: [session, bastion, outside, pending]
       description: >-
-        D'où vient une connexion SSH réussie ; absent des autres événements et de ceux reçus avant ce champ. `session` : le
+        D'où vient une connexion SSH ou à distance réussie ; absent des autres événements et de ceux reçus avant ce champ. `session` : le
         Session Broker reconnaît la session ; `bastion` : aucun numéro, mais l'adresse est l'une de celles d'OpenBastion
         (HOST_TELEMETRY_BASTION_ADDRESSES) ; `outside` : tout le reste, y compris un numéro non reconnu ; `pending` : le
         Broker n'a pas encore répondu.
@@ -7839,8 +7844,8 @@ components:
         at: { type: string, format: date-time, description: "L'heure de l'hôte, comme `until`. file.changed : celle où son système dit que le fichier a changé" }
         until: { type: string, format: date-time, description: "Fin de la minute d'échecs, ou de la période perdue" }
         account: { type: string, description: "Absent après un échec : aucun compte de ce nom sur l'hôte, et ce qui a été tapé n'est pas envoyé" }
-        target: { type: string, description: "sudo : le compte dont les droits sont demandés ; group.* : le groupe" }
-        method: { type: string, example: publickey }
+        target: { type: string, description: "sudo : le compte dont les droits sont demandés ; group.* : le groupe ; account.renamed : l'ancien nom" }
+        method: { type: string, example: publickey, description: "remote.* : `rdp`, un bureau ; `network`, un administrateur qui n'en ouvre pas (partage, WinRM…), compté par minute" }
         address: { type: string }
         port: { type: integer }
         key: { type: string, description: "Empreinte de la clé présentée, ou de celle qui ouvre le compte" }
@@ -7854,10 +7859,10 @@ components:
             heure, à 2 minutes près ; son compte n'existe plus ; elle visait un autre hôte ; un autre compte.
         program: { type: string, description: "Le chemin du programme, sans ses arguments ; sshd ou sudo pour les lignes comptées" }
         refused: { type: boolean }
-        reason: { type: string, enum: [journal_erased, position_lost, centre_went_back, journal_rate_limit] }
+        reason: { type: string, enum: [journal_erased, position_lost, centre_went_back, journal_rate_limit, reader_stopped] }
         count: { type: integer }
-        uid: { type: integer, format: int64, description: "Comptes : leur numéro, le nouveau s'il a changé. 0 : ce compte a tous les droits" }
-        watch: { type: string, enum: [accounts, files, keys], description: "Ce que l'agent commence, ou cesse, de surveiller" }
+        uid: { type: integer, format: int64, description: "Comptes : leur numéro, le nouveau s'il a changé. 0 : ce compte a tous les droits. Windows : la fin de leur SID" }
+        watch: { type: string, enum: [accounts, files, keys, logins], description: "Ce que l'agent commence, ou cesse, de surveiller. logins : Windows cesse d'inscrire qui entre, ou recommence" }
         file:
           type: object
           description: Ce que le système de l'hôte dit d'un fichier surveillé, jamais son contenu. Retiré, seuls `path` et `state`.

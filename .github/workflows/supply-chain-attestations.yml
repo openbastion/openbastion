@@ -77,7 +77,7 @@ jobs:
       - name: Require every package, as its digest says
         run: |
           cd "$RUNNER_TEMP/packages"
-          test "$(wc -l <SHA256SUMS)" = 8
+          test "$(wc -l <SHA256SUMS)" = 12
           sha256sum -c SHA256SUMS
       - name: Generate SLSA build provenance attestation
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
