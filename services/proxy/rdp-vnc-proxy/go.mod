@@ -65,3 +65,8 @@ replace github.com/openbastion/openbastion/pkg/targetdial => ../../../pkg/target
 require github.com/openbastion/openbastion/pkg/refusalbudget v0.0.0
 
 replace github.com/openbastion/openbastion/pkg/refusalbudget => ../../../pkg/refusalbudget
+
+// The targets of remote sites, through their agents (ADR-0250).
+require github.com/openbastion/openbastion/pkg/agentlink v0.0.0
+
+replace github.com/openbastion/openbastion/pkg/agentlink => ../../../pkg/agentlink

@@ -9088,3 +9088,13 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Limites** : `docs/security/known-limitations.md`, « Sites isolés ».
 - **Reste** : (b) autres protocoles et rotations, (c) écrans et alerte, (d) installation et pannes sur k3s.
 - **Non joué** : un vrai lien avec des pertes, un vrai répartiteur, arm64 ; fichiers, terminal web et clients natifs à travers un agent, couverts par les tests de la fonction de connexion commune seulement.
+
+## 1ᵉʳ janvier 2027 — Tous les protocoles passent par un agent (ADR-0250 b)
+
+- **Livré** : RDP, VNC, bases de données, Kubernetes, rotations et comptes par session vers un site isolé. Par l'API, éteint par défaut ; `AGENT_CONTROL_URL` se donne aussi aux autres proxies et au Password Vault.
+- **Prouvé sur processus réels**, où ni les proxies ni le Vault n'ont le droit de joindre l'adresse eux-mêmes : PostgreSQL par l'atelier et par `psql`, un compte créé pour une session puis retiré, une rotation SSH, un écran VNC, un shell dans un pod k3s, la liste locale qui refuse, et l'arrêt de l'agent, qui coupe ou se lit `site_unreachable`.
+- **Contre-épreuves** : 28 protections retirées une à une, un test échoue pour chacune. Une avait d'abord survécu (le site d'un compte Kubernetes rendu par le Vault) ; son test est ajouté.
+- **Choix renversables** : voir l'additif d'ADR-0250.
+- **Security Agent accepté** le même jour par le propriétaire (ADR-0107 et ADR-0110, et sa part d'ADR-0102 et ADR-0106). Rien de codé ; un ADR d'incréments et une revue des menaces viennent d'abord.
+- **Reste** : (c) écrans et alerte, (d) installation et pannes sur k3s à trois nœuds.
+- **Non joué** : RDP et Kerberos, MySQL, Redis, MongoDB et SQL Server à travers un agent réel ; couverts par les tests de leur connexion.

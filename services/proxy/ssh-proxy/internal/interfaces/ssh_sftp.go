@@ -200,7 +200,7 @@ func (s *SSHServer) serveWebSFTP(ctx context.Context, ws *websocket.Conn, pendin
 			stream.MarkReady()
 		},
 	}
-	meta := proxycore.SessionMetadata{SessionID: pending.SessionID, TargetHost: pending.TargetHost, ScopeToken: pending.ScopeToken, ExpiresAt: pending.ExpiresAt, BreakGlass: pending.BreakGlass, Admission: admission}
+	meta := proxycore.SessionMetadata{SessionID: pending.SessionID, TargetHost: pending.TargetHost, Site: pending.Site, ScopeToken: pending.ScopeToken, ExpiresAt: pending.ExpiresAt, BreakGlass: pending.BreakGlass, Admission: admission}
 	defer s.Listener.Live.Hold()() // until the audit has the end of every transfer
 	served := s.Listener.Serve(streamCtx, meta, codec, stream, target)
 	if served != nil && !errors.Is(served, io.EOF) && !errors.Is(served, context.Canceled) {

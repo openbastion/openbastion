@@ -140,21 +140,22 @@ type SSHTunnelProxyPolicySupport interface {
 // server-resolved requester identity so every later input can be attributed without trusting
 // a browser-supplied actor field.
 type ScreenActorProxyClient interface {
-	EstablishScreenSession(ctx context.Context, sessionID, requesterID, accountID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (proxyEndpoint, connectionTicket string, err error)
+	EstablishScreenSession(ctx context.Context, sessionID, requesterID, accountID, protocol, targetHost, targetUser, site, scopeToken string, ttl time.Duration, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (proxyEndpoint, connectionTicket string, err error)
 }
 
 // VaultTargetProxyClient opens the sessions whose proxy is told who they are for, to bound what one
 // person holds, and nothing of the target: it learns that from the Vault. They are those of databases
-// (ADR-0237 §18) and of Kubernetes (ADR-0238 §5).
+// (ADR-0237 §18) and of Kubernetes (ADR-0238 §5). It is told the site of the target (ADR-0250), and fails
+// when it does not say that it goes through it.
 type VaultTargetProxyClient interface {
 	// The command policy is that of an account whose proxy applies one, and is sent as for SSH.
-	EstablishVaultTargetSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration, commands domain.AccountCommands) (proxyEndpoint, connectionTicket string, err error)
+	EstablishVaultTargetSession(ctx context.Context, sessionID, holderID, protocol, site, scopeToken string, ttl time.Duration, commands domain.AccountCommands) (proxyEndpoint, connectionTicket string, err error)
 }
 
 // NativeDatabaseProxyClient gives the ticket of a native client, for the public address of the proxy
 // (ADR-0139). expiresAt is the ticket's end, not the session's.
 type NativeDatabaseProxyClient interface {
-	EstablishNativeDatabaseSession(ctx context.Context, sessionID, holderID, protocol, scopeToken string, ttl time.Duration) (proxyEndpoint, connectionTicket string, expiresAt time.Time, err error)
+	EstablishNativeDatabaseSession(ctx context.Context, sessionID, holderID, protocol, site, scopeToken string, ttl time.Duration) (proxyEndpoint, connectionTicket string, expiresAt time.Time, err error)
 }
 
 type ProxyClient interface {
@@ -1140,14 +1141,11 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 			return "", "", "", time.Time{}, fmt.Errorf("resolving account: %w", err)
 		}
 	}
-	if connection == nil {
-		if targetHost, targetUser, targetSite, err = s.accounts.GetAccount(ctx, sess.PrivilegedAccountID); err != nil {
-			return "", "", "", time.Time{}, fmt.Errorf("resolving account: %w", err)
-		}
-		// The other proxies do not go through a site yet (ADR-0250 (a)).
-		if targetSite != "" && sess.Protocol != "ssh" {
-			return "", "", "", time.Time{}, domain.ErrUnsupportedProtocol
-		}
+	if targetHost, targetUser, targetSite, err = s.accounts.GetAccount(ctx, sess.PrivilegedAccountID); err != nil {
+		return "", "", "", time.Time{}, fmt.Errorf("resolving account: %w", err)
+	}
+	if connection != nil {
+		targetHost, targetUser = "", "" // its proxy has them from the Vault; the site is said by both
 	}
 	var sshTunnelPolicy sshtunnel.Policy
 	var sshTunnelPolicyDigest string
@@ -1228,13 +1226,13 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 		if !ok {
 			return "", "", "", time.Time{}, fmt.Errorf("%w: no database proxy", domain.ErrUnavailable)
 		}
-		proxyEndpoint, connectionTicket, expiresAt, err = proxy.EstablishNativeDatabaseSession(ctx, sess.ID, sess.Holder(), sess.Protocol, scopeToken, ttl)
+		proxyEndpoint, connectionTicket, expiresAt, err = proxy.EstablishNativeDatabaseSession(ctx, sess.ID, sess.Holder(), sess.Protocol, targetSite, scopeToken, ttl)
 	} else if connection != nil {
 		proxy, ok := s.proxy.(VaultTargetProxyClient)
 		if !ok {
 			return "", "", "", time.Time{}, fmt.Errorf("%w: no proxy", domain.ErrUnavailable)
 		}
-		proxyEndpoint, connectionTicket, err = proxy.EstablishVaultTargetSession(ctx, sess.ID, sess.Holder(), sess.Protocol, scopeToken, ttl, domain.AccountCommands{AccountID: sess.PrivilegedAccountID, Policy: commandPolicy})
+		proxyEndpoint, connectionTicket, err = proxy.EstablishVaultTargetSession(ctx, sess.ID, sess.Holder(), sess.Protocol, targetSite, scopeToken, ttl, domain.AccountCommands{AccountID: sess.PrivilegedAccountID, Policy: commandPolicy})
 	} else if sess.Protocol == "ssh" {
 		proxy := s.proxy.(SSHTunnelProxyClient)
 		proxyEndpoint, connectionTicket, err = proxy.EstablishSessionWithSSHTunnelPolicy(ctx, sess.ID, sess.Protocol, targetHost, targetUser, scopeToken, ttl, waiver, clipboard, screen, browserSFTPPolicy, sess.Holder(), sess.PrivilegedAccountID, sess.SSHTunnelAllowed, sshTunnelPolicy, commandPolicy, targetSite)
@@ -1246,7 +1244,9 @@ func (s *SessionBrokerService) connectDetails(ctx context.Context, sessionID, ca
 		if !ok {
 			return "", "", "", time.Time{}, fmt.Errorf("%w: screen proxy cannot bind requester identity", domain.ErrUnavailable)
 		}
-		proxyEndpoint, connectionTicket, err = screenProxy.EstablishScreenSession(ctx, sess.ID, sess.Holder(), sess.PrivilegedAccountID, sess.Protocol, targetHost, targetUser, scopeToken, ttl, clipboard, screen)
+		proxyEndpoint, connectionTicket, err = screenProxy.EstablishScreenSession(ctx, sess.ID, sess.Holder(), sess.PrivilegedAccountID, sess.Protocol, targetHost, targetUser, targetSite, scopeToken, ttl, clipboard, screen)
+	} else if targetSite != "" {
+		return "", "", "", time.Time{}, domain.ErrUnsupportedProtocol // this way says nothing of a site
 	} else {
 		proxyEndpoint, connectionTicket, err = s.proxy.EstablishSession(ctx, sess.ID, sess.Protocol, targetHost, targetUser, scopeToken, ttl, waiver, clipboard, screen)
 	}

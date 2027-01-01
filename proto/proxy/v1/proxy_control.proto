@@ -65,7 +65,7 @@ message EstablishSessionRequest {
   CommandPolicy command_policy = 19;
   // Databases only (ADR-0139): the ticket is for a person's own client, not for the Gateway.
   bool native = 20;
-  // SSH (ADR-0250): the site whose agents reach target_host. Empty: the proxy reaches it itself. A proxy
+  // ADR-0250: the site whose agents reach target_host. Empty: the proxy reaches it itself. A proxy
   // that cannot go through it opens nothing.
   string site = 21;
 }

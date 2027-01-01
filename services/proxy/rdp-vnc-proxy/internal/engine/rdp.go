@@ -13,6 +13,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/openbastion/openbastion/pkg/agentlink"
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/pkg/rdp"
 	"github.com/openbastion/openbastion/pkg/screenstream"
@@ -43,6 +44,8 @@ type RDPCodec struct {
 	// Dial opens the connections to the target and to its KDCs (ADR-0222); without it no session
 	// opens.
 	Dial rdp.DialFunc
+	// Sites opens those of a target in a remote site, its KDCs included (ADR-0250); nil: none is opened.
+	Sites agentlink.SiteDialer
 	// Licenses keeps the licenses Remote Desktop Session Hosts issue, for the process (ADR-0099,
 	// option B): shared by every session of the proxy, presented again to the same target for the
 	// same user. Nil: a license issued is accepted and forgotten.
@@ -189,6 +192,8 @@ func (c *RDPCodec) open(ctx context.Context, cred *proxycore.Credential, clipboa
 			// reach, a ticket the target refused, a pinned name no ticket can name. NTLM was not
 			// tried; the account's realm and KDCs are to be checked.
 			code = "kerberos_failed"
+		case errors.Is(err, agentlink.ErrSiteUnreachable):
+			code = codeSiteUnreachable
 		case errors.Is(err, rdp.ErrInvalidTarget):
 			code = "pin_missing"
 		case errors.Is(err, rdp.ErrTLSVerification):
@@ -238,9 +243,10 @@ func (c *RDPCodec) open(ctx context.Context, cred *proxycore.Credential, clipboa
 }
 
 func (c *RDPCodec) openRDPSession(ctx context.Context, cred *proxycore.Credential, clipboard rdpClipboardRights) (rdpScreenSession, error) {
+	dial, timeout := reach(cred, c.Dial, c.Sites, c.DialTimeout)
 	transport, err := rdp.DialHybrid(ctx, rdp.TransportConfig{
-		Address: cred.TargetHost, Dial: c.Dial, TLSFingerprint: cred.TLSCertificateSHA256,
-		TLSRoots: c.TLSRoots, TLSServerName: cred.TargetDomain, DialTimeout: c.DialTimeout,
+		Address: cred.TargetHost, Dial: dial, TLSFingerprint: cred.TLSCertificateSHA256,
+		TLSRoots: c.TLSRoots, TLSServerName: cred.TargetDomain, DialTimeout: timeout,
 	})
 	if err != nil {
 		return nil, err
@@ -255,7 +261,7 @@ func (c *RDPCodec) openRDPSession(ctx context.Context, cred *proxycore.Credentia
 		Version: 6, Username: cred.TargetUser, Password: cred.Material(), Timeout: c.DialTimeout,
 	}
 	if cred.KerberosRealm != "" {
-		kerberos, err := rdpKerberosConfig(cred, c.DialTimeout, kdcDial(c.Dial))
+		kerberos, err := rdpKerberosConfig(cred, c.DialTimeout, kdcDial(dial))
 		if err != nil {
 			return nil, err
 		}

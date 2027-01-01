@@ -75,7 +75,7 @@ Une équipe déclare une cible dans son espace de noms. OpenBastion la propose ;
 
 ## Compte dans un site isolé (ADR-0250)
 
-Donnez `site` à la création d'un compte SSH pour que ses sessions passent par l'agent de ce site : voir [`remote-sites.md`](remote-sites.md). Sans `site`, OpenBastion joint la cible lui-même.
+Donnez `site` à la création d'un compte, quel que soit son protocole, pour que ses sessions et ses rotations passent par l'agent de ce site : voir [`remote-sites.md`](remote-sites.md). Sans `site`, OpenBastion joint la cible lui-même.
 
 ## Compte SSH sans mot de passe : un certificat par session (ADR-0226)
 

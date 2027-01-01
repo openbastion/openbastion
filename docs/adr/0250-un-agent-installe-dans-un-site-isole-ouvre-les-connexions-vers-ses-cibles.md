@@ -132,3 +132,14 @@ Neuf ADR décrivent déjà des agents (ADR-0102 à ADR-0110, 14 novembre 2026), 
 - Après un remplacement par un autre processus de même clé, l'ancien attend 5 minutes avant de revenir.
 - **Mesuré** sur 14 processus réels, 4 cœurs, sans délai réseau : 200 tunnels demandés d'un coup, tous ouverts en 610 ms ; une session coupée 5 ms après la révocation ; sur quatre sessions réparties, les deux de l'instance restée debout ont survécu à la mort de l'autre.
 - **Toujours non mesuré** : un vrai lien avec des pertes, un vrai répartiteur. Renvoyé à (d).
+
+**Additif du 1ᵉʳ janvier 2027, incrément (b) livré** — *choix renversables et sort du Security Agent*
+
+- RDP, VNC, les cinq familles de bases, Kubernetes, les rotations et les comptes par session passent par un agent. Un seul chemin de code le fait, `agentlink.Through` : sans site, la connexion directe ; avec un site, l'agent ou rien.
+- **Les contrôleurs Kerberos d'un compte RDP sont joints par le même site**, jamais en direct.
+- **Le Password Vault demande lui-même ses tunnels**, puisqu'il change les mots de passe et crée les comptes de base. Ces connexions n'ont pas de session : il doit dire pourquoi (`rotation`, `database_account`), et l'audit l'écrit sous le compte. Un proxy ne peut pas le faire.
+- **Un service sans `AGENT_CONTROL_URL` refuse** au lieu d'essayer en direct : le proxy refuse la session, le Vault refuse la rotation dès la création du compte.
+- Le secret d'un autre site est refusé en un seul endroit, commun à tous les proxies, et l'audit écrit `session.host_key_mismatch`. Un secret du Vault ne se tape pas dans l'écran d'une machine de même adresse dans un autre site.
+- La limite de connexions par base compte chaque site à part.
+- **Inchangé** : pas de redirection de port SSH vers un site, pas de site pour une cible déclarée dans Kubernetes.
+- **Security Agent** : accepté par le propriétaire le 1ᵉʳ janvier 2027 (ADR-0102, ADR-0106 sous Linux, ADR-0107, ADR-0110). Le tableau ci-dessus le disait proposé. Rien n'en est codé, et il ne fait pas partie des incréments de cet ADR.

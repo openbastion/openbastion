@@ -42,7 +42,7 @@ func TestATargetOfASiteIsNeverReachedDirectly(t *testing.T) {
 	}
 	for _, way := range []string{"shell", "terminal", "sftp"} {
 		for name, tc := range map[string]struct {
-			sites SiteDialer
+			sites agentlink.SiteDialer
 			site  bool // the operator is told that the site, and not the target, is the matter
 		}{
 			"no agent":           {&fakeSites{err: &agentlink.TunnelError{Code: agentlink.CodeSiteUnreachable}}, true},
@@ -91,7 +91,7 @@ func TestTheSecretOfAnotherSiteIsNotSent(t *testing.T) {
 }
 
 func TestEstablish_TheSiteIsSaidOrRefused(t *testing.T) {
-	establish := func(sites SiteDialer, protocol, site, more string) (*httptest.ResponseRecorder, *infrastructure.PendingSessions) {
+	establish := func(sites agentlink.SiteDialer, protocol, site, more string) (*httptest.ResponseRecorder, *infrastructure.PendingSessions) {
 		pending := infrastructure.NewPendingSessions()
 		srv := NewHTTPServer(pending, "127.0.0.1:2222")
 		srv.Live = proxycore.NewLiveSessions()
@@ -109,7 +109,7 @@ func TestEstablish_TheSiteIsSaidOrRefused(t *testing.T) {
 		t.Errorf("no site: %d %s", rec.Code, rec.Body)
 	}
 	for name, tc := range map[string]struct {
-		sites                SiteDialer
+		sites                agentlink.SiteDialer
 		protocol, site, more string
 	}{"no Agent Control": {nil, "ssh", "paris", who}, "another protocol": {&fakeSites{}, "vnc", "paris", ""}} {
 		if rec, _ := establish(tc.sites, tc.protocol, tc.site, tc.more); rec.Code < 400 || strings.Contains(rec.Body.String(), "ticket") {

@@ -1,6 +1,6 @@
 # ADR-0102 — Le framework d'agents sépare le transport réseau de la télémétrie de sécurité
 
-**Statut** `Accepté pour l'agent réseau` · 14 novembre 2026 · accepté le 31 décembre 2026 avec [ADR-0250](0250-un-agent-installe-dans-un-site-isole-ouvre-les-connexions-vers-ses-cibles.md) pour le Network Agent seulement ; le Security Agent reste proposé. Les contrats gRPC du point 6 ne sont pas repris.
+**Statut** `Accepté` · 14 novembre 2026 · accepté le 31 décembre 2026 avec [ADR-0250](0250-un-agent-installe-dans-un-site-isole-ouvre-les-connexions-vers-ses-cibles.md) pour le Network Agent, et le 1ᵉʳ janvier 2027 pour le Security Agent. Les contrats gRPC du point 6 ne sont pas repris.
 
 **Contexte**
 

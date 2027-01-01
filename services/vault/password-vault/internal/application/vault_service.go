@@ -79,6 +79,8 @@ type VaultService struct {
 
 	// sshAuthority signs the certificates of the accounts that open with one (ADR-0226); nil: none can.
 	sshAuthority *SSHAuthority
+	// sites: the targets of remote sites are reached by what rotates and makes accounts (ADR-0250).
+	sites bool
 }
 
 func NewVaultService(accounts domain.AccountRepository, secrets domain.SecretRepository, scopes domain.ScopeRepository, kms Encryptor, authz AuthorizationClient) *VaultService {

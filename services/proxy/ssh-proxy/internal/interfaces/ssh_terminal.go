@@ -94,7 +94,7 @@ func (s *SSHServer) serveWebTerminal(ctx context.Context, ws *websocket.Conn, pe
 		log.Printf("ssh-proxy: web terminal session %s target shell ready", pending.SessionID)
 		readyOnce.Do(func() { close(ready) })
 	}}
-	meta := proxycore.SessionMetadata{SessionID: pending.SessionID, TargetHost: pending.TargetHost, ScopeToken: pending.ScopeToken, ExpiresAt: pending.ExpiresAt, BreakGlass: pending.BreakGlass, Admission: admission}
+	meta := proxycore.SessionMetadata{SessionID: pending.SessionID, TargetHost: pending.TargetHost, Site: pending.Site, ScopeToken: pending.ScopeToken, ExpiresAt: pending.ExpiresAt, BreakGlass: pending.BreakGlass, Admission: admission}
 	serveDone := make(chan error, 1)
 	go func() { serveDone <- s.Listener.Serve(ctx, meta, codec, stream, target) }()
 	select {

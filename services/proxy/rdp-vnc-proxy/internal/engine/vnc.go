@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/agentlink"
 	"github.com/openbastion/openbastion/pkg/proxycore"
 	"github.com/openbastion/openbastion/pkg/rdp"
 	"github.com/openbastion/openbastion/pkg/screenstream"
@@ -21,7 +22,9 @@ var ErrVNCConfiguration = errors.New("rdp-vnc-proxy: VNC target metadata is inco
 type VNCCodec struct {
 	TLSRoots *x509.CertPool
 	// Dial opens the connection to the target (ADR-0222); without it no session opens.
-	Dial        rdp.DialFunc
+	Dial rdp.DialFunc
+	// Sites opens those of a target in a remote site, its KDCs included (ADR-0250); nil: none is opened.
+	Sites       agentlink.SiteDialer
 	DialTimeout time.Duration
 	// FrameInterval is SCREEN_FRAME_INTERVAL_MS: the least time between two frames of a session.
 	FrameInterval time.Duration
@@ -40,15 +43,16 @@ func (c *VNCCodec) Open(ctx context.Context, cred *proxycore.Credential) (proxyc
 		cred.TargetHost == "" || cred.TargetUser == "" || cred.TLSCertificateSHA256 == "" || cred.TargetDomain == "" {
 		return nil, &proxycore.ScreenFailure{Code: "pin_missing", Err: ErrVNCConfiguration}
 	}
+	dial, timeout := reach(cred, c.Dial, c.Sites, c.DialTimeout)
 	client := &vnc.Client{Config: vnc.Config{
 		Address:        cred.TargetHost,
-		Dial:           c.Dial,
+		Dial:           dial,
 		Username:       cred.TargetUser,
 		Password:       cred.Material(),
 		TLSFingerprint: cred.TLSCertificateSHA256,
 		TLSRoots:       c.TLSRoots,
 		TLSServerName:  cred.TargetDomain,
-		DialTimeout:    c.DialTimeout,
+		DialTimeout:    timeout,
 		FrameInterval:  c.FrameInterval,
 		DrawPointer:    c.DrawPointer,
 		PartialFrames:  c.PartialFrames,
@@ -64,6 +68,8 @@ func (c *VNCCodec) Open(ctx context.Context, cred *proxycore.Credential) (proxyc
 // target_auth_failed; every other cause not named stays target_unreachable.
 func vncEndCode(err error) string {
 	switch {
+	case errors.Is(err, agentlink.ErrSiteUnreachable):
+		return codeSiteUnreachable
 	case errors.Is(err, vnc.ErrAuthentication):
 		return "target_auth_failed"
 	case errors.Is(err, screenstream.ErrFrameTooLarge):

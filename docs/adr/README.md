@@ -356,13 +356,13 @@ Identité, transport, autorisations locales, durcissement, télémétrie, mise �
 
 | Ordre | ID | Titre | Statut |
 |---|---|---|---|
-| 1 | [ADR-0102](0102-framework-d-agents-distribues-a-deux-plans-de-capacites.md) | Le framework d'agents sépare le transport réseau de la télémétrie de sécurité | Accepté pour l'agent réseau |
+| 1 | [ADR-0102](0102-framework-d-agents-distribues-a-deux-plans-de-capacites.md) | Le framework d'agents sépare le transport réseau de la télémétrie de sécurité | Accepté |
 | 2 | [ADR-0104](0104-chaque-agent-possede-une-identite-pki-individuelle.md) | Chaque agent possède une identité PKI individuelle et enrôlée une seule fois | Remplacé par ADR-0250 |
 | 3 | [ADR-0103](0103-le-network-agent-etablit-un-tunnel-sortant-multiplexe.md) | Le Network Agent établit un tunnel sortant multiplexé sans terminer le protocole PAM | Remplacé par ADR-0250 |
 | 4 | [ADR-0105](0105-les-tunnels-exigent-des-capacites-signees-ephemeres.md) | Chaque tunnel exige une capacité signée, éphémère et bornée | Remplacé par ADR-0250 |
-| 5 | [ADR-0106](0106-les-agents-sont-isoles-et-fonctionnent-avec-des-privileges-minimaux.md) | Les agents sont isolés et fonctionnent avec des privilèges minimaux | Accepté pour l'agent réseau |
-| 6 | [ADR-0107](0107-le-security-agent-collecte-une-telemetrie-structuree.md) | Le Security Agent collecte une télémétrie structurée en lecture seule | Proposé |
-| 7 | [ADR-0110](0110-les-evenements-agent-sont-attribues-et-separes-de-la-preuve-daudit-pam.md) | Les événements agent sont attribués et séparés de la preuve d'audit PAM | Proposé |
+| 5 | [ADR-0106](0106-les-agents-sont-isoles-et-fonctionnent-avec-des-privileges-minimaux.md) | Les agents sont isolés et fonctionnent avec des privilèges minimaux | Accepté sous Linux |
+| 6 | [ADR-0107](0107-le-security-agent-collecte-une-telemetrie-structuree.md) | Le Security Agent collecte une télémétrie structurée en lecture seule | Accepté |
+| 7 | [ADR-0110](0110-les-evenements-agent-sont-attribues-et-separes-de-la-preuve-daudit-pam.md) | Les événements agent sont attribués et séparés de la preuve d'audit PAM | Accepté |
 | 8 | [ADR-0108](0108-les-binaires-et-politiques-agent-sont-signes-et-anti-retour.md) | Les binaires et politiques agent sont signés et protégés contre le retour arrière | Accepté en partie |
 | 9 | [ADR-0109](0109-la-haute-disponibilite-des-agents-ne-reprend-pas-une-session-a-l-aveugle.md) | La haute disponibilité des agents ne reprend pas une session à l'aveugle | Accepté |
 | 10 | [ADR-0250](0250-un-agent-installe-dans-un-site-isole-ouvre-les-connexions-vers-ses-cibles.md) | Un agent installé dans un site isolé ouvre les connexions vers ses cibles, sans rien voir des secrets | Accepté |
@@ -530,15 +530,15 @@ Dans l'ordre des numéros, c'est-à-dire l'ordre où les décisions ont été pr
 | [ADR-0099](0099-la-licence-rds-complete-est-geree-sans-consommer-une-cal-par-connexion.md) | Le client RDP gère la licence RDS complète, sans consommer une licence d'accès par connexion | Accepté | Proxy écran RDP et VNC |
 | [ADR-0100](0100-credssp-accepte-kerberos-a-cote-de-ntlmv2-pour-les-domaines-sans-ntlm.md) | CredSSP accepte Kerberos à côté de NTLMv2, pour les domaines qui ferment NTLM | Accepté | Proxy écran RDP et VNC |
 | [ADR-0101](0101-le-proxy-rdp-annonce-le-pipeline-graphique-avec-des-codecs-sans-perte.md) | Le proxy RDP annonce le pipeline graphique (RDPGFX) avec des codecs sans perte seulement | Accepté | Proxy écran RDP et VNC |
-| [ADR-0102](0102-framework-d-agents-distribues-a-deux-plans-de-capacites.md) | Le framework d'agents sépare le transport réseau de la télémétrie de sécurité | Accepté pour l'agent réseau | Agents distribués |
+| [ADR-0102](0102-framework-d-agents-distribues-a-deux-plans-de-capacites.md) | Le framework d'agents sépare le transport réseau de la télémétrie de sécurité | Accepté | Agents distribués |
 | [ADR-0103](0103-le-network-agent-etablit-un-tunnel-sortant-multiplexe.md) | Le Network Agent établit un tunnel sortant multiplexé sans terminer le protocole PAM | Remplacé par ADR-0250 | Agents distribués |
 | [ADR-0104](0104-chaque-agent-possede-une-identite-pki-individuelle.md) | Chaque agent possède une identité PKI individuelle et enrôlée une seule fois | Remplacé par ADR-0250 | Agents distribués |
 | [ADR-0105](0105-les-tunnels-exigent-des-capacites-signees-ephemeres.md) | Chaque tunnel exige une capacité signée, éphémère et bornée | Remplacé par ADR-0250 | Agents distribués |
-| [ADR-0106](0106-les-agents-sont-isoles-et-fonctionnent-avec-des-privileges-minimaux.md) | Les agents sont isolés et fonctionnent avec des privilèges minimaux | Accepté pour l'agent réseau | Agents distribués |
-| [ADR-0107](0107-le-security-agent-collecte-une-telemetrie-structuree.md) | Le Security Agent collecte une télémétrie structurée en lecture seule | Proposé | Agents distribués |
+| [ADR-0106](0106-les-agents-sont-isoles-et-fonctionnent-avec-des-privileges-minimaux.md) | Les agents sont isolés et fonctionnent avec des privilèges minimaux | Accepté sous Linux | Agents distribués |
+| [ADR-0107](0107-le-security-agent-collecte-une-telemetrie-structuree.md) | Le Security Agent collecte une télémétrie structurée en lecture seule | Accepté | Agents distribués |
 | [ADR-0108](0108-les-binaires-et-politiques-agent-sont-signes-et-anti-retour.md) | Les binaires et politiques agent sont signés et protégés contre le retour arrière | Accepté en partie | Agents distribués |
 | [ADR-0109](0109-la-haute-disponibilite-des-agents-ne-reprend-pas-une-session-a-l-aveugle.md) | La haute disponibilité des agents ne reprend pas une session à l'aveugle | Accepté | Agents distribués |
-| [ADR-0110](0110-les-evenements-agent-sont-attribues-et-separes-de-la-preuve-daudit-pam.md) | Les événements agent sont attribués et séparés de la preuve d'audit PAM | Proposé | Agents distribués |
+| [ADR-0110](0110-les-evenements-agent-sont-attribues-et-separes-de-la-preuve-daudit-pam.md) | Les événements agent sont attribués et séparés de la preuve d'audit PAM | Accepté | Agents distribués |
 | [ADR-0111](0111-les-marqueurs-de-relecture-video-sont-des-evenements-lateraux.md) | Les marqueurs de relecture vidéo sont des événements latéraux, indépendants des images | Accepté | Enregistrement et relecture |
 | [ADR-0112](0112-rapprocher-les-injections-de-secrets-depuis-la-chaine-d-audit-sans-la-modifier.md) | Rapprocher les injections de secrets depuis la chaîne d’audit, sans la modifier | Accepté | Chaîne d'audit |
 | [ADR-0113](0113-exposer-le-rapprochement-des-injections-a-l-admin-ui-sous-autorisation-explicite.md) | Exposer le rapprochement des injections à l’Admin UI sous autorisation explicite | Accepté | Chaîne d'audit |

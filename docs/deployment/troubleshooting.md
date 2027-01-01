@@ -235,6 +235,9 @@ Le journal de l'agent et `GET /sites` répondent à la plupart des questions.
 | L'agent écrit « another process has the key of this agent » | Son dossier a été copié | Révoquer, déclarer un agent par hôte |
 | L'agent n'est connecté qu'à une instance sur deux | Le répartiteur garde un même client sur la même instance | Désactiver l'affinité par adresse |
 | `POST /vault/accounts` répond `501` ou « no such site » | `AGENT_CONTROL_URL` manque à la Gateway, ou le site n'est pas déclaré | L'ajouter, ou déclarer le site |
+| Un protocole s'ouvre dans un site, et pas un autre | `AGENT_CONTROL_URL` manque au proxy de ce protocole ; son journal dit au démarrage s'il joint les sites | La lui donner |
+| Une rotation répond « the Vault reaches no remote site » | `AGENT_CONTROL_URL` manque au Password Vault | La lui donner |
+| RDP : `kerberos_failed` sur un compte de site | L'agent ne joint pas le contrôleur de domaine : voir `agent.tunnel_failed` | Permettre son port 88 dans `allowed-targets` |
 
 ### Registre des rattachements SSH Web (ADR-0215)
 

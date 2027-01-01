@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/openbastion/openbastion/pkg/agentlink"
 	"github.com/openbastion/openbastion/pkg/buildinfo"
 	"github.com/openbastion/openbastion/pkg/command"
 	"github.com/openbastion/openbastion/pkg/mtls"
@@ -109,11 +110,16 @@ func runService() {
 
 	dial := (&targetdial.Dialer{Policy: targetPolicy, Timeout: time.Minute}).DialContext
 	connectTimeout := time.Duration(boundedInt("DATABASE_CONNECT_TIMEOUT_SECONDS", 10, 1, 15)) * time.Second
-	postgresql := &engine.PostgreSQL{Dial: dial, Timeout: connectTimeout}
-	mysql := &engine.MySQL{Dial: dial, Timeout: connectTimeout}
-	redis := &engine.Redis{Dial: dial, Timeout: connectTimeout}
-	mongodb := &engine.MongoDB{Dial: dial, Timeout: connectTimeout}
-	sqlserver := &engine.SQLServer{Dial: dial, Timeout: connectTimeout}
+	sites, err := agentlink.SitesFromEnv(rt, os.Getenv)
+	if err != nil {
+		log.Fatalf("database-proxy: %v — refusing to start", err)
+	}
+	log.Printf("database-proxy: the targets of remote sites are reached: %t (AGENT_CONTROL_URL)", sites != nil)
+	postgresql := &engine.PostgreSQL{Dial: dial, Sites: sites, Timeout: connectTimeout}
+	mysql := &engine.MySQL{Dial: dial, Sites: sites, Timeout: connectTimeout}
+	redis := &engine.Redis{Dial: dial, Sites: sites, Timeout: connectTimeout}
+	mongodb := &engine.MongoDB{Dial: dial, Sites: sites, Timeout: connectTimeout}
+	sqlserver := &engine.SQLServer{Dial: dial, Sites: sites, Timeout: connectTimeout}
 	engines, err := enginesFrom(os.Getenv("DATABASE_ENGINES"), map[string]engine.Engine{"postgresql": postgresql, "mysql": mysql, "redis": redis, "mongodb": mongodb, "sqlserver": sqlserver})
 	if err != nil {
 		log.Fatalf("database-proxy: %v", err)
@@ -147,7 +153,7 @@ func runService() {
 	listener := proxycore.NewListener(proxycore.NewCredentialFetcher(vault, mtls.DatabaseProxy), proxycore.NewTerminator(audit))
 	// Recorded, or refused: there is no other policy here, and no waiver (ADR-0237 §21).
 	listener.Recording = proxycore.RecordingConfig{Policy: proxycore.RecordingRequired, Strict: recorder, Gate: recorder}
-	databases := &interfaces.Databases{Listener: listener, Engines: engines, Limits: limiter, Audit: audit,
+	databases := &interfaces.Databases{Listener: listener, Engines: engines, Limits: limiter, Audit: audit, Sites: sites != nil,
 		Workbench: &application.Workbench{Settings: settings, Recorder: recorder, Budgets: domain.NewBudgets(nil),
 			Memory: domain.NewMemory(int64(boundedInt("DATABASE_RESULT_MEMORY_MIB", 512, 16, 16384)) << 20)}}
 	server := interfaces.NewHTTPServer(pending, listener.Live, endpoint, listener.Admit).WithDatabases(databases)

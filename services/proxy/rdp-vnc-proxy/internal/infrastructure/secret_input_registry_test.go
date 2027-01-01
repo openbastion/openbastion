@@ -81,7 +81,7 @@ func TestSecretInputRegistryInjectsOnlyIntoLiveMatchingScreenSession(t *testing.
 	evidence := &injectionEvidence{}
 	typer := &injectionTyper{evidence: evidence}
 	registry := infrastructure.NewSecretInputRegistry()
-	unregister := registry.Register(ctx, "session-1", "vnc", "vnc.example:5900", "operator", typer, evidence)
+	unregister := registry.Register(ctx, "session-1", "vnc", "vnc.example:5900", "operator", "", typer, evidence)
 	defer unregister()
 	vault := &injectionVault{fetched: proxycore.Fetched{Type: "password", Material: []byte("vault-secret"), TargetHost: "vnc.example:5900", TargetUser: "operator"}}
 	fetcher := proxycore.NewCredentialFetcher(vault, "rdp-vnc-proxy")
@@ -133,7 +133,7 @@ func TestSecretInputRegistry_CancelsInFlightInjectionWhenScreenSessionIsRevoked(
 		t.Fatal(err)
 	}
 	typer := &revocationBlockingScreenTyper{started: make(chan struct{})}
-	registry.Register(sessionCtx, "session-1", "rdp", "rdp.example:3389", "operator", typer, &injectionEvidence{})
+	registry.Register(sessionCtx, "session-1", "rdp", "rdp.example:3389", "operator", "", typer, &injectionEvidence{})
 	result := make(chan error, 1)
 	go func() {
 		result <- registry.InjectVaultScope(context.Background(), "session-1", "account", "scope",
@@ -179,9 +179,9 @@ func TestSecretInputRegistryRefusesInactiveAmbiguousAndWrongTarget(t *testing.T)
 		t.Fatalf("invalid account error = %v", err)
 	}
 	ctx := context.Background()
-	stop := registry.Register(ctx, "session-2", "rdp", "rdp.example:3389", "operator", typer, evidence)
+	stop := registry.Register(ctx, "session-2", "rdp", "rdp.example:3389", "operator", "", typer, evidence)
 	defer stop()
-	stopSecond := registry.Register(ctx, "session-2", "rdp", "rdp.example:3389", "operator", typer, evidence)
+	stopSecond := registry.Register(ctx, "session-2", "rdp", "rdp.example:3389", "operator", "", typer, evidence)
 	defer stopSecond()
 	if err := registry.InjectVaultScope(context.Background(), "session-2", "account", "scope", fetcher, evidence); !errors.Is(err, infrastructure.ErrSecretSessionAmbiguous) {
 		t.Fatalf("ambiguous session error = %v", err)
@@ -195,5 +195,23 @@ func TestSecretInputRegistryRefusesInactiveAmbiguousAndWrongTarget(t *testing.T)
 	vault.mu.Unlock()
 	if calls != 1 {
 		t.Fatalf("Vault fetch calls = %d, want only wrong-target fetch", calls)
+	}
+}
+
+// ADR-0250: the same host and the same user in another site are not the target on the screen.
+func TestSecretInputRegistryRefusesASecretOfAnotherSite(t *testing.T) {
+	for _, c := range []struct {
+		screen, secret string
+		typed          bool
+	}{{"paris", "paris", true}, {"paris", "", false}, {"", "paris", false}, {"paris", "rome", false}} {
+		vault := &injectionVault{fetched: proxycore.Fetched{Type: "password", Material: []byte("secret"), TargetHost: "rdp.example:3389", TargetUser: "operator", Site: c.secret}}
+		evidence := &injectionEvidence{}
+		registry := infrastructure.NewSecretInputRegistry()
+		stop := registry.Register(context.Background(), "session", "rdp", "rdp.example:3389", "operator", c.screen, &injectionTyper{evidence: evidence}, evidence)
+		err := registry.InjectVaultScope(context.Background(), "session", "account", "scope", proxycore.NewCredentialFetcher(vault, "rdp-vnc-proxy"), evidence)
+		stop()
+		if c.typed != (err == nil) || (!c.typed && !errors.Is(err, proxycore.ErrSecretInjectionInvalid)) {
+			t.Errorf("a secret of %q on a screen of %q: %v", c.secret, c.screen, err)
+		}
 	}
 }

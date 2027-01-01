@@ -28,17 +28,36 @@ func TestProxyClient_TheSiteIsAcknowledgedOrTheSessionDoesNotOpen(t *testing.T) 
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			sent = nil
 			_ = json.NewDecoder(r.Body).Decode(&sent)
-			_ = json.NewEncoder(w).Encode(map[string]string{"connection_ticket": "t", "proxy_endpoint": "p:1", "site": tc.answer})
+			_ = json.NewEncoder(w).Encode(map[string]any{"connection_ticket": "t", "proxy_endpoint": "p:1", "site": tc.answer, "native": true, "ticket_expires_at": time.Now()})
 		}))
-		client := &infrastructure.ProxyClientHTTPClient{BaseURL: srv.URL}
-		_, ticket, err := client.EstablishSessionWithSSHTunnelPolicy(context.Background(), "s", "ssh", "10.0.0.1:22", "root", "scope", time.Minute, false, domain.ClipboardRights{}, domain.ScreenChoice{}, domain.BrowserSFTPPolicy{},
-			"op", "acc", false, sshtunnel.Policy{}, cmdpolicy.Policy{}, tc.site)
+		client, ctx := &infrastructure.ProxyClientHTTPClient{BaseURL: srv.URL}, context.Background()
+		for way, establish := range map[string]func() (string, error){
+			"ssh": func() (string, error) {
+				_, ticket, err := client.EstablishSessionWithSSHTunnelPolicy(ctx, "s", "ssh", "10.0.0.1:22", "root", "scope", time.Minute, false, domain.ClipboardRights{}, domain.ScreenChoice{}, domain.BrowserSFTPPolicy{},
+					"op", "acc", false, sshtunnel.Policy{}, cmdpolicy.Policy{}, tc.site)
+				return ticket, err
+			},
+			"a screen": func() (string, error) {
+				_, ticket, err := client.EstablishScreenSession(ctx, "s", "op", "acc", "vnc", "10.0.0.1:5900", "root", tc.site, "scope", time.Minute, domain.ClipboardRights{}, domain.ScreenChoice{})
+				return ticket, err
+			},
+			"a database": func() (string, error) {
+				_, ticket, err := client.EstablishVaultTargetSession(ctx, "s", "op", "postgresql", tc.site, "scope", time.Minute, domain.AccountCommands{})
+				return ticket, err
+			},
+			"a native client": func() (string, error) {
+				_, ticket, _, err := client.EstablishNativeDatabaseSession(ctx, "s", "op", "postgresql", tc.site, "scope", time.Minute)
+				return ticket, err
+			},
+		} {
+			ticket, err := establish()
+			if (err == nil) != tc.opens || (ticket != "") != tc.opens {
+				t.Errorf("%s, %s: ticket %q, %v", name, way, ticket, err)
+			}
+			if got, _ := sent["site"].(string); got != tc.site {
+				t.Errorf("%s, %s: sent %v", name, way, sent)
+			}
+		}
 		srv.Close()
-		if (err == nil) != tc.opens || (ticket != "") != tc.opens {
-			t.Errorf("%s: ticket %q, %v", name, ticket, err)
-		}
-		if got, _ := sent["site"].(string); got != tc.site {
-			t.Errorf("%s: sent %v", name, sent)
-		}
 	}
 }

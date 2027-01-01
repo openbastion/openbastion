@@ -249,8 +249,8 @@ func (f *fakeProxyClient) EstablishSessionWithBrowserSFTPPolicy(ctx context.Cont
 	return f.EstablishSession(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, breakGlass, clipboard, screen)
 }
 
-func (f *fakeProxyClient) EstablishScreenSession(ctx context.Context, sessionID, requesterID, accountID, protocol, targetHost, targetUser, scopeToken string, ttl time.Duration, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (string, string, error) {
-	f.lastScreenRequesterID, f.lastScreenAccountID = requesterID, accountID
+func (f *fakeProxyClient) EstablishScreenSession(ctx context.Context, sessionID, requesterID, accountID, protocol, targetHost, targetUser, site, scopeToken string, ttl time.Duration, clipboard domain.ClipboardRights, screen domain.ScreenChoice) (string, string, error) {
+	f.lastScreenRequesterID, f.lastScreenAccountID, f.site = requesterID, accountID, site
 	return f.EstablishSession(ctx, sessionID, protocol, targetHost, targetUser, scopeToken, ttl, false, clipboard, screen)
 }
 
@@ -276,7 +276,7 @@ func (f *fakeProxyClient) EstablishSession(ctx context.Context, sessionID, proto
 	return endpoint, ticket, nil
 }
 
-func newTestBroker(authz application.AuthorizationClient, vault *fakeVaultAuthorizer, audit *fakeAudit, accounts *fakeAccountLookup, proxy *fakeProxyClient) *application.SessionBrokerService {
+func newTestBroker(authz application.AuthorizationClient, vault *fakeVaultAuthorizer, audit *fakeAudit, accounts *fakeAccountLookup, proxy application.ProxyClient) *application.SessionBrokerService {
 	store := infrastructure.NewInMemoryStore()
 	return application.NewSessionBrokerService(store, authz, vault, audit, accounts, proxy, everyoneActive{})
 }

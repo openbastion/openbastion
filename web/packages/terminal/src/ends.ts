@@ -3,7 +3,7 @@ import type { TerminalProtocol } from "./contract";
 // Why the Kubernetes Proxy ended a terminal, or did not open it: the closed list of the Gateway
 // (pkg/terminalstream, KnownKubernetesEnd). SSH gives no reason.
 export const terminalEnds = [
-  "pin_mismatch", "target_auth_failed", "target_refused", "cluster_unreachable", "cluster_answer", "cluster_forbidden",
+  "pin_mismatch", "target_auth_failed", "target_refused", "cluster_unreachable", "site_unreachable", "cluster_answer", "cluster_forbidden",
   "token_too_broad", "pod_unavailable", "pod_replaced", "pod_not_chosen", "node_access", "shell_unavailable", "configuration",
   "too_many_connections", "proxy_stopping", "audit_unavailable", "recording_unavailable",
   "session_revoked", "session_expired", "session_unavailable",
@@ -20,6 +20,7 @@ const fr: Record<TerminalEnd, string> = {
   target_auth_failed: "Le cluster refuse le jeton du compte : il a expiré ou a été révoqué. Un administrateur doit créer un compte avec un nouveau jeton.",
   target_refused: "L'adresse de ce cluster n'est pas autorisée par le bastion.",
   cluster_unreachable: "Le cluster ne répond pas. Réessayez plus tard.",
+  site_unreachable: "Le site du cluster ne répond pas. Réessayez plus tard, ou prévenez un administrateur.",
   cluster_answer: "Le cluster a donné une réponse inattendue. Rien n'a été ouvert.",
   cluster_forbidden: "Le jeton du compte n'a pas les droits nécessaires : lire le pod et y ouvrir un shell.",
   token_too_broad: "Le jeton du compte a plus de droits que ce qu'il faut pour un shell : le bastion refuse de l'utiliser. Un administrateur doit le restreindre.",
@@ -43,6 +44,7 @@ const en: Record<TerminalEnd, string> = {
   target_auth_failed: "The cluster refuses the token of the account: it expired or was revoked. An administrator has to create an account with a new token.",
   target_refused: "The address of this cluster is not allowed by the bastion.",
   cluster_unreachable: "The cluster does not answer. Try again later.",
+  site_unreachable: "The site of the cluster does not answer. Try again later, or tell an administrator.",
   cluster_answer: "The cluster gave an unexpected answer. Nothing was opened.",
   cluster_forbidden: "The token of the account lacks the rights it needs: to read the pod and to open a shell in it.",
   token_too_broad: "The token of the account has more rights than a shell needs: the bastion refuses to use it. An administrator has to restrict it.",
