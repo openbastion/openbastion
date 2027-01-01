@@ -418,8 +418,8 @@ func TestInstallationTooling(t *testing.T) {
 			keys = append(keys, key)
 		}
 	}
-	if len(keys) != 5+28 {
-		t.Fatalf("%d variables compared, want 33: init.sh changed, so must this test", len(keys))
+	if len(keys) != 5+29 {
+		t.Fatalf("%d variables compared, want 34: init.sh changed, so must this test", len(keys))
 	}
 	for _, key := range keys {
 		shared := regexp.MustCompile(`(?m)^`+key+`=.*$`).ReplaceAllLiteralString(string(raw), key+"="+acme[key])
