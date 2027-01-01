@@ -32,6 +32,7 @@ services:                    # identité mTLS = nom ; ports habituels, la socket
   database-proxy:   {path: services/proxy/database-proxy,            port: 8092, protocols: [postgresql, mysql, redis, mongodb, sqlserver], engines: "DATABASE_ENGINES, vide par défaut : aucun moteur servi (ADR-0237)", native: "DATABASE_NATIVE_LISTEN, vide par défaut : aucun client natif ; un port de plus, vers les postes (ADR-0139)"}
   kubernetes-proxy: {path: services/proxy/kubernetes-proxy,          port: 8093, protocols: [kubernetes], enabled: "KUBERNETES_ENABLED, false par défaut (ADR-0238)"}
   agent-control:    {path: services/proxy/agent-control,             port: 8094, agent_port: 8443, enabled: "AGENT_CONTROL_URL à la Gateway, aux proxies et au Password Vault, vide par défaut ; remoteSites du chart, docker-compose.remote-sites.yml (ADR-0250)"}
+  host-telemetry:   {path: services/recording-audit/host-telemetry,  port: 8095, agent_port: 8444, enabled: "HOST_TELEMETRY_URL à la Gateway, vide par défaut ; ni chart ni compose encore (ADR-0251)"}
   rdp-vnc-proxy:    {path: services/proxy/rdp-vnc-proxy,             port: 8090, screen_protocols: [vnc, rdp], draw_pointer: "SCREEN_DRAW_POINTER, true par défaut ; RDP et VNC (ADR-0091)", partial_frames: "SCREEN_PARTIAL_FRAMES, true par défaut ; RDP et VNC (ADR-0092)", resize: "SCREEN_RESIZE, true par défaut ; RDP seulement, le contrôle d'affichage (ADR-0095)", clipboard: "SCREEN_CLIPBOARD, true par défaut depuis le 13 novembre 2026 ; RDP seulement, texte, chaque sens selon son droit, audité et enregistré (ADR-0096)", graphics_pipeline: "SCREEN_RDPGFX, true par défaut depuis le 20 novembre 2026 ; RDP seulement, pipeline graphique, codecs sans perte et RemoteFX progressif enregistré tel que montré (ADR-0101)", rdp_enabled: "RDP_ENABLED, true par défaut depuis le 13 novembre 2026 (ADR-0088)"}
   authentication:   {path: services/access/authentication,           port: 8086}
   command-recorder: {path: services/recording-audit/command-recorder, port: 8087}
@@ -49,6 +50,7 @@ libraries:
   services/proxy/kubernetes-proxy: shell enregistré dans un pod, quatre requêtes vers le cluster écrites ici, sans client-go (ADR-0238)
   pkg/agentlink: lien entre un agent et Agent Control, et client des proxys et du Vault (ADR-0250) — stdlib, pkg/mtls et pkg/targetdial
   agent/openbastion-agent: binaire installé dans un site isolé (ADR-0250) — ni port, ni commande
+  agent/openbastion-security-agent: binaire installé sur un hôte Linux surveillé (ADR-0251) — ni port, ni commande que journalctl
   services/proxy/rdp-vnc-proxy: runtime exécutable, tickets à usage unique, relais WebSocket binaire et cycle de vie proxycore ; VNC, et RDP, ouvert par défaut depuis le 13 novembre 2026 (RDP_ENABLED=false au Broker ou au proxy le ferme, ADR-0088)
   pkg/mtls: identité par certificat (ADR-0010) — stdlib seulement
   pkg/migrate: migrations versionnées (ADR-0030) — stdlib seulement

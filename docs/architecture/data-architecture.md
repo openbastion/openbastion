@@ -721,6 +721,16 @@ Le Command Recorder n'a **pas de nouvelle table** : une requête et son issue so
 
 `agent_control_instances` et `agent_presence` se réécrivent toutes les 5 secondes : elles disent l'état, pas l'histoire, qui est dans l'audit. Côté Vault, la migration 028 ajoute `privileged_accounts.site` et remplace l'unicité `(target_host, name)` par `(site, target_host, name)`.
 
+### Hôtes surveillés (ADR-0251)
+
+`services/recording-audit/host-telemetry/migrations/001_hosts_and_events.sql`, dans la base de Host Telemetry. Ni secret, ni preuve ; **des données personnelles**, effacées à leur terme.
+
+| Table | Contenu |
+|---|---|
+| `monitored_hosts` | Nom, site, adresses, empreinte de la clé de l'agent, jeton haché et son échéance, révocation. Et où en est l'agent : dernier numéro, empreinte du dernier lot, dernier signe, ce qu'il peut encore envoyer |
+| `host_events` | Une ligne par événement. Partitionnée par jour de **réception**, `host_events_AAAAMMJJ`, l'heure de l'hôte étant celle de l'agent. Une partition passée son terme est retirée entière |
+| `host_alerts` | Ce qui est à dire à l'audit, et quand cela l'a été. L'audit ne répond pas : elles attendent ici |
+
 ### Politique de commande (ADR-0228)
 
 `services/vault/password-vault/migrations/017_command_policy.sql` ajoute à `privileged_accounts` la colonne `command_policy`, par exemple `{"rules": [{"command": "systemctl stop", "outcome": "deny"}], "otherwise": "allow"}`. Le défaut ne change rien aux comptes existants. La base borne la forme et le nombre de règles ; le Vault valide le reste à l'écriture et à la lecture (`pkg/cmdpolicy`). La politique appliquée à une connexion n'est pas copiée en base : son empreinte est dans l'événement `session.connect`.

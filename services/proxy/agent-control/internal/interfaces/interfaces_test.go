@@ -278,7 +278,7 @@ func TestThePublicPortIsBounded(t *testing.T) {
 		defer c.Close()
 		silent = append(silent, c)
 	}
-	places := func() int { b.agents.mu.Lock(); defer b.agents.mu.Unlock(); return b.agents.total }
+	places := func() int { total, _ := b.agents.arrivals.Held(); return total }
 	until := func(n int) {
 		t.Helper()
 		for end := time.Now().Add(5 * time.Second); places() != n; time.Sleep(5 * time.Millisecond) {
@@ -301,8 +301,8 @@ func TestThePublicPortIsBounded(t *testing.T) {
 		_ = c.Close()
 	}
 	until(0)
-	if len(b.agents.arriving) != 0 {
-		t.Fatalf("addresses are kept: %v", b.agents.arriving)
+	if _, n := b.agents.arrivals.Held(); n != 0 {
+		t.Fatalf("%d addresses are kept", n)
 	}
 }
 

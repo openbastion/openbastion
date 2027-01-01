@@ -196,6 +196,28 @@ func TestAgent_AcceptsAgentControlOfItsInstallationOnly(t *testing.T) {
 	}
 }
 
+// The two kinds of agent share this code and nothing else (ADR-0251): one's port takes the other for a
+// stranger, and the other way round.
+func TestPorts_AnAgentOfOneKindOpensNothingAtTheOther(t *testing.T) {
+	control, controlAuthority := installation(t, mtls.AgentControl)
+	telemetry, telemetryAuthority := installation(t, mtls.HostTelemetry)
+	key := agentKey(t)
+	all := func(string) bool { return true }
+	for _, protocol := range []string{Telemetry.Link, Telemetry.Enroll} {
+		if s, c, _ := handshake(t, Telemetry.ServerTLS(telemetry, all), Telemetry.ClientTLS(protocol, key, telemetryAuthority, "openbastion.test")); s != nil || c != nil {
+			t.Fatalf("%s: server %v, client %v", protocol, s, c)
+		}
+	}
+	if s, _, _ := handshake(t, Telemetry.ServerTLS(telemetry, all), Control.ClientTLS(LinkProtocol, key, telemetryAuthority, "openbastion.test")); s == nil {
+		t.Error("the agent of a site opened the port of the Security Agents")
+	}
+	// Agent Control, compromised, answers with the protocol of the other: its identity remains its own.
+	masked := Port{mtls.AgentControl, Telemetry.Link, Telemetry.Enroll}
+	if _, c, _ := handshake(t, masked.ServerTLS(control, all), Telemetry.ClientTLS(Telemetry.Link, key, controlAuthority, "openbastion.test")); !errors.Is(c, errNotControl) {
+		t.Errorf("a Security Agent took Agent Control for Host Telemetry: %v", c)
+	}
+}
+
 // pair is a TCP connection: its ends can be closed one way.
 func pair(t *testing.T) (net.Conn, net.Conn) {
 	t.Helper()

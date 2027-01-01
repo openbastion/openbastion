@@ -15,6 +15,7 @@ pkg/
   rdp/                           transport X.224 + HYBRID/TLS épinglé, CredSSP NTLM v5/v6 avec authInfo scellé, MCS/GCC, licences, capacités, affichage, saisie et canaux d'une liste fermée — ADR-0071
   accesscontext/                 faits d'une requête (adresse, second facteur), de la Gateway au Broker, au Vault et à Authorization — ADR-0236 ; stdlib seulement
   agentlink/                     messages, identités et relais entre agent et Agent Control, client des proxys et du Vault — ADR-0250 ; stdlib, pkg/mtls et pkg/targetdial
+  agentlink/hostevents/          ce qu'un Security Agent dit à Host Telemetry, et les bornes que les deux vérifient — ADR-0251 ; stdlib
   mtls/                          identité par certificat, Guard, rechargement, PKI de dev — ADR-0010
   migrate/                       migrations de schéma versionnées, sous verrou, une fois, checksum figé (sept magasins PostgreSQL) — ADR-0030 ; stdlib seulement
   refusalbudget/                 seau à jetons par identité des refus écrits dans l'audit (Broker, Recorder, proxy RDP/VNC) — ADR-0020, ADR-0024, ADR-0206 ; stdlib seulement
@@ -31,6 +32,7 @@ services/
   proxy/database-proxy/          atelier de base de données (ADR-0237) ; PostgreSQL, MySQL, MariaDB, Redis, Valkey, MongoDB, SQL Server ; internal/engine/, internal/mysqlclient/, internal/redisclient/, internal/mongoclient/, internal/tdsclient/
   proxy/kubernetes-proxy/        shell enregistré dans un pod (ADR-0238), éteint par défaut ; internal/cluster/ : les quatre requêtes vers le cluster
   proxy/agent-control/           sites isolés, leurs agents et les tunnels des proxys (ADR-0250), éteint par défaut ; un port public pour les agents, un interne
+  recording-audit/host-telemetry/ hôtes surveillés et ce que disent leurs Security Agents (ADR-0251), éteint par défaut ; un port public pour les agents, un interne
   vault/password-vault/          comptes, secrets (chiffrés), scopes à usage unique
   vault/target-discovery/        lit les OpenBastionTarget des espaces nommés et les remet au Vault (ADR-0242) ; Kubernetes seulement, sans port ni base
   recording-audit/
@@ -38,6 +40,7 @@ services/
     command-recorder/            replay texte, chiffrement enveloppe AES-256-GCM
     video-recorder/              segments PNG chiffrés, S3-compatible + PostgreSQL, replay audité (ADR-0070)
 agent/openbastion-agent/         l'agent installé dans un site isolé (ADR-0250) ; n'écoute sur aucun port, n'exécute rien ; packaging/ : archives et scripts d'installation Linux, Windows, macOS
+agent/openbastion-security-agent/ l'agent qui lit le journal d'un hôte Linux (ADR-0251) ; n'écoute sur aucun port, n'exécute que journalctl ; packaging/linux : unité systemd et install.sh
 proto/                           contrats Protobuf (`docs/api/grpc/README.md`) — la forme des messages
 cli/openbastion-cli/             outil d'exploitation sous l'identité admin-cli : user create, disable, enable, set-roles, audit verify-chain (ADR-0033) ; stdlib + pkg/mtls
 web/admin-ui/                    Admin UI React + TypeScript + Vite, servie par la Gateway sous /ui/ (ADMIN_UI_DIR) ; API publique seulement ; jeton en mémoire — ADR-0036

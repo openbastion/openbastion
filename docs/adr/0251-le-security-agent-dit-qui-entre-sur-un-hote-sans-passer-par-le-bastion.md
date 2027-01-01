@@ -1,6 +1,6 @@
 # ADR-0251 — Le Security Agent dit qui entre sur un hôte sans passer par le bastion, en lecture seule
 
-**Statut** `Accepté` · 1ᵉʳ janvier 2027 · accepté par le propriétaire du projet le même jour (« Accepter ADR-0251 »), avec les trois choix recommandés en fin de document. Rien n'est codé. La revue des menaces l'accompagne : [`../security/threat-model-security-agent.md`](../security/threat-model-security-agent.md).
+**Statut** `Accepté` · 1ᵉʳ janvier 2027 · accepté par le propriétaire du projet le même jour (« Accepter ADR-0251 »), avec les trois choix recommandés en fin de document. Mise en œuvre : incrément (a) livré, voir l'additif. La revue des menaces l'accompagne : [`../security/threat-model-security-agent.md`](../security/threat-model-security-agent.md).
 
 **Contexte** — OpenBastion enregistre ce qui passe par ses proxys. Il ne voit pas une connexion directe à la cible, un `sudo`, un compte ajouté à la main. Or c'est par là qu'on contourne un bastion.
 
@@ -128,3 +128,25 @@ Le Security Agent est accepté depuis le 1ᵉʳ janvier 2027 (ADR-0102, ADR-0106
 1. **Un nouveau service, Host Telemetry ?** Oui. Un service, une base et un port public de plus, mais ce que disent les hôtes n'approche ni les tunnels, ni l'audit.
 2. **Le journal du système à la place d'une file chiffrée (point 13) ?** Oui. Cela change un point d'ADR-0107, qui reçoit un additif. La contrepartie : ce que le système efface avant l'envoi est perdu, et signalé.
 3. **Linux d'abord, puis Windows en (e) ?** Oui. Les cibles RDP sont des Windows, donc il en faut un. Avant (e), il reste à accepter la partie Windows d'ADR-0106, encore proposée, et à faire un essai de ce qu'un compte sans privilège lit dans le journal de sécurité de Windows. Écarté : livrer les deux systèmes dès (a), plus lent à voir.
+
+**Additif du 1ᵉʳ janvier 2027 — incrément (a) livré**
+
+*Ce que le code a changé au texte*
+
+- **Point 10, précisé.** `sudo` se termine aussitôt qu'il a refusé une commande : journald n'a alors plus son chemin (`_EXE`), 30 fois sur 30. Tous les refus auraient été comptés sans être crus. L'agent accepte donc aussi le nom du programme (`_COMM`) **avec** des capacités (`_CAP_EFFECTIVE`), ce qu'un programme ordinaire n'a pas. Le nom écrit dans la ligne doit toujours être celui du compte qui a lancé `sudo` : là où un utilisateur peut créer un espace de noms, il peut donc mentir, mais sur lui seul. Sous une forte charge, même cela a manqué 2 fois sur 60, et jamais au repos : ces lignes sont comptées `unverified`.
+- **Point 17, corrigé** : 2 Kio par événement, et non 1. L'événement le plus long que les bornes de ses champs permettent, encodé en JSON, dépasse 1 Kio.
+- **Point 18** : d'ici (b), le numéro lu dans un certificat s'appelle `claimedSession`, et rien ne dit qu'il est vrai.
+- **Point 21** : quatre alertes existent : `host.agent_silent`, `host.agent_back`, `host.agent_conflict` et `host.collection_lost`. Les deux dernières une fois par heure au plus. Audit Service arrêté, elles attendent en base.
+- Une base de Host Telemetry remise à un état antérieur est distinguée d'un clone : l'agent dit `centre_went_back`, et reprend.
+
+*Mesuré, sur de vrais systemd 255, OpenSSH 9.6 et sudo 1.9.15*
+
+| Question laissée ouverte | Résultat |
+|---|---|
+| Que fait journald d'un flot d'échecs ? | Il l'écarte lui-même et le dit. 30 001 échecs, sous une limite ramenée à 1 000 lignes par 5 s : 3 251 gardés, en 4 événements ; 26 750 annoncés perdus. Aucun n'a disparu sans être dit. Sa limite par défaut grandit avec la place libre du disque |
+| Un agent tué sans prévenir (`kill -9`) | Ni perte, ni doublon |
+| Un journal effacé pendant que l'agent est arrêté | `collection.lost`, avec la période |
+
+Les attaques T1, T2, T3, I1 et I2 sont rejouées par cet essai, à chaque changement, sur Ubuntu 22.04 et 24.04, `amd64` et `arm64` (`.github/workflows/agent.yml`).
+
+**Reste non mesuré** : Debian, Red Hat et leurs dérivés ; OpenSSH 9.8 et suivants ; le débit de réception et le volume réel, en (d).

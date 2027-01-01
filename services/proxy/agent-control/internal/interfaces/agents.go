@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log"
 	"net"
-	"sync"
 	"time"
 
 	"github.com/openbastion/openbastion/pkg/agentlink"
@@ -32,14 +31,13 @@ type AgentServer struct {
 	Service     *application.Service
 	Hub         *application.Hub
 
-	mu       sync.Mutex
-	arriving map[string]int // by address
-	total    int
+	arrivals agentlink.Arrivals
 }
 
 // Serve takes the agents that come to ln, until ctx ends.
 func (s *AgentServer) Serve(ctx context.Context, ln net.Listener) error {
 	config := agentlink.ServerTLS(s.Credentials, s.Hub.Known)
+	s.arrivals.Max, s.arrivals.PerAddress = maxArriving, maxArrivingPerAddress
 	stop := context.AfterFunc(ctx, func() { _ = ln.Close() })
 	defer stop()
 	for {
@@ -55,39 +53,13 @@ func (s *AgentServer) Serve(ctx context.Context, ln net.Listener) error {
 			}
 			return err
 		}
-		leave, ok := s.arrive(conn)
+		leave, ok := s.arrivals.Arrive(conn)
 		if !ok {
 			_ = conn.Close()
 			continue
 		}
 		go s.serve(ctx, tls.Server(conn, config), leave)
 	}
-}
-
-// arrive counts a connection until the function it returns is called, or refuses it.
-func (s *AgentServer) arrive(conn net.Conn) (leave func(), ok bool) {
-	host, _, err := net.SplitHostPort(conn.RemoteAddr().String())
-	if err != nil {
-		return nil, false
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.arriving == nil {
-		s.arriving = map[string]int{}
-	}
-	if s.total >= maxArriving || s.arriving[host] >= maxArrivingPerAddress {
-		return nil, false
-	}
-	s.total++
-	s.arriving[host]++
-	return sync.OnceFunc(func() {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		s.total--
-		if s.arriving[host]--; s.arriving[host] == 0 {
-			delete(s.arriving, host)
-		}
-	}), true
 }
 
 func (s *AgentServer) serve(ctx context.Context, conn *tls.Conn, leave func()) {
