@@ -282,6 +282,9 @@ func (l *helmLab) balancer(t *testing.T, port int) (address string) {
 
 func TestHelmSites_EveryFailureOfARemoteSiteOnThreeNodes(t *testing.T) {
 	const port = 30843
+	// Kubernetes draws the Agent Control of each session, and the loss of a node takes half of the SSH proxies
+	// too: with 10 sessions, one run in 32 had none that could go on. With 40, one in a million.
+	const many = 40
 	l := startHelmLab(t, 3)
 	l.kube(t, "-n", "kube-system", "scale", "deployment/coredns", "--replicas=2")
 	sites := l.prepareSites(t, l.balancer(t, port), object{"type": "NodePort", "nodePort": port}, object{"ipBlock": object{"cidr": l.subnet + ".0/24"}})
@@ -312,32 +315,32 @@ func TestHelmSites_EveryFailureOfARemoteSiteOnThreeNodes(t *testing.T) {
 	}
 
 	t.Run("a crash of one Agent Control", func(t *testing.T) {
-		shells := s.several(t, 10)
+		shells := s.several(t, many)
 		p := probe()
 		start := time.Now()
 		l.crash(t, "node-1", "agent-control")
 		alive, slowest := split(t, shells, start)
 		longest, failures := p.steady(t, 15, time.Minute)
-		report(fmt.Sprintf("crash of one Agent Control: %d of 10 sessions go on, the others close", alive), slowest, nil)
+		report(fmt.Sprintf("crash of one Agent Control: %d of %d sessions go on, the others close", alive, many), slowest, nil)
 		report("crash of one Agent Control: no new session", longest, failures)
-		if alive == 0 || alive == 10 {
-			t.Errorf("%d of 10 sessions go on: those of the other instance should", alive)
+		if alive == 0 || alive == many {
+			t.Errorf("%d of %d sessions go on: those of the other instance should", alive, many)
 		}
 		everywhere(t)
 		report("crash of one Agent Control: both agents are on both instances again", time.Since(start), nil)
 	})
 
 	t.Run("the machine of one agent stops", func(t *testing.T) {
-		shells := s.several(t, 10)
+		shells := s.several(t, many)
 		p := probe()
 		start := time.Now()
 		l.docker(t, "kill", s.network+"-a1")
 		alive, slowest := split(t, shells, start)
 		longest, failures := p.steady(t, 15, time.Minute)
-		report(fmt.Sprintf("one agent is killed: %d of 10 sessions go on, the others close", alive), slowest, nil)
+		report(fmt.Sprintf("one agent is killed: %d of %d sessions go on, the others close", alive, many), slowest, nil)
 		report("one agent is killed: no new session", longest, failures)
-		if alive == 0 || alive == 10 {
-			t.Errorf("%d of 10 sessions go on: those of the other agent should", alive)
+		if alive == 0 || alive == many {
+			t.Errorf("%d of %d sessions go on: those of the other agent should", alive, many)
 		}
 		l.docker(t, "start", s.network+"-a1")
 		everywhere(t)
@@ -365,7 +368,7 @@ func TestHelmSites_EveryFailureOfARemoteSiteOnThreeNodes(t *testing.T) {
 	})
 
 	t.Run("a node is lost", func(t *testing.T) {
-		shells := s.several(t, 10)
+		shells := s.several(t, many)
 		node := "node-1" // not the one of the Audit Service: without it nothing opens, and another test says so
 		if l.nodeNamed(t, "audit-service-0") == node {
 			node = "node-2"
@@ -391,7 +394,7 @@ func TestHelmSites_EveryFailureOfARemoteSiteOnThreeNodes(t *testing.T) {
 				alive++
 			}
 		}
-		report(fmt.Sprintf("a node is lost: %d of 10 sessions go on", alive), time.Since(start), nil)
+		report(fmt.Sprintf("a node is lost: %d of %d sessions go on", alive, many), time.Since(start), nil)
 		if alive == 0 {
 			t.Error("no session goes on")
 		}

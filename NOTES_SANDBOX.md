@@ -9185,4 +9185,5 @@ La PR #478 a donné au client gRPC de `TestRDPRecording_WhatTheOperatorSawIsWhat
 - **Contre-épreuves** : 32 protections retirées dans l'agent ; toutes vues. Deux autres changements ne se voient pas, parce qu'ils ne changent rien : une garde en double, et un arrêt retardé que l'attente qui suit couvre.
 - **Choix renversables** : l'entrée par le réseau d'un compte ordinaire n'est pas dite ; `--log-sudo` et `--watch-keys` éteints par défaut ; 64 Mio de lignes gardées par l'assistant macOS.
 - **Limites** : `docs/security/known-limitations.md`, « Hôtes surveillés ».
+- **Corrigé en passant** : `TestHelmSites` ouvrait 10 sessions avant de perdre un nœud, et aucune ne pouvait survivre une fois sur 32 (vu en CI) ; il en ouvre 40, 14 ont continué sur k3s.
 - **Reste** : signer les archives, ce qui demande des certificats payants au nom du propriétaire.

@@ -264,7 +264,7 @@ Pour des cibles que le cluster ne joint pas (ADR-0250). Un agent installé dans 
 | Une instance d'`agent-control` s'arrête net | **Les siennes se ferment** en 0,1 s, les autres continuent : 3 sur 10 dans l'essai, la répartition n'est pas égale | Trou le plus long : 1,3 s. Les agents sont de nouveau sur les deux instances en 6 à 8 s |
 | Un agent s'arrête net | **Les siennes se ferment** en 0,3 s, celles de l'autre continuent (5 sur 10) | Trou le plus long : 2,7 s, sans refus |
 | Mise à jour d'`agent-control` | **Continuent** pendant `proxies.drainSeconds` (10 sur 10, 30 s d'essai) | Trou le plus long : 3 s, sans refus |
-| Un nœud perdu, autre que celui de l'Audit Service | Celles qui passent par lui sont perdues (4 sur 10 restent) | S'ouvrent de nouveau après 57 s. **Une session confiée au proxy SSH de ce nœud reste refusée** jusqu'à ce qu'il soit marqué (§8), site isolé ou non ; ensuite, 15 de suite s'ouvrent en 42 s |
+| Un nœud perdu, autre que celui de l'Audit Service | Celles qui passent par lui, par son proxy SSH ou par son `agent-control`, sont perdues : **une sur quatre reste en moyenne** (14 sur 40 dans un essai), et peut-être aucune si elles sont peu nombreuses, car Kubernetes tire l'`agent-control` de chacune au sort | S'ouvrent de nouveau après 57 s. **Une session confiée au proxy SSH de ce nœud reste refusée** jusqu'à ce qu'il soit marqué (§8), site isolé ou non ; ensuite, 15 de suite s'ouvrent en 42 s |
 
 ## 12. Hôtes surveillés
 
